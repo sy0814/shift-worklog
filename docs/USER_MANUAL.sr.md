@@ -155,6 +155,7 @@ Veliki tekst zadatka je na jeziku koji trenutno koristite u sistemu. Ispod je si
 ### 6.2 Novi zadatak
 Otvorite „Zadaci" ili početnu stranu → „Novi zadatak".
 - **„Opis posla".** Pišite na bilo kom od tri jezika. Ostala dva prevoda pojavljuju se nekoliko sekundi posle čuvanja.
+  - Ispod je red **„Često korišćeno"**: opisi koje vaša ekipa često unosi u poslednjih 90 dana (najčešći prvi, pa najnoviji). Dodir na jedan ga upisuje, na jeziku vašeg ekrana; ako je imao opremu i vrstu, i one se popunjavaju (ono što ste već izabrali se ne menja). Ako je u polju već nešto napisano, prvo se pita da li da se zameni.
 - **„Vrsta".** Izaberite „Kvar" / „Planirano održavanje" / „Obilazak" / „Ostalo". Podrazumevano je „Ostalo". Zadaci iz periodičnih obilazaka automatski dobijaju „Obilazak". Statistika opreme se vodi po vrsti zadatka. **Kad popravljate pokvarenu opremu, izaberite „Kvar".** Na kartici zadatka označene su popravke kvarova i plansko održavanje.
 - **„Oprema"** (neobavezno) povezuje zadatak sa opremom iz spiska.
 - **„Vođa ekipe" i „Učesnici".** Možete izabrati sve ljude na ovoj smeni u pogonu, bez obzira na ekipu. Tu su i oni koji su „Pauza" za ručak i oni kojima radno vreme prelazi u ovu smenu. Na primer, radnici dnevne ekipe sa radnim vremenom 06:00-18:00 mogu se birati u drugoj smeni od 15:00-18:00. Ako je neko na odsustvu, slobodan ili radi drugu smenu, prvo ga rasporedite u ovu smenu u „Prisustvo". Administratori sistema i pogona mogu da biraju radnike u okviru svojih prava.

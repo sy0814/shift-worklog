@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from . import app_settings, permissions, roster
 from .config import get_settings
-from .models import Attachment, InspectionTemplate, Task, TaskHandover, User, utcnow
-from .schemas import AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskOut, Trilingual, WorkerOut
+from .models import Attachment, Equipment, InspectionTemplate, Task, TaskHandover, User, utcnow
+from .schemas import AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskOut, TaskSuggestion, Trilingual, WorkerOut
 from .security import file_token
 
 
@@ -329,6 +329,44 @@ def visible(w: "permissions.Who", task: Task) -> bool:
     vis = w.visible_team_ids()
     return vis is None or task.team_id in vis or w.task_ok("task.view", task) or (
         w.worker_id is not None and (task.lead_worker_id == w.worker_id or any(x.id == w.worker_id for x in task.workers)))
+
+
+def suggestions(db: Session, w: permissions.Who, team_id: int, limit: int) -> list[TaskSuggestion]:
+    now = utcnow()
+    query = (
+        select(Task.content_zh, Task.content_sr, Task.content_en, Task.source_lang,
+               Task.recorded_at, Task.kind, Equipment.id.label("equipment_id"), Equipment.code,
+               Equipment.name_zh, Equipment.name_sr, Equipment.name_en,
+               Equipment.source_lang.label("equipment_lang"))
+        .outerjoin(Equipment, (Equipment.id == Task.equipment_id) & Equipment.is_active)
+        .where(Task.team_id == team_id, Task.recorded_at.between(now - timedelta(days=90), now),
+               Task.source_task_id.is_(None), Task.inspection_id.is_(None), Task.project_id.is_(None),
+               Task.status != "discarded", visible_now(now))
+        .order_by(Task.recorded_at.desc(), Task.id.desc())
+    )
+    # SQL equivalent of visible() for a single team, without loading workers per task.
+    if not w.team_ok("task.view", team_id):
+        if w.worker_id is None:
+            return []
+        query = query.where(or_(Task.lead_worker_id == w.worker_id, Task.workers.any(id=w.worker_id)))
+
+    groups: dict[str, TaskSuggestion] = {}
+    for row in db.execute(query):
+        content = {"zh": row.content_zh, "sr": row.content_sr, "en": row.content_en}
+        key = " ".join((content.get(row.source_lang) or "").split())
+        if not key:
+            continue
+        if key in groups:
+            groups[key].count += 1
+            continue
+        equipment = None
+        if row.equipment_id is not None:
+            equipment = EquipmentBrief(id=row.equipment_id, code=row.code, source_lang=row.equipment_lang,
+                                       name=Trilingual(zh=row.name_zh, sr=row.name_sr, en=row.name_en))
+        groups[key] = TaskSuggestion(text=Trilingual(**content), source_lang=row.source_lang, count=1,
+                                     last_used=row.recorded_at, kind=row.kind, equipment=equipment)
+    # A stable sort keeps the most recent group first when counts match.
+    return sorted(groups.values(), key=lambda item: -item.count)[:limit]
 
 
 def assignable_ids(db: Session, sched, team_id: int, d, k: str) -> set[int]:

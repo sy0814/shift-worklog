@@ -155,6 +155,7 @@ By default, team leaders and deputies manage work for **their own team** and any
 ### 6.2 Create a task
 Open "Tasks" or "Home" → "New task".
 - **"Work".** Write in any of the three languages. The other two translations appear a few seconds after saving.
+  - Below it, the **"Frequent"** row lists what your team often entered in the last 90 days (most frequent first, then the most recent). Tap one to fill it in, in your screen language; if it had equipment and a type, those are filled too (anything you already chose is kept). If the box already has text, you are asked before it is replaced.
 - **"Type".** Choose "Breakdown repair" / "Planned maintenance" / "Inspection" / "Other". The default is "Other". Tasks from scheduled inspections are automatically set to "Inspection". Equipment statistics use this type. **Choose "Breakdown repair" when fixing equipment that broke down.** Task cards show breakdown repair and planned maintenance labels.
 - **"Equipment"** (optional) links the task to a piece of equipment.
 - **"Lead" and "Workers".** You can choose anyone on duty in this workshop on this shift, from any team. That includes people "On break" at lunch and people whose hours overlap this shift (for example, members of the day team working 06:00-18:00 can be selected on Middle from 15:00-18:00). For anyone on leave, off or on another shift, arrange for them to work this shift in "Attendance" first. System and workshop administrators can select anyone within their scope.

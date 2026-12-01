@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from pydantic import BaseModel
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -33,6 +33,7 @@ from ..schemas import (
     TaskSegment,
     TaskSegments,
     TaskStatusChange,
+    TaskSuggestion,
     TaskUpdate,
     WorkPeriodIO,
 )
@@ -290,6 +291,16 @@ def plan_preview(at: datetime, team_id: int | None = None, db: Session = Depends
                      db, _worker(db, user))
 
 
+@router.get("/tasks/suggestions", response_model=list[TaskSuggestion])
+def task_suggestions(response: Response, team_id: int | None = None, limit: int = 8, db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)):
+    w = permissions.who(db, user)
+    team_id = user.team_id if team_id is None else team_id
+    permissions.require(team_id is not None and w.team_ok("task.create", team_id), "not your team")
+    response.headers["Cache-Control"] = "no-store"
+    return task_service.suggestions(db, w, team_id, max(1, min(limit, 20)))
+
+
 @router.get("/tasks/{task_id}", response_model=TaskOut)
 def get_task(task_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     task = task_service.get_task_or_404(db, task_id)
@@ -471,8 +482,8 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
     )
     setattr(task, f"content_{body.lang}", body.content.strip())
     if body.leftover and body.leftover.strip():
-        setattr(task, f"leftover_{body.lang}", body.leftover.strip())
-        task.leftover_source_lang = body.lang
+        task.leftover_source_lang = body.leftover_lang or body.lang
+        setattr(task, f"leftover_{task.leftover_source_lang}", body.leftover.strip())
     lead_id = body.lead_worker_id
     member_ids = [i for i in body.worker_ids if i != lead_id]
     _check_assignable(db, w, team_id, shift_date, shift_kind, set(member_ids) | ({lead_id} if lead_id else set()))

@@ -584,3 +584,6 @@
   - 原需求的核心场景是早班会交接，但首页交接班只有「此刻」的视图，看不了过去某个班、也没有能打印 / 投屏的汇总。`GET /api/handover-report`（`routers/handover_report.py`）+ 页面 `/report`（`views/HandoverReport.vue`、紧凑任务行 `components/HandoverReportTask.vue`），入口在首页交接班标题旁和菜单
   - 口径：班组合并、默认班组、权限同首页交接班（抽出 `board_service.board_selection`，首页交接班改用它，行为不变）；默认班次 = 最近上过的班（非主班组按成员带出的班往回找，`schedule_service.member_days_between`，原 `member_days` 改为调用它、行为不变）；本班完成按确认时间、移交 / 仍未完成按段归属（下班 30 分钟后的自动移交仍算这个班）、废弃按废弃时间、日志按日志班次、在岗按 `roster`、工时按人
   - 验证：PostgreSQL 347 / SQLite 337 全过（新增 `tests/test_handover_report.py`）；造一个过去的班（完成、进行中移交给 2 班、未开始、废弃、日志）核对每个分区和工时合计（9.83 = 1.92×2 + 3×2）；Playwright：首页入口、标题和汇总行、打印预览只剩正文、上一班 / 下一班、点任务开详情、手机塞语无横向溢出、控制台无报错；还没开始的班 400；2 班班长能看 1 班的报告和首页一样（班长默认看本车间）
+- 2026-12-01 **新建任务的「常用内容」**（自主开发）：班长多在手机上录任务，同样的活每班都要重新打字。`GET /api/tasks/suggestions`（`task_service.suggestions`，一条 SQL 取 90 天候选、Python 里按规整后的原文分组）+ `TaskForm.vue` 内容框下一行按钮（固定高度、手机上横向滑动）。点选按界面语言填内容，带设备 / 类型的一起填（不覆盖已选），框里有字先确认。半年数据（1 班约 2700 条候选）29 ms
+  - 我改的一处：GPT 把这个接口从 Service Worker 的接口缓存里排除了，没有必要（通用的先联网后缓存、退出清空），排除了反而断网时没有常用内容，已恢复
+  - 验证：PostgreSQL 350 / SQLite 340 全过（新增 `tests/test_task_suggestions.py`）；Playwright 把接口拖慢 1.5 秒，按钮出现前后下面字段位置和弹窗高度都不变；点选填内容和设备；有字时先确认、取消保留原文；手机塞语无横向溢出、控制台无报错

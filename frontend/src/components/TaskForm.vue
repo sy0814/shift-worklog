@@ -51,6 +51,43 @@ const autoBooking = computed(() => form.booked && form.plan_auto)
 const preview = ref(null)
 const previewFailed = ref(false)
 const fixedTeam = computed(() => form.team_id ?? auth.user?.team_id)
+const suggestions = ref([])
+const suggestionTeam = computed(() => autoBooking.value ? preview.value?.team_id : fixedTeam.value)
+const suggestedContent = ref(null)
+const suggestedEquipment = ref(null)
+let kindChanged = false
+let equipmentTouched = false
+watch([visible, () => props.task, suggestionTeam], async ([open, task, team], _, onCleanup) => {
+  let current = true
+  onCleanup(() => { current = false })
+  suggestions.value = []
+  if (!open || task || !team) return
+  try {
+    const { data } = await api.get('/tasks/suggestions', { params: { team_id: team }, silent: true })
+    if (current) suggestions.value = data
+  } catch { /* Suggestions are optional offline. */ }
+})
+
+async function applySuggestion(entry) {
+  const clientId = form.client_id
+  const team = suggestionTeam.value
+  if (form.content.trim() && form.content !== suggestedContent.value?.text) {
+    try {
+      await ElMessageBox.confirm(t('task.replaceContent'), t('task.frequent'), {
+        confirmButtonText: t('task.replaceContentAction'), cancelButtonText: t('common.cancel'),
+        type: 'warning',
+      })
+    } catch { return }
+  }
+  if (!visible.value || props.task || form.client_id !== clientId || suggestionTeam.value !== team) return
+  suggestedContent.value = pick(entry.text, entry.source_lang)
+  form.content = suggestedContent.value.text
+  if (!kindChanged && form.kind === 'other' && !props.preset?.kind) form.kind = entry.kind
+  if (!equipmentTouched && !form.equipment_id && entry.equipment) {
+    suggestedEquipment.value = entry.equipment
+    form.equipment_id = entry.equipment.id
+  }
+}
 const planLimit = (now) => now.add(60 * 24, 'hour')
 const disablePlanDay = (d) => {
   const now = dayjs()
@@ -109,6 +146,9 @@ async function init() {
     Object.assign(form, { ...original.value, worker_ids: [...original.value.worker_ids] })
   } else {
     original.value = {}
+    suggestedContent.value = null
+    suggestedEquipment.value = null
+    kindChanged = equipmentTouched = false
     Object.assign(form, {
       booked: false, planned_at: null, lead_minutes: 30, plan_auto: auth.deptOk('task.create'), // 班长默认「固定班组」（本班组），车间管理员默认自动
       client_id: uuid(), content: '', leftover: '', status: 'not_started',
@@ -122,6 +162,11 @@ async function init() {
 
 // 设备台账（可不选）；断网时用 Service Worker 缓存的
 const equipment = ref([])
+const equipmentOptions = computed(() => {
+  const item = suggestedEquipment.value
+  return item && item.id === form.equipment_id && !equipment.value.some((e) => e.id === item.id)
+    ? [...equipment.value, item] : equipment.value
+})
 async function loadEquipment() {
   try {
     equipment.value = (await api.get('/equipment', { silent: true })).data
@@ -153,6 +198,7 @@ watch(() => [visible.value, props.task?.id, form.equipment_id], async ([open, id
   } catch { /* The current selection can still be shown from task details. */ }
 })
 function equipmentChanged() {
+  equipmentTouched = true
   form.equipment_part_id = currentPart.value?.id ?? null
 }
 
@@ -271,11 +317,11 @@ async function save() {
 
 async function saveNew() {
   const body = {
-    client_id: form.client_id, content: form.content.trim(), lang: locale.value,
+    client_id: form.client_id, content: form.content.trim(), lang: suggestedContent.value?.lang ?? locale.value,
     worker_ids: form.worker_ids, lead_worker_id: form.lead_worker_id || null, status: form.status, start_at: form.start_at || null,
     equipment_id: form.equipment_id || null, kind: form.kind, transferable: form.transferable,
     end_at: form.end_at || null, leftover: form.leftover?.trim() || null,
-    recorded_at: new Date().toISOString(),
+    leftover_lang: locale.value, recorded_at: new Date().toISOString(),
     ...(chooseTeam.value ? { team_id: form.team_id } : {}),
     ...(form.booked ? {
       planned_at: form.planned_at, lead_minutes: form.lead_minutes, plan_auto: form.plan_auto,
@@ -364,17 +410,29 @@ async function saveEdit() {
         </el-select>
       </el-form-item>
       <el-form-item :label="t('task.content')" required>
-        <el-input v-model="form.content" type="textarea" :autosize="{ minRows: 3, maxRows: 10 }"
-                  :placeholder="t('task.contentPh')" maxlength="5000" />
+        <el-input v-model="form.content" type="textarea" :rows="3" :autosize="task ? { minRows: 3, maxRows: 10 } : false"
+                  :placeholder="t('task.contentPh')" maxlength="5000"
+                  @input="(value) => { if (!value.trim()) suggestedContent = null }" />
+        <div v-if="!task" class="task-suggestions-row">
+          <span class="task-suggestions-label">{{ t('task.frequent') }}</span>
+          <div class="task-suggestions-scroll" role="group" :aria-label="t('task.frequent')">
+            <button v-for="(entry, index) in suggestions" :key="index" type="button"
+                    class="task-suggestions-button" :title="localText(entry.text, entry.source_lang).text"
+                    @click="applySuggestion(entry)">
+              <span class="task-suggestions-text">{{ localText(entry.text, entry.source_lang).text }}</span>
+              <small v-if="entry.equipment" class="task-suggestions-code">{{ entry.equipment.code }}</small>
+            </button>
+          </div>
+        </div>
       </el-form-item>
       <el-form-item :label="t('task.kind')">
-        <el-radio-group v-model="form.kind" size="small">
+        <el-radio-group v-model="form.kind" size="small" @change="kindChanged = true">
           <el-radio-button v-for="k in ['fault', 'maintenance', 'inspection', 'other']" :key="k" :value="k">{{ t('task.kinds.' + k) }}</el-radio-button>
         </el-radio-group>
       </el-form-item>
       <el-form-item :label="t('eq.one')">
         <el-select v-model="form.equipment_id" @change="equipmentChanged" filterable clearable :placeholder="t('eq.pick')" style="width: 100%">
-          <el-option v-for="e in equipment" :key="e.id" :label="eqLabel(e)" :value="e.id" />
+          <el-option v-for="e in equipmentOptions" :key="e.id" :label="eqLabel(e)" :value="e.id" />
         </el-select>
       </el-form-item>
       <div v-if="props.task" class="two">
@@ -471,6 +529,48 @@ async function saveEdit() {
 </template>
 
 <style scoped>
+.task-suggestions-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: 52px;
+  padding-top: 6px;
+  box-sizing: border-box;
+}
+.task-suggestions-label { font-size: 12px; line-height: 30px; color: var(--el-text-color-secondary); }
+.task-suggestions-scroll {
+  display: flex;
+  gap: 6px;
+  height: 46px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  padding: 2px;
+  box-sizing: border-box;
+}
+.task-suggestions-button {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  max-width: min(220px, 100%);
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-regular);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.task-suggestions-button:hover { color: var(--el-color-primary); border-color: var(--el-color-primary); }
+.task-suggestions-text, .task-suggestions-code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-suggestions-code { flex: 0 0 auto; max-width: 40%; color: var(--el-text-color-secondary); }
+
 .hint { margin: -6px 0 8px; min-height: 32px; }
 .booking-preview { height: 52px; line-height: 16px; overflow: auto; margin-bottom: 8px; }
 .booking-team { display: block; }

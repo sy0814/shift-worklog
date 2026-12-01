@@ -246,6 +246,7 @@ class TaskCreate(BaseModel):
     start_at: datetime | None = None
     end_at: datetime | None = None
     leftover: str | None = Field(default=None, max_length=5000)
+    leftover_lang: Lang | None = None
     recorded_at: datetime | None = None  # 离线草稿的本地保存时间
 
 
@@ -387,6 +388,15 @@ class EquipmentBrief(BaseModel):
     code: str
     name: Trilingual
     source_lang: str
+
+
+class TaskSuggestion(BaseModel):
+    text: Trilingual
+    source_lang: Lang
+    count: int
+    last_used: UTCDateTime
+    kind: TaskKind
+    equipment: EquipmentBrief | None
 
 
 class TaskOut(BaseModel):
