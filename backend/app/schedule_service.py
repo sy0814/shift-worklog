@@ -47,12 +47,17 @@ def load_schedule(db: Session) -> Schedule:
 def member_days(db: Session, own: Schedule, d: date) -> dict:
     """非主班组的成员被单独安排上班的日子：{日期: {班组 id: 班次}}（一次算 d 前 3 天到后 31 天）。
     同一天成员上不同的班时，取人最多的那个班。"""
+    return member_days_between(db, own, d - timedelta(days=3), d + timedelta(days=31))
+
+
+def member_days_between(db: Session, own: Schedule, start: date, end: date,
+                        team_ids: set[int] | None = None) -> dict:
+    """批量算一段日期内由成员带出的班组班次。"""
     from . import attendance_service
     from .models import Attendance, Worker, WorkerSchedule
 
-    start, end = d - timedelta(days=3), d + timedelta(days=31)
     days = {start + timedelta(days=i): {} for i in range((end - start).days + 1)}
-    nonmain = [t.id for t in own.teams if not t.is_main]
+    nonmain = [t.id for t in own.teams if not t.is_main and (team_ids is None or t.id in team_ids)]
     ids = set(db.scalars(select(Worker.id).where(Worker.team_id.in_(nonmain))))
     ids |= set(db.scalars(select(WorkerSchedule.worker_id).where(WorkerSchedule.team_id.in_(nonmain))))
     ids |= set(db.scalars(select(Attendance.worker_id).where(Attendance.team_id.in_(nonmain),

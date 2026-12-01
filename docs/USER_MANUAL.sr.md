@@ -193,6 +193,7 @@ Jedan posao čini jedan niz predaja, a svaka smena radi jedan deo. Ako posao nij
 - Crveno upozorenje prikazuje koliko puta je zadatak predat. Za veće poslove koji traju više dana koristite „Projekti” i planirajte po jedan podzadatak za svaku smenu.
 
 - **Zadaci koji se ne predaju.** Kad pravite ili menjate zadatak, isključite „Može se predati" da ostane vašoj ekipi. Tada nema dugmeta „Predaj". U primopredaji na početnoj strani kvadratić za izbor je siv i ne može da se označi. Na kartici piše „🔒 bez predaje". Takav zadatak se ni automatski ne predaje. Podprojekti prate podešavanje projekta.
+- **„Izveštaj o primopredaji"** (za jutarnji sastanak): na početnoj strani pored naslova primopredaje izaberite „Izveštaj o primopredaji" ili ga otvorite iz menija. Na jednoj strani su za tu smenu: „Završeno u smeni", „Predato sledećoj smeni" (kome, napomena, preostali problemi), „Još nezavršeno", „Odbačeno u smeni" (razlog), dnevnik smene, „Osoblje u smeni" (broj zadataka i radni sati po osobi, ispomoć označena), „Odsustvo / Izostanak" i prekovremeni rad, a na vrhu je zbirni red. Gore izaberite ekipu, datum i smenu ili dodirnite „Prethodna smena" / „Sledeća smena"; smena koja još nije počela ne može se otvoriti. „Štampa / Sačuvaj kao PDF" štampa ili čuva PDF; dodir na zadatak otvara detalje. Adresa sadrži ekipu i smenu, pa link možete poslati drugima.
 
 ### 6.5 Odbacivanje zadatka
 Za zadatak koji više ne treba raditi izaberite „Odbaci". **Obavezno unesite razlog.** Posle odbacivanja zadatak se ne može menjati.

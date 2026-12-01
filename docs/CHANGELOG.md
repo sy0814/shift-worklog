@@ -580,3 +580,7 @@
   - 坑：性质测试里要给「交界那一刻」加 `@example`，随机时间几乎不会恰好落在 07:00:00
 - 2026-12-01 **权限测试补缺口**（自主优化）：用「故意埋 bug」检验权限测试——在 `permissions.py` / `task_service.task_perms` 里一次改一处：车间范围不核对本车间、无权限也能动自己参与的、本车间 = 全厂、自己参与的不核对、已完成不需要 `task.edit_done`、不可移交也能移交、修改权限的检查换成新建权限、可见范围不按班组。8 处里 7 处被现有测试抓到；「修改换成新建」没抓到——内置角色里两者总是一起给，从没测过「能新建、不能修改」的自定义角色（用户在「角色权限」里能建出这种角色）。`tests/test_visibility.py` 加 `test_create_without_edit_role` 后 8 处全部抓到。`.gitignore` 加 `.hypothesis/`
 - 2026-12-01 **出勤判定测试补缺口**（自主优化）：同样在 `attendance_service.resolve` / `default_for` 里埋 6 处：被顶班组休息他不休、顶班按自己班组的班次、改班次仍保留时间段、顶班后仍算自己班组、忽略个人循环、请假 / 休息也带班次。前 5 处被现有测试（场景表、`test_explain`、`test_attendance_export`）抓到；「请假也带班次」没抓到，加 `test_explain.py::test_resolve_absence_has_no_shift`（请假 / 病假 / 缺勤 / 休息的结果不带班次和时间段）后抓到
+- 2026-12-01 **交接班报告（早班会用）**（自主开发；扫码报修做了但用户说暂时不做，已撤掉没提交）
+  - 原需求的核心场景是早班会交接，但首页交接班只有「此刻」的视图，看不了过去某个班、也没有能打印 / 投屏的汇总。`GET /api/handover-report`（`routers/handover_report.py`）+ 页面 `/report`（`views/HandoverReport.vue`、紧凑任务行 `components/HandoverReportTask.vue`），入口在首页交接班标题旁和菜单
+  - 口径：班组合并、默认班组、权限同首页交接班（抽出 `board_service.board_selection`，首页交接班改用它，行为不变）；默认班次 = 最近上过的班（非主班组按成员带出的班往回找，`schedule_service.member_days_between`，原 `member_days` 改为调用它、行为不变）；本班完成按确认时间、移交 / 仍未完成按段归属（下班 30 分钟后的自动移交仍算这个班）、废弃按废弃时间、日志按日志班次、在岗按 `roster`、工时按人
+  - 验证：PostgreSQL 347 / SQLite 337 全过（新增 `tests/test_handover_report.py`）；造一个过去的班（完成、进行中移交给 2 班、未开始、废弃、日志）核对每个分区和工时合计（9.83 = 1.92×2 + 3×2）；Playwright：首页入口、标题和汇总行、打印预览只剩正文、上一班 / 下一班、点任务开详情、手机塞语无横向溢出、控制台无报错；还没开始的班 400；2 班班长能看 1 班的报告和首页一样（班长默认看本车间）

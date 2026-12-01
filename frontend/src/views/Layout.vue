@@ -36,6 +36,7 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
 const main = computed(() => [
   { name: 'home', label: t('nav.home'), icon: House },
   { name: 'tasks', label: t('nav2.tasks'), icon: Document },
+  ...(['team', 'dept', 'all'].includes(auth.scope('task.view')) ? [{ name: 'handover-report', label: t('report.title') }] : []),
   { name: 'attendance', label: t('att.title'), icon: Calendar },
   { name: 'schedule', label: t('nav.schedule'), icon: Clock },
   { name: 'projects', label: t('proj.title'), icon: Folder },
@@ -49,7 +50,7 @@ const admin = computed(() => auth.isAdmin ? [
   ...(auth.can('worker.manage') ? [{ name: 'workers', label: t('nav2.workers') }] : []),
   ...(auth.can('analysis') ? [{ name: 'analysis', label: t('ai.title') }] : []),
 ])
-const tabs = computed(() => main.value.slice(0, 4)) // 手机底部标签栏
+const tabs = computed(() => main.value.filter((m) => m.icon).slice(0, 4)) // 手机底部标签栏
 const adminActive = computed(() => admin.value.some((m) => m.name === route.name))
 
 const drawer = ref(false)
@@ -134,7 +135,7 @@ async function changePassword() {
 </script>
 
 <template>
-  <div :class="['layout', { narrow }]">
+  <div :class="['layout', { narrow, 'printing-handover-report': route.name === 'handover-report' }]">
     <header class="topbar">
       <div class="brand">{{ appTitle(locale) }}</div>
       <el-dropdown v-if="auth.multiDept" trigger="click" :disabled="!auth.canSwitchDept" @command="switchDept">
@@ -280,4 +281,14 @@ async function changePassword() {
 .dlink { padding: 14px 4px; color: #303133; text-decoration: none; border-bottom: 1px solid #f2f3f5; font-size: 15px; cursor: pointer; }
 .dlink.router-link-exact-active { color: #409eff; font-weight: 600; }
 .dlink.danger { color: #f56c6c; }
+</style>
+
+<style>
+@media print {
+  @page handoverReport { size: A4 portrait; margin: 12mm; }
+  .printing-handover-report > :not(main),
+  body:has(.printing-handover-report) > .el-overlay { display: none !important; }
+  .printing-handover-report > main { page: handoverReport; padding: 0 !important; }
+  body:has(.printing-handover-report) { overflow: visible !important; }
+}
 </style>

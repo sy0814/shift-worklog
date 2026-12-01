@@ -12,9 +12,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import app_settings, audit, departments, inspection_service, translation_service, work_periods
-from ..departments import get_dept
+from .. import app_settings, audit, departments, inspection_service, permissions, translation_service, work_periods
+from ..board_service import board_selection
 from ..db import get_db
+from ..departments import get_dept
 from ..models import Attachment, AppSetting, Task, TaskHandover, Team, User, utcnow
 from ..schedule_service import load_schedule, local_now
 from ..schemas import (
@@ -27,7 +28,6 @@ from ..schemas import (
 )
 from ..security import get_current_user, require_admin
 from ..shifts import ORDER, TeamInfo
-from .. import permissions
 from ..task_service import LANGS, OPEN, aware, can_transfer, get_task_or_404, overdue_clause, require, tasks_out, to_utc, visible_now
 
 router = APIRouter(prefix="/api", tags=["handover"])
@@ -222,20 +222,7 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
     sched = load_schedule(db)
     now_local = local_now()
     d, k = sched.shift_at(now_local)
-    if team_id is None:
-        own_team = sched.team(user.team_id) if user.role != "admin" and user.team_id else None
-        if own_team is not None and own_team.dept == dept:
-            team_id = own_team.id
-        else:
-            rot = sched.main_team_on(d, k, dept)
-            dept_teams = [t for t in sched.teams if t.dept == dept]
-            if rot is None and not dept_teams:
-                raise HTTPException(status.HTTP_404_NOT_FOUND, "no teams in this department")
-            team_id = rot.id if rot else dept_teams[0].id
-    w = permissions.who(db, user)
-    vis = w.visible_team_ids()
-    if vis is not None and team_id not in vis:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team")
+    team_id, w = board_selection(db, sched, user, dept, d, k, team_id)
     team = _team_info(sched, team_id)
     # 显示这个班组当前在上的班；不在班就显示它的下一个班。合并同一班次的其他班组
     try:

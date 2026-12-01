@@ -121,6 +121,17 @@ async function saveItem() {
 }
 
 // 正在看的不是此刻在班的班（不在班 → 它的下一个班；或者从「今日排班」点了别的班组）：标题旁边写明
+const reportLink = computed(() => {
+  const current = board.value?.on_duty && (!teamId.value || board.value.team_ids.includes(teamId.value))
+  return {
+    name: 'handover-report',
+    query: {
+      team_id: teamId.value || (auth.hasOwnTeamHere ? auth.user.team_id : board.value?.team_id),
+      shift_date: current ? board.value.shift_date : undefined,
+      shift_kind: current ? board.value.shift_kind : undefined,
+    },
+  }
+})
 const viewing = computed(() => board.value && (props.teamId || !board.value.on_duty))
 const sections = computed(() => board.value && [
   { key: 'received', title: t('board.received'), list: board.value.received, selectable: true, folders: [] },
@@ -134,7 +145,12 @@ const sections = computed(() => board.value && [
 <template>
   <section class="hb">
     <div class="toolbar">
-      <h2 class="title">{{ t('nav2.board') }}</h2>
+      <div class="hb-title-row">
+        <h2 class="title">{{ t('nav2.board') }}</h2>
+        <router-link class="hb-report-link" :to="reportLink" :style="{ visibility: board ? 'visible' : 'hidden' }">
+          {{ t('report.title') }}
+        </router-link>
+      </div>
       <span v-if="viewing" class="viewing">
         {{ t('home.viewing') }}: <b>{{ board.team_ids.map(teamName).join(' + ') }}</b>
         <ShiftTag :kind="board.shift_kind" /> {{ board.shift_date.slice(5) }}<template v-if="!board.on_duty"> · {{ t('home.nextShiftTag') }}</template>
@@ -214,6 +230,8 @@ const sections = computed(() => board.value && [
 .hb-planned summary { cursor: pointer; font-size: 15px; font-weight: 600; }
 .hb-planned .list { margin-top: 8px; }
 .hb { margin-top: 16px; }
+.hb-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.hb-report-link { color: var(--el-color-primary-dark-2); font-size: 14px; overflow-wrap: anywhere; }
 .title { font-size: 17px; margin: 0; }
 .viewing { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; color: #606266; font-size: 13px; }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }

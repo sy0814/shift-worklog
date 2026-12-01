@@ -46,6 +46,11 @@ const T = {
   dept_used: ['车间里已经有班组、员工或设备，不能删除，请改为停用', 'Pogon ima ekipe, radnike ili opremu; označite ga kao neaktivan', 'The workshop is in use; deactivate it instead'],
   dept_keep: ['至少要保留一个在用的车间', 'Mora ostati bar jedan aktivan pogon', 'Keep at least one active workshop'],
   dept_404: ['车间不存在', 'Pogon ne postoji', 'Workshop not found'],
+  shift_bad_kind: ['班次仅限白班、中班或夜班', 'Izaberite prvu, drugu ili noćnu smenu', 'Choose a day, middle, or night shift'],
+  shift_bad_date: ['班次日期格式无效', 'Datum smene nije ispravan', 'The shift date is invalid'],
+  report_future: ['该班次还没开始', 'Smena još nije počela', 'This shift has not started'],
+  report_old: ['只能查询最近两年的班次', 'Mogu se pregledati smene iz poslednje dve godine', 'Only shifts from the past two years are available'],
+  report_no_shift: ['没有找到这个班组符合条件的已结束班次', 'Nema završene smene ove ekipe koja odgovara izboru', 'No completed shift for this team matches the selection'],
   dept_noteams: ['这个车间还没有班组，请先在「排班 → 班组管理」里添加', 'Pogon još nema ekipa; dodajte ih u „Raspored → Ekipe”', 'This workshop has no teams yet; add them under “Schedule → Teams”'],
   wide_role: ['不能设置「全厂」范围的角色，请找系统管理员', 'Ne možete dodeliti ulogu za celu fabriku; obratite se administratoru', 'You cannot assign a plant-wide role; ask the system administrator'],
   wide_acc: ['这个人的角色是「全厂」范围的，只有系统管理员能改', 'Ova osoba ima ulogu za celu fabriku; menja je samo administrator', 'This person has a plant-wide role; only the system administrator can change it'],
@@ -195,6 +200,9 @@ const RULES = [
   [/^department in use/, 'dept_used'],
   [/^keep at least one active department/, 'dept_keep'],
   [/^department not found/, 'dept_404'],
+  [/^shift has not started$/, 'report_future'],
+  [/^shift is more than two years old$/, 'report_old'],
+  [/^no completed shift for this team$/, 'report_no_shift'],
   [/^no teams in this department/, 'dept_noteams'],
   [/^cannot assign a factory-wide role/, 'wide_role'],
   [/^cannot edit a factory-wide account/, 'wide_acc'],
@@ -325,6 +333,8 @@ export function translateValidation(detail, locale) {
   const e = detail[0] || {}
   const field = String((e.loc || []).slice(-1)[0] ?? '')
   if (/password|secret|pin/.test(field) && e.type === 'string_too_short') return T.pw_short[i].replace('{x}', e.ctx?.min_length ?? '')
+  if (field === 'shift_kind') return T.shift_bad_kind[i]
+  if (field === 'shift_date') return T.shift_bad_date[i]
   if (field === 'planned_at') return T.booking_time[i]
   if (field === 'lead_minutes') return T.booking_lead[i]
   if (field === 'equipment_part_id') return T.part_invalid[i]

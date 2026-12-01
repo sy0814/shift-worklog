@@ -45,6 +45,14 @@ const messages = {
       manualHint: '不固定班组平时都休息，请在「排班日历」里用「班组调班」给它安排具体哪天上什么班', teamShiftHint: '整个班组在这几天改上别的班（或休息），首页在班、交接班、出勤、巡查派活都按调整后的算；个人调班请到「出勤」页', changedFrom: '原：{s}', byMembers: '按人员', byMembersHint: '班组本身这天休息，有成员被单独安排上这个班（出勤页安排或个人排班），所以算在这个班', restore: '恢复按排班', range: '日期', shiftTo: '改上', customHours: '自定义时间', note: '备注', listTitle: '本月班组调班', clickHint: '点表格里的班次可直接调整，也能看「为什么？」', clickWhy: '点表格里的班次可以看为什么是这个班', pos: ['白1', '白2', '中1', '中2', '休1', '夜1', '夜2', '休2'],
     },
     nav2: { tasks: '任务', workers: '员工名册', board: '交接班', glossary: '术语表' },
+    report: {
+      title: '交接班报告', previous: '上一班', next: '下一班', print: '打印 / 存 PDF',
+      generated: '生成于 {time}', done: '本班完成', handed_over: '移交给下一班', still_open: '仍未完成', discarded: '本班废弃',
+      people: '在岗人员', absent: '请假 / 缺勤', none: '无', name: '姓名', count: '任务数', lead: '带队数', hours: '工时',
+      doneCount: '完成 {n}', handoverCount: '移交 {n}', openCount: '未完成 {n}', discardCount: '废弃 {n}', receivedCount: '接收 {n}',
+      workHours: '本班工时 {hours}', received: '接收', from: '来自 {team}', to: '交给 {team}', auto: '自动移交',
+      loading: '正在加载交接班报告…', chooseTeam: '选择班组', photos: '照片 {n} 张', reason: '废弃原因',
+    },
     status: { not_started: '未开始', in_progress: '进行中', done: '已完成', handed_over: '已移交', discarded: '已废弃', open: '未完成', all: '全部' },
     task: {
       person: '人员（全部）', noTeam: '没有班组', scopeMine: '我的任务', scopeTeam: '班组任务',
@@ -331,6 +339,14 @@ const messages = {
       manualHint: 'Ekipa bez rasporeda inače ne radi; u kalendaru joj preko „Promena smene ekipe” odredite smene', teamShiftHint: 'Cela ekipa tih dana radi drugu smenu (ili je slobodna); početna strana, primopredaja, prisustvo i obilasci se ravnaju po tome. Pojedinačne zamene su na stranici „Prisustvo”', changedFrom: 'bilo: {s}', byMembers: 'po radnicima', byMembersHint: 'Ekipa tog dana ne radi, ali su neki članovi pojedinačno raspoređeni u ovu smenu', restore: 'Vrati po rasporedu', range: 'Datumi', shiftTo: 'Nova smena', customHours: 'Tačno vreme', note: 'Napomena', listTitle: 'Promene smena ekipa ovog meseca', clickHint: 'Kliknite na smenu u tabeli da je promenite ili vidite „Zašto?”', clickWhy: 'Kliknite na smenu u tabeli da vidite zašto je takva', pos: ['P1', 'P2', 'D1', 'D2', 'S1', 'T1', 'T2', 'S2'],
     },
     nav2: { tasks: 'Zadaci', workers: 'Radnici', board: 'Primopredaja', glossary: 'Rečnik' },
+    report: {
+      title: 'Izveštaj o primopredaji', previous: 'Prethodna smena', next: 'Sledeća smena', print: 'Štampa / Sačuvaj kao PDF',
+      generated: 'Izrađeno {time}', done: 'Završeno u smeni', handed_over: 'Predato sledećoj smeni', still_open: 'Još nezavršeno', discarded: 'Odbačeno u smeni',
+      people: 'Osoblje u smeni', absent: 'Odsustvo / Izostanak', none: 'Nema', name: 'Ime', count: 'Broj zadataka', lead: 'Vođenje ekipe', hours: 'Radni sati',
+      doneCount: 'Završeno {n}', handoverCount: 'Predato {n}', openCount: 'Nezavršeno {n}', discardCount: 'Odbačeno {n}', receivedCount: 'Preuzeto {n}',
+      workHours: 'Radno vreme u smeni {hours}', received: 'Preuzeto', from: 'Od ekipe {team}', to: 'Za ekipu {team}', auto: 'Automatska predaja',
+      loading: 'Učitavanje izveštaja o primopredaji…', chooseTeam: 'Izaberite ekipu', photos: 'Fotografije {n}', reason: 'Razlog odbacivanja',
+    },
     status: { not_started: 'Nije započeto', in_progress: 'U toku', done: 'Završeno', handed_over: 'Predato', discarded: 'Odbačeno', open: 'Nezavršeno', all: 'Sve' },
     task: {
       person: 'Radnik (svi)', noTeam: 'Bez ekipe', scopeMine: 'Moji zadaci', scopeTeam: 'Zadaci ekipe',
@@ -617,6 +633,14 @@ const messages = {
       manualHint: 'A team without a schedule is normally off; use “Team shift change” in the calendar to give it shifts', teamShiftHint: 'The whole team works another shift (or is off) on these days; home page, handover, attendance and inspections follow it. For individual swaps use the Attendance page', changedFrom: 'was: {s}', byMembers: 'by members', byMembersHint: 'The team itself is off, but some members are scheduled individually on this shift', restore: 'Back to schedule', range: 'Dates', shiftTo: 'New shift', customHours: 'Custom hours', note: 'Note', listTitle: 'Team shift changes this month', clickHint: 'Click a shift in the table to change it or see “Why?”', clickWhy: 'Click a shift in the table to see why it is that shift', pos: ['D1', 'D2', 'M1', 'M2', 'O1', 'N1', 'N2', 'O2'],
     },
     nav2: { tasks: 'Tasks', workers: 'Workers', board: 'Handover', glossary: 'Glossary' },
+    report: {
+      title: 'Shift handover report', previous: 'Previous shift', next: 'Next shift', print: 'Print / Save as PDF',
+      generated: 'Generated {time}', done: 'Completed this shift', handed_over: 'Handed to the next shift', still_open: 'Still open', discarded: 'Discarded this shift',
+      people: 'On-duty personnel', absent: 'Leave / Absence', none: 'None', name: 'Name', count: 'Tasks', lead: 'Tasks led', hours: 'Hours',
+      doneCount: 'Done {n}', handoverCount: 'Handed over {n}', openCount: 'Open {n}', discardCount: 'Discarded {n}', receivedCount: 'Received {n}',
+      workHours: 'Shift work hours {hours}', received: 'Received', from: 'From {team}', to: 'To {team}', auto: 'Automatic handover',
+      loading: 'Loading the handover report…', chooseTeam: 'Select a team', photos: 'Photos {n}', reason: 'Discard reason',
+    },
     status: { not_started: 'Not started', in_progress: 'In progress', done: 'Done', handed_over: 'Handed over', discarded: 'Discarded', open: 'Open', all: 'All' },
     task: {
       person: 'Person (all)', noTeam: 'No team', scopeMine: 'My tasks', scopeTeam: 'Team tasks',

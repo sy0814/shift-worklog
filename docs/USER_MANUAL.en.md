@@ -193,6 +193,7 @@ One job forms one handover chain, with each shift working on one part. If your s
 - The red overdue warning shows how often a task has been handed over. For larger jobs spanning several days, use “Projects” and plan one sub-task per shift.
 
 - **Tasks that cannot be handed over.** Turn off "Can be handed over" when you create or edit a task to keep it with your team. It has no "Hand over" button. On the home page handover, its checkbox is grey and cannot be ticked. The card shows "🔒 not transferable", and it is never handed over automatically. A project's sub-tasks follow its setting.
+- **"Shift handover report"** (for the morning meeting): on the home page, choose "Shift handover report" next to the handover title, or open it from the menu. One page lists for that shift: "Completed this shift", "Handed to the next shift" (to whom, handover note, open issues), "Still open", "Discarded this shift" (reason), the shift log, "On-duty personnel" (tasks and hours per person, helpers marked), "Leave / Absence" and overtime, with a summary line at the top. Pick the team, date and shift at the top, or tap "Previous shift" / "Next shift"; a shift that has not started cannot be opened. "Print / Save as PDF" prints or saves a PDF; tap a task to open its details. The address includes the team and shift, so you can send the link to others.
 
 ### 6.5 Discard tasks
 If a task no longer needs doing, use "Discard". **Enter a reason.** Once discarded, the task cannot be edited.
