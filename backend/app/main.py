@@ -10,7 +10,7 @@ from . import departments as _departments  # noqa: F401  注册员工车间跟�
 from .db import SessionLocal, engine, get_db
 from . import migrate, translation_service
 from .config import get_settings
-from .routers import handover_report
+from .routers import handover_report, shift_notes
 from .routers import analysis as analysis_router, attendance, departments as departments_router, branding, duty, equipment, equipment_stats, explain as explain_router, task_logs, overtime, inspections, audit_log, auth, export, handover, llm_settings, projects, roles, schedule, server_address as server_address_router, storage, tasks, translation, users, workers
 from .seed import seed, seed_glossary
 from .security import require_admin
@@ -58,6 +58,7 @@ app.include_router(workers.router)
 app.include_router(tasks.router)
 app.include_router(task_logs.router)
 app.include_router(handover.router)
+app.include_router(shift_notes.router)
 app.include_router(handover_report.router)
 app.include_router(translation.router)
 app.include_router(attendance.router)

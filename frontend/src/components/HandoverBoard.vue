@@ -8,10 +8,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import api from '../api'
+import { translateError, translateValidation } from '../apiErrors'
 import { localName } from '../i18n'
 import { useAuth } from '../stores/auth'
 import { useOutbox } from '../stores/outbox'
 import { warmTasks } from '../offline'
+import ShiftNoteEntry from './ShiftNoteEntry.vue'
 import ShiftTag from './ShiftTag.vue'
 import TaskCard from './TaskCard.vue'
 import TaskDetail from './TaskDetail.vue'
@@ -30,7 +32,9 @@ const noTeams = ref(false) // 车间里还没有班组（刚装好的系统）�
 const loading = ref(false)
 const selected = ref([])
 
+let boardRequest = 0
 async function load() {
+  const request = ++boardRequest
   loading.value = true
   try {
     if (!auth.teams.length) { noTeams.value = true; board.value = null; return } // 登录时已经取了班组列表
@@ -38,11 +42,13 @@ async function load() {
     try {
       r = await api.get('/board', { params: { team_id: teamId.value || undefined }, silent: true })
     } catch (e) {
+      if (request !== boardRequest) return
       noTeams.value = e.response?.status === 404 && /^no teams/.test(e.response?.data?.detail || '')
       if (!noTeams.value) throw e
       board.value = null
       return
     }
+    if (request !== boardRequest) return
     noTeams.value = false
     board.value = r.data
     if (!r.headers['x-from-cache']) { // 联网时顺便缓存任务详情，离线也能打开
@@ -51,9 +57,10 @@ async function load() {
     }
     const openIds = new Set(openTasks.value.filter((x) => x.perms?.handover).map((x) => x.id))
     selected.value = selected.value.filter((id) => openIds.has(id))
-    watchTranslations([...board.value.received, ...board.value.todo, ...board.value.done_recent, ...(board.value.planned || [])])
+    watchTranslations([...board.value.received, ...board.value.todo, ...board.value.done_recent, ...(board.value.planned || []),
+      ...(board.value.notes || []), ...(board.value.prev_notes || [])])
   } finally {
-    loading.value = false
+    if (request === boardRequest) loading.value = false
   }
 }
 watch(teamId, () => { selected.value = []; plannedOpen.value = false; load() })
@@ -75,7 +82,7 @@ function watchTranslations(list) {
   if (trTries++ >= 15) return
   trTimer = setTimeout(() => load(), 4000)
 }
-onUnmounted(() => clearTimeout(trTimer))
+onUnmounted(() => { boardRequest++; clearTimeout(trTimer) })
 
 const openTasks = computed(() => (board.value ? [...board.value.received, ...board.value.todo] : []))
 const selectable = computed(() => openTasks.value.filter((x) => x.perms?.handover))
@@ -99,6 +106,44 @@ function open(task) {
 }
 const hoOpen = ref(false)
 const teamName = (id) => localName(auth.teamById(id))
+const noteOpen = ref(false)
+const noteTarget = ref(null)
+const noteText = ref('')
+const noteBusy = ref(false)
+const noteError = ref('')
+const noteLength = (value) => Array.from(value).length
+const newNoteTeams = computed(() => (board.value?.note_edit_team_ids || [])
+  .filter((id) => !board.value.notes?.some((note) => note.team_id === id)))
+
+function openNote(id, note) {
+  noteTarget.value = {
+    team_id: id, shift_date: board.value.shift_date, shift_kind: board.value.shift_kind,
+    lang: note?.source_lang || locale.value,
+  }
+  noteText.value = note?.content[note.source_lang] || ''
+  noteError.value = ''
+  noteOpen.value = true
+}
+
+async function saveNote() {
+  noteBusy.value = true
+  noteError.value = ''
+  try {
+    await api.put('/shift-notes', { ...noteTarget.value, content: noteText.value }, { silent: true })
+    noteOpen.value = false
+    trTries = 0
+  } catch (err) {
+    const detail = err.response?.data?.detail
+    if (typeof detail === 'string') noteError.value = translateError(detail, locale.value, t)
+    else if (Array.isArray(detail)) noteError.value = translateValidation(detail, locale.value)
+    else noteError.value = t('common.requestFailed')
+    return
+  } finally {
+    noteBusy.value = false
+  }
+  load()
+}
+
 // 「小项目由当班自己添加」的项目（例如停送电）：本班每做一次就加一个小项目
 const projName = (p) => p.name[locale.value] || p.name[p.source_lang] || p.name.zh || p.name.sr || p.name.en || ''
 const projOpen = ref(false)
@@ -158,6 +203,30 @@ const sections = computed(() => board.value && [
       </span>
     </div>
 
+    <section v-if="!noTeams" class="hb-shift-notes" :aria-busy="loading">
+      <h3>{{ t('shiftNote.title') }}</h3>
+      <template v-if="board">
+        <h4>{{ t('shiftNote.previous') }}</h4>
+        <ShiftNoteEntry v-for="note in board.prev_notes" :key="note.id" :note="note" />
+        <p v-if="!board.prev_notes?.length" class="muted">{{ t('shiftNote.noPrevious') }}</p>
+
+        <h4>{{ t('shiftNote.current') }}</h4>
+        <ShiftNoteEntry v-for="note in board.notes" :key="note.id" :note="note">
+          <el-button v-if="note.can_edit" size="small" @click="openNote(note.team_id, note)">{{ t('shiftNote.edit') }}</el-button>
+        </ShiftNoteEntry>
+        <p v-if="!board.notes?.length && !newNoteTeams.length" class="muted">{{ t('report.none') }}</p>
+        <div v-if="newNoteTeams.length" class="hb-note-actions">
+          <el-button v-for="id in newNoteTeams" :key="id" size="small" type="primary" plain @click="openNote(id)">
+            {{ t('shiftNote.write') }} · {{ teamName(id) }}
+          </el-button>
+        </div>
+      </template>
+      <template v-else-if="loading">
+        <div class="hb-note-placeholder" aria-hidden="true"></div>
+        <div class="hb-note-placeholder" aria-hidden="true"></div>
+      </template>
+    </section>
+
     <!-- 批量移交栏一直占位（没有可选的任务时变灰），切换班组时下面的列表不会上下跳 -->
     <div class="batch">
       <el-checkbox :model-value="allSelected" :indeterminate="selected.length > 0 && !allSelected" :disabled="!selectable.length" @change="toggleAll">{{ t('ho.selectAll') }}</el-checkbox>
@@ -212,6 +281,18 @@ const sections = computed(() => board.value && [
       </template>
     </div>
 
+    <el-dialog v-model="noteOpen" :title="noteTarget ? `${t('shiftNote.title')} · ${teamName(noteTarget.team_id)}` : ''"
+               width="min(480px, 94vw)" append-to-body :show-close="!noteBusy"
+               :close-on-click-modal="!noteBusy" :close-on-press-escape="!noteBusy">
+      <el-input v-model="noteText" type="textarea" :rows="5" maxlength="3000" show-word-limit :count-graphemes="noteLength"
+                :aria-label="t('shiftNote.title')" :disabled="noteBusy" />
+      <p class="muted">{{ t('shiftNote.clear') }}</p>
+      <div class="hb-note-error" role="alert">{{ noteError }}</div>
+      <template #footer>
+        <el-button :disabled="noteBusy" @click="noteOpen = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="noteBusy" @click="saveNote">{{ t('common.save') }}</el-button>
+      </template>
+    </el-dialog>
     <el-dialog v-model="itemOpen" :title="itemProj ? `${projName(itemProj)} · ${t('proj.addItem')}` : ''" width="min(480px, 94vw)" append-to-body>
       <el-input v-model="itemText" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="5000" :placeholder="t('proj.itemPh')" />
       <template #footer>
@@ -226,6 +307,15 @@ const sections = computed(() => board.value && [
 </template>
 
 <style scoped>
+.hb-shift-notes { min-height: 9.5rem; min-width: 0; padding: 0.65rem 0.85rem; background: #fff; border-radius: 6px; overflow-wrap: anywhere; }
+.hb-shift-notes h3 { margin: 0; font-size: 1rem; }
+.hb-shift-notes h4 { margin: 0.55rem 0 0.2rem; font-size: 0.875rem; }
+.hb-shift-notes > p { margin: 0; }
+.hb-note-placeholder { height: 0.75rem; width: 45%; margin-top: 1rem; background: #eef0f3; border-radius: 4px; }
+.hb-note-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.35rem; }
+.hb-note-actions .el-button { margin: 0; max-width: 100%; height: auto; white-space: normal; }
+.hb-note-error { min-height: 1.5em; color: var(--el-color-danger-dark-2); overflow-wrap: anywhere; }
+
 .hb-planned { margin-top: 14px; }
 .hb-planned summary { cursor: pointer; font-size: 15px; font-weight: 600; }
 .hb-planned .list { margin-top: 8px; }

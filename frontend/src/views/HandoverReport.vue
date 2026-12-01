@@ -8,6 +8,7 @@ import { translateError, translateValidation } from '../apiErrors'
 import { localText } from '../i18n'
 import { useAuth } from '../stores/auth'
 import HandoverReportTask from '../components/HandoverReportTask.vue'
+import ShiftNoteEntry from '../components/ShiftNoteEntry.vue'
 import TaskDetail from '../components/TaskDetail.vue'
 
 const { t, locale } = useI18n()
@@ -156,6 +157,12 @@ function printReport() {
         <p class="report-dates">{{ time(report.window_start) }} – {{ time(report.window_end) }} · {{ t('report.generated', { time: time(report.generated_at) }) }}</p>
         <p class="report-summary">{{ summary }}</p>
       </header>
+
+      <section>
+        <h2>{{ t('shiftNote.title') }}</h2>
+        <p v-if="!report.notes?.length" class="report-empty">{{ t('report.none') }}</p>
+        <ShiftNoteEntry v-for="note in report.notes" :key="note.id" :note="note" :format-time="time" />
+      </section>
 
       <section v-for="section in sections" :key="section">
         <h2>{{ t(`report.${section}`) }}</h2>

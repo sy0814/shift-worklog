@@ -198,6 +198,25 @@ class Worker(Base):
     department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"), nullable=True, index=True)
 
 
+class ShiftNote(Base):
+    __tablename__ = "shift_notes"
+    __table_args__ = (UniqueConstraint("team_id", "shift_date", "shift_kind"), {"sqlite_autoincrement": True})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"))
+    shift_date: Mapped[date] = mapped_column(Date)
+    shift_kind: Mapped[str] = mapped_column(String(10))
+    content_zh: Mapped[str | None] = mapped_column(Text)
+    content_sr: Mapped[str | None] = mapped_column(Text)
+    content_en: Mapped[str | None] = mapped_column(Text)
+    source_lang: Mapped[str] = mapped_column(String(5))
+    translation_status: Mapped[str] = mapped_column(String(10), default="pending", server_default="pending")
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    updated_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
+
+
 class Project(Base):
     """项目：下面有多个子项目（子项目就是普通任务，tasks.project_id 指向这里）。
     所有子项目都完成（或废弃）才算完成。可移交的项目，子项目本班没做完会在下班后自动移交给下一个班组。"""

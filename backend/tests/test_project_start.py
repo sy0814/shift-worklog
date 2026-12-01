@@ -10,6 +10,7 @@ from app import project_service
 from app.db import SessionLocal
 from app.models import Project, Task
 from app.schedule_service import load_schedule, local_now
+from app.task_service import to_utc
 
 from .conftest import login
 
@@ -52,8 +53,15 @@ def test_project_with_future_start_hidden_until_lead(client, admin_h, teams):
     ids, _ = board_ids(client, admin_h, teams["T1"])
     assert sub["id"] not in ids
     # 提前时间以内的：马上显示（开始时间 20 分钟后，提前 30 分钟 → 已经该显示）
+    # 开始时间不能跨进下一个班（例如 22:50 + 20 分钟 = 下一个夜班，就不在本班待办里了）
+    with SessionLocal() as db:
+        sched = load_schedule(db)
+        loc = local_now()
+        windows = [sched.shift_window(loc.date() + timedelta(days=dd), k) for dd in (0, 1) for k in ("night", "day", "middle")]
+        shift_end = next(w1 for w0, w1 in windows if w0 <= loc < w1)
+    soon_at = min(now + timedelta(minutes=20), to_utc(shift_end) - timedelta(minutes=1))
     soon = client.post("/api/projects", headers=admin_h, json={
-        "name": "马上开始", "lang": "zh", "team_id": teams["T1"], "start_at": iso(now + timedelta(minutes=20)),
+        "name": "马上开始", "lang": "zh", "team_id": teams["T1"], "start_at": iso(soon_at),
         "lead_minutes": 30, "subs": [{"content": "接线", "team_id": teams["T1"]}]}).json()
     ids, _ = board_ids(client, admin_h, teams["T1"])
     assert soon["subs"][0]["id"] in ids

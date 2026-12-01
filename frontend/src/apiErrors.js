@@ -48,6 +48,8 @@ const T = {
   dept_404: ['车间不存在', 'Pogon ne postoji', 'Workshop not found'],
   shift_bad_kind: ['班次仅限白班、中班或夜班', 'Izaberite prvu, drugu ili noćnu smenu', 'Choose a day, middle, or night shift'],
   shift_bad_date: ['班次日期格式无效', 'Datum smene nije ispravan', 'The shift date is invalid'],
+  shift_note_closed: ['这段交接说明已超过修改时限', 'Rok za izmenu napomene za primopredaju je istekao', 'The editing window for this handover note has closed'],
+  shift_note_length: ['交接说明最多 3000 字', 'Napomena za primopredaju može imati najviše 3000 znakova', 'A handover note can contain up to 3000 characters'],
   report_future: ['该班次还没开始', 'Smena još nije počela', 'This shift has not started'],
   report_old: ['只能查询最近两年的班次', 'Mogu se pregledati smene iz poslednje dve godine', 'Only shifts from the past two years are available'],
   report_no_shift: ['没有找到这个班组符合条件的已结束班次', 'Nema završene smene ove ekipe koja odgovara izboru', 'No completed shift for this team matches the selection'],
@@ -201,6 +203,7 @@ const RULES = [
   [/^keep at least one active department/, 'dept_keep'],
   [/^department not found/, 'dept_404'],
   [/^shift has not started$/, 'report_future'],
+  [/^shift note is closed$/, 'shift_note_closed'],
   [/^shift is more than two years old$/, 'report_old'],
   [/^no completed shift for this team$/, 'report_no_shift'],
   [/^no teams in this department/, 'dept_noteams'],
@@ -316,6 +319,7 @@ const IDX = { zh: 0, sr: 1, en: 2 }
 /** detail：服务器的英文说明；t：vue-i18n 的 t（翻译任务状态用） */
 // 「用过了不能删」里的表名 → 人能看懂的说法（同一种说法只出现一次）
 const REFS = {
+  shift_notes: ['交接说明', 'napomene za primopredaju', 'handover notes'],
   tasks: ['任务', 'zadaci', 'tasks'], task_workers: ['任务', 'zadaci', 'tasks'], task_logs: ['班次日志', 'dnevnik smene', 'shift log'],
   attendance: ['出勤记录', 'prisustvo', 'attendance'], overtime: ['加班', 'prekovremeni rad', 'overtime'],
   audit_log: ['操作记录', 'evidencija izmena', 'audit log'], login: ['登录过', 'prijave', 'logins'],
@@ -333,6 +337,7 @@ export function translateValidation(detail, locale) {
   const e = detail[0] || {}
   const field = String((e.loc || []).slice(-1)[0] ?? '')
   if (/password|secret|pin/.test(field) && e.type === 'string_too_short') return T.pw_short[i].replace('{x}', e.ctx?.min_length ?? '')
+  if (field === 'content' && e.type === 'string_too_long' && e.ctx?.max_length === 3000) return T.shift_note_length[i]
   if (field === 'shift_kind') return T.shift_bad_kind[i]
   if (field === 'shift_date') return T.shift_bad_date[i]
   if (field === 'planned_at') return T.booking_time[i]

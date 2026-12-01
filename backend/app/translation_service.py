@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from . import audit, equipment_parts, translator
 from .config import get_settings
 from .db import SessionLocal
-from .models import Equipment, EquipmentPart, GlossaryTerm, Project, Task, utcnow
+from .models import Equipment, EquipmentPart, GlossaryTerm, Project, ShiftNote, Task, utcnow
 
 log = logging.getLogger("translation")
 
@@ -272,6 +272,44 @@ def translate_project(project_id: int) -> str:
         return "done"
 
 
+def translate_shift_note(note_id: int) -> str:
+    from .shift_note_service import write_lock
+
+    with SessionLocal() as db:
+        note = db.get(ShiftNote, note_id)
+        if note is None:
+            return "missing"
+        if note.translation_status == "done" or not translator.is_configured():
+            return note.translation_status
+        lang = note.source_lang
+        src = getattr(note, f"content_{lang}")
+        version = note.updated_at
+        glossary = load_glossary(db)
+
+    try:
+        with client_factory() as client:
+            result = translator.translate(src, glossary, client=client)
+    except translator.TranslationError as exc:
+        log.warning("translate shift note %s failed: %s", note_id, exc)
+        result = None
+
+    with write_lock, SessionLocal() as db:
+        note = db.get(ShiftNote, note_id)
+        if (note is None or note.updated_at != version or note.source_lang != lang
+                or getattr(note, f"content_{lang}") != src or note.translation_status == "done"):
+            return "stale"
+        if result is None:
+            audit.log_changes(db, note, {"translation_status": "failed"}, user_id=None,
+                              entity="shift_note", entity_id=note_id, action="translate")
+        else:
+            values = {f"content_{l}": src if l == result.source_lang else result.get(l) for l in LANGS}
+            values.update(source_lang=result.source_lang, translation_status="done")
+            audit.log_changes(db, note, values, user_id=None, entity="shift_note", entity_id=note_id,
+                              action="translate")
+        db.commit()
+        return note.translation_status
+
+
 # ---------------- 设备台账（名称、区域、备注）----------------
 EQUIPMENT_FIELDS = ("name", "area", "note")
 EQUIPMENT_MAX = {"name": 200, "area": 200, "note": 5000}
@@ -413,6 +451,13 @@ def enqueue_project(project_id: int) -> None:
     _queue.put(("project", project_id))
 
 
+def enqueue_shift_note(note_id: int) -> None:
+    if not _threads:
+        translate_shift_note(note_id)
+        return
+    _queue.put(("shift_note", note_id))
+
+
 def enqueue(task_id: int) -> None:
     if not _threads:
         translate_task(task_id)
@@ -431,7 +476,10 @@ def _work() -> None:
             return
         if isinstance(tid, tuple):  # ("project", id) / ("equipment", id) / ("log", id)
             try:
-                {"equipment": translate_equipment, "part": translate_part, "log": translate_log, "project": translate_project}[tid[0]](tid[1])
+                {
+                    "equipment": translate_equipment, "part": translate_part, "log": translate_log,
+                    "project": translate_project, "shift_note": translate_shift_note,
+                }[tid[0]](tid[1])
             except Exception:  # noqa: BLE001
                 log.exception("translate %s %s crashed", *tid)
             continue
@@ -489,6 +537,12 @@ def retry_pending() -> int:
                                                    TaskLog.deleted_at.is_(None)).limit(100)).all()
     for lid in lids:
         enqueue_log(lid)
+    with SessionLocal() as db:
+        note_ids = db.scalars(select(ShiftNote.id).where(
+            ShiftNote.translation_status.in_(("pending", "failed")),
+        ).order_by(ShiftNote.updated_at).limit(50)).all()
+    for note_id in note_ids:
+        enqueue_shift_note(note_id)
     return len(ids)
 
 

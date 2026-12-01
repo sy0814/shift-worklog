@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import attendance_service, overtime_service, roster, task_service, work_periods
+from .. import attendance_service, overtime_service, roster, shift_note_service, task_service, work_periods
 from ..board_service import board_selection
 from ..config import get_settings
 from ..db import get_db
@@ -203,8 +203,10 @@ def handover_report(team_id: int | None = None, shift_date: date | None = None,
         d, k = slot
         return {"shift_date": d, "shift_kind": k} if d >= first_day and sched.shift_window(d, k)[0] <= now else None
 
+    notes, = shift_note_service.read_slots(db, sched, who, now, [((day, kind), group)])
     return {"team_id": team_id, "team_ids": group, "shift_date": day, "shift_kind": kind,
             "window_start": start_utc, "window_end": end_utc, "generated_at": task_service.to_utc(now),
             "timezone": get_settings().app_timezone, "first_day": first_day, "current_shift": {"shift_date": current[0], "shift_kind": current[1]},
             "previous_shift": adjacent(sched.prev_shift(day, kind)), "next_shift": adjacent(sched.next_shift(day, kind)),
+            "notes": notes,
             **sections, "logs": logs, "people": people, "absent": absent, "overtime": overtime, "summary": summary}

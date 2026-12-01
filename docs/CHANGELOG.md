@@ -587,3 +587,8 @@
 - 2026-12-01 **新建任务的「常用内容」**（自主开发）：班长多在手机上录任务，同样的活每班都要重新打字。`GET /api/tasks/suggestions`（`task_service.suggestions`，一条 SQL 取 90 天候选、Python 里按规整后的原文分组）+ `TaskForm.vue` 内容框下一行按钮（固定高度、手机上横向滑动）。点选按界面语言填内容，带设备 / 类型的一起填（不覆盖已选），框里有字先确认。半年数据（1 班约 2700 条候选）29 ms
   - 我改的一处：GPT 把这个接口从 Service Worker 的接口缓存里排除了，没有必要（通用的先联网后缓存、退出清空），排除了反而断网时没有常用内容，已恢复
   - 验证：PostgreSQL 350 / SQLite 340 全过（新增 `tests/test_task_suggestions.py`）；Playwright 把接口拖慢 1.5 秒，按钮出现前后下面字段位置和弹窗高度都不变；点选填内容和设备；有字时先确认、取消保留原文；手机塞语无横向溢出、控制台无报错
+- 2026-12-01 **交接说明**（自主开发）：早班会上交代的很多事不属于哪条任务（某台设备要多看、备件到了放哪），以前只能口头说或挂在随便一条任务上。新表 `shift_notes`（迁移 0029，班组 + 班次唯一），`app/shift_note_service.py` + `routers/shift_notes.py`；`BoardOut` 加 `notes` / `prev_notes` / `note_edit_team_ids`，交接班报告加 `notes`；翻译走 `translation_service.enqueue_shift_note` / `translate_shift_note`（写回时比对 `updated_at` 和原文，期间被改过就丢弃旧译文），`retry_pending` 一起重试。前端 `components/ShiftNoteEntry.vue`，首页交接班上面一块（加载前预留高度），报告页一节。
+  - 口径：能写 = 班组的 `task.create`；班次没开始 400；下班 12 小时后 409（管理员不限，按 UTC 算，夏令时那夜也对，`test_cutoff_across_dst`）；空内容删除；原文不变再保存不重新翻译。
+  - 顺手修：`tests/test_project_start.py` 里「20 分钟后开始」在 22:40 以后会落进下一个夜班、不在本班待办里，偶发失败；改成不超过当前班次结束前 1 分钟。CLAUDE.md 里交接班报告「默认班次」的说法改成和代码一致（最近一个已经结束的班；首页链接在班时带当前班）。
+  - GPT 写到最后额度用完，没有给最终汇报；我审查了全部改动、补跑验证。
+  - 验证：PostgreSQL 355 / SQLite 345 全过（新增 `tests/test_shift_notes.py`：写 / 翻译 / 删除 / 留痕、权限和时限、首页和报告、夏令时、翻译失败重试和过期写回）；Playwright：首页交接班加载时下面的批量栏位置不变（接口拖慢 1.2 秒）、写 / 修改 / 预填、保存后显示「翻译中…」，手机塞语无横向溢出，控制台无报错。

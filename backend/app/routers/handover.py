@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import app_settings, audit, departments, inspection_service, permissions, translation_service, work_periods
+from .. import app_settings, audit, departments, inspection_service, permissions, shift_note_service, translation_service, work_periods
 from ..board_service import board_selection
 from ..db import get_db
 from ..departments import get_dept
@@ -289,7 +289,13 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
     in_folder = {p.id for p in projs}
     open_out = [t for t in open_out if not (t.project and t.project.id in in_folder)]
     done_out = [by_id[t.id] for t in done if not (t.project_id and t.project_id in in_folder)]
+    current_slot = sd, sk
+    notes, prev_notes = shift_note_service.read_slots(db, sched, w, now_local, [
+        (current_slot, ids), ((pd, pk), prev_ids),
+    ])
+    note_edit_team_ids = [tid for tid in ids if shift_note_service.can_edit(sched, w, now_local, current_slot, tid)]
     return BoardOut(
+        notes=notes, prev_notes=prev_notes, note_edit_team_ids=note_edit_team_ids,
         projects=board_projects,
         team_id=main.id, team_ids=ids, shift_date=sd, shift_kind=sk, on_duty=on_duty,
         prev_team_ids=prev_ids, next_team_id=nxt.id if nxt else None,

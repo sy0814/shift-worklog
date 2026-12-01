@@ -485,6 +485,30 @@ class BoardProject(BaseModel):
     can_add: bool
 
 
+ShiftKind = Literal["day", "middle", "night"]
+
+
+class ShiftNoteSlot(BaseModel):
+    team_id: int
+    shift_date: date
+    shift_kind: ShiftKind
+
+
+class ShiftNoteWrite(ShiftNoteSlot):
+    content: Annotated[str, AfterValidator(str.strip), Field(max_length=3000)]
+    lang: Lang
+
+
+class ShiftNoteOut(ShiftNoteSlot):
+    id: int
+    content: Trilingual
+    source_lang: Lang
+    translation_status: Literal["pending", "done", "failed"]
+    updated_by_name: str
+    updated_at: UTCDateTime
+    can_edit: bool
+
+
 class BoardOut(BaseModel):
     team_id: int  # 主班组（合并时是倒班班组）
     team_ids: list[int]  # 本块包含的班组（常白班合并时有两个）
@@ -499,6 +523,9 @@ class BoardOut(BaseModel):
     done_recent: list[TaskOut]  # 本班完成的（不在班时：它上一个班完成的）
     done_shift_date: date  # done_recent 对应的班次
     done_shift_kind: str
+    notes: list[ShiftNoteOut]
+    prev_notes: list[ShiftNoteOut]
+    note_edit_team_ids: list[int]
     projects: list[BoardProject] = []
 
 
