@@ -17,6 +17,7 @@ import TaskCard from './TaskCard.vue'
 import TaskDetail from './TaskDetail.vue'
 import HandoverDialog from './HandoverDialog.vue'
 import ProjectDrawer from './ProjectDrawer.vue'
+import HomeSection from './HomeSection.vue'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
@@ -25,7 +26,6 @@ const router = useRouter()
 const props = defineProps({ teamId: { type: Number, default: 0 } })
 const teamId = computed(() => props.teamId)
 const board = ref(null)
-const plannedOpen = ref(false)
 const noTeams = ref(false) // 车间里还没有班组（刚装好的系统）：显示怎么开始，不弹错误
 const loading = ref(false)
 const selected = ref([])
@@ -51,12 +51,12 @@ async function load() {
     }
     const openIds = new Set(openTasks.value.filter((x) => x.perms?.handover).map((x) => x.id))
     selected.value = selected.value.filter((id) => openIds.has(id))
-    watchTranslations([...board.value.received, ...board.value.todo, ...board.value.done_recent, ...(board.value.planned || [])])
+    watchTranslations([...board.value.received, ...board.value.todo, ...board.value.done_recent, ...(board.value.planned || []), ...(board.value.previous_done || [])])
   } finally {
     loading.value = false
   }
 }
-watch(teamId, () => { selected.value = []; plannedOpen.value = false; load() })
+watch(teamId, () => { selected.value = []; load() })
 watch(() => outbox.lastSyncedTaskIds.length, () => load()) // 离线草稿 / 状态同步上去了
 onMounted(load)
 defineExpose({ load })
@@ -128,13 +128,16 @@ const sections = computed(() => board.value && [
   { key: 'done', list: board.value.done_recent, folders: (board.value.projects || []).filter((p) => p.closed),
     title: board.value.on_duty ? t('board.doneRecent')
       : t('board.doneLast', { date: board.value.done_shift_date.slice(5), shift: t(`shift.${board.value.done_shift_kind}`) }) },
+  { key: 'previous-done', title: t('board.previousDone'), list: board.value.previous_done || [],
+    folders: board.value.previous_projects || [],
+    hint: board.value.previous_shift_date && board.value.previous_shift_kind
+      ? t('board.previousDoneHint', { date: board.value.previous_shift_date, shift: t('shift.' + board.value.previous_shift_kind) }) : '' },
 ])
 </script>
 
 <template>
-  <section class="hb">
+  <HomeSection section="handover" :title="t('nav2.board')" class="hb">
     <div class="toolbar">
-      <h2 class="title">{{ t('nav2.board') }}</h2>
       <span v-if="viewing" class="viewing">
         {{ t('home.viewing') }}: <b>{{ board.team_ids.map(teamName).join(' + ') }}</b>
         <ShiftTag :kind="board.shift_kind" /> {{ board.shift_date.slice(5) }}<template v-if="!board.on_duty"> · {{ t('home.nextShiftTag') }}</template>
@@ -154,23 +157,23 @@ const sections = computed(() => board.value && [
     </el-empty>
     <div v-else v-loading="loading">
       <template v-for="sec in sections" :key="sec.key">
-        <details v-if="sec.key === 'done' && board?.planned?.length" class="hb-planned"
-                 :open="plannedOpen" @toggle="plannedOpen = $event.target.open">
-          <summary>{{ t('booking.upcoming', { n: board.planned.length }) }}</summary>
-          <div v-if="plannedOpen" class="list">
+        <HomeSection v-if="sec.key === 'done' && board?.planned?.length" section="board-planned"
+                     :title="t('booking.upcoming', { n: board.planned.length })" class="hb-planned">
+          <div class="list">
             <div v-for="task in board.planned" :key="task.id" class="row">
               <span class="pick"><el-checkbox disabled /></span>
               <TaskCard :task="task" class="grow" @click="open(task)" />
             </div>
           </div>
-        </details>
-        <h3 class="sec">{{ sec.title }} <el-tag size="small" round>{{ sec.list.length + sec.folders.length }}</el-tag></h3>
-        <div class="list">
+        </HomeSection>
+        <HomeSection :section="'board-' + sec.key" :title="sec.title" :count="sec.list.length + sec.folders.length" class="hb-section">
+          <p v-if="sec.hint" class="muted hb-section-hint">{{ sec.hint }}</p>
+          <div class="list">
           <!-- 项目文件夹（「当班自己加小项目」的项目）：左边点开看详情，右边加小项目；它的小项目不再一条条列出来 -->
           <div v-for="p in sec.folders" :key="'p' + p.id" class="row">
             <span class="pick"><el-checkbox disabled /></span>
             <div :class="['hb-folder', { closed: p.closed }]">
-              <div class="hb-fmain" role="button" tabindex="0" @click="openProj(p)" @keydown.enter="openProj(p)">
+              <div class="hb-fmain" role="button" tabindex="0" @click="openProj(p)" @keydown.enter="openProj(p)" @keydown.space.prevent="openProj(p)">
                 <span class="hb-fname">📁 {{ projName(p) }}</span>
                 <span class="hb-fmeta">
                   <ShiftTag v-if="p.shift_kind" :kind="p.shift_kind" /> {{ p.shift_date?.slice(5) }}
@@ -192,7 +195,8 @@ const sections = computed(() => board.value && [
             <TaskCard :task="task" class="grow" @click="open(task)" />
           </div>
           <div v-if="!sec.list.length && !sec.folders.length" class="muted empty">{{ t('board.empty') }}</div>
-        </div>
+          </div>
+        </HomeSection>
       </template>
     </div>
 
@@ -206,11 +210,13 @@ const sections = computed(() => board.value && [
     <ProjectDrawer ref="projDrawer" v-model="projOpen" :project-id="projId" @add="openItem" @changed="changed" />
     <TaskDetail v-model="detailOpen" :task-id="detailId" @changed="changed" />
     <HandoverDialog v-if="board" v-model="hoOpen" :task-ids="selected" :team-id="handoverTeamId" @done="() => { selected = []; changed() }" />
-  </section>
+  </HomeSection>
 </template>
 
 <style scoped>
 .hb-planned { margin-top: 14px; }
+.hb-section { margin-top: 10px; }
+.hb-section-hint { font-size: 13px; margin: 0 0 8px; line-height: 1.5; }
 .hb-planned summary { cursor: pointer; font-size: 15px; font-weight: 600; }
 .hb-planned .list { margin-top: 8px; }
 .hb { margin-top: 16px; }

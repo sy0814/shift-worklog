@@ -546,6 +546,11 @@ class BoardOut(BaseModel):
     done_shift_date: date  # done_recent 对应的班次
     done_shift_kind: str
     projects: list[BoardProject] = []
+    previous_done: list[TaskOut] = Field(default_factory=list)
+    previous_projects: list[BoardProject] = Field(default_factory=list)
+    previous_shift_date: date | None = None
+    previous_shift_kind: str | None = None
+    previous_team_ids: list[int] = Field(default_factory=list)
 
 
 # ---------------- 翻译 / 术语表 ----------------

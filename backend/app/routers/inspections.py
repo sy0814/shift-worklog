@@ -33,7 +33,7 @@ class InspectionIn(BaseModel):
     content: str = Field(default="", max_length=2000)  # 没有小项目时必填（生成任务的内容）
     lang: str = Field(default="zh", pattern="^(zh|sr|en)$")
     enabled: bool = True
-    kind: str = Field(pattern="^(daily|weekly|monthly|yearly|shift)$")
+    kind: str = Field(pattern="^(daily|weekly|ten_day|monthly|yearly|shift)$")
     at_time: time = time(8, 0)
     every_n: int = Field(default=1, ge=1, le=365)
     weekdays: list[int] = Field(default_factory=list)
@@ -46,7 +46,7 @@ class InspectionIn(BaseModel):
     worker_ids: list[int] = Field(default_factory=list, max_length=50)
     sub_items: list[SubItem] = Field(default_factory=list, max_length=100)  # 小项目
     transferable: bool = True  # 生成的任务（有小项目时 = 生成的项目）是否可移交
-    open_items: bool = False  # 小项目由当班自己添加（次数不固定，例如停送电）：每次派发一个空项目
+    open_items: bool = False  # 当班可以继续加小项目；可预填每次派发都复制的固定 sub_items
 
 
 class InspectionOut(InspectionIn):
@@ -81,13 +81,12 @@ class RunOut(BaseModel):
 def _validate(db: Session, b: InspectionIn, dept_id: int | None) -> dict:
     """dept_id：在班班组按哪个车间找（新建 = 当前车间，修改 = 原来的车间）；固定班组时 = 那个班组的车间。"""
     d = b.model_dump()
-    if b.open_items:  # 当班自己加小项目：不用固定小项目，也不用任务内容
-        b = b.model_copy(update={"sub_items": []})
-        d["sub_items"] = []
-    elif not b.sub_items and not b.content.strip():
+    if not b.open_items and not b.sub_items and not b.content.strip():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "content required")
     items = []
     for it in b.sub_items:
+        if not it.content.strip():
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "content required")
         if it.team_id is not None and db.get(Team, it.team_id) is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "team not found")
         if it.worker_id is not None and db.get(Worker, it.worker_id) is None:
@@ -101,6 +100,8 @@ def _validate(db: Session, b: InspectionIn, dept_id: int | None) -> dict:
         if not b.weekdays or any(not 0 <= x <= 6 for x in b.weekdays):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "weekdays required (0=Mon..6=Sun)")
         d["weekdays"] = sorted(set(b.weekdays))
+    if b.kind == "ten_day":
+        d["every_n"] = 1  # 固定每月 1 / 11 / 21 日，不沿用切换周期前的间隔值
     if b.kind == "monthly":
         if not b.month_days or any(not 1 <= x <= 31 for x in b.month_days):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "month_days required (1..31)")

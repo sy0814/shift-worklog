@@ -5,6 +5,7 @@ import elSrCyr from 'element-plus/es/locale/lang/sr'
 import { deepLatin } from './translit'
 import workPlanningMessages from './workPlanningMessages'
 import spareMessages from './spareMessages'
+import homeInspectionMessages from './homeInspectionMessages'
 
 // 塞尔维亚语一律用拉丁字母（sr-Latn）。塞语文案请塞方同事校对。
 const messages = {
@@ -889,6 +890,12 @@ export const LANGS = [
 export const elementLocales = { zh: elZh, en: elEn, sr: deepLatin(elSrCyr) }
 
 for (const lang of ['zh', 'sr', 'en']) {
+  const additions = homeInspectionMessages[lang]
+  for (const key of ['common', 'home', 'board']) Object.assign(messages[lang][key], additions[key])
+  for (const [key, value] of Object.entries(additions.insp)) {
+    if (typeof value === 'object') Object.assign(messages[lang].insp[key], value)
+    else messages[lang].insp[key] = value
+  }
   Object.assign(messages[lang].rp.perms, spareMessages[lang].perms)
   Object.assign(messages[lang].log.ent, { spare: spareMessages[lang].title, spare_part: spareMessages[lang].title, spare_issue: spareMessages[lang].issues, spare_usage: spareMessages[lang].usageTitle, spare_movement: spareMessages[lang].records, spare_import: spareMessages[lang].excel })
   Object.assign(messages[lang].log.verb, { self_check: { zh: '检查了', sr: 'proverio', en: 'checked' }[lang] })

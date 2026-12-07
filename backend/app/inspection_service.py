@@ -78,7 +78,7 @@ def create_task(db: Session, t: InspectionTemplate, occ_local: datetime, run_sta
         run.status, run.note = "failed", "no team on duty / team not found"
         db.add(run)
         return run
-    if t.open_items:  # 小项目由当班自己添加：生成一个属于这个班的空项目，当班往里加
+    if t.open_items:  # 生成属于这个班的项目，复制固定小项目后，当班可继续添加
         _create_project(db, t, run, team, (shift_date, shift_kind), occ_utc, occ_local, user_id, open_items=True)
         return run
     if t.sub_items:  # 有小项目：生成一个项目，每个小项目一个子项目
@@ -132,7 +132,7 @@ def _create_project(db: Session, t: InspectionTemplate, run: InspectionRun, team
             for l in LANGS:
                 if getattr(old, f"content_{l}"):
                     done_before.setdefault(getattr(old, f"content_{l}"), old)
-    for item in ([] if open_items else t.sub_items):
+    for item in (t.sub_items or []):
         worker = db.get(Worker, item["worker_id"]) if item.get("worker_id") else None
         if worker is not None and not worker.is_active:
             worker = None
@@ -149,7 +149,7 @@ def _create_project(db: Session, t: InspectionTemplate, run: InspectionRun, team
     db.add(run)
     audit.log(db, user_id=user_id, action="auto_create" if user_id is None else "create", entity="project",
               entity_id=p.id, new={"inspection_id": t.id, "inspection": t.name, "occurrence": occ_local.isoformat(),
-                                    "team_id": team.id, "subs": 0 if open_items else len(t.sub_items),
+                                    "team_id": team.id, "subs": len(t.sub_items or []),
                                     "open_items": open_items})
 
 

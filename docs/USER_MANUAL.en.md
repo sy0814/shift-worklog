@@ -140,6 +140,8 @@ The large text on each task is in your current interface language. The smaller t
 By default, team leaders and deputies manage work for **their own team** and any teams shown together with it that day, such as the day team on the Day shift.
 
 ### 6.1 Home
+Tap each section heading to expand or collapse it. This device remembers the state for your account and workshop. "Done in previous shift" follows "Done this shift" and shows work completed in the time shift immediately before the one being viewed, including across midnight. It does not mean yesterday or the team's last working shift. Task and project viewing permissions still apply.
+
 - **Red overdue warning.** Normal open tasks more than 24 hours old from their first entry, or handed over 3 or more times, appear at the top in red. The administrator can change both limits. Work with a duration or maintenance plan uses its own deadline instead of these limits.
 - **Shift cards.** See the team working now (all teams working together are listed, for example, "Team 3 + Day team") and the team taking over next. Two rows show the counts on shift, busy, assigned and free: **👔 "Managers"** (managers working now, see below) and **👷 "Electricians"** (team members, with counts for those on leave and on break).
   - Open a shift card and select an existing status badge to filter electricians. Select the managers count to see managers on shift. Select the same badge again to restore the full roster. This works on both phones and computers.
@@ -233,10 +235,13 @@ Both are tabs on the "Projects" page. The "Shutdown planning" tab also holds mon
 Team leaders can only assign sub-tasks to their own team and teams shown together with it. Administrators can assign any team.
 
 ### 7.2 Scheduled inspections
+Enter "Fixed inspection items (optional)" directly in the inspection editor to generate them on every dispatch. There is no need to add the same items to each project. Edits affect future dispatches only. "Shift adds items itself" can also include fixed items; leave them empty for variable work such as LOTOTO, and add actual work during the shift.
+
 1. Open "Projects" → "Scheduled inspections" tab → "New inspection".
 2. Enter the work and choose the **"Schedule"**:
    - Daily or every N days.
    - One or more weekdays.
+   - Three times a month: on the 1st, 11th and 21st at the selected time. This is not an interval of 10 days.
    - One or more days of the month. For 29–31 in a shorter month, the last day is used.
    - One or more dates in the year. You can repeat every N years.
    - "By shift" (Day / Middle / Night, every N shifts).
@@ -449,6 +454,8 @@ Open "Admin".
 - In the "Role" column, choose "Shift leader", "Deputy leader", "Team member" or a custom role.
 
 ### 11.2 Roles & permissions
+The built-in "Other electricians" role starts with the current Member role's permissions and sign-in settings when upgrading, and can then be adjusted independently. Select this role for the relevant people in Workers, then edit and save its column in Roles & permissions. Existing people keep their roles, and changes to this new role do not change Member permissions.
+
 - Each column is a role. Team leader, deputy leader and member are built in. You can add more. Choose the scope of each permission:
   - **"no"**.
   - **"own only"**: tasks the person leads or works on, and photos they uploaded.
