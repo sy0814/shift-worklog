@@ -165,6 +165,28 @@ def test_yearly(client, admin_h, teams, monkeypatch):
     assert t["year_dates"] == ["12-31"] and t["next_run_at"].startswith("2030-12-31")
 
 
+def test_ten_day_preview_and_persistence(client, admin_h, teams, monkeypatch):
+    from app.routers import inspections as inspections_router
+
+    for m in (inspection_service, inspections_router):
+        monkeypatch.setattr(m, "utcnow", lambda: datetime(2026, 6, 1, 12, tzinfo=timezone.utc))
+    body = {"name": "每旬检查", "content": "检查接线", "kind": "ten_day", "at_time": "09:45",
+            "start_date": "2030-02-12", "every_n": 7, "assign": "fixed", "team_id": teams["T1"]}
+    preview = client.post("/api/inspections/preview", headers=admin_h, json=body)
+    assert preview.status_code == 200, preview.text
+    assert [o["at"] for o in preview.json()] == [
+        "2030-02-21T09:45:00", "2030-03-01T09:45:00", "2030-03-11T09:45:00",
+        "2030-03-21T09:45:00", "2030-04-01T09:45:00",
+    ]
+    response = client.post("/api/inspections", headers=admin_h, json=body)
+    assert response.status_code == 201, response.text
+    template = response.json()
+    assert template["kind"] == "ten_day" and template["every_n"] == 1
+    assert template["at_time"] == "09:45:00" and template["start_date"] == "2030-02-12"
+    next_at = datetime.fromisoformat(template["next_run_at"].replace("Z", "+00:00"))
+    assert inspection_service.to_local(next_at) == datetime(2030, 2, 21, 9, 45)
+
+
 def test_inspection_with_sub_items_creates_project(client, admin_h, leader_h, teams):
     """有小项目的巡查：每次派发生成一个项目，小项目是子项目（没指定就给这次派给的班组）；第二次直接复制译文。"""
     w = client.post("/api/workers", headers=admin_h, json={"name": "Insp Sub W", "team_id": teams["T2"]}).json()

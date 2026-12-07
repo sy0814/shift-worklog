@@ -70,13 +70,14 @@ MEMBER_PERMS.update({"spare.view": "dept", "spare.request": "self"})
 # 车间管理员：本车间里什么都能做（相当于本车间的管理员）
 DEPT_ADMIN_PERMS = {k: ("dept" if "dept" in v else [s for s in v if s != "all"][-1]) for k, v in PERMS.items()}
 
-# 内置角色：班长、副班长（权限和以前的班长账号一样）、成员（只能开始 / 完成自己的任务、传照片）、车间管理员
+# 内置角色：班长、副班长、成员、车间管理员、其他电工（初始设置同成员，之后独立调整）
 BUILTIN_ROLES = [
     # code, zh, sr, en, 权限, 登录方式, 首页单独显示
     ("leader", "班长", "Šef smene", "Shift leader", LEADER_PERMS, "password", True),
     ("deputy", "副班长", "Zamenik šefa", "Deputy leader", LEADER_PERMS, "password", True),
     ("member", "成员", "Član ekipe", "Team member", MEMBER_PERMS, "pin", False),
     ("dept_admin", "车间管理员", "Upravnik pogona", "Workshop manager", DEPT_ADMIN_PERMS, "password", False),
+    ("other_electrician", "其他电工", "Ostali električari", "Other electricians", MEMBER_PERMS, "pin", False),
 ]
 
 
@@ -222,10 +223,18 @@ def require(ok: bool, msg: str = "permission denied") -> None:
 
 
 def ensure_builtin_roles(db: Session) -> None:
-    """第一次启动（或迁移后）补上内置角色。"""
-    have = {r.code for r in db.scalars(select(Role))}
+    """补缺失的内置角色，保留现场已自定义的同编码角色及原人员归属。"""
+    have = {r.code: r for r in db.scalars(select(Role))}
     for i, (code, zh, sr, en, perms, mode, top) in enumerate(BUILTIN_ROLES):
         if code not in have:
-            db.add(Role(code=code, name_zh=zh, name_sr=sr, name_en=en, permissions=dict(perms), login_mode=mode,
-                        show_on_top=top, sort_order=i, is_builtin=True))
+            order = i
+            if code == "other_electrician":
+                member = have.get("member")
+                if member is not None:
+                    perms, mode, top = member.permissions, member.login_mode, member.show_on_top
+                order = max((r.sort_order for r in have.values()), default=-1) + 1
+            role = Role(code=code, name_zh=zh, name_sr=sr, name_en=en, permissions=dict(perms or {}),
+                        login_mode=mode, show_on_top=top, sort_order=order, is_builtin=True)
+            db.add(role)
+            have[code] = role
     db.flush()

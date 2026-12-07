@@ -141,7 +141,7 @@ deploy/Caddyfile, deploy/install/install.html
 
 - **完成安排 / 检修安排（迁移0030、0031）**：`work_plans` 由任务 / 项目引用，整条移交 / 接续链及项目子任务共享同一计划；当前mode为duration/monthly，普通为空或内部normal，旧annual数据与输入归并monthly。duration按工厂自然日；月度检修按 `maintenance_windows.starts_at/ends_at` UTC时刻，到分钟，旧date字段仅兼容。迁移0031保留旧窗口首日零点至末日次日零点的范围及关联。`planning_service` 统一可见性与超时SQL/Python判定，窗口匹配按ends_at>now，结束时刻达到才逾期。`/api/work-planning/windows` 用starts_at/ends_at，可接收无offset的工厂当地时间，输出UTC及starts_local/ends_local；WorkPlanOut的starts_local/due_local供按分钟显示，duration仍用due_on。`/reminders`保留供检修等待清单；首页不加载独立工作计划组件，正常任务只在本班待办。窗口修改需project.manage dept/all并留痕，不能把已开始的工作藏回等待。前端时间输入用DateTimeField，工厂本地墙上时间无需新增时区选择。
 - **项目** `projects`：多个子项目（子项目就是任务）；全部完成或废弃才闭合（只看每条移交链的最新一条）；可移交的子项目下班 30 分钟后自动移交给在班主班组。计划开始（`start_at` / `lead_minutes`）的子项目带 `tasks.visible_from`，到时间前待办和人员忙碌不算（`task_service.visible_now()`）；`open_items` 项目属于一个班（`shift_date / shift_kind`）。
-- **定期巡查** `inspection_templates`：周期（每天 / 每 N 天 / 每周几 / 每月几号 / 每年某天 / 每 N 个班）+ 派给谁；每分钟检查，`(巡查项, 触发时间)` 唯一不重复派；有小项目时每次派发生成一个项目。
+- **定期巡查** `inspection_templates`：周期（每天 / 每 N 天 / 每周几 / 每旬1、11、21日 / 每月几号 / 每年某天 / 每 N 个班）+ 派给谁；每分钟检查，`(巡查项, 触发时间)` 唯一不重复派；有小项目时每次派发生成一个项目。
 
 ### 3.6 其他
 - 设备台账 `equipment`（三语名称 / 区域 / 备注，自动翻译）。迁移 0027 添加 `equipment_parts`（设备外键、三语名称、顺序、在用状态、创建时间）及 `tasks.equipment_part_id / fault_category / classify_source`（均可空）。部件只有一级，名称走设备名称的翻译队列；关联任务的部件只能停用。
@@ -313,3 +313,9 @@ npm run build    # 输出到 backend/static
 - 多个车间的班组名可能相同（各车间都有「1班」）：按名字找班组时（Excel 导入）只在当前车间里找。
 - Service Worker 的离线缓存按网址存，不看 `X-Department` 头：能切换车间的人离线时看到的是最后一次联网时那个网址的数据。
 - `tests/test_inspections.py::test_due_creates_task_and_advances` 在工厂时间 08:00～08:05 之间跑会失败（测试把巡查定在每天 08:00，「5 分钟前到期」跨过了下一次），换个时间再跑就好，不是代码问题。
+
+### 首页折叠与巡检模板补充（2026-12-07）
+
+- 首页栏目折叠仅改变展示，保留内容DOM、勾选及弹窗状态；本机按账号和车间隔离保存。上个班完成按所查看班次的前一时间班次，半开区间筛完成时刻，并逐项应用既有任务/项目可见权限。
+- 巡检 ten_day 按工厂本地每月1、11、21日和at_time触发，start_date仍是最早派发日期，不按10天滚动。open_items允许可选sub_items，每次派发复制固定项；空列表保持空文件夹，编辑不回写历史派发项目。
+- 迁移0034增加other_electrician内置角色，仅在不存在时复制当前member权限/登录设置；新安装走内置角色种子。复制后独立保存，已有同code角色或人员角色不被覆盖。

@@ -7,10 +7,10 @@ import sys
 import pytest
 from sqlalchemy import select
 
-from app import project_service
+from app import inspection_service, project_service
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Project, Task
+from app.models import InspectionTemplate, Project, Task
 from app.schedule_service import load_schedule, local_now
 
 from .conftest import login
@@ -103,7 +103,7 @@ def test_open_items_inspection(client, admin_h, teams, fixed_module_clock):
     下班后一个都没有 → 自动关闭为「本班无」。"""
     body = {"name": "停送电", "content": "", "lang": "zh", "kind": "shift", "shift_kinds": ["day", "middle", "night"],
             "start_date": "2026-11-01", "assign": "fixed", "team_id": teams["T1"], "open_items": True,
-            "sub_items": [{"content": "不该存"}]}
+            "sub_items": []}
     r = client.post("/api/inspections", headers=admin_h, json=body)
     assert r.status_code == 201, r.text
     t = r.json()
@@ -147,6 +147,54 @@ def test_open_items_inspection(client, admin_h, teams, fixed_module_clock):
     assert p2["closed_at"] and p2["closed_empty"] and not p2["can_add"]
     assert client.post(f"/api/projects/{run2['project_id']}/subs", headers=admin_h,
                        json={"lang": "zh", "subs": [{"content": "x"}]}).status_code == 403
+
+
+def test_open_items_copies_fixed_subs_but_not_random_additions(client, admin_h, teams, fixed_module_clock):
+    """固定检查项每周期复制；当班随机项目只属于那一次，修改模板不回写历史项目。"""
+    h1 = login(client, "t1_leader1", "t1_leader1")
+    body = {"name": "LOTOTO", "content": "", "lang": "zh", "kind": "daily", "at_time": "08:00",
+            "start_date": "2026-11-01", "assign": "fixed", "team_id": teams["T1"], "open_items": True,
+            "sub_items": [{"content": "固定隔离检查"}, {"content": "挂牌核对", "team_id": teams["T1"]}]}
+    # 开放添加模式也必须检查每个固定项，不能借开关绕过内容或指定班组的权限。
+    invalid = body | {"sub_items": [{"content": "   "}]}
+    assert client.post("/api/inspections", headers=admin_h, json=invalid).status_code == 400
+    forbidden = body | {"sub_items": [{"content": "其他班", "team_id": teams["T3"]}]}
+    assert client.post("/api/inspections", headers=h1, json=forbidden).status_code == 403
+    response = client.post("/api/inspections", headers=h1, json=body)
+    assert response.status_code == 201, response.text
+    template = response.json()
+    assert len(template["sub_items"]) == 2
+    first_run = client.post(f"/api/inspections/{template['id']}/run-now", headers=h1)
+    assert first_run.status_code == 200, first_run.text
+    pid = first_run.json()["project_id"]
+    first = client.get(f"/api/projects/{pid}", headers=h1).json()
+    assert first["open_items"] and first["total"] == 2 and first["can_add"]
+    assert {s["content"]["zh"] for s in first["subs"]} == {"固定隔离检查", "挂牌核对"}
+    assert all(s["inspection_id"] == template["id"] and s["team_id"] == teams["T1"]
+               and (s["shift_date"], s["shift_kind"]) == (first["shift_date"], first["shift_kind"])
+               for s in first["subs"])
+    added = client.post(f"/api/projects/{pid}/subs", headers=h1,
+                        json={"lang": "zh", "subs": [{"content": "临时 3# 泵停电"}]})
+    assert added.status_code == 200, added.text
+    updated = body | {"sub_items": [{"content": "新的固定检查"}]}
+    edit = client.put(f"/api/inspections/{template['id']}", headers=h1, json=updated)
+    assert edit.status_code == 200, edit.text
+    # 下一周期仍是开放项目，只复制当前模板的固定项，不会带上上一班随手加的项目。
+    with SessionLocal() as db:
+        t = db.get(InspectionTemplate, template["id"])
+        run = inspection_service.create_task(db, t, fixed_module_clock["local"] + timedelta(days=1))
+        db.commit()
+        next_pid = run.project_id
+    second = client.get(f"/api/projects/{next_pid}", headers=admin_h).json()
+    assert second["open_items"] and second["total"] == 1
+    assert [s["content"]["zh"] for s in second["subs"]] == ["新的固定检查"]
+    original = client.get(f"/api/projects/{pid}", headers=admin_h).json()
+    assert {s["content"]["zh"] for s in original["subs"]} == {"固定隔离检查", "挂牌核对", "临时 3# 泵停电"}
+    # 有固定项的开放项目不是空项目，不会在下班后被「本班无」自动关闭。
+    with SessionLocal() as db:
+        shift_end = load_schedule(db).shift_window(datetime.fromisoformat(first["shift_date"]).date(), first["shift_kind"])[1]
+        assert pid not in {p.id for p in project_service.close_empty_open_projects(db, shift_end + timedelta(minutes=31))}
+        db.commit()
 
 
 def test_weekly_inspection_waits_for_start_date(client, admin_h, teams):

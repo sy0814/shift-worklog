@@ -5,6 +5,7 @@
 周期类型 kind：
   daily    每隔 every_n 天（从 start_date 起算），在 at_time 触发
   weekly   每周 weekdays（0=周一 … 6=周日）的 at_time
+  ten_day  每旬一次：每月 1 / 11 / 21 日的 at_time（不是每隔 10 天）
   monthly  每月 month_days（1~31；超过当月天数按当月最后一天）的 at_time
   yearly   每年 year_dates（"MM-DD"；02-29 在平年按 02-28）的 at_time，每隔 every_n 年（从 start_date 的年份起算）
   shift    在班次开始时触发：shift_kinds 里的班次，每隔 every_n 个（从 start_date 起数）
@@ -27,7 +28,7 @@ MAX_SEARCH_DAYS_YEARLY = 366 * 10 + 3  # 每隔 N 年（最多 10 年）也能�
 
 @dataclass
 class Rule:
-    kind: str  # daily / weekly / monthly / shift
+    kind: str  # daily / weekly / ten_day / monthly / yearly / shift
     at_time: time = time(8, 0)
     every_n: int = 1
     weekdays: list[int] = field(default_factory=list)
@@ -89,6 +90,8 @@ def _matches_day(rule: Rule, d: date) -> bool:
         return rule.every_n >= 1 and (d - rule.start_date).days % rule.every_n == 0
     if rule.kind == "weekly":
         return d.weekday() in rule.weekdays
+    if rule.kind == "ten_day":
+        return d.day in (1, 11, 21)
     if rule.kind == "monthly":
         last = calendar.monthrange(d.year, d.month)[1]
         return any(min(md, last) == d.day for md in rule.month_days)

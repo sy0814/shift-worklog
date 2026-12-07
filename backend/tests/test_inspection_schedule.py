@@ -2,6 +2,8 @@
 
 from datetime import date, datetime, time
 
+import pytest
+
 from app.inspection_schedule import Rule, assignment, next_occurrence, upcoming
 from app.shifts import DAY, MIDDLE, NIGHT, Schedule, day_team, rotating
 
@@ -26,6 +28,26 @@ def test_monthly_clamps_to_last_day():
     assert upcoming(r, AT(2026, 11, 1), S, 3) == [AT(2026, 11, 30, 9), AT(2026, 12, 31, 9), AT(2027, 1, 31, 9)]
     r2 = Rule(kind="monthly", at_time=time(9), month_days=[30, 31])  # 2 月只触发一次
     assert [x.date() for x in upcoming(r2, AT(2027, 2, 1), S, 2)] == [date(2027, 2, 28), date(2027, 3, 30)]
+
+
+@pytest.mark.parametrize("year", [2027, 2028])
+def test_ten_day_uses_calendar_periods_through_february(year):
+    r = Rule(kind="ten_day", at_time=time(13, 45), start_date=date(year, 1, 1))
+    assert upcoming(r, AT(year, 1, 21, 13, 45), S, 5) == [
+        AT(year, 2, 1, 13, 45), AT(year, 2, 11, 13, 45), AT(year, 2, 21, 13, 45),
+        AT(year, 3, 1, 13, 45), AT(year, 3, 11, 13, 45),
+    ]  # 1 月有 31 天，2 月有 28 / 29 天，都不漂移成「间隔 10 天」
+
+
+def test_ten_day_start_date_and_exact_time_across_year():
+    r = Rule(kind="ten_day", at_time=time(9, 30), start_date=date(2026, 12, 12))
+    assert next_occurrence(r, AT(2026, 12, 1), S) == AT(2026, 12, 21, 9, 30)
+    assert next_occurrence(r, AT(2026, 12, 21, 9, 29), S) == AT(2026, 12, 21, 9, 30)
+    assert next_occurrence(r, AT(2026, 12, 21, 9, 30), S) == AT(2027, 1, 1, 9, 30)
+    r.start_date = date(2027, 1, 11)
+    assert next_occurrence(r, AT(2026, 12, 31), S) == AT(2027, 1, 11, 9, 30)
+    r.start_date = date(2027, 1, 22)
+    assert next_occurrence(r, AT(2027, 1, 1), S) == AT(2027, 2, 1, 9, 30)
 
 
 def test_every_night_shift_on_duty():

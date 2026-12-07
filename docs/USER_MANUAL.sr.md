@@ -140,6 +140,8 @@ Veliki tekst zadatka je na jeziku koji trenutno koristite u sistemu. Ispod je si
 Šefovi smena i zamenici po podrazumevanim pravima vode posao **svoje ekipe** i ekipa koje se tog dana prikazuju zajedno sa njom, na primer dnevne ekipe u prvoj smeni.
 
 ### 6.1 Početna strana
+Dodirnite naslov svakog odeljka da ga proširite ili skupite. Uređaj pamti stanje za vaš nalog i pogon. Posle „Završeno u ovoj smeni” nalazi se „Završeno u prethodnoj smeni”: rad završen u vremenskoj smeni neposredno pre one koju gledate, uključujući prelazak preko ponoći. To nije jučerašnji dan niti poslednja radna smena iste ekipe. Prava pregleda zadataka i projekata i dalje važe.
+
 - **Crveno upozorenje.** Kod redovnog posla, nezavršeni zadaci stariji od 24 sata od prvog unosa ili predati najmanje 3 puta označeni su crveno na vrhu. Administrator može da promeni oba praga. Posao sa planiranim trajanjem ili remontom koristi svoj rok umesto tih pragova.
 - **Kartice smena.** Prikazuju ekipe koje sada rade (zajedno ako rade istu smenu, na primer „Smena 3 + Dnevna smena") i ekipu koja preuzima sledeću smenu. U dva reda piše koliko je ljudi na smeni, zauzeto, raspoređeno ili slobodno: **👔 „Rukovodstvo"** (rukovodioci koji sada rade, vidi ispod) i **👷 „Električari"** (članovi ekipe, uz broj odsutnih i onih na pauzi).
   - Otvorite karticu smene i dodirnite oznaku statusa da vidite električare sa tim statusom. Dodirnite broj rukovodilaca da vidite rukovodioce na smeni. Ponovo dodirnite izabranu oznaku za ceo spisak. Postupak je isti na telefonu i računaru.
@@ -233,10 +235,13 @@ Obe kartice su na strani „Projekti". Kartica „Plan remonta" sadrži termine 
 Šefovi smena mogu da dodele podprojekte samo svojoj ekipi i ekipama koje se s njom prikazuju. Administratori mogu da biraju bilo koju ekipu.
 
 ### 7.2 Periodični obilasci
+U izmeni obilaska možete direktno uneti „Stalne kontrolne stavke (opciono)”. Kopiraju se pri svakoj dodeli, pa ne morate ponovo da ih dodajete u projekat. Izmene važe samo za buduće dodele. Opcija „Smena sama dodaje stavke” takođe može da ima stalne stavke; za promenljive poslove kao LOTOTO ostavite ih prazne i unosite stvarni rad tokom smene.
+
 1. Otvorite „Projekti" → karticu „Periodični obilasci" → „Novi obilazak".
 2. Upišite šta treba uraditi i izaberite **„Učestalost"**:
    - Svakog dana ili svakih N dana.
    - Jedan ili više dana u nedelji.
+   - Tri puta mesečno: 1, 11. i 21. dana u izabrano vreme. To nije razmak od 10 dana.
    - Jedan ili više dana u mesecu. Za 29–31. u kraćem mesecu koristi se poslednji dan.
    - Jedan ili više datuma u godini. Može da se ponavlja svakih N godina.
    - „Po smenama" (prva / druga / treća, na svakih N smena).
@@ -449,6 +454,8 @@ Otvorite meni „Upravljanje".
 - U koloni „Uloga" izaberite „Šef smene", „Zamenik šefa", „Član ekipe" ili prilagođenu ulogu.
 
 ### 11.2 Uloge i prava
+Nova ugrađena uloga „Ostali električari” pri nadogradnji preuzima postojeća prava i podešavanja prijave uloge „Član ekipe”, a zatim se menja nezavisno. Izaberite je za odgovarajuće osobe u spisku radnika, pa izmenite i sačuvajte njenu kolonu u „Uloge i prava”. Postojeći radnici zadržavaju svoje uloge; izmene nove uloge ne menjaju prava uloge „Član ekipe”.
+
 - Svaka kolona je jedna uloga. „Šef smene", „Zamenik šefa" i „Član ekipe" su ugrađeni, a možete da dodate nove. Za svako pravo izaberite obim:
   - **„ne"**.
   - **„samo svoje"**: zadaci koje osoba vodi ili u kojima učestvuje i slike koje je poslala.

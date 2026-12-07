@@ -47,6 +47,7 @@ function summary(r) {
   let s
   if (r.kind === 'daily') s = r.every_n > 1 ? t('insp.sum.dailyN', { n: r.every_n, t: tt }) : t('insp.sum.daily', { t: tt })
   else if (r.kind === 'weekly') s = t('insp.sum.weekly', { d: r.weekdays.map((d) => tm('insp.wd')[d]).join('、'), t: tt })
+  else if (r.kind === 'ten_day') s = t('insp.sum.ten_day', { t: tt })
   else if (r.kind === 'monthly') s = t('insp.sum.monthly', { d: r.month_days.join('、'), t: tt })
   else if (r.kind === 'yearly') {
     const d = r.year_dates.map(ymd).join('、')
@@ -89,11 +90,11 @@ const itemOf = (s) => ({ content: s.content.trim(), team_id: s.target.mode === '
   worker_id: s.target.mode === 'person' ? s.target.worker_id : null })
 function body() {
   const { subs, ...rest } = form
-  return { ...rest, sub_items: rest.open_items ? [] : (subs || []).filter((x) => x.content.trim()).map(itemOf) }
+  return { ...rest, sub_items: (subs || []).filter((x) => x.content.trim()).map(itemOf) }
 }
 const subsOk = computed(() => (form.subs || []).every((x) => x.content.trim()
   && (x.target.mode === 'default' || (x.target.mode === 'team' ? x.target.team_id : x.target.worker_id))))
-const canSave = computed(() => form.name?.trim() && (form.open_items || ((form.content?.trim() || form.subs?.length) && subsOk.value)))
+const canSave = computed(() => form.name?.trim() && subsOk.value && (form.open_items || form.content?.trim() || form.subs?.length))
 // 选人时显示每个人下一个班
 const slots = ref({})
 async function loadSlots() {
@@ -227,7 +228,7 @@ const runType = { created: 'success', manual: 'primary', skipped: 'info', failed
             <el-input v-model="form.content" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="2000"
                       :placeholder="form.subs?.length ? t('insp.contentOptional') : t('task.contentPh')" />
           </el-form-item>
-          <el-form-item v-if="!form.open_items" :label="t('insp.subs')">
+          <el-form-item :label="t('insp.subs')">
             <div class="subs">
               <div class="muted small">{{ t('insp.subsHint') }}</div>
               <div v-for="(x, i) in form.subs" :key="i" class="sub">
@@ -249,8 +250,9 @@ const runType = { created: 'success', manual: 'primary', skipped: 'info', failed
           </el-form-item>
           <el-form-item :label="t('insp.kind')">
             <el-radio-group v-model="form.kind">
-              <el-radio-button v-for="k in ['daily', 'weekly', 'monthly', 'yearly', 'shift']" :key="k" :value="k">{{ t(`insp.kinds.${k}`) }}</el-radio-button>
+              <el-radio-button v-for="k in ['daily', 'weekly', 'ten_day', 'monthly', 'yearly', 'shift']" :key="k" :value="k">{{ t(`insp.kinds.${k}`) }}</el-radio-button>
             </el-radio-group>
+            <div v-if="form.kind === 'ten_day'" class="muted small">{{ t('insp.tenDayHint') }}</div>
           </el-form-item>
 
           <template v-if="form.kind === 'weekly'">

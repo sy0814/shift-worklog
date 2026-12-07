@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import app_settings, audit, departments, inspection_service, translation_service, work_periods
@@ -270,10 +270,21 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
         Task.confirmed_at >= inspection_service.to_utc(w0), Task.confirmed_at < inspection_service.to_utc(w1))
         .order_by(Task.confirmed_at.desc())).all()
 
+    # The immediately preceding time slot of the board being viewed, not yesterday
+    # and not the selected team's previous working day.
+    previous_team_ids = [t.id for t in sched.teams_on(pd, pk, main.dept)]
+    previous_start, previous_end = sched.shift_window(pd, pk)
+    previous_w0, previous_w1 = inspection_service.to_utc(previous_start), inspection_service.to_utc(previous_end)
+    previous_done = list(db.scalars(select(Task).options(*opts).where(
+        Task.team_id.in_(previous_team_ids), Task.status == "done",
+        Task.confirmed_at >= previous_w0, Task.confirmed_at < previous_w1,
+    ).order_by(Task.confirmed_at.desc(), Task.id.desc())))
+    previous_done = [task for task in previous_done if task_service.visible(w, task)]
+
     planned = db.scalars(select(Task).options(*opts).where(
         Task.team_id.in_(ids), Task.status == "not_started", Task.visible_from > now,
     ).order_by(Task.chain_started_at, Task.id).limit(50)).all()
-    all_out = tasks_out(db, [*open_tasks, *done, *planned], user)
+    all_out = tasks_out(db, [*open_tasks, *done, *planned, *previous_done], user)
     by_id = {t.id: t for t in all_out}
     open_out = [by_id[t.id] for t in open_tasks]
     key = lambda t: (not t.late_start, not t.overdue, t.chain_started_at)  # 超时的排最前
@@ -302,6 +313,28 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
     open_out = [t for t in open_out if not (t.project and t.project.id in in_folder)]
     done_out = [by_id[t.id] for t in done if not (t.project_id and t.project_id in in_folder)]
 
+    previous_project_ids = {task.project_id for task in previous_done if task.project_id}
+    previous_projs = list(db.scalars(select(Project).where(
+        Project.closed_at >= previous_w0, Project.closed_at < previous_w1,
+        Project.closed_empty.is_(False),
+        or_(Project.team_id.in_(previous_team_ids), Project.id.in_(previous_project_ids)),
+    ).order_by(Project.closed_at.desc(), Project.id.desc())))
+    if vis is not None:
+        visible_project_ids = set(db.scalars(select(Task.project_id).where(
+            Task.project_id.in_([p.id for p in previous_projs]), Task.status != "handed_over",
+            Task.team_id.in_(vis),
+        )))
+        previous_projs = [p for p in previous_projs if p.team_id in vis or p.id in visible_project_ids]
+    previous_prog = project_service.progress(db, [p.id for p in previous_projs])
+    previous_projects = [BoardProject(
+        id=p.id, name=Trilingual(zh=p.name_zh, sr=p.name_sr, en=p.name_en), source_lang=p.source_lang,
+        team_id=p.team_id, shift_date=pd, shift_kind=pk,
+        total=previous_prog[p.id].total, done=previous_prog[p.id].done,
+        open=previous_prog[p.id].open, closed=True, can_add=False,
+    ) for p in previous_projs]
+    previous_folders = {p.id for p in previous_projs}
+    previous_out = [by_id[task.id] for task in previous_done if task.project_id not in previous_folders]
+
     def received(t: TaskOut) -> bool:
         return bool(t.handover_in and t.handover_in.kind == "handover" and t.handover_in.team_id not in ids)
 
@@ -313,6 +346,8 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
         todo=sorted([t for t in open_out if not received(t)], key=key),
         planned=[by_id[t.id] for t in planned],
         done_recent=done_out, done_shift_date=dd, done_shift_kind=dk,
+        previous_done=previous_out, previous_projects=previous_projects,
+        previous_shift_date=pd, previous_shift_kind=pk, previous_team_ids=previous_team_ids,
     )
 
 

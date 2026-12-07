@@ -1,8 +1,8 @@
 <script setup>
-import { ElAlert, ElCard, ElCollapse, ElCollapseItem } from 'element-plus'
+import { ElAlert, ElButton, ElCard } from 'element-plus'
 // 首页：未闭环警示 → 当前在班 / 下一个接班（含在岗人数，点开看人员状态）→ 今日排班（默认收起，
 // 点里面的班组 = 在下面看它的交接班）→ 交接班（合并在首页）
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
 import api from '../api'
@@ -16,6 +16,7 @@ import TaskDetail from '../components/TaskDetail.vue'
 import TaskForm from '../components/TaskForm.vue'
 import HandoverBoard from '../components/HandoverBoard.vue'
 import DutyDrawer from '../components/DutyDrawer.vue'
+import HomeSection from '../components/HomeSection.vue'
 
 const { t } = useI18n()
 const auth = useAuth()
@@ -68,10 +69,6 @@ const mainTeam = (s) => [...s.team_ids].sort((a, b) => !!auth.teamById(b)?.is_ma
   .map((id) => localName(auth.teamById(id))).join(' + ')
 // 交接班看哪个班组：0 = 默认；在「今日排班」里点班组切换
 const boardTeam = ref(0)
-// 今日排班展开 / 收起：记在本机
-const readOpen = () => { try { return localStorage.getItem('home_today_open') === '1' ? ['today'] : [] } catch { return [] } }
-const todayOpen = ref(readOpen())
-watch(todayOpen, (v) => { try { localStorage.setItem('home_today_open', v.length ? '1' : '0') } catch { /* 存不了就算了 */ } })
 function viewTeam(id) {
   boardTeam.value = id
 }
@@ -113,25 +110,27 @@ function open(id) {
 <template>
   <div class="page">
     <h1 class="page-title">{{ t('home.welcome', { name: $pn(auth.user?.full_name) }) }}</h1>
+    <HomeSection v-if="alerts.length" section="system-alerts" :title="t('home.systemAlerts')" :count="alerts.length">
     <el-alert v-for="(a, i) in alerts" :key="i" type="error" show-icon :closable="false" class="sys-alert"
               :title="alertText(a)">
       <router-link to="/settings">{{ t('alert.go') }} →</router-link>
     </el-alert>
+    </HomeSection>
     <!-- 未闭环警示：标红置顶 -->
-    <el-card v-if="overdue.length" shadow="never" class="overdue">
-      <template #header>
-        <span class="od-title">⚠ {{ t('overdue.title') }} ({{ overdue.length }})</span>
-      </template>
+    <HomeSection v-if="overdue.length" section="overdue" :title="t('overdue.title')" :count="overdue.length" class="overdue">
       <div class="od-list">
         <TaskCard v-for="task in overdue" :key="task.id" :task="task" show-handover-count @click="open(task.id)" />
       </div>
-    </el-card>
+    </HomeSection>
 
 
     <div v-if="cards" class="cards">
-      <el-card v-for="c in cards" :key="c.key" shadow="hover"
-               :class="['shift-card', c.key, { mine: c.s.team_ids.includes(auth.user?.team_id) }]" @click="openDuty(c.key)">
-        <div class="label">{{ t(`shift.${c.key}`) }}</div>
+      <HomeSection v-for="c in cards" :key="c.key" :section="'shift-' + c.key" :title="t(`shift.${c.key}`)"
+                   :class="['home-shift-section', c.key]">
+        <template #actions><el-button link type="primary" @click="openDuty(c.key)">{{ t('home.viewPeople') }}</el-button></template>
+        <el-card shadow="never" :class="['shift-card', { mine: c.s.team_ids.includes(auth.user?.team_id) }]"
+                 role="button" tabindex="0" :aria-label="t('home.viewPeople')" @click="openDuty(c.key)"
+                 @keydown.enter="openDuty(c.key)" @keydown.space.prevent="openDuty(c.key)">
         <div class="teams">{{ mainTeam(c.s) }}</div>
         <div class="meta"><ShiftTag :kind="c.s.kind" /> {{ fmt(c.s.start) }} – {{ fmt(c.s.end) }}
           <!-- 下一个接班有预订任务：放在时间这一行末尾，不另占一行（两张卡片的人数行要对齐） -->
@@ -156,12 +155,12 @@ function open(id) {
             <span class="hint">{{ t('duty.clickHint') }} ›</span>
           </span>
         </div>
-      </el-card>
+        </el-card>
+      </HomeSection>
     </div>
 
-    <el-collapse v-if="today" v-model="todayOpen" class="today">
-      <el-collapse-item name="today">
-        <template #title><b>{{ t('home.today') }} · {{ today.day }}</b></template>
+    <HomeSection v-if="today" section="today" :title="t('home.today') + ' · ' + today.day"
+                 :default-open="false" legacy-key="home_today_open" class="today">
         <div class="muted small">{{ t('home.todayHint') }}</div>
         <div class="today-grid">
           <button v-for="team in auth.teams" :key="team.id" type="button" @click="viewTeam(team.id)"
@@ -170,8 +169,7 @@ function open(id) {
             <ShiftTag :kind="today.shifts[team.id]" />
           </button>
         </div>
-      </el-collapse-item>
-    </el-collapse>
+    </HomeSection>
 
     <HandoverBoard ref="boardRef" :team-id="boardTeam" @changed="refreshAll" @reset="boardTeam = 0" />
 
@@ -187,17 +185,20 @@ function open(id) {
 .sys-alert { margin-bottom: 10px; }
 .sys-alert a { color: var(--el-color-primary); text-decoration: none; }
 .overdue { margin-bottom: 12px; border: 1px solid #f56c6c; }
-.overdue :deep(.el-card__header) { background: #fef0f0; padding: 10px 16px; }
-.od-title { color: #f56c6c; font-weight: 600; }
+.overdue :deep(.home-section-header) { background: #fef0f0; padding: 10px 16px; }
+.overdue :deep(.home-section-toggle) { color: #f56c6c; }
 .od-list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow: auto; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 4px; }
-.shift-card { cursor: pointer; container-type: inline-size; }
+.home-shift-section { margin: 0; }
+.shift-card { cursor: pointer; container-type: inline-size; border: 0; }
+.shift-card:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+.shift-card :deep(.el-card__body) { padding: 2px 4px 4px; }
 .shift-card .label { color: #888; font-size: 13px; }
 .shift-card .teams { font-size: 26px; font-weight: 600; margin: 6px 0; }
 .shift-card .meta { color: #555; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.shift-card.current { border-left: 4px solid #67c23a; }
+.home-shift-section.current { border-left: 4px solid #67c23a; }
 .home-booked-count { font-size: 12px; color: #e6a23c; white-space: nowrap; }
-.shift-card.next { border-left: 4px solid #409eff; }
+.home-shift-section.next { border-left: 4px solid #409eff; }
 .mine .teams, .today-item.mine span { color: #409eff; }
 .counts { display: grid; grid-template-columns: max-content repeat(4, max-content); gap: 4px 8px;
   align-items: center; margin-top: 10px; font-size: 13px; }
@@ -222,7 +223,7 @@ function open(id) {
 .cnt.idle { color: #529b2e; }
 .cnt.absent { color: #909399; }
 .hint { margin-left: auto; color: #409eff; font-size: 12px; }
-.today { margin: 12px 0 4px; background: #fff; border-radius: 4px; padding: 0 16px; border: 1px solid var(--el-border-color-lighter); }
+.today { margin: 12px 0 4px; }
 .today :deep(.el-collapse-item__header), .today :deep(.el-collapse-item__wrap) { border-bottom: 0; }
 .muted { color: #909399; }
 .small { font-size: 12px; margin-bottom: 8px; }
