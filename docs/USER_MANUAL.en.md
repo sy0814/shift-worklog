@@ -140,6 +140,8 @@ The large text on each task is in your current interface language. The smaller t
 By default, team leaders and deputies manage work for **their own team** and any teams shown together with it that day, such as the day team on the Day shift.
 
 ### 6.1 Home
+Today’s schedule shows only the workshop’s main rotating teams when configured, normally Teams 1–4. Day-shift work from non-main teams, such as the regular day team, is grouped with that day’s main day-shift team. To-do, completed work and projects retain their existing permissions, original team and author.
+
 Tap each section heading to expand or collapse it. This device remembers the state for your account and workshop. "Done in previous shift" follows "Done this shift" and shows work completed in the time shift immediately before the one being viewed, including across midnight. It does not mean yesterday or the team's last working shift. Task and project viewing permissions still apply.
 
 - **Red overdue warning.** Normal open tasks more than 24 hours old from their first entry, or handed over 3 or more times, appear at the top in red. The administrator can change both limits. Work with a duration or maintenance plan uses its own deadline instead of these limits.

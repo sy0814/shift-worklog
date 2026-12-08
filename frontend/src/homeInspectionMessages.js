@@ -2,7 +2,7 @@
 export default {
   zh: {
     common: { expandSection: '展开{title}', collapseSection: '收起{title}' },
-    home: { systemAlerts: '系统提醒', viewPeople: '查看人员' },
+    home: { systemAlerts: '系统提醒', viewPeople: '查看人员', todayHint: '选择倒班班组查看交接班；常白班等白班班组的任务合并在当天白班中。' },
     board: { previousDone: '上个班完成', previousDoneHint: '{date} · {shift}' },
     insp: {
       kinds: { ten_day: '每旬一次' },
@@ -15,7 +15,7 @@ export default {
   },
   sr: {
     common: { expandSection: 'Proširi: {title}', collapseSection: 'Skupi: {title}' },
-    home: { systemAlerts: 'Sistemska upozorenja', viewPeople: 'Pregled radnika' },
+    home: { systemAlerts: 'Sistemska upozorenja', viewPeople: 'Pregled radnika', todayHint: 'Izaberite smensku ekipu za primopredaju. Poslovi dnevnih ekipa prikazuju se zajedno sa prvom smenom tog dana.' },
     board: { previousDone: 'Završeno u prethodnoj smeni', previousDoneHint: '{date} · {shift}' },
     insp: {
       kinds: { ten_day: 'Tri puta mesečno' },
@@ -28,7 +28,7 @@ export default {
   },
   en: {
     common: { expandSection: 'Expand {title}', collapseSection: 'Collapse {title}' },
-    home: { systemAlerts: 'System alerts', viewPeople: 'View people' },
+    home: { systemAlerts: 'System alerts', viewPeople: 'View people', todayHint: 'Select a rotating team to view handover. Day teams’ tasks are grouped with that day’s day shift.' },
     board: { previousDone: 'Done in previous shift', previousDoneHint: '{date} · {shift}' },
     insp: {
       kinds: { ten_day: 'Three times a month' },
