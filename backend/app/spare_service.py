@@ -400,6 +400,37 @@ def tri(obj, field):
     return {l: getattr(obj, field + "_" + l) for l in LANGS}
 
 
+# Placeholder values people type when they do not know a field; treated as empty.
+BLANK_VALUES = ("", "-", "—", "n/a", "未知", "待确认", "未填写")
+# Optional catalog data: shown as 「资料待完善」 in the catalog, never reported as an issue.
+COMPLETENESS_FIELDS = ("model", "manufacturer", "technical_parameters", "equipment")
+
+
+def is_blank(value):
+    return str(value or "").strip().casefold() in BLANK_VALUES
+
+
+def missing_fields(part):
+    return [key for key in COMPLETENESS_FIELDS
+            if (not part.equipment if key == "equipment" else is_blank(getattr(part, key)))]
+
+
+def missing_clause(key):
+    """SQL condition matching parts whose field ``key`` is missing (same rule as missing_fields)."""
+    if key == "equipment":
+        return ~SparePart.equipment.any()
+    column = getattr(SparePart, key)
+    return or_(column.is_(None), func.lower(func.trim(column)).in_(BLANK_VALUES))
+
+
+def incomplete_filter(query, incomplete):
+    if incomplete == "any":
+        return query.where(or_(*[missing_clause(key) for key in COMPLETENESS_FIELDS]))
+    if incomplete in COMPLETENESS_FIELDS:
+        return query.where(missing_clause(incomplete))
+    return query
+
+
 def part_out(db, part, who):
     db.refresh(part, attribute_names=["balances"])
     balances = [{"id": b.id, "location": b.location, "quantity": b.quantity, "reserved_qty": b.reserved_qty,
@@ -416,7 +447,7 @@ def part_out(db, part, who):
         "equipment": [{"id": e.id, "code": e.code, "name": tri(e, "name"), "area": tri(e, "area"),
                        "department_id": e.department_id, "source_lang": e.source_lang} for e in part.equipment],
         "note": tri(part, "note"), "photo_url": spare_photo_url(part.id, part.photo_path) if part.photo_path else None,
-        "is_active": part.is_active, "balances": balances,
+        "is_active": part.is_active, "balances": balances, "missing_fields": missing_fields(part),
         **{"can_"+key: who.dept_ok("spare."+key, part.department_id) for key in ("manage", "stock", "adjust")},
         "can_request": part.is_active and who.has("spare.request")}
 

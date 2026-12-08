@@ -626,3 +626,12 @@
 - 顺手修的（升级模拟时发现，master 上原有）：自检完成提示里的「待核对 N 项」少减了刚自动关闭的条目（会话 `autoflush=False`，统计前没写入），`self_check` 结尾先 `db.flush()`；列表本来就是对的。
 - 升级验证：用 master（0034）在 PostgreSQL 建库并填备件、库存、任务、异常（含人工处理和备注），换本分支启动自动升级到 0035：37 张表除 `alembic_version` 外数据逐行一致（新列可空、不回填）；之后新自检只改 `spare_issues`（只缺选填项的关闭、缺型号的问题文字更新，人工备注和人工处理状态保留）和操作记录，备件、库存、任务不变。
 
+
+## 2026-12-08 备件「资料待完善」放进台账
+
+- 用户问「只要填了必填信息就不弹窗」有没有更好的做法，选了「放到台账里」：厂家、技术参数、适用设备（以及型号）缺不缺不再当「异常」，在「备件台账」里看。
+- 后端：`spare_service` 加 `BLANK_VALUES` / `is_blank`（自检的 `_blank` 改用它）、`COMPLETENESS_FIELDS`、`missing_fields`、`missing_clause`、`incomplete_filter`；`part_out` 多 `missing_fields`；`GET /api/spares` 和 `GET /api/spares/export` 多 `incomplete` 参数（all / any / model / manufacturer / technical_parameters / equipment），`spare_excel.inventory_export` 同样过滤。没改表、没有迁移，不动已有数据。
+- 前端：`SpareParts.vue` 工具栏加「资料：全部 / 资料待完善 / 缺型号 / 缺厂家 / 缺参数 / 缺适用设备」下拉，名称下面（手机卡片里）显示「缺：厂家、参数、适用设备」灰色标签，电脑上有修改权限时点标签直接编辑；Excel 对话框的「导出库存台账」带上这个筛选。三语在 `spareMessages.js`（塞语筛选叫「Podaci za dopunu」，避开异常分类已经用的「Nepotpuni podaci」）。
+- 批量补资料：筛出来 → 导出库存台账 → 在第一张表补 → 「导入备件资料」预检、确认。测试确认表里的数量列被忽略、库存不变（`tests/test_spare_completeness.py`）。
+- 自检规则不变：仍只报缺名称、缺规格型号（用户上一轮定的必填）；缺型号同时会在台账里标出来。
+- 坑：SQL 判空是 `lower(trim(x))`，只去空格；只有换行的值 Python 认为空、SQL 不认为空（显示「缺」但筛不出），实际资料里遇不到，没为它加数据库函数。

@@ -146,7 +146,7 @@ def outputs(db, rows, user):
 
 
 def _blank(value):
-    return str(value or "").strip().casefold() in {"", "-", "—", "n/a", "未知", "待确认", "未填写"}
+    return spare_service.is_blank(value)
 
 
 def _decimal(value):

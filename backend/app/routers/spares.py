@@ -60,6 +60,7 @@ def _page(db, q, page, page_size):
 @router.get("")
 def catalog(q: str = "", equipment_id: int | None = None, stock_status: Literal["all", "in_stock", "low"] = "all", page: int = Query(1, ge=1),
             page_size: int = Query(50, ge=1, le=200), include_inactive: bool = False,
+            incomplete: Literal["all", "any", "model", "manufacturer", "technical_parameters", "equipment"] = "all",
             db: Session = Depends(get_db), user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.view", dept)
@@ -78,6 +79,7 @@ def catalog(q: str = "", equipment_id: int | None = None, stock_status: Literal[
     if equipment_id is not None:
         svc.check_equipment(db, equipment_id, dept)
         query = query.where(SparePart.equipment.any(id=equipment_id))
+    query = svc.incomplete_filter(query, incomplete)
     rows, total = _page(db, query.order_by(SparePart.code, SparePart.id), page, page_size)
     return {"items": [svc.part_out(db, row, who) for row in rows], "total": total}
 
