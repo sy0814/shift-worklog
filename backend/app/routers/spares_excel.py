@@ -47,12 +47,13 @@ def template(mode: Mode = "catalog", lang: Lang = "zh", db: Session = Depends(ge
 @router.get("/export")
 def export_inventory(lang: Lang = "zh", q: str = "", equipment_id: int | None = None,
                      include_inactive: bool = False, stock_status: Literal["all", "in_stock", "low"] = "all",
+                     incomplete: Literal["all", "any", "model", "manufacturer", "technical_parameters", "equipment"] = "all",
                      db: Session = Depends(get_db),
                      user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     _permission(db, user, dept)
     if equipment_id is not None:
         spare_service.check_equipment(db, equipment_id, dept)
-    return _download(db, user, spare_excel.inventory_export(db, dept, lang, q, equipment_id, include_inactive, stock_status), "spares-inventory", "inventory")
+    return _download(db, user, spare_excel.inventory_export(db, dept, lang, q, equipment_id, include_inactive, stock_status, incomplete), "spares-inventory", "inventory")
 
 
 @router.get("/movements/export")

@@ -444,7 +444,7 @@ def template(db: Session, dept: int, mode: str, lang: str):
     return _bytes(wb)
 
 
-def inventory_export(db: Session, dept: int, lang: str, q="", equipment_id=None, include_inactive=False, stock_status="all"):
+def inventory_export(db: Session, dept: int, lang: str, q="", equipment_id=None, include_inactive=False, stock_status="all", incomplete="all"):
     wb = Workbook()
     wb.remove(wb.active)
     columns = [("code", None)] + [("name", l) for l in LANGS] + [(key, None) for key in ("model", "technical_parameters", "manufacturer", "unit", "minimum_qty", "equipment_codes")] + [("note", l) for l in LANGS] + [(key, None) for key in ("quantity", "reserved_qty", "available_qty")]
@@ -461,6 +461,8 @@ def inventory_export(db: Session, dept: int, lang: str, q="", equipment_id=None,
                                 *[getattr(SparePart, "name_" + l).ilike(pattern) for l in LANGS]))
     if equipment_id is not None:
         query = query.where(SparePart.equipment.any(id=equipment_id))
+    from .spare_service import incomplete_filter
+    query = incomplete_filter(query, incomplete)
     for part in db.scalars(query.order_by(SparePart.code)):
         quantity = sum((Decimal(str(b.quantity)) for b in part.balances), Decimal(0))
         reserved = sum((Decimal(str(b.reserved_qty)) for b in part.balances), Decimal(0))
