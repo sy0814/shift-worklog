@@ -66,6 +66,13 @@ def validate_links(db, dept, spare_id, equipment_id):
             raise HTTPException(400, "spare issue link invalid")
 
 
+def signature(category, problem, raw):
+    """自检结果的指纹：问题类别、文字和原始数据（缺哪几项、差多少数……）都一样才算同一个问题。"""
+    payload = json.dumps({"category": category, "problem": problem, "raw": safe_raw(raw)},
+                         sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def snapshot(row):
     return {key: getattr(row, key) for key in (
         "source_key", "origin", "visibility", "category", "problem", "note", "status",
@@ -99,9 +106,12 @@ def upsert_issue(db, user, dept, *, source_key, category, problem, note="", orig
         return row, "created"
     if not reopen:
         return row, "unchanged"
+    # 人工确认过、问题一模一样 → 保持已处理；问题变了（多缺一项、数字变了）才重新打开
+    if row.status == "resolved" and row.ack_signature and row.ack_signature == signature(category, problem, raw):
+        return row, "unchanged"
     changes = {key: value for key, value in values.items() if getattr(row, key) != value}
     if row.status != "open":
-        changes.update(status="open", resolved_by=None, resolved_at=None)
+        changes.update(status="open", resolved_by=None, resolved_at=None, ack_signature=None)
     if changes:
         audit.log_changes(db, row, changes, user_id=user.id, entity="spare_issue", entity_id=row.id)
         row.updated_by, row.updated_at = user.id, now
@@ -195,12 +205,11 @@ def self_check(db, user, dept):
     for part in parts:
         if not part.is_active:
             continue
-        missing = [label for field, label in (("code", "备件编码"), ("model", "规格型号"),
-            ("manufacturer", "生产厂家"), ("technical_parameters", "主要技术参数")) if _blank(getattr(part, field))]
-        if not any(not _blank(getattr(part, "name_" + lang)) for lang in ("zh", "sr", "en")):
-            missing.insert(0, "名称")
-        if not part.equipment:
-            missing.append("适用设备")
+        # 只查必填：名称 + 规格型号（能在现有备件里找到它就够了，用户 2026-12-08 定的）。
+        # 编码（不填自动生成）、生产厂家、主要技术参数、适用设备可以空着，不提醒。
+        missing = [] if any(not _blank(getattr(part, "name_" + lang)) for lang in ("zh", "sr", "en")) else ["名称"]
+        if _blank(part.model):
+            missing.append("规格型号")
         if missing:
             finding("spares", "part", part.id, "missing_fields", "备件资料缺少：" + "、".join(missing),
                     spare_id=part.id, raw={"missing_fields": missing})
@@ -375,10 +384,12 @@ def self_check(db, user, dept):
             continue
         if row.visibility == "admin" and user.role != "admin":
             continue
-        audit.log_changes(db, row, {"status": "resolved", "resolved_by": user.id, "resolved_at": utcnow()},
+        # 自动关闭不记指纹：修好后同样的问题再出现要重新提醒
+        audit.log_changes(db, row, {"status": "resolved", "resolved_by": user.id, "resolved_at": utcnow(), "ack_signature": None},
                           user_id=user.id, entity="spare_issue", entity_id=row.id)
         row.updated_by, row.updated_at = user.id, utcnow()
         resolved += 1
+    db.flush()  # 会话关了 autoflush：先写入刚关闭的，下面的「待核对」数才对
     result = {"scanned": sum(counts.values()), "created": created, "updated": updated, "resolved": resolved,
               "open_count": open_count(db, user, dept), "modules_checked": modules,
               "checked_at": spare_service.as_utc(utcnow()), "counts": counts}

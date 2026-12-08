@@ -152,7 +152,70 @@ export default {
       "sourceRow": "第 {n} 行",
       "note": "异常备注",
       "original": "查看原始数据",
-      "editHint": "原问题和来源保留不变。可填写核对结果、关联资料并更新处理状态；自检仍发现问题时会重新提醒。",
+      "editHint": "原问题和来源保留不变。可填写核对结果、关联资料并更新处理状态。标成已处理后，同样的问题自检不再提醒；问题有变化，或修好后又出现，会重新提醒。",
+      "checks": {
+        "part": {
+          "missing_fields": "备件资料缺少：{fields}",
+          "equipment_mapping": "备件适用设备包含停用、异车间或不存在的设备，需核对"
+        },
+        "movement": {
+          "invalid_link": "库存流水的备件、库位或车间关联不一致，需核对",
+          "invalid_quantity": "库存流水数量不是有效数值",
+          "usage_missing": "库存流水关联的用料申请不存在"
+        },
+        "usage": {
+          "invalid_link": "用料申请的备件、库位或车间关联不一致，需核对",
+          "invalid_quantity": "用料申请数量或累计退回数量不合法",
+          "confirmed_issue": "已确认用料应有且只有一笔数量一致的出库流水",
+          "unconfirmed_issue": "未确认或已取消申请出现了出库流水",
+          "returned_total": "用料累计退回数与退回流水不一致",
+          "invalid_status": "用料申请状态不合法",
+          "missing_ref": "用料申请关联的记录不存在：{field}"
+        },
+        "balance": {
+          "invalid_balance": "库存现有量和预留量不满足非负且预留不超过现有的规则",
+          "ledger_total": "库存现有量与已登记流水合计不一致",
+          "reservation_total": "库存预留量与待确认申请合计不一致"
+        },
+        "equipment": {
+          "missing_identity": "设备缺少编号或名称",
+          "account_missing": "设备关联的创建或更新账号不存在"
+        },
+        "team": {
+          "invalid_configuration": "班组类型或有效日期不合法"
+        },
+        "worker": {
+          "team_link": "员工的班组与车间关联不一致",
+          "role_missing": "员工关联的角色不存在"
+        },
+        "task": {
+          "equipment_missing": "任务关联的设备不存在",
+          "state_time": "任务状态与开始、结束时间不一致，需核对",
+          "missing_ref": "任务关联的记录不存在：{field}"
+        },
+        "project": {
+          "equipment_missing": "项目关联的设备不存在",
+          "closed_with_open_tasks": "已结束项目仍有未完成子任务"
+        },
+        "role": {
+          "invalid_permissions": "角色含有不支持的权限范围或登录方式"
+        },
+        "user": {
+          "invalid_link": "账号缺少有效人员、班组或登录关联"
+        },
+        "database": {
+          "migration_head": "数据库迁移版本与程序版本不一致",
+          "migration_unavailable": "未能检查数据库迁移版本"
+        },
+        "health": {
+          "backup_failed": "最近一次备份失败",
+          "backup_old": "最近一次成功备份超过时限",
+          "backup_never": "尚无成功备份记录",
+          "disk_low": "数据或备份磁盘剩余空间不足",
+          "unavailable": "未能完成备份与磁盘健康检查",
+          "other": "存储健康检查返回问题"
+        }
+      },
       "categories": {
         "model": "型号待核对",
         "equipment": "设备映射待核对",
@@ -333,7 +396,70 @@ export default {
       "sourceRow": "Red {n}",
       "note": "Napomena",
       "original": "Prikaži izvorne podatke",
-      "editHint": "Prvobitni problem i izvor ostaju sačuvani. Upišite nalaz, povežite podatke i promenite stanje obrade. Problem koji provera ponovo nađe biće ponovo otvoren.",
+      "editHint": "Prvobitni problem i izvor ostaju sačuvani. Upišite nalaz, povežite podatke i promenite stanje obrade. Kada označite da je obrađeno, provera vas više neće podsećati na isti problem. Ako se problem promeni ili se ponovo pojavi posle popravke, biće ponovo otvoren.",
+      "checks": {
+        "part": {
+          "missing_fields": "Nedostaju podaci o delu: {fields}",
+          "equipment_mapping": "Odgovarajuća oprema dela uključuje isključenu opremu, opremu iz drugog pogona ili opremu koja ne postoji. Proverite."
+        },
+        "movement": {
+          "invalid_link": "Promena zaliha nije usklađena sa delom, mestom skladištenja ili pogonom. Proverite.",
+          "invalid_quantity": "Količina u promeni zaliha nije ispravan broj",
+          "usage_missing": "Zahtev za materijal povezan sa promenom zaliha ne postoji"
+        },
+        "usage": {
+          "invalid_link": "Zahtev za materijal nije usklađen sa delom, mestom skladištenja ili pogonom. Proverite.",
+          "invalid_quantity": "Količina zahteva ili ukupno vraćena količina nije ispravna",
+          "confirmed_issue": "Potvrđen zahtev mora imati tačno jedno izdavanje sa istom količinom",
+          "unconfirmed_issue": "Nepotvrđen ili otkazan zahtev ima izdavanje sa zaliha",
+          "returned_total": "Ukupno vraćena količina se ne slaže sa zapisima o vraćanju",
+          "invalid_status": "Stanje zahteva za materijal nije ispravno",
+          "missing_ref": "Zapis povezan sa zahtevom za materijal ne postoji: {field}"
+        },
+        "balance": {
+          "invalid_balance": "Stanje i rezervacija nisu ispravni: ne smeju biti negativni, a rezervacija ne sme biti veća od stanja",
+          "ledger_total": "Stanje zaliha se ne slaže sa zbirom upisanih promena",
+          "reservation_total": "Rezervisana količina se ne slaže sa zahtevima koji čekaju potvrdu"
+        },
+        "equipment": {
+          "missing_identity": "Opremi nedostaje šifra ili naziv",
+          "account_missing": "Nalog koji je napravio ili izmenio opremu ne postoji"
+        },
+        "team": {
+          "invalid_configuration": "Vrsta ekipe ili datum važenja nije ispravan"
+        },
+        "worker": {
+          "team_link": "Ekipa radnika ne pripada istom pogonu",
+          "role_missing": "Uloga radnika ne postoji"
+        },
+        "task": {
+          "equipment_missing": "Oprema povezana sa zadatkom ne postoji",
+          "state_time": "Stanje zadatka se ne slaže sa vremenom početka i završetka. Proverite.",
+          "missing_ref": "Zapis povezan sa zadatkom ne postoji: {field}"
+        },
+        "project": {
+          "equipment_missing": "Oprema povezana sa projektom ne postoji",
+          "closed_with_open_tasks": "Završeni projekat ima nezavršene podzadatke"
+        },
+        "role": {
+          "invalid_permissions": "Uloga ima nepodržan obim prava ili način prijave"
+        },
+        "user": {
+          "invalid_link": "Nalogu nedostaje ispravna veza sa osobom, ekipom ili podacima za prijavu"
+        },
+        "database": {
+          "migration_head": "Verzija migracije baze se ne slaže sa verzijom programa",
+          "migration_unavailable": "Verziju migracije baze nije bilo moguće proveriti"
+        },
+        "health": {
+          "backup_failed": "Poslednja rezervna kopija nije uspela",
+          "backup_old": "Poslednja uspešna rezervna kopija je prestara",
+          "backup_never": "Još nema uspešne rezervne kopije",
+          "disk_low": "Na disku za podatke ili kopije ima premalo prostora",
+          "unavailable": "Provera rezervnih kopija i diska nije završena",
+          "other": "Provera skladišta je vratila problem"
+        }
+      },
       "categories": {
         "model": "Provera modela",
         "equipment": "Provera veze sa opremom",
@@ -514,7 +640,70 @@ export default {
       "sourceRow": "Row {n}",
       "note": "Issue note",
       "original": "View original data",
-      "editHint": "The original problem and source are retained. Add review findings, link the relevant records and update the status. A problem still found by the self-check will reopen.",
+      "editHint": "The original problem and source are retained. Add review findings, link the relevant records and update the status. Once marked as handled, the same problem is not raised again. It reopens if the problem changes or returns after being fixed.",
+      "checks": {
+        "part": {
+          "missing_fields": "Part information missing: {fields}",
+          "equipment_mapping": "Applicable equipment includes disabled equipment, equipment from another workshop or equipment that does not exist. Please check."
+        },
+        "movement": {
+          "invalid_link": "A stock movement does not match its part, location or workshop. Please check.",
+          "invalid_quantity": "A stock movement quantity is not a valid number",
+          "usage_missing": "The material request linked to a stock movement does not exist"
+        },
+        "usage": {
+          "invalid_link": "A material request does not match its part, location or workshop. Please check.",
+          "invalid_quantity": "A request quantity or total returned quantity is invalid",
+          "confirmed_issue": "A confirmed request must have exactly one issue movement with the same quantity",
+          "unconfirmed_issue": "An unconfirmed or cancelled request has an issue movement",
+          "returned_total": "The total returned quantity does not match the return movements",
+          "invalid_status": "The material request status is invalid",
+          "missing_ref": "A record linked to the material request does not exist: {field}"
+        },
+        "balance": {
+          "invalid_balance": "Stock and reserved quantities break the rule: not negative, and reserved not above stock",
+          "ledger_total": "The stock quantity does not match the sum of recorded movements",
+          "reservation_total": "The reserved quantity does not match the requests awaiting confirmation"
+        },
+        "equipment": {
+          "missing_identity": "Equipment has no code or name",
+          "account_missing": "The account that created or updated the equipment does not exist"
+        },
+        "team": {
+          "invalid_configuration": "Team type or validity dates are invalid"
+        },
+        "worker": {
+          "team_link": "The worker's team belongs to a different workshop",
+          "role_missing": "The worker's role does not exist"
+        },
+        "task": {
+          "equipment_missing": "The equipment linked to the task does not exist",
+          "state_time": "The task status does not match its start and end times. Please check.",
+          "missing_ref": "A record linked to the task does not exist: {field}"
+        },
+        "project": {
+          "equipment_missing": "The equipment linked to the project does not exist",
+          "closed_with_open_tasks": "A closed project still has open subtasks"
+        },
+        "role": {
+          "invalid_permissions": "The role has an unsupported permission scope or sign-in method"
+        },
+        "user": {
+          "invalid_link": "The account lacks a valid person, team or sign-in data"
+        },
+        "database": {
+          "migration_head": "The database migration version does not match the program version",
+          "migration_unavailable": "The database migration version could not be checked"
+        },
+        "health": {
+          "backup_failed": "The last backup failed",
+          "backup_old": "The last successful backup is too old",
+          "backup_never": "There is no successful backup yet",
+          "disk_low": "The data or backup disk is low on space",
+          "unavailable": "The backup and disk check could not be completed",
+          "other": "The storage check reported a problem"
+        }
+      },
       "categories": {
         "model": "Check model",
         "equipment": "Check equipment link",
