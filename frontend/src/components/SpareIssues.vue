@@ -16,7 +16,7 @@ import { asItems, requireStockOnline, spareEquipmentLabel, spareName } from '../
 import RowActions from './RowActions.vue'
 
 const emit = defineEmits(['count', 'open-spare', 'edit-spare'])
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 const auth = useAuth()
 const narrow = useNarrow()
 const canManage = computed(() => auth.deptOk('spare.manage'))
@@ -34,6 +34,22 @@ const rowCanManage = row => typeof row.can_manage === 'boolean' ? row.can_manage
 const categoryLabel = value => te('spare.alert.categories.' + value) ? t('spare.alert.categories.' + value) : value
 const equipmentName = spareEquipmentLabel
 const source = row => [row.source_file, row.source_sheet, row.source_row ? t('spare.alert.sourceRow', { n: row.source_row }) : ''].filter(Boolean).join(' · ')
+// 自检的问题文字存的是中文；按问题代码换成当前界面语言（人工 / 导入记的问题原样显示）
+const FIELD_LABELS = { '名称': 'name', '规格型号': 'model', '备件编码': 'code', '生产厂家': 'manufacturer', '主要技术参数': 'technicalParameters', '适用设备': 'equipment' }
+function problemText(row) {
+  const raw = row?.raw || {}
+  if (row?.origin !== 'self_check' || !raw.object_type || !raw.check_code) return row?.problem || ''
+  const code = String(raw.check_code)
+  const base = 'spare.alert.checks.' + raw.object_type + '.'
+  if (code === 'missing_fields' && te(base + code)) {
+    const fields = (Array.isArray(raw.missing_fields) ? raw.missing_fields : []).map(f => FIELD_LABELS[f] ? t('spare.' + FIELD_LABELS[f]) : f)
+    return t(base + code, { fields: fields.join(locale.value === 'zh' ? '、' : ', ') })
+  }
+  if (code.startsWith('missing_') && te(base + 'missing_ref')) return t(base + 'missing_ref', { field: raw.field || code.slice(8) })
+  if (te(base + code)) return t(base + code)
+  if (raw.object_type === 'health' && te(base + 'other')) return t(base + 'other')
+  return row.problem
+}
 const rawText = row => row.raw && Object.keys(row.raw).length ? JSON.stringify(row.raw, null, 2) : ''
 const checkedModules = computed(() => {
   const values = lastCheck.value?.modules_checked || []
@@ -138,7 +154,7 @@ defineExpose({ load })
       <p v-if="!rows.length && !loading" class="spi-muted">{{ t('spare.alert.none') }}</p>
       <article v-for="row in rows" :key="row.id" class="spi-card">
         <div class="spi-head"><el-tag :type="row.status === 'open' ? 'warning' : 'success'" size="small">{{ t('spare.alert.statuses.' + row.status) }}</el-tag><span>{{ categoryLabel(row.category) }}</span></div>
-        <p class="spi-problem">{{ row.problem }}</p>
+        <p class="spi-problem">{{ problemText(row) }}</p>
         <p v-if="row.spare" class="spi-related"><el-button link type="primary" @click="emit('open-spare', row.spare_id)">{{ spareName(row.spare) }}</el-button> {{ row.spare.model }}</p>
         <p v-if="row.equipment" class="spi-related">{{ equipmentName(row.equipment) }}</p>
         <p v-if="source(row)" class="spi-muted">{{ source(row) }}</p>
@@ -150,7 +166,7 @@ defineExpose({ load })
     </div>
     <el-table v-else :data="rows" border size="small" :empty-text="t('spare.alert.none')">
       <el-table-column :label="t('spare.alert.status')" width="105"><template #default="{ row }"><el-tag :type="row.status === 'open' ? 'warning' : 'success'" size="small">{{ t('spare.alert.statuses.' + row.status) }}</el-tag></template></el-table-column>
-      <el-table-column :label="t('spare.alert.problem')" min-width="270"><template #default="{ row }"><small class="spi-muted">{{ categoryLabel(row.category) }}</small><p class="spi-problem">{{ row.problem }}</p><details v-if="rawText(row)" class="spi-raw"><summary>{{ t('spare.alert.original') }}</summary><pre>{{ rawText(row) }}</pre></details></template></el-table-column>
+      <el-table-column :label="t('spare.alert.problem')" min-width="270"><template #default="{ row }"><small class="spi-muted">{{ categoryLabel(row.category) }}</small><p class="spi-problem">{{ problemText(row) }}</p><details v-if="rawText(row)" class="spi-raw"><summary>{{ t('spare.alert.original') }}</summary><pre>{{ rawText(row) }}</pre></details></template></el-table-column>
       <el-table-column :label="t('spare.alert.related')" min-width="180"><template #default="{ row }"><el-button v-if="row.spare" link type="primary" @click="emit('open-spare', row.spare_id)">{{ spareName(row.spare) }}</el-button><div v-if="row.spare" class="spi-model">{{ row.spare.model }}</div><div v-if="row.equipment">{{ equipmentName(row.equipment) }}</div></template></el-table-column>
       <el-table-column :label="t('spare.alert.source')" min-width="190"><template #default="{ row }"><div class="spi-source">{{ source(row) || '—' }}</div></template></el-table-column>
       <el-table-column prop="note" :label="t('spare.alert.note')" min-width="180" />
@@ -161,7 +177,7 @@ defineExpose({ load })
     <el-dialog v-model="dialog" :title="t(editing ? 'spare.alert.edit' : 'spare.alert.add')" width="min(620px, 96vw)" append-to-body :close-on-click-modal="false">
       <el-form label-position="top" v-loading="formLoading" @submit.prevent="save">
         <template v-if="editing">
-          <p class="spi-problem">{{ editing.problem }}</p>
+          <p class="spi-problem">{{ problemText(editing) }}</p>
           <p v-if="source(editing)" class="spi-muted">{{ source(editing) }}</p>
           <p class="spi-hint">{{ t('spare.alert.editHint') }}</p>
         </template>

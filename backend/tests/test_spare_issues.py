@@ -282,3 +282,22 @@ def test_admin_checks_invalid_role_account_and_migration_without_changing_them(c
     check(client, w)
     states = {row["id"]: row["status"] for row in issues(client, w)}
     assert all(states[row["id"]] == "resolved" for row in selected)
+
+
+def test_every_self_check_finding_has_trilingual_text():
+    """异常提醒按问题代码显示当前语言：自检新加的问题要在 spareMessages.js 的 alert.checks 里补三语。"""
+    import json, re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    source = (root / "backend/app/spare_issue_service.py").read_text(encoding="utf-8")
+    text = (root / "frontend/src/spareMessages.js").read_text(encoding="utf-8")
+    messages = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    pairs = {pair for pair in re.findall(r'finding\("\w+", "(\w+)", [^,]+, "(\w+)"', source) if pair[1] != "missing_"}
+    pairs |= {(kind, "missing_ref") for kind in re.findall(r'finding\("\w+", "(\w+)", [^,]+, "missing_" \+ key', source)}
+    health = re.search(r"descriptions = (\{.*?\})", source, re.S).group(1)
+    pairs |= {("health", code) for code in re.findall(r'"(\w+)":', health)} | {("health", "other")}
+    assert len(pairs) > 25
+    for lang in ("zh", "sr", "en"):
+        checks = messages[lang]["alert"]["checks"]
+        missing = sorted(f"{kind}.{code}" for kind, code in pairs if code not in checks.get(kind, {}))
+        assert not missing, (lang, missing)
