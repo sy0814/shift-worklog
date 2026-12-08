@@ -623,4 +623,6 @@
 - 「备注与处理」弹窗提示、三语说明书「异常提醒与手动自检」、AI_GUIDE 3.8 同步。测试：`tests/test_spare_issues.py` 改写重开测试，新增只查必填、手动改回待核对再关闭两项。
 - **自检问题按界面语言显示**（用户同日要求）：以前「备件资料缺少：规格型号」这类文字塞语 / 英语界面也是中文。库里照旧存中文（不改数据、不影响指纹），`SpareIssues.vue` 的 `problemText` 按 `raw.object_type` + `check_code` 取 `spareMessages.js` 的 `alert.checks` 三语文字，缺的字段名用台账的字段名翻译；人工 / 导入记的问题原样显示。`test_every_self_check_finding_has_trilingual_text` 从 `spare_issue_service.py` 里扫出所有问题代码，三语缺一个就失败。
   - 没改的：异常页的搜索仍按存的中文问题文字匹配（塞语搜不到问题文字，能搜备注和来源）。
+- 顺手修的（升级模拟时发现，master 上原有）：自检完成提示里的「待核对 N 项」少减了刚自动关闭的条目（会话 `autoflush=False`，统计前没写入），`self_check` 结尾先 `db.flush()`；列表本来就是对的。
+- 升级验证：用 master（0034）在 PostgreSQL 建库并填备件、库存、任务、异常（含人工处理和备注），换本分支启动自动升级到 0035：37 张表除 `alembic_version` 外数据逐行一致（新列可空、不回填）；之后新自检只改 `spare_issues`（只缺选填项的关闭、缺型号的问题文字更新，人工备注和人工处理状态保留）和操作记录，备件、库存、任务不变。
 

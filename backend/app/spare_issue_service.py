@@ -389,6 +389,7 @@ def self_check(db, user, dept):
                           user_id=user.id, entity="spare_issue", entity_id=row.id)
         row.updated_by, row.updated_at = user.id, utcnow()
         resolved += 1
+    db.flush()  # 会话关了 autoflush：先写入刚关闭的，下面的「待核对」数才对
     result = {"scanned": sum(counts.values()), "created": created, "updated": updated, "resolved": resolved,
               "open_count": open_count(db, user, dept), "modules_checked": modules,
               "checked_at": spare_service.as_utc(utcnow()), "counts": counts}

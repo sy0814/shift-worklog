@@ -150,6 +150,7 @@ def test_only_name_and_model_are_required_by_self_check(client, spare_workshop, 
         db.commit()
     result = check(client, w, manager)
     assert result["resolved"] >= 1
+    assert result["open_count"] == client.get(BASE + "/issues", headers=manager).json()["open_count"]
     assert _row_for(client, w, part["id"])["status"] == "resolved"
     assert not any(row["spare_id"] == part["id"] and row["status"] == "open" for row in issues(client, w))
 
