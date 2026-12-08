@@ -152,7 +152,7 @@ export default {
       "sourceRow": "第 {n} 行",
       "note": "异常备注",
       "original": "查看原始数据",
-      "editHint": "原问题和来源保留不变。可填写核对结果、关联资料并更新处理状态；自检仍发现问题时会重新提醒。",
+      "editHint": "原问题和来源保留不变。可填写核对结果、关联资料并更新处理状态。标成已处理后，同样的问题自检不再提醒；问题有变化，或修好后又出现，会重新提醒。",
       "categories": {
         "model": "型号待核对",
         "equipment": "设备映射待核对",
@@ -333,7 +333,7 @@ export default {
       "sourceRow": "Red {n}",
       "note": "Napomena",
       "original": "Prikaži izvorne podatke",
-      "editHint": "Prvobitni problem i izvor ostaju sačuvani. Upišite nalaz, povežite podatke i promenite stanje obrade. Problem koji provera ponovo nađe biće ponovo otvoren.",
+      "editHint": "Prvobitni problem i izvor ostaju sačuvani. Upišite nalaz, povežite podatke i promenite stanje obrade. Kada označite da je obrađeno, provera vas više neće podsećati na isti problem. Ako se problem promeni ili se ponovo pojavi posle popravke, biće ponovo otvoren.",
       "categories": {
         "model": "Provera modela",
         "equipment": "Provera veze sa opremom",
@@ -514,7 +514,7 @@ export default {
       "sourceRow": "Row {n}",
       "note": "Issue note",
       "original": "View original data",
-      "editHint": "The original problem and source are retained. Add review findings, link the relevant records and update the status. A problem still found by the self-check will reopen.",
+      "editHint": "The original problem and source are retained. Add review findings, link the relevant records and update the status. Once marked as handled, the same problem is not raised again. It reopens if the problem changes or returns after being fixed.",
       "categories": {
         "model": "Check model",
         "equipment": "Check equipment link",

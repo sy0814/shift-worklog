@@ -111,8 +111,11 @@ def update_issue(issue_id: int, body: IssueUpdate, db: Session = Depends(get_db)
             changes.pop(key, None)
     service.validate_links(db, dept, changes.get("spare_id", row.spare_id), changes.get("equipment_id", row.equipment_id))
     if "status" in changes and changes["status"] != row.status:
-        changes.update(resolved_by=user.id if changes["status"] == "resolved" else None,
-                       resolved_at=utcnow() if changes["status"] == "resolved" else None)
+        done = changes["status"] == "resolved"
+        changes.update(resolved_by=user.id if done else None, resolved_at=utcnow() if done else None,
+                       # 自检问题：记下确认的是哪一版，同样的问题下次自检不再重新打开
+                       ack_signature=service.signature(row.category, row.problem, row.raw)
+                       if done and row.origin == "self_check" else None)
     if audit.log_changes(db, row, changes, user_id=user.id, entity="spare_issue", entity_id=row.id):
         row.updated_by, row.updated_at = user.id, utcnow()
     db.commit()

@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app import alerts, migrate
 from app.db import SessionLocal
-from app.models import Role, SpareBalance, SpareIssue, SpareMovement, SpareUsage, Task, User
+from app.models import Role, SpareBalance, SpareIssue, SpareMovement, SparePart, SpareUsage, Task, User
 from .test_spares import api_part, api_receive, api_stock, api_task, api_usage, spare_workshop
 
 
@@ -97,27 +97,82 @@ def test_issue_identity_notes_status_and_department_permission(client, spare_wor
     assert client.delete(f"{BASE}/{part['id']}", headers=w["h"]).status_code == 409
 
 
+def _row_for(client, w, part_id, code="missing_fields"):
+    return next(row for row in issues(client, w) if row["spare_id"] == part_id and row["raw"].get("check_code") == code)
+
+
 def test_self_check_reopens_real_problems_and_closes_only_fixed_system_findings(client, spare_workshop, admin_h):
     w = spare_workshop
     manager = user_headers(client, w, admin_h, manage=True)
     part = api_part(client, w, model="", equipment_ids=[])
     first = check(client, w, manager)
     assert first["created"] == 1 and "stock" in first["modules_checked"] and "roles" not in first["modules_checked"]
-    row = next(row for row in issues(client, w) if row["spare_id"] == part["id"])
-    assert row["origin"] == "self_check" and row["raw"]["check_code"] == "missing_fields"
+    row = _row_for(client, w, part["id"])
+    assert row["origin"] == "self_check" and row["raw"]["missing_fields"] == ["规格型号"]
     assert check(client, w, manager)["created"] == 0
+    # 人工标「已处理」：同样的问题下次自检不再重新打开
     client.patch(f"{BASE}/issues/{row['id']}", headers=manager, json={"note": "待核实，保留原文", "status": "resolved"})
     repeated = check(client, w, manager)
-    reopened = next(item for item in issues(client, w) if item["id"] == row["id"])
-    assert repeated["updated"] == 1 and reopened["status"] == "open" and reopened["note"] == "待核实，保留原文"
+    kept = _row_for(client, w, part["id"])
+    assert repeated["updated"] == 0 and kept["status"] == "resolved" and kept["note"] == "待核实，保留原文"
+    # 问题变了（又缺了名称）→ 重新打开，人工备注保留
+    with SessionLocal() as db:
+        item = db.get(SparePart, part["id"])
+        item.name_zh = item.name_sr = item.name_en = ""
+        db.commit()
+    changed = check(client, w, manager)
+    reopened = _row_for(client, w, part["id"])
+    assert changed["updated"] == 1 and reopened["status"] == "open" and reopened["note"] == "待核实，保留原文"
+    assert reopened["raw"]["missing_fields"] == ["名称", "规格型号"]
     manual = client.post(BASE + "/issues", headers=manager, json={"problem": "人工问题仍待处理"}).json()
-    fixed = client.patch(f"{BASE}/{part['id']}", headers=w["h"], json={"model": "VALID-01", "manufacturer": "Maker",
-        "technical_parameters": "24 V DC", "equipment_ids": [w["equipment"]["id"]]})
+    fixed = client.patch(f"{BASE}/{part['id']}", headers=w["h"], json={"model": "VALID-01", "name": {"zh": "模拟量模块"}, "lang": "zh"})
     assert fixed.status_code == 200
     assert check(client, w, manager)["resolved"] == 1
     states = {item["id"]: item["status"] for item in issues(client, w)}
     assert states[row["id"]] == "resolved" and states[manual["id"]] == "open"
+    # 修好后同样的问题又出现 → 重新提醒（自动关闭不记指纹）
+    assert client.patch(f"{BASE}/{part['id']}", headers=w["h"], json={"model": ""}).status_code == 200
+    again = check(client, w, manager)
+    assert again["updated"] == 1 and _row_for(client, w, part["id"])["status"] == "open"
     assert api_stock(client, w, part)["quantity"] == 0
+
+
+def test_only_name_and_model_are_required_by_self_check(client, spare_workshop, admin_h):
+    """厂家、技术参数、编码、适用设备可以空着；以前按这些报的「资料缺少」再自检时自动关掉。"""
+    w = spare_workshop
+    manager = user_headers(client, w, admin_h, manage=True)
+    part = api_part(client, w, equipment_ids=[])  # 有名称和型号，没有厂家、参数、适用设备
+    with SessionLocal() as db:  # 旧规则留下的「资料缺少：生产厂家、主要技术参数、适用设备」
+        db.add(SpareIssue(department_id=w["id"], source_key=f"check:spares:part:{part['id']}:missing_fields",
+                          origin="self_check", category="data", problem="备件资料缺少：生产厂家、主要技术参数、适用设备",
+                          raw={"module": "spares", "check_code": "missing_fields"}, spare_id=part["id"],
+                          status="open", created_by=1, updated_by=1))
+        db.commit()
+    result = check(client, w, manager)
+    assert result["resolved"] >= 1
+    assert _row_for(client, w, part["id"])["status"] == "resolved"
+    assert not any(row["spare_id"] == part["id"] and row["status"] == "open" for row in issues(client, w))
+
+
+def test_manual_reopen_and_reresolve_tracks_latest_finding(client, spare_workshop, admin_h):
+    w = spare_workshop
+    manager = user_headers(client, w, admin_h, manage=True)
+    part = api_part(client, w, model="")
+    check(client, w, manager)
+    row = _row_for(client, w, part["id"])
+    client.patch(f"{BASE}/issues/{row['id']}", headers=manager, json={"status": "resolved"})
+    # 人工改回「待核对」再关：仍按当时的问题记，自检不打开
+    client.patch(f"{BASE}/issues/{row['id']}", headers=manager, json={"status": "open"})
+    with SessionLocal() as db:
+        assert db.get(SpareIssue, row["id"]).ack_signature is None
+    client.patch(f"{BASE}/issues/{row['id']}", headers=manager, json={"status": "resolved"})
+    assert check(client, w, manager)["updated"] == 0
+    assert _row_for(client, w, part["id"])["status"] == "resolved"
+    # 人工记的问题不受影响（不是自检的，不记指纹）
+    manual = client.post(BASE + "/issues", headers=manager, json={"problem": "人工记录"}).json()
+    client.patch(f"{BASE}/issues/{manual['id']}", headers=manager, json={"status": "resolved"})
+    with SessionLocal() as db:
+        assert db.get(SpareIssue, manual["id"]).ack_signature is None
 
 
 def test_stock_checks_detect_discrepancies_without_repairing_stock(client, spare_workshop, admin_h):

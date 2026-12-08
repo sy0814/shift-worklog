@@ -768,3 +768,5 @@ class SpareIssue(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     resolved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 人工标「已处理」时确认的是哪一版自检结果（问题、原始数据的指纹）；自检再查到一模一样的不重新打开
+    ack_signature: Mapped[str | None] = mapped_column(String(64))
