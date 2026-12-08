@@ -10,7 +10,7 @@ from PIL import Image
 
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Task, utcnow
+from app.models import InspectionTemplate, Task, Team, User, Worker, utcnow
 from app.routers import duty as duty_router
 from app.schedule_service import load_schedule, local_now
 
@@ -329,3 +329,95 @@ def test_duty_managers(client, admin_h):
     assert c["managers_assigned"] == sum(x["status"] == "assigned" for x in d["managers"])
     assert c["managers"] == c["managers_busy"] + c["managers_assigned"] + c["managers_idle"]
     assert all(y["worker"]["name"] != "Mgr On" for t in d["teams"] for y in t["workers"])
+
+
+def test_board_merges_multiple_day_teams_without_reassigning_tasks(client, admin_h, teams, pair):
+    """常白班和中国电工同时上白班：统一在当天白班主班组显示，保留真实班组及既有权限。"""
+    assert pair is not None
+    response = client.post("/api/teams", headers=admin_h, json={
+        "name_zh": "中国电工（合成测试）", "kind": "cycle", "pattern": ["day"],
+        "cycle_start": str(local_now().date()), "is_main": False,
+    })
+    assert response.status_code == 201, response.text
+    cn_id = response.json()["id"]
+    worker_id = user_id = None
+    template_ids = []
+    try:
+        worker = client.post("/api/workers", headers=admin_h,
+                             json={"name": "Multi Day Group Leader", "team_id": cn_id})
+        assert worker.status_code == 201, worker.text
+        worker_id = worker.json()["id"]
+        leader_role = next(r["id"] for r in client.get("/api/roles", headers=admin_h).json() if r["code"] == "leader")
+        assert client.patch(f"/api/workers/{worker_id}", headers=admin_h,
+                            json={"role_id": leader_role}).status_code == 200
+        account = client.put(f"/api/workers/{worker_id}/account", headers=admin_h,
+                             json={"username": "home_cn_day_leader", "password": "cnleader1"})
+        assert account.status_code == 200, account.text
+        user_id = account.json()["user_id"]
+        hc = login(client, "home_cn_day_leader", "cnleader1")
+        assert client.post("/api/auth/change-password", headers=hc,
+                           json={"old_password": "cnleader1", "new_password": "cnleader2"}).status_code == 204
+        hd, hm = h(client, "DAY"), h(client, pair)
+        with SessionLocal() as db:
+            from app import permissions
+            outsider = next(c for c in ("T1", "T2", "T3", "T4")
+                            if c != pair and cn_id not in permissions.group_ids(db, teams[c]))
+        ho = h(client, outsider)
+
+        todo, done, folders = {}, {}, {}
+        for team_id, headers in ((teams["DAY"], hd), (cn_id, hc)):
+            todo[team_id] = new_task(client, headers, content=f"Multi group todo {team_id}")
+            finished = new_task(client, headers, content=f"Multi group done {team_id}")
+            done_response = client.post(f"/api/tasks/{finished['id']}/status", headers=headers, json={"status": "done"})
+            assert done_response.status_code == 200, done_response.text
+            done[team_id] = done_response.json()
+            template = client.post("/api/inspections", headers=headers, json={
+                "name": f"Multi group project {team_id}", "kind": "daily", "at_time": "08:00",
+                "start_date": str(local_now().date()), "assign": "fixed", "team_id": team_id,
+                "open_items": True, "sub_items": [{"content": "固定检查"}],
+            })
+            assert template.status_code == 201, template.text
+            template_ids.append(template.json()["id"])
+            run = client.post(f"/api/inspections/{template.json()['id']}/run-now", headers=headers)
+            assert run.status_code == 200, run.text
+            folders[team_id] = run.json()["project_id"]
+
+        todo_ids, done_ids, folder_ids = ({t["id"] for t in todo.values()}, {t["id"] for t in done.values()}, set(folders.values()))
+        for headers in (hm, hd, hc):
+            response = client.get("/api/board", headers=headers)
+            assert response.status_code == 200, response.text
+            board = response.json()
+            assert board["team_id"] == teams[pair] and board["team_ids"][0] == teams[pair]
+            assert {teams[pair], teams["DAY"], cn_id} <= set(board["team_ids"])
+            assert board["shift_date"] == str(local_now().date()) and board["shift_kind"] == "day"
+            assert todo_ids <= {t["id"] for t in board["todo"]}
+            assert done_ids <= {t["id"] for t in board["done_recent"]}
+            assert folder_ids <= {p["id"] for p in board["projects"]}
+            assert all(p["can_add"] for p in board["projects"] if p["id"] in folder_ids)
+
+        # 主班长可以处理辅助班组任务，任务班组仍是发布者所在班组，并未改写到倒班班组。
+        started = client.post(f"/api/tasks/{todo[cn_id]['id']}/status", headers=hm, json={"status": "in_progress"})
+        assert started.status_code == 200, started.text
+        assert started.json()["team_id"] == cn_id
+        for team_id, task in todo.items():
+            assert task["team_id"] == team_id and task["shift_kind"] == "day"
+            detail = client.get(f"/api/tasks/{task['id']}", headers=ho)
+            assert detail.status_code == 200 and detail.json()["can_edit"] is False
+            assert client.post(f"/api/tasks/{task['id']}/status", headers=ho,
+                               json={"status": "in_progress"}).status_code == 403
+        other_board = client.get("/api/board", headers=ho).json()
+        assert not todo_ids & {t["id"] for t in other_board["todo"]}
+        assert not done_ids & {t["id"] for t in other_board["done_recent"]}
+        assert not folder_ids & {p["id"] for p in other_board["projects"]}
+    finally:
+        # 测试库在整个 pytest 会话里共用；这个额外辅助班组不影响后续模块的搭班场景。
+        with SessionLocal() as db:
+            db.get(Team, cn_id).active_to = datetime.min.date()
+            for template_id in template_ids:
+                template = db.get(InspectionTemplate, template_id)
+                template.enabled, template.next_run_at = False, None
+            if worker_id is not None:
+                db.get(Worker, worker_id).is_active = False
+            if user_id is not None:
+                db.get(User, user_id).is_active = False
+            db.commit()

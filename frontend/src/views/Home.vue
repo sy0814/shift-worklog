@@ -69,6 +69,12 @@ const mainTeam = (s) => [...s.team_ids].sort((a, b) => !!auth.teamById(b)?.is_ma
   .map((id) => localName(auth.teamById(id))).join(' + ')
 // 交接班看哪个班组：0 = 默认；在「今日排班」里点班组切换
 const boardTeam = ref(0)
+// 主班组（本车间1～4班）作为入口，常白班等任务由交接班接口合并。
+// 没有配置主班组的车间仍保留可用入口。
+const todayTeams = computed(() => {
+  const main = auth.teams.filter((team) => team.is_main)
+  return main.length ? main : auth.teams
+})
 function viewTeam(id) {
   boardTeam.value = id
 }
@@ -163,7 +169,7 @@ function open(id) {
                  :default-open="false" legacy-key="home_today_open" class="today">
         <div class="muted small">{{ t('home.todayHint') }}</div>
         <div class="today-grid">
-          <button v-for="team in auth.teams" :key="team.id" type="button" @click="viewTeam(team.id)"
+          <button v-for="team in todayTeams" :key="team.id" type="button" @click="viewTeam(team.id)"
                   :class="['today-item', { mine: team.id === auth.user?.team_id, on: team.id === boardTeam }]">
             <span>{{ localName(team) }}</span>
             <ShiftTag :kind="today.shifts[team.id]" />

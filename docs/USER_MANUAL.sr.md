@@ -140,6 +140,8 @@ Veliki tekst zadatka je na jeziku koji trenutno koristite u sistemu. Ispod je si
 Šefovi smena i zamenici po podrazumevanim pravima vode posao **svoje ekipe** i ekipa koje se tog dana prikazuju zajedno sa njom, na primer dnevne ekipe u prvoj smeni.
 
 ### 6.1 Početna strana
+Današnji raspored prikazuje samo glavne smenske ekipe pogona kada su podešene, obično ekipe 1–4. Poslovi prve smene iz ostalih ekipa, kao što je stalna dnevna ekipa, prikazuju se uz glavnu ekipu prve smene tog dana. Zadaci, završeni rad i projekti zadržavaju postojeća prava pregleda, izvornu ekipu i autora.
+
 Dodirnite naslov svakog odeljka da ga proširite ili skupite. Uređaj pamti stanje za vaš nalog i pogon. Posle „Završeno u ovoj smeni” nalazi se „Završeno u prethodnoj smeni”: rad završen u vremenskoj smeni neposredno pre one koju gledate, uključujući prelazak preko ponoći. To nije jučerašnji dan niti poslednja radna smena iste ekipe. Prava pregleda zadataka i projekata i dalje važe.
 
 - **Crveno upozorenje.** Kod redovnog posla, nezavršeni zadaci stariji od 24 sata od prvog unosa ili predati najmanje 3 puta označeni su crveno na vrhu. Administrator može da promeni oba praga. Posao sa planiranim trajanjem ili remontom koristi svoj rok umesto tih pragova.
