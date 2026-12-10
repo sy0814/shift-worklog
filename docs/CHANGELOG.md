@@ -646,3 +646,8 @@
 - **塞语电脑端改开始时间，12-09 00:00 改成 00:01 变成 9 月 12 日**：任务表单的时间框显示「月-日」（`format="MM-DD HH:mm"`），但塞语界面的数字快速输入按「日.月」习惯认，改分钟时整串重新认就对调了（带年份的 `2026-12-09 00:01` 也一样）。改：`dtParse.shapeDayFirst(format, text)`，文字和显示格式一模一样时按格式的顺序认；只打数字、用「.」写的照旧按语言习惯。`DateTimeField.vue` 的 `quick`。
 - **班长、副班长显示在「管理人员」里、首页不计入电工**：工厂把班长角色的「新建任务」给到了本车间，按「task.create = dept / all 就是管理人员」被拿出了班组。改：`routers/duty.py` 加 `is_mgr_row`，「首页单独显示」的角色（班长、副班长）只要在本车间班组里就不算管理人员，照常在班长 / 副班长那一块、计入电工人数；不在本车间班组的照旧算管理人员。测试 `test_duty_leaders_with_dept_scope_stay_with_their_team`（去掉修改会失败）。
 - 不改数据库、没有迁移。
+
+## 2026-12-10（第二轮）人员状态班长归入班组；定期巡查可设预计工期
+- **人员状态抽屉**：去掉单独的「班长 / 副班长」一块，班长、副班长放进自己班组那一块的最前面，名字旁标角色；班组标题的人数含班长（`components/DutyDrawer.vue`）。后端 `/api/duty` 不变（`top` 照旧返回）。
+- **定期巡查「完成安排」**：`inspection_templates.plan_days`（迁移 0036，可空，不回填 → 已有巡查项都是普通工作）。设了 N 天，每次派发新建一条预计工期 `WorkPlan`（锚点 = 派发时间，`allow_past_anchor=True` 以便补派），单个任务或项目挂上，子项目继承；每次派发各自一条，互不影响。前端复用 `WorkPlanFields.vue`（新增 `modes`、`durationHint` 两个可选 prop），巡查列表名称下加「工期 N 天」标签。
+- 测试：`test_inspections.py::test_plan_days_give_each_run_its_own_duration`。

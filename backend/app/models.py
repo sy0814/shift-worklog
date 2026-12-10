@@ -611,6 +611,8 @@ class InspectionTemplate(Base):
     # 小项目由当班自己添加（次数不固定，例如停送电）：每次派发生成一个空项目，当班往里加
     open_items: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     transferable: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())  # 生成的项目是否可移交
+    # 完成安排：空 = 普通工作；N = 每次派发的任务 / 项目带「预计工期 N 天」（派发当天算第 1 天，用户 2026-12-10）
+    plan_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))

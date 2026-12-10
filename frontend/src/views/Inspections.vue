@@ -20,6 +20,7 @@ import { useAuth } from '../stores/auth'
 import ShiftTag from '../components/ShiftTag.vue'
 import TaskDetail from '../components/TaskDetail.vue'
 import TargetPicker from '../components/TargetPicker.vue'
+import WorkPlanFields from '../components/WorkPlanFields.vue'
 import { Plus } from '@element-plus/icons-vue'
 
 // embedded：放在「项目」页的标签里时不显示页面标题
@@ -81,7 +82,12 @@ const blank = () => ({
   name: '', content: '', lang: locale.value, enabled: true, kind: 'daily', at_time: '08:00', every_n: 1,
   weekdays: [], month_days: [], year_dates: [], shift_kinds: [], start_date: dayjs().format('YYYY-MM-DD'),
   ...(auth.wide('inspection.manage') ? { assign: 'on_duty', team_id: null } : { assign: 'fixed', team_id: auth.user.team_id }), worker_ids: [],
-  transferable: true, open_items: false, subs: [],
+  transferable: true, open_items: false, subs: [], plan_days: null,
+})
+// 完成安排：表单里用 WorkPlanFields 的 { mode, days }，存成 plan_days（空 = 普通工作）
+const planModel = computed({
+  get: () => (form.plan_days ? { mode: 'duration', days: form.plan_days } : { mode: 'normal' }),
+  set: (v) => { form.plan_days = v?.mode === 'duration' ? (v.days || 30) : null },
 })
 // 小项目：表单里用 { content, target: { mode: default / team / person, team_id, worker_id } }，提交时转成 sub_items
 const subOf = (it) => ({ content: it.content, target: { mode: it.worker_id ? 'person' : it.team_id ? 'team' : 'default',
@@ -195,7 +201,8 @@ const runType = { created: 'success', manual: 'primary', skipped: 'info', failed
       <el-table-column :label="t('insp.name')" min-width="140">
         <template #default="{ row }">{{ row.name }} <el-tag v-if="row.sub_items?.length" size="small" effect="plain">📁 {{ t('insp.subsCount', { n: row.sub_items.length }) }}</el-tag>
           <el-tag v-if="row.open_items" size="small" effect="plain">📁 {{ t('insp.openItemsTag') }}</el-tag>
-          <el-tag v-if="!row.transferable" size="small" type="info" effect="plain">{{ t('task.notTransferable') }}</el-tag></template>
+          <el-tag v-if="!row.transferable" size="small" type="info" effect="plain">{{ t('task.notTransferable') }}</el-tag>
+          <el-tag v-if="row.plan_days" size="small" type="success" effect="plain">{{ t('insp.planTag', { n: row.plan_days }) }}</el-tag></template>
       </el-table-column>
       <el-table-column :label="t('insp.kind')" min-width="150"><template #default="{ row }">{{ summary(row) }}</template></el-table-column>
       <el-table-column :label="t('insp.assign')" min-width="140"><template #default="{ row }">{{ who(row) }}</template></el-table-column>
@@ -248,6 +255,7 @@ const runType = { created: 'success', manual: 'primary', skipped: 'info', failed
               <small class="muted">{{ form.transferable ? (form.subs?.length ? t('proj.transferableHint') : '') : t('insp.transferHint') }}</small>
             </div>
           </el-form-item>
+          <WorkPlanFields v-model="planModel" :modes="['normal', 'duration']" :duration-hint="t('insp.planHint')" />
           <el-form-item :label="t('insp.kind')">
             <el-radio-group v-model="form.kind">
               <el-radio-button v-for="k in ['daily', 'weekly', 'ten_day', 'monthly', 'yearly', 'shift']" :key="k" :value="k">{{ t(`insp.kinds.${k}`) }}</el-radio-button>

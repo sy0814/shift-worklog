@@ -218,3 +218,54 @@ def test_inspection_with_sub_items_creates_project(client, admin_h, leader_h, te
     run2 = client.post(f"/api/inspections/{t['id']}/run-now", headers=admin_h).json()
     p2 = client.get(f"/api/projects/{run2['project_id']}", headers=admin_h).json()
     assert p2["name"]["en"] == "Weekly" and all(s["translation_status"] == "done" and s["content"]["en"].startswith("EN ") for s in p2["subs"])
+
+
+def test_plan_days_give_each_run_its_own_duration(client, admin_h, teams):
+    """巡查项设了「预计工期 N 天」：每次派发的任务 / 项目（含子项目）都带 N 天工期，从派发当天算第 1 天；
+    超过普通的超时小时数也不报警，到期后才报（用户 2026-12-10）。不设的照旧是普通工作。"""
+    from app import planning_service
+
+    assert _mk(client, admin_h, plan_days=0).status_code == 422
+    plain = _mk(client, admin_h, name="普通巡检").json()
+    assert plain["plan_days"] is None
+    single = _mk(client, admin_h, name="大检查", plan_days=7).json()
+    assert single["plan_days"] == 7
+    items = _mk(client, admin_h, name="行车周检", content="", plan_days=5, assign="fixed", team_id=teams["T1"],
+                sub_items=[{"content": "50/10 吨行车"}, {"content": "20/5 吨行车"}]).json()
+    open_items = _mk(client, admin_h, name="停送电", content="", plan_days=3, assign="fixed", team_id=teams["T1"],
+                     open_items=True).json()
+
+    def run(t):
+        r = client.post(f"/api/inspections/{t['id']}/run-now", headers=admin_h)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    plain_task = run(plain)["task_id"]
+    task_id = run(single)["task_id"]
+    project_id = run(items)["project_id"]
+    open_project = run(open_items)["project_id"]
+    with SessionLocal() as db:
+        assert db.get(Task, plain_task).work_plan_id is None
+        task = db.get(Task, task_id)
+        assert task.work_plan.mode == "duration" and task.work_plan.days == 7
+        subs = list(db.scalars(select(Task).where(Task.project_id == project_id)))
+        assert len(subs) == 2 and {s.work_plan.days for s in subs} == {5}
+        assert len({s.work_plan_id for s in subs}) == 1  # 子项目共用项目的那一份
+        from app.models import Project
+        assert db.get(Project, project_id).work_plan.days == 5
+        assert db.get(Project, open_project).work_plan.days == 3
+        later = planning_service.aware(task.chain_started_at) + timedelta(hours=30)
+        assert not planning_service.is_overdue(task, later, 24, 3)  # 普通工作 24 小时就报警了
+        assert planning_service.is_overdue(task, planning_service.aware(task.work_plan.due_at), 24, 3)
+    # 两次派发各有各的工期，不共用
+    again = run(single)["task_id"]
+    with SessionLocal() as db:
+        assert db.get(Task, again).work_plan_id != db.get(Task, task_id).work_plan_id
+    # 改回普通工作：以后派发的不带工期，已经派出去的不变
+    body = {k: v for k, v in single.items() if k in ("name", "content", "lang", "enabled", "kind", "at_time", "every_n",
+            "weekdays", "month_days", "year_dates", "shift_kinds", "start_date", "assign", "team_id", "worker_ids",
+            "sub_items", "transferable", "open_items")} | {"plan_days": None}
+    assert client.put(f"/api/inspections/{single['id']}", headers=admin_h, json=body).json()["plan_days"] is None
+    third = run(single)["task_id"]
+    with SessionLocal() as db:
+        assert db.get(Task, third).work_plan_id is None and db.get(Task, task_id).work_plan.days == 7
