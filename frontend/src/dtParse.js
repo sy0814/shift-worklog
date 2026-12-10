@@ -71,3 +71,12 @@ export function parseQuick(text, { dayFirst = false, now = dayjs() } = {}) {
   }
   return r ? { date: r } : { error: true }
 }
+
+// 文字的样子和显示格式（例如 MM-DD HH:mm）一模一样时，月、日按格式的顺序：返回 true = 日在前、false = 月在前；
+// 样子不一样（只打数字、用「.」分隔……）返回 null，交给界面语言的习惯
+export function shapeDayFirst(format, text) {
+  const f = String(format || '')
+  if (!f.includes('MM') || !f.includes('DD')) return null
+  const pattern = f.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&').replace('YYYY', '\\d{4}').replace(/MM|DD|HH|mm/g, '\\d{1,2}')
+  return new RegExp('^' + pattern + '$').test(String(text || '').trim()) ? f.indexOf('DD') < f.indexOf('MM') : null
+}

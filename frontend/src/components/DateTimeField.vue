@@ -9,7 +9,7 @@ import { ElDatePicker } from 'element-plus'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
-import { parseQuick } from '../dtParse'
+import { parseQuick, shapeDayFirst } from '../dtParse'
 
 defineOptions({ inheritAttrs: false })
 const props = defineProps({
@@ -59,7 +59,9 @@ function setNow() {
 const picker = ref(null)
 const hint = ref('') // 框下面的小字：会认成什么 / 没看懂
 const hintErr = ref(false)
-const quick = (text) => parseQuick(text, { dayFirst: locale.value === 'sr' }) // 塞语习惯「日.月.」
+// 塞语习惯「日.月.」；但打的和框里显示的格式一样（例如把「12-09 00:00」改成「12-09 00:01」）就按显示的顺序认，
+// 否则塞语界面改个分钟月、日就对调了（用户 2026-12-10）
+const quick = (text) => parseQuick(text, { dayFirst: shapeDayFirst(props.format, text) ?? locale.value === 'sr' })
 const isInput = (e) => e.target?.tagName === 'INPUT'
 // 电脑日历：页面给的 disabledDate，再加上 min / max 以外的日子
 const deskDisabled = computed(() => {
