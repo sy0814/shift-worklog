@@ -76,15 +76,40 @@ onMounted(async () => {
   if (mode.value === 'team') loadTeams()
 })
 const deptObj = computed(() => (auth.multiDept ? auth.departments.find((d) => d.id === dept.value) : null))
+// 读不到（网络不通、手机没装证书……）时说「连不上」并给「重试」，不要说成「还没有班组」（用户 2026-12-10：苹果手机上看不到班组）
+const loadFailed = ref(false)
+const teamsLoading = ref(false)
 async function loadTeams() {
   const params = auth.multiDept && dept.value ? { department_id: dept.value } : {}
-  teams.value = (await api.get('/auth/teams', { params, silent: true })).data
+  teamsLoading.value = true
+  try {
+    const data = (await api.get('/auth/teams', { params, silent: true })).data
+    if (!Array.isArray(data)) throw new Error('bad teams response')
+    teams.value = data
+    loadFailed.value = false
+  } catch {
+    loadFailed.value = true
+    return
+  } finally {
+    teamsLoading.value = false
+  }
   if (teamId.value && !teams.value.some((x) => x.id === teamId.value)) teamId.value = null
   if (teamId.value) loadPeople()
 }
 async function loadPeople() {
   person.value = null
-  people.value = teamId.value ? (await api.get(`/auth/teams/${teamId.value}/people`, { silent: true })).data : []
+  try {
+    const data = teamId.value ? (await api.get(`/auth/teams/${teamId.value}/people`, { silent: true })).data : []
+    if (!Array.isArray(data)) throw new Error('bad people response')
+    people.value = data
+  } catch {
+    people.value = []
+    loadFailed.value = true
+  }
+}
+function retry() {
+  loadFailed.value = false
+  loadTeams()
 }
 watch(teamId, (v) => { if (v) save('login_team', String(v)); loadPeople() })
 watch(mode, (v) => { if (v === 'team' && !teams.value.length) loadTeams() })
@@ -143,7 +168,11 @@ const teamLabel = computed(() => teams.value.find((x) => x.id === teamId.value))
       </el-form>
 
       <div v-else class="team-login">
-        <div v-if="!teams.length" class="muted">{{ t('login.noTeams') }}</div>
+        <div v-if="loadFailed" class="load-failed">
+          <span>{{ t('login.loadFailed') }}</span>
+          <el-button size="small" :loading="teamsLoading" @click="retry">{{ t('login.retry') }}</el-button>
+        </div>
+        <div v-else-if="!teams.length && !teamsLoading" class="muted">{{ t('login.noTeams') }}</div>
         <div class="teams">
           <button v-for="tm in teams" :key="tm.id" type="button" :class="['tbtn', { on: tm.id === teamId }]" @click="teamId = tm.id">
             {{ teamName(tm) }}
@@ -187,6 +216,7 @@ const teamLabel = computed(() => teams.value.find((x) => x.id === teamId.value))
 .muted { color: #909399; }
 .login-default-pw { margin-top: 14px; padding-top: 10px; border-top: 1px solid #ebeef5; color: #606266; font-size: 13px; line-height: 1.5; }
 .small { font-size: 12px; margin: 10px 0 6px; }
+.load-failed { color: #c45656; line-height: 1.6; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 8px; overflow-wrap: anywhere; }
 .teams { display: flex; flex-wrap: wrap; gap: 8px; }
 .tbtn { border: 1px solid #dcdfe6; background: #fff; border-radius: 18px; padding: 7px 14px; font-size: 15px; cursor: pointer; font-family: inherit; }
 .tbtn.on { background: #409eff; border-color: #409eff; color: #fff; }

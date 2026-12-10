@@ -421,3 +421,31 @@ def test_board_merges_multiple_day_teams_without_reassigning_tasks(client, admin
             if user_id is not None:
                 db.get(User, user_id).is_active = False
             db.commit()
+
+
+def test_duty_leaders_with_dept_scope_stay_with_their_team(client, admin_h):
+    """班长 / 副班长（首页单独显示的角色）新建任务范围给到本车间时，也和当班电工一起列、计入电工人数，
+    不进管理人员（用户 2026-12-10）；不属于本车间班组的照旧算管理人员。"""
+    d = client.get("/api/duty", headers=admin_h).json()
+    team_id = d["main_team_id"]
+    perms = {"task.create": "dept", "task.view": "dept"}
+    top_role = client.post("/api/roles", headers=admin_h, json={
+        "name_zh": "全车间班长", "permissions": perms, "login_mode": "password", "show_on_top": True}).json()
+    plain_role = client.post("/api/roles", headers=admin_h, json={
+        "name_zh": "车间调度", "permissions": perms, "login_mode": "password", "show_on_top": False}).json()
+
+    def mk(name, role, team):
+        w = client.post("/api/workers", headers=admin_h, json={"name": name, "team_id": team}).json()
+        assert client.patch(f"/api/workers/{w['id']}", headers=admin_h, json={"role_id": role["id"]}).status_code == 200
+        return w
+
+    leader = mk("Wide Leader", top_role, team_id)
+    planner = mk("Team Planner", plain_role, team_id)
+    after = client.get("/api/duty", headers=admin_h).json()
+    managers = {x["worker"]["id"] for x in after["managers"]}
+    staff = {y["worker"]["id"] for y in after["top"]} | {y["worker"]["id"] for t in after["teams"] for y in t["workers"]}
+    assert leader["id"] not in managers and leader["id"] in {y["worker"]["id"] for y in after["top"]}
+    assert planner["id"] in managers and planner["id"] not in staff
+    assert after["counts"]["on_duty"] == d["counts"]["on_duty"] + 1
+    assert after["counts"]["managers"] == d["counts"]["managers"] + 1
+    assert "Wide Leader" not in after["managers_unscheduled"]

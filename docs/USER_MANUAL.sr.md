@@ -113,7 +113,7 @@ Na računaru koristite gornju traku. Na telefonu su dole kartice „Početna" / 
 >
 > **Na računaru je brže ukucati brojeve.** Ukucajte ih u polje za vreme. Ispod polja piše kako ih je sistem pročitao. Pritisnite Enter ili kliknite van polja da potvrdite:
 > - `11300810` → 30. novembar u 08:10 (mesec, dan, sati, minuti; ako nema godine, koristi se tekuća). `202611300810` uključuje godinu. `0810` znači danas u 08:10.
-> - Sistem prihvata i formate sa znakovima, kao što su `11-30 8:10` i `30.11. 8:10`. Na srpskom se `05110810` čita kao dan pa mesec, dakle 5. novembar. Na kineskom znači 11. maj.
+> - Sistem prihvata i formate sa znakovima, kao što su `11-30 8:10` i `30.11. 8:10`. Na srpskom se `05110810` čita kao dan pa mesec, dakle 5. novembar. Na kineskom znači 11. maj. Ako menjate tekst u istom obliku u kom ga polje prikazuje (na primer `12-09 00:00` u `12-09 00:01`), uvek se čita kao mesec-dan iz polja, pa se mesec i dan ne zamenjuju ni na jednom jeziku.
 > - Godina se automatski prilagođava kad početkom januara unosite posao iz decembra prošle godine ili u decembru rezervišete posao za sledeći januar.
 > - Ako sistem ne razume unos (na primer, 25 sati), ispod polja se pojavi crvena poruka, a stara vrednost ostaje. Vreme i dalje možete izabrati mišem.
 
@@ -147,7 +147,7 @@ Dodirnite naslov svakog odeljka da ga proširite ili skupite. Uređaj pamti stan
 - **Crveno upozorenje.** Kod redovnog posla, nezavršeni zadaci stariji od 24 sata od prvog unosa ili predati najmanje 3 puta označeni su crveno na vrhu. Administrator može da promeni oba praga. Posao sa planiranim trajanjem ili remontom koristi svoj rok umesto tih pragova.
 - **Kartice smena.** Prikazuju ekipe koje sada rade (zajedno ako rade istu smenu, na primer „Smena 3 + Dnevna smena") i ekipu koja preuzima sledeću smenu. U dva reda piše koliko je ljudi na smeni, zauzeto, raspoređeno ili slobodno: **👔 „Rukovodstvo"** (rukovodioci koji sada rade, vidi ispod) i **👷 „Električari"** (članovi ekipe, uz broj odsutnih i onih na pauzi).
   - Otvorite karticu smene i dodirnite oznaku statusa da vidite električare sa tim statusom. Dodirnite broj rukovodilaca da vidite rukovodioce na smeni. Ponovo dodirnite izabranu oznaku za ceo spisak. Postupak je isti na telefonu i računaru.
-  - **Rukovodioci** mogu da dodele posao svim ekipama pogona. Pravo „Novi zadatak" za njihovu ulogu je „svoj pogon" ili „cela fabrika", na primer kod administratora pogona. Oni ne prate raspored ekipe. **Svakoj osobi odredite lični ciklus u „Radnici" → „Dugoročni raspored"**. Na primer, ciklus od 7 dana može biti: prva smena, prva smena, prva smena, prva smena, prva smena, slobodno, slobodno. Pomerite dan 1 za svakog da im slobodni dani budu različiti. Sistem po tom ciklusu određuje ko je na smeni. Ako neko nema raspored, u pregledu radnika se pojavljuje upozorenje.
+  - **Rukovodioci** mogu da dodele posao svim ekipama pogona. Pravo „Novi zadatak" za njihovu ulogu je „svoj pogon" ili „cela fabrika", na primer kod administratora pogona. Oni ne prate raspored ekipe. **Svakoj osobi odredite lični ciklus u „Radnici" → „Dugoročni raspored"**. Na primer, ciklus od 7 dana može biti: prva smena, prva smena, prva smena, prva smena, prva smena, slobodno, slobodno. Pomerite dan 1 za svakog da im slobodni dani budu različiti. Sistem po tom ciklusu određuje ko je na smeni. Ako neko nema raspored, u pregledu radnika se pojavljuje upozorenje. **Šef smene i zamenik šefa nisu rukovodioci**: čak i kada im „Novi zadatak" važi za ceo pogon, prikazuju se sa električarima na smeni i ulaze u broj električara.
   - Dodirnite karticu da vidite **ko je na smeni**. Na vrhu su **rukovodioci na smeni**, zatim šefovi smena i zamenici, pa radnici po ekipama sa slikom, stanjem i zadacima na kojima rade.
   - **„Zauzet"** znači da osoba ima zadatak koji je u toku u smeni u kojoj radi. Ako ima samo zadatke koji još nisu započeti, stanje je **„Raspoređen"**. Ako nema takvih zadataka, stanje je **„Slobodan"**. Sva tri stanja se računaju u broj ljudi na smeni. Pri prekovremenom radu ili preklapanju posebnog radnog vremena sa drugom smenom računaju se zadaci iz obe smene. Rezervisani zadaci ulaze u obračun od vremena prikaza.
   - Nezavršeni zadaci iz ranijih smena označeni su crvenim tekstom **„Zaostalo: N"**. Dodirnite ga da vidite do pet zadataka, pa dodirnite zadatak da otvorite detalje. Zadaci iz budućih smena se ne računaju.
@@ -580,8 +580,8 @@ Računa se smena sa najvećim preklapanjem (7–12 i 14–17 računaju se kao pr
 **Radnik ekipe bez stalnog rasporeda danas je raspoređen, ali ga nema na početnoj strani?**
 Kad mu u „Prisustvo" odredite smenu ili mu podesite lični ciklus, ekipa se tog dana automatski računa u toj smeni i prikazuje zajedno sa drugim ekipama. U kalendaru piše „po radnicima". Ako tog dana ima „Promena smene ekipe", važi ta promena i ekipa se ne računa kao prisutna. Sam radnik ipak radi, prikazuje se uz glavnu ekipu te smene i može dobiti zadatak.
 
-**Telefon javlja da veza nije bezbedna?**
-Jednom instalirajte korenski sertifikat po uputstvu na `http://server/install`.
+**Telefon javlja da veza nije bezbedna, ili „Lični nalog" kaže da nema veze sa serverom?**
+Jednom instalirajte korenski sertifikat po uputstvu na `http://server/install` (na iPhone-u je to obavezno i treba ga uključiti u Podešavanja → Opšte → Informacije → Podešavanja pouzdanosti sertifikata). Zatim na stranici za prijavu dodirnite „Pokušaj ponovo".
 
 **Zaboravili ste lozinku ili vam je nalog zaključan?**
 Tražite da šef smene (za ličnu lozinku člana) ili administrator resetuje lozinku ili otključa nalog.

@@ -279,15 +279,18 @@ def duty(which: str = Query(default="current", pattern="^(current|next)$"), db: 
     is_mgr = lambda w: (role_of(w) is not None and (role_of(w).permissions or {}).get("task.create") in ("dept", "all")
                         and (dept is None or w.department_id == dept))
     on_top = lambda w: role_of(w) is not None and role_of(w).show_on_top
+    # 班长、副班长这类「首页单独显示」的角色，就算权限给到本车间也算班组的人（和当班电工一起列、计入电工人数，
+    # 用户 2026-12-10 要求）；只有不属于本车间班组的才放进管理人员
+    is_mgr_row = lambda w, tid: is_mgr(w) and not (on_top(w) and tid in dept_ids)
 
     eff = att.effective(db, workers, d - timedelta(days=1), d + timedelta(days=1))
     ot = _overtime(db, slot, workers)
     placed = _place(db, slot, workers, eff, ot, slot_ids)
 
     # 管理人员从班组里拿出来单独列（没有班组的人 rows 的键是 None）；其余只列本车间班组的（含借调来的人）
-    mgr_rows = [(w, st, sup, tid) for tid, rs in placed.rows.items() for w, st, sup in rs if is_mgr(w)]
-    rows = {tid: [r for r in rs if not is_mgr(r[0])] for tid, rs in placed.rows.items() if tid in dept_ids}
-    unscheduled = sorted(w.name for w in workers if is_mgr(w) and eff[w.id][d].status is None)
+    mgr_rows = [(w, st, sup, tid) for tid, rs in placed.rows.items() for w, st, sup in rs if is_mgr_row(w, tid)]
+    rows = {tid: [r for r in rs if not is_mgr_row(r[0], tid)] for tid, rs in placed.rows.items() if tid in dept_ids}
+    unscheduled = sorted(w.name for w in workers if is_mgr_row(w, w.team_id) and eff[w.id][d].status is None)
     by_worker = _open_tasks(db, [w.id for rs in rows.values() for w, _s, _x in rs] + [w.id for w, *_ in mgr_rows])
     row = lambda w, st, sup, tid: _row(w, st, sup, tid, placed, ot, by_worker.get(w.id, []), member, slot)
 

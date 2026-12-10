@@ -113,7 +113,7 @@ By default, members can see their team's tasks, **start and finish tasks they ta
 >
 > **On a computer, typing numbers is faster.** Type in the time field. The system shows how it read the date and time below the field. Press Enter or click elsewhere to apply it:
 > - `11300810` → November 30 at 08:10 (month, day, hours, minutes; the current year is used if omitted). `202611300810` includes the year. `0810` means today at 08:10.
-> - Formats with punctuation also work, including `11-30 8:10` and `30.11. 8:10`. In Serbian, `05110810` uses day-month order and means November 5. In Chinese, it means May 11.
+> - Formats with punctuation also work, including `11-30 8:10` and `30.11. 8:10`. In Serbian, `05110810` uses day-month order and means November 5. In Chinese, it means May 11. If you edit the text in the same shape the field shows (for example `12-09 00:00` to `12-09 00:01`), it is always read as the field's month-day, so month and day never swap in any language.
 > - The year adjusts automatically when you log a December job in early January or book a job for next January in December.
 > - If the input is not understood (for example, hour 25), a red message appears below the field and the previous value stays. You can still choose a time with the mouse.
 
@@ -147,7 +147,7 @@ Tap each section heading to expand or collapse it. This device remembers the sta
 - **Red overdue warning.** Normal open tasks more than 24 hours old from their first entry, or handed over 3 or more times, appear at the top in red. The administrator can change both limits. Work with a duration or maintenance plan uses its own deadline instead of these limits.
 - **Shift cards.** See the team working now (all teams working together are listed, for example, "Team 3 + Day team") and the team taking over next. Two rows show the counts on shift, busy, assigned and free: **👔 "Managers"** (managers working now, see below) and **👷 "Electricians"** (team members, with counts for those on leave and on break).
   - Open a shift card and select an existing status badge to filter electricians. Select the managers count to see managers on shift. Select the same badge again to restore the full roster. This works on both phones and computers.
-  - **Managers** can assign tasks to all teams in the workshop. Their role has "Create tasks" set to "own workshop" or "whole plant", as with workshop administrators. They do not follow a team schedule. **Set a personal cycle for each under "Workers" → "Long-term schedule"**. For example, use a 7-day cycle of Day Day Day Day Day Off Off and offset day 1 so their days off differ. The system uses this to tell whether they are on shift. The list of people warns you if anyone has no schedule.
+  - **Managers** can assign tasks to all teams in the workshop. Their role has "Create tasks" set to "own workshop" or "whole plant", as with workshop administrators. They do not follow a team schedule. **Set a personal cycle for each under "Workers" → "Long-term schedule"**. For example, use a 7-day cycle of Day Day Day Day Day Off Off and offset day 1 so their days off differ. The system uses this to tell whether they are on shift. The list of people warns you if anyone has no schedule. **Team leaders and deputy leaders are not managers**: even if their "Create tasks" covers the whole workshop, they are listed with the electricians on shift and counted with them.
   - Tap a card to see **who is on shift**. The **managers on shift** appear first, then the team leaders and deputies, then each person grouped by team, with their photo, status and open tasks.
   - **"Busy"** means the person has a task in progress in a shift they are working. **"Assigned"** means they only have tasks that have yet to start. **"Free"** means they have neither. All three count toward the on-shift total. When overtime or custom hours carry work across shifts, tasks from both shifts count. Bookings count once they become visible.
   - Unfinished tasks from earlier shifts are marked in red as **"N left over"**. Tap the label to see up to five tasks, then tap a task to open its details. Tasks from future shifts are ignored.
@@ -580,8 +580,8 @@ The shift with the most overlap applies (7–12 and 14–17 count as Day). Atten
 **Someone from a team without a fixed schedule was assigned today but doesn't show on the home page?**
 After you assign a shift in "Attendance" or set a personal cycle, that team normally counts as working the shift. It appears with the other teams on the shift, and the calendar shows "by members". If the team has a "Team shift change" that day, that change takes priority and the team does not count as on shift. The person still works, appears with the main team on that shift and can be assigned tasks.
 
-**Does your phone say the connection is not secure?**
-Install the root certificate once using the instructions at `http://server/install`.
+**Does your phone say the connection is not secure, or does "Personal account" say it cannot reach the server?**
+Install the root certificate once using the instructions at `http://server/install` (on an iPhone this is required, and it must also be switched on under Settings → General → About → Certificate Trust Settings). Then tap "Retry" on the sign-in page.
 
 **Forgot your password or got locked out?**
 Ask your team leader (for a member's personal password) or an administrator to reset or unlock it.
