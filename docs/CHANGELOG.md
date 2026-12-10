@@ -651,3 +651,8 @@
 - **人员状态抽屉**：去掉单独的「班长 / 副班长」一块，班长、副班长放进自己班组那一块的最前面，名字旁标角色；班组标题的人数含班长（`components/DutyDrawer.vue`）。后端 `/api/duty` 不变（`top` 照旧返回）。
 - **定期巡查「完成安排」**：`inspection_templates.plan_days`（迁移 0036，可空，不回填 → 已有巡查项都是普通工作）。设了 N 天，每次派发新建一条预计工期 `WorkPlan`（锚点 = 派发时间，`allow_past_anchor=True` 以便补派），单个任务或项目挂上，子项目继承；每次派发各自一条，互不影响。前端复用 `WorkPlanFields.vue`（新增 `modes`、`durationHint` 两个可选 prop），巡查列表名称下加「工期 N 天」标签。
 - 测试：`test_inspections.py::test_plan_days_give_each_run_its_own_duration`。
+
+## 2026-12-10（第三轮）备件入库：库位分库房 / 货架 / 号；单位加「台」
+- 入库 / 退回 / 移库的库位改成三格（库房 / 区域 必填，货架、号 可选），拼成「主仓库 / A / 12」存进原来的 `location` 字符串，不改表、不加迁移，已有库位不变。库房按本车间用过的库位提示（新接口 `GET /api/spares/locations`），入库框下列出这个备件已有库位、点一下填上（`components/SpareActionDialog.vue`）。
+- 单位加「台」（`device`，整数；sr uređaj、en unit），英语「个」从 pc 改成 pcs（界面和 Excel 导出）；Excel 导入也认 台 / unit / uređaj / pcs。还没入过库的备件在入库框里可以直接选单位（先 PATCH 单位再入库），入过库后照旧 409 不让改。
+- 测试：`test_spares.py` 两条（台只能整数、入库后不能改单位；库位列表按车间）、`test_spares_excel.py` 一条（单位各语言写法）。

@@ -14,7 +14,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from . import audit, permissions, translation_service
+from . import audit, permissions, spare_service, translation_service
 from .models import Equipment, SpareBalance, SpareImportBatch, SpareMovement, SparePart, User, utcnow
 
 LANGS = ("zh", "sr", "en")
@@ -63,19 +63,19 @@ ALIASES.update({"编码": ("code", None), "物料编码": ("code", None), "code"
                 "实盘数": ("count_qty", None), "actual quantity": ("count_qty", None),
                 "expected_version": ("version", None), "expected_quantity": ("expected_qty", None)})
 UNITS = {
-    "piece": ("个", "kom", "piece"), "set": ("套", "set", "set"),
+    "piece": ("个", "kom", "pcs"), "set": ("套", "set", "set"), "device": ("台", "uređaj", "unit"),
     "m": ("米", "m", "m"), "kg": ("千克", "kg", "kg"), "l": ("升", "l", "l"),
 }
 UNIT_KEYS = {label.casefold(): key for key, labels in UNITS.items() for label in (key, *labels)}
 UNIT_KEYS.update({"只": "piece", "件": "piece", "pcs": "piece", "pieces": "piece", "komad": "piece",
-                  "komada": "piece", "metar": "m", "meter": "m", "litre": "l", "liter": "l", "公斤": "kg"})
+                  "komada": "piece", "piece": "piece", "kompl": "set", "komplet": "set", "uredjaj": "device", "metar": "m", "meter": "m", "litre": "l", "liter": "l", "公斤": "kg"})
 ERRORS = {
     "code_text": ("编码必须为文本，请核对前导零或科学计数法", "Šifra mora biti tekst; proverite početne nule i naučni zapis", "Code must be text; check leading zeros and scientific notation"),
     "duplicate": ("本表存在重复编码", "Duplirana šifra u tabeli", "Duplicate code in this sheet"),
     "duplicate_location": ("本表存在重复的编码和库位", "Duplirana šifra i mesto u tabeli", "Duplicate code and location in this sheet"),
     "code_length": ("编码最多80个字符", "Šifra može imati najviše 80 znakova", "Code must be at most 80 characters"),
     "name": ("新增备件必须填写名称", "Za novi deo je potreban naziv", "A new spare needs a name"),
-    "unit": ("单位不支持，请使用个、套、米、千克或升", "Jedinica nije podržana: kom, set, m, kg ili l", "Unsupported unit; use piece, set, m, kg or l"),
+    "unit": ("单位不支持，请使用个、套、台、米、千克或升", "Jedinica nije podržana: kom, set, uređaj, m, kg ili l", "Unsupported unit; use pcs, set, unit, m, kg or l"),
     "unit_change": ("已有备件的单位不能通过导表修改", "Jedinica postojećeg dela ne može se menjati uvozom", "Import cannot change an existing spare's unit"),
     "quantity": ("数量须为非负数，最多3位小数", "Količina mora biti nenegativna sa najviše 3 decimale", "Quantity must be nonnegative with at most 3 decimal places"),
     "integer": ("个和套的数量必须为整数", "Količina komada i setova mora biti ceo broj", "Piece and set quantities must be whole numbers"),
@@ -259,7 +259,7 @@ def preview(db: Session, user: User, dept: int, content: bytes, mode: str, lang:
                     normalized["data"]["unit"] = unit
                 if values.get("minimum_qty") not in (None, ""):
                     try:
-                        normalized["data"]["minimum_qty"] = str(_number(values["minimum_qty"], integer=unit in ("piece", "set")))
+                        normalized["data"]["minimum_qty"] = str(_number(values["minimum_qty"], integer=unit in spare_service.INTEGER_UNITS))
                     except ValueError as error:
                         errors.append(_err(str(error), lang))
                 codes = [c.strip() for c in re.split(r"[,;，；\n]+", _text(values.get("equipment_codes"))) if c.strip()]
@@ -278,7 +278,7 @@ def preview(db: Session, user: User, dept: int, content: bytes, mode: str, lang:
                 normalized["balance_id"] = balance.id if balance else None
                 normalized["version"] = balance.version if balance else None
                 try:
-                    quantity = _number(values.get("quantity" if mode == "initial" else "count_qty"), integer=bool(part and part.unit in ("piece", "set")))
+                    quantity = _number(values.get("quantity" if mode == "initial" else "count_qty"), integer=bool(part and part.unit in spare_service.INTEGER_UNITS))
                     normalized["quantity"] = str(quantity)
                 except ValueError as error:
                     errors.append(_err(str(error), lang))

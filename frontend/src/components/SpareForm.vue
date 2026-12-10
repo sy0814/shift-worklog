@@ -46,7 +46,7 @@ async function save() {
       <el-form-item :label="t('spare.manufacturer')"><el-input v-model="form.manufacturer" maxlength="200" /></el-form-item>
       <el-form-item :label="t('spare.technicalParameters')"><el-input v-model="form.technical_parameters" type="textarea" :rows="3" maxlength="10000" /></el-form-item>
       <div class="spf-grid">
-        <el-form-item :label="t('spare.unit')"><el-select v-model="form.unit"><el-option v-for="u in ['piece','set','m','kg','l']" :key="u" :value="u" :label="t('spare.units.' + u)" /></el-select></el-form-item>
+        <el-form-item :label="t('spare.unit')"><el-select v-model="form.unit"><el-option v-for="u in ['piece','set','device','m','kg','l']" :key="u" :value="u" :label="t('spare.units.' + u)" /></el-select></el-form-item>
         <el-form-item :label="t('spare.minimum')"><el-input-number v-model="form.minimum_qty" :min="0" :precision="3" /></el-form-item>
       </div>
       <el-form-item :label="t('spare.equipment')"><el-select v-model="form.equipment_ids" multiple filterable style="width:100%"><el-option v-for="e in equipment" :key="e.id" :value="e.id" :label="spareEquipmentLabel(e)" /></el-select></el-form-item>
