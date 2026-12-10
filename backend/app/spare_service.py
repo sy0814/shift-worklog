@@ -11,7 +11,9 @@ from .schemas import Trilingual
 
 D = Decimal
 LANGS = ("zh", "sr", "en")
-UNITS = ("piece", "set", "m", "kg", "l")
+UNITS = ("piece", "set", "device", "m", "kg", "l")
+# 只能是整数的单位：个、套、台（用户 2026-12-10 加了「台」）
+INTEGER_UNITS = ("piece", "set", "device")
 
 
 def require(who, perm, dept):
@@ -33,7 +35,7 @@ def validate_quantity(part, qty, allow_zero=False):
         raise HTTPException(400, "spare quantity invalid") from None
     if not value.is_finite() or value < 0 or (value == 0 and not allow_zero) or value > D("999999999999.999"):
         raise HTTPException(400, "spare quantity invalid")
-    if value != value.quantize(D("0.001")) or (part.unit in ("piece", "set") and value != value.to_integral_value()):
+    if value != value.quantize(D("0.001")) or (part.unit in INTEGER_UNITS and value != value.to_integral_value()):
         raise HTTPException(400, "spare quantity invalid")
     return value
 

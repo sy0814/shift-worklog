@@ -452,3 +452,28 @@ def test_cross_workshop_handover_exposes_only_read_only_material_history(client,
             response = client.post(f"{BASE}/usages/{usage_id}/confirm", headers=headers, json={})
             assert response.status_code in (403, 404), response.text
     assert amounts(api_stock(client, w, part)) == (4, 1, 3)
+
+
+def test_device_unit_is_whole_numbers_and_can_change_only_before_first_receipt(client, spare_workshop):
+    """用户 2026-12-10：单位加「台」；没入过库的备件可以改单位，入库后不能改。"""
+    w = spare_workshop
+    part = api_part(client, w)
+    response = client.patch(f"{BASE}/{part['id']}", headers=w["h"], json={"unit": "device"})
+    assert response.status_code == 200 and response.json()["unit"] == "device"
+    bad = client.post(f"{BASE}/{part['id']}/receive", headers=w["h"],
+                      json={"client_id": str(uuid4()), "location": "主仓库 / A / 12", "quantity": "1.5"})
+    assert bad.status_code == 400
+    api_receive(client, w, part, 2, location="主仓库 / A / 12")
+    assert client.patch(f"{BASE}/{part['id']}", headers=w["h"], json={"unit": "set"}).status_code == 409
+
+
+def test_locations_lists_this_workshops_distinct_locations(client, spare_workshop, admin_h):
+    w = spare_workshop
+    a, b = api_part(client, w), api_part(client, w)
+    api_receive(client, w, a, 1, location="主仓库 / A / 12")
+    api_receive(client, w, b, 1, location="主仓库 / A / 12")
+    api_receive(client, w, b, 1, location="二号库")
+    response = client.get(f"{BASE}/locations", headers=w["h"])
+    assert response.status_code == 200 and response.json() == sorted(["二号库", "主仓库 / A / 12"])
+    other = client.get(f"{BASE}/locations", headers=admin_h)
+    assert "二号库" not in other.json()

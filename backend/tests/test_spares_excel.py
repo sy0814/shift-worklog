@@ -298,3 +298,13 @@ def test_catalog_import_queues_translation_only_after_commit_and_keeps_manual_co
     counted = preview(client, w, data=counted_file(client, w, 2, "No difference"), mode="count", lang="en")
     assert commit(client, w, counted).status_code == 200
     assert len(queued) == 2  # Quantity-only imports never enqueue catalog translations.
+
+
+def test_device_unit_imports_from_any_language_label(client, spare_workshop):
+    w = spare_workshop
+    checked = preview(client, w, [["备件编码", "名称", "单位"], ["DEV-01", "变频器", "台"], ["DEV-02", "Pump", "unit"],
+                                  ["PCS-01", "Fuse", "pcs"]])
+    assert checked["valid"], checked
+    assert commit(client, w, checked).status_code == 200
+    assert find_part(client, w, "DEV-01")["unit"] == "device" and find_part(client, w, "DEV-02")["unit"] == "device"
+    assert find_part(client, w, "PCS-01")["unit"] == "piece"

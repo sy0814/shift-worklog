@@ -159,6 +159,15 @@ def return_stock(usage_id: int, body: ReturnIn, db: Session = Depends(get_db), u
     return svc.usage_out(db, usage, who)
 
 
+@router.get("/locations")
+def locations(db: Session = Depends(get_db), user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
+    """本车间用过的库位（入库 / 移库时选，避免同一个货架写成几种样子）。"""
+    svc.require(permissions.who(db, user), "spare.view", dept)
+    rows = db.scalars(select(SpareBalance.location).join(SparePart, SparePart.id == SpareBalance.spare_id)
+                      .where(SparePart.department_id == dept).distinct())
+    return sorted({r for r in rows if r})
+
+
 @router.get("/movements")
 def movements(spare_id: int | None = None, task_id: int | None = None, page: int = Query(1, ge=1),
               page_size: int = Query(50, ge=1, le=500), db: Session = Depends(get_db),

@@ -27,7 +27,7 @@ export const spareEquipmentLabel = (item) => {
   return [area, item.code, localText(item.name || {}, item.source_lang).text].filter(Boolean).join(' · ')
 }
 export const qty = (n) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 3 })
-export const quantityPrecision = (unit) => ['piece', 'set'].includes(unit) ? 0 : 3
+export const quantityPrecision = (unit) => ['piece', 'set', 'device'].includes(unit) ? 0 : 3
 export function requireStockOnline(t) {
   if (!navigator.onLine || !net.online) { ElMessage.warning(t('spare.online')); return false }
   return true

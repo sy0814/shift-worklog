@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from .schemas import Trilingual, Lang, UUIDStr
 
-Unit = Literal["piece", "set", "m", "kg", "l"]
+Unit = Literal["piece", "set", "device", "m", "kg", "l"]
 
 class SpareIn(BaseModel):
     code: str | None = Field(default=None, max_length=80)
