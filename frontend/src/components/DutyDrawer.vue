@@ -28,7 +28,6 @@ const picked = ref([])
 // 角色名（上面一块的标题和每人的角色标签用）
 const roles = ref([])
 const roleName = (id) => { const r = roles.value.find((x) => x.id === id); return r ? r[`name_${locale.value}`] : '' }
-const topTitle = computed(() => roles.value.filter((r) => r.show_on_top).map((r) => r[`name_${locale.value}`]).join(' / '))
 
 const status = ref('all')
 let requestId = 0
@@ -80,15 +79,26 @@ const managers = computed(() => {
   if (status.value === 'managers') return rows.filter(isOnDuty)
   return status.value === 'all' ? rows : []
 })
-const top = computed(() => (data.value?.top ?? []).filter(matches))
-const teams = computed(() => (data.value?.teams ?? [])
-  .map(team => ({ ...team, workers: team.workers.filter(matches) }))
-  .filter(team => team.workers.length))
+// 班长、副班长（首页单独显示的角色）放在自己班组那一块的最上面，不另起一块（用户 2026-12-10：「仅仅显示几班」）
+const teams = computed(() => {
+  const groups = (data.value?.teams ?? []).map(team => ({ team_id: team.team_id, workers: [] }))
+  const byId = new Map(groups.map(g => [g.team_id, g]))
+  for (const r of data.value?.top ?? []) {
+    if (!byId.has(r.team_id)) {
+      const g = { team_id: r.team_id, workers: [] }
+      groups.unshift(g)
+      byId.set(r.team_id, g)
+    }
+    byId.get(r.team_id).workers.push({ ...r, leader: true })
+  }
+  for (const team of data.value?.teams ?? []) byId.get(team.team_id).workers.push(...team.workers)
+  return groups.map(g => ({ ...g, workers: g.workers.filter(matches) })).filter(g => g.workers.length)
+})
 const canPick = (r) => data.value?.can_add && (isOnDuty(r) || r.status === 'off_hours')
 // A filtered-out or newly unavailable worker must not receive a bulk action.
-watch([managers, top, teams], () => {
+watch([managers, teams], () => {
   if (!picked.value.length) return
-  const rows = [...managers.value, ...top.value, ...teams.value.flatMap(team => team.workers)]
+  const rows = [...managers.value, ...teams.value.flatMap(team => team.workers)]
   const eligible = new Set(rows.filter(canPick).map(r => r.worker.id))
   picked.value = picked.value.filter(id => eligible.has(id))
 })
@@ -140,7 +150,7 @@ function addTask() {
           <DutyFilterTag v-if="data.counts.off_hours || status === 'off_hours'" v-model="status" value="off_hours" type="info" effect="plain">{{ t('duty.offHours', { n: data.counts.off_hours }) }}</DutyFilterTag>
         </div>
         <div v-if="data.can_add" class="muted small">{{ t('duty.select') }}</div>
-        <div v-if="!teams.length && !top.length && !managers.length" class="muted">{{ t(status === 'all' ? 'duty.none' : 'duty.noMatch') }}</div>
+        <div v-if="!teams.length && !managers.length" class="muted">{{ t(status === 'all' ? 'duty.none' : 'duty.noMatch') }}</div>
 
         <el-alert v-if="status === 'all' && data.managers_unscheduled?.length && (auth.isAdmin || auth.deptOk('worker.manage'))" type="warning" :closable="false" show-icon class="mgr-note"
                   :title="t('duty.mgrNoSched', { names: data.managers_unscheduled.join('、') })" />
@@ -171,35 +181,6 @@ function addTask() {
             </div>
           </div>
         </section>
-        <!-- 上面一块：班长、副班长等「首页单独显示」的角色 -->
-        <section v-if="top.length" class="team top">
-          <h4>{{ topTitle }} <el-tag size="small" round>{{ top.length }}</el-tag></h4>
-          <div v-for="r in top" :key="r.worker.id" :class="['person', `s-${r.status}`]">
-            <el-checkbox v-if="canPick(r)" :model-value="picked.includes(r.worker.id)" @change="(v) => toggle(r.worker.id, v)" />
-            <span v-else class="nocheck" />
-            <WorkerAvatar :worker="r.worker" :size="40" />
-            <div class="info">
-              <div class="name">
-                <b>{{ r.worker.name }}</b>
-                <el-button v-if="auth.whyOk(r.worker.team_id)" link type="primary" size="small" class="why" :title="t('why.title')" @click="openWhy(r.worker)">{{ t('why.button') }}</el-button>
-                <el-tag size="small" type="primary" effect="plain">{{ roleName(r.role_id) }}</el-tag>
-                <el-tag size="small" effect="plain" type="info">{{ teamName(r.team_id) }}</el-tag>
-                <el-tag :type="ST_TYPE[r.status]" size="small" effect="dark">{{ t('duty.st.' + r.status) }}</el-tag>
-                <el-tag v-if="r.status === 'off_hours'" size="small" type="info" effect="plain">{{ offText(r) }}</el-tag>
-                <el-tag v-if="r.overlap_until" size="small" type="primary" effect="plain" :title="t('duty.untilHint', { t: hm(r.overlap_until) })">{{ t('duty.untilT', { t: hm(r.overlap_until) }) }}</el-tag>
-                <el-tag v-if="r.hours" size="small" effect="plain" class="hrs">⏱ {{ hoursText(r.hours) }}</el-tag>
-                <el-tag v-if="r.overtime_until" size="small" type="warning" effect="plain">⏱ {{ t(r.overtime_prev ? 'ot.prevTag' : 'ot.untilTag', { t: hm(r.overtime_until) }) }}</el-tag>
-              </div>
-              <div v-for="task in r.tasks" :key="task.id" class="task" @click="emit('open-task', task.id)">
-                <span :class="['dot', task.status]" />
-                <span v-if="task.is_lead" class="lead">★</span>
-                <span class="tt">{{ localText(task.content, task.source_lang).text }}</span>
-              </div>
-              <DutyLeftovers :count="r.leftover_count" :tasks="r.leftover" @open-task="emit('open-task', $event)" />
-            </div>
-          </div>
-        </section>
-
         <section v-for="team in teams" :key="team.team_id" class="team">
           <h4>{{ teamName(team.team_id) }} <el-tag size="small" round>{{ status === 'all' ? team.workers.filter(isOnDuty).length : team.workers.length }}</el-tag></h4>
           <div v-for="r in team.workers" :key="r.worker.id" :class="['person', `s-${r.status}`]">
@@ -210,6 +191,7 @@ function addTask() {
               <div class="name">
                 <b>{{ r.worker.name }}</b>
                 <el-button v-if="auth.whyOk(r.worker.team_id)" link type="primary" size="small" class="why" :title="t('why.title')" @click="openWhy(r.worker)">{{ t('why.button') }}</el-button>
+                <el-tag v-if="r.leader" size="small" type="primary" effect="plain">{{ roleName(r.role_id) }}</el-tag>
                 <el-tag :type="ST_TYPE[r.status]" size="small" effect="dark">{{ t('duty.st.' + r.status) }}</el-tag>
                 <el-tag v-if="r.status === 'off_hours'" size="small" type="info" effect="plain">{{ offText(r) }}</el-tag>
                 <el-tag v-if="r.overlap_until" size="small" type="primary" effect="plain" :title="t('duty.untilHint', { t: hm(r.overlap_until) })">{{ t('duty.untilT', { t: hm(r.overlap_until) }) }}</el-tag>

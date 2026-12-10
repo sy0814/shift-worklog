@@ -66,6 +66,18 @@ def _copy_translation(db: Session, t: InspectionTemplate, task: Task) -> bool:
     return True
 
 
+def _work_plan(db: Session, t: InspectionTemplate, occ_utc: datetime, user_id: int | None):
+    """巡查项设了预计工期：每次派发新建一份工期（从这次派发的时间算第 1 天），任务 / 项目和它的子项目共用。"""
+    if not t.plan_days:
+        return None
+    from . import planning_service
+    from .schemas import WorkPlanIn
+
+    return planning_service.save_plan(db, WorkPlanIn(mode="duration", days=t.plan_days), None,
+                                      department_id=t.department_id, user_id=user_id, anchor=occ_utc,
+                                      allow_past_anchor=True)
+
+
 def create_task(db: Session, t: InspectionTemplate, occ_local: datetime, run_status: str = "created",
                 user_id: int | None = None) -> InspectionRun:
     """为一次触发生成任务并记录。调用方负责 commit；返回本次记录（status=failed 时没有任务）。"""
@@ -92,6 +104,8 @@ def create_task(db: Session, t: InspectionTemplate, occ_local: datetime, run_sta
         recorded_at=occ_utc, created_at=now, updated_at=now, chain_started_at=occ_utc, handover_count=0,
         translation_status="pending", manual_fields=[], transferable=t.transferable, kind="inspection",
     )
+    plan = _work_plan(db, t, occ_utc, user_id)
+    task.work_plan_id = plan.id if plan else None
     if not _copy_translation(db, t, task):
         setattr(task, f"content_{t.lang}", t.content.strip())
     if t.assign == "fixed" and t.worker_ids:
@@ -118,6 +132,8 @@ def _create_project(db: Session, t: InspectionTemplate, run: InspectionRun, team
     p = Project(source_lang=t.lang, translation_status="pending", transferable=t.transferable, team_id=team.id,
                 inspection_id=t.id, created_by=actor, updated_by=actor, created_at=now, updated_at=now,
                 open_items=open_items, shift_date=slot[0] if open_items else None, shift_kind=slot[1] if open_items else None)
+    plan = _work_plan(db, t, occ_utc, user_id)
+    p.work_plan_id = plan.id if plan else None  # 子项目在 create_sub 里跟着项目的工期
     if prev is not None and prev.translation_status == "done" and t.name.strip() in {prev.name_zh, prev.name_sr, prev.name_en}:
         p.name_zh, p.name_sr, p.name_en, p.source_lang, p.translation_status = (
             prev.name_zh, prev.name_sr, prev.name_en, prev.source_lang, "done")
