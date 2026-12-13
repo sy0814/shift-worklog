@@ -339,12 +339,23 @@ class Schedule:
         return self.main_team_on(nd, nk, team.dept)
 
     def next_shift_of_team(self, team: TeamInfo, after: date, kind: str) -> tuple[date, str]:
-        """班组在 (after, kind) 之后的下一个上班班次（最多向后找 30 天）。"""
+        """班组在 (after, kind) 之后的下一个上班班次（至少覆盖两个完整循环及已登记的远期调班）。"""
         d, k = self.next_shift(after, kind)
-        for _ in range(30 * len(ORDER)):
+        if team.active_from and d < team.active_from:
+            d, k = team.active_from, ORDER[0]
+        # Include a second cycle when a holiday or an override cancels the first.
+        horizon = d + timedelta(days=2 * MAX_CYCLE)
+        if team.active_to:
+            horizon = min(horizon, team.active_to)
+        while d <= horizon:
             if self.shift_of(team, d) == k:
                 return d, k
             d, k = self.next_shift(d, k)
+        # Manual teams may have an explicit assignment well beyond the horizon.
+        for day in sorted(day for tid, day in self.overrides if tid == team.id and day > horizon):
+            kind = self.shift_of(team, day)
+            if kind != OFF:
+                return day, kind
         raise ValueError("no upcoming shift")
 
     # ---- 移交相关 ----

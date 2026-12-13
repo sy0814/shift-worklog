@@ -16,7 +16,7 @@ from .. import audit
 from ..config import get_settings
 from ..db import get_db
 from ..models import Overtime, Team, User, Worker, utcnow
-from ..overtime_service import expand, to_local
+from ..overtime_service import expand, to_local, work_end
 from ..schedule_service import load_schedule, local_hours
 from ..departments import get_dept
 from .. import departments
@@ -50,8 +50,8 @@ class OvertimeOut(BaseModel):
     created_by_name: str
 
 
-def _until(sched, d: date, kind: str, hhmm: time) -> tuple[datetime, float]:
-    end = sched.shift_window(d, kind)[1]
+def _until(sched, d: date, kind: str, hhmm: time, attendance=None) -> tuple[datetime, float]:
+    end = work_end(sched, d, kind, attendance)
     until = datetime.combine(end.date(), hhmm)
     if until <= end:
         until += timedelta(days=1)
@@ -71,9 +71,12 @@ def _out(db: Session, rows: list[Overtime]) -> list[OvertimeOut]:
     for x in expand(db, start, end):
         counts[x.overtime_id] = counts.get(x.overtime_id, 0) + 1
     sched = load_schedule(db)
+    ids = {r.worker_id for r in rows if r.worker_id is not None}
+    workers = list(db.scalars(select(Worker).where(Worker.id.in_(ids)))) if ids else []
+    eff = att.effective(db, workers, start, end, sched) if workers else {}
     out = []
     for r in rows:
-        shift_end = sched.shift_window(r.day, r.shift_kind)[1]
+        shift_end = work_end(sched, r.day, r.shift_kind, eff.get(r.worker_id, {}).get(r.day))
         out.append(OvertimeOut(
             id=r.id, day=r.day, shift_kind=r.shift_kind, team_id=r.team_id, worker_id=r.worker_id,
             worker_name=wnames.get(r.worker_id), until=r.until,
@@ -134,7 +137,7 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
             kind = body.shift_kind or (a.shift_kind if a.status == "present" else None)
             if kind is None:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{w.name} is not on duty that day; choose a shift")
-            until, _h = _until(sched, body.day, kind, body.until)
+            until, _h = _until(sched, body.day, kind, body.until, a)
             created.append(Overtime(day=body.day, shift_kind=kind, worker_id=w.id,
                                     until=until.replace(tzinfo=tz).astimezone(timezone.utc), note=body.note.strip(), created_by=user.id))
     for o in created:
