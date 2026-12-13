@@ -189,6 +189,33 @@ def process_template(db: Session, t: InspectionTemplate, now_local: datetime) ->
     return runs
 
 
+def recover_missing_shift_runs() -> int:
+    """Recompute future occurrences only. Never create or backfill tasks here."""
+    with SessionLocal() as db:
+        missing = select(InspectionTemplate.id).where(
+            InspectionTemplate.enabled.is_(True), InspectionTemplate.kind == "shift",
+            InspectionTemplate.next_run_at.is_(None))
+        ids = db.scalars(missing).all()
+    restored = 0
+    for tid in ids:
+        try:
+            with SessionLocal() as db:
+                template = db.scalar(select(InspectionTemplate).where(
+                    InspectionTemplate.id == tid, InspectionTemplate.enabled.is_(True),
+                    InspectionTemplate.kind == "shift", InspectionTemplate.next_run_at.is_(None)
+                ).with_for_update())
+                if template is None:
+                    continue
+                schedule_next(db, template)
+                if template.next_run_at is not None:
+                    db.commit()
+                    restored += 1
+                    log.info("Restored future inspection schedule %s", tid)
+        except Exception:
+            log.exception("Could not restore inspection schedule %s", tid)
+    return restored
+
+
 def run_due() -> int:
     """定时任务入口：处理所有到期的巡查项。返回生成的任务数。"""
     now_utc = utcnow()

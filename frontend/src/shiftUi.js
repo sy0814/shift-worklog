@@ -5,6 +5,9 @@ import api from './api'
 
 const labels = {
   day: ['单日', 'Dan', 'Day'],
+  yesterday: ['昨天', 'Juče', 'Yesterday'],
+  tomorrow: ['明天', 'Sutra', 'Tomorrow'],
+  week: ['本周', 'Ove nedelje', 'This week'],
   five: ['五天', '5 dana', '5 days'],
   month: ['月表', 'Mesec', 'Month'],
   today: ['当前班次日', 'Tekući smenski dan', 'Current shift date'],
@@ -27,7 +30,16 @@ export function useShiftLabels() {
   return key => labels[key][{ zh: 0, sr: 1, en: 2 }[locale.value] ?? 0]
 }
 
-// Follow the workshop's shift date. Pages choose whether to follow it while browsing history.
+export function useCompactLayout() {
+  const query = window.matchMedia('(max-width: 767px)')
+  const compact = ref(query.matches)
+  const sync = () => { compact.value = query.matches }
+  onMounted(() => query.addEventListener('change', sync))
+  onUnmounted(() => query.removeEventListener('change', sync))
+  return compact
+}
+
+// Keep the factory shift date separate from the device calendar date.
 export function useShiftDate() {
   const today = ref(dayjs().format('YYYY-MM-DD'))
   let timer

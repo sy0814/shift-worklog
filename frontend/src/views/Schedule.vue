@@ -10,11 +10,10 @@ import {
   ElSwitch, ElTabPane, ElTable, ElTableColumn, ElTabs,
   ElTag, ElTimeSelect,
 } from 'element-plus'
-import { useShiftDate, useShiftLabels } from '../shiftUi'
+import { useCompactLayout, useShiftDate, useShiftLabels } from '../shiftUi'
 import dayjs from 'dayjs'
 import api from '../api'
 import { localName } from '../i18n'
-import { isNarrow } from '../format'
 import { useAuth } from '../stores/auth'
 import ShiftTag from '../components/ShiftTag.vue'
 import CycleEditor from '../components/CycleEditor.vue'
@@ -59,7 +58,8 @@ const month = ref(dayjs().format('YYYY-MM'))
 const days = ref([])
 const todayStr = useShiftDate()
 const ui = useShiftLabels()
-const scope = ref(window.innerWidth < 768 ? 'main' : 'all')
+const narrow = useCompactLayout()
+const scope = ref(narrow.value ? 'main' : 'all')
 const mainTeams = computed(() => auth.teams.filter(team => team.is_main))
 watch(mainTeams, teams => {
   if (scope.value === 'main' && !teams.length) scope.value = 'all'
@@ -87,7 +87,7 @@ const WEEK = { zh: '日一二三四五六', sr: ['ned', 'pon', 'uto', 'sre', 'č
 const weekday = (d) => WEEK[locale.value][dayjs(d).day()]
 
 const coverage = ref([])
-const narrow = window.innerWidth < 768 // 手机上日历列宽固定，免得加载后再算一次列宽（表头左右跳）
+
 let requestId = 0
 async function loadCalendar() {
   const id = ++requestId
@@ -131,6 +131,11 @@ function openWhy(teamId, day) {
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
 const tsHours = computed(() => ts.ranges.filter((r) => r.a && r.b).map((r) => `${r.a}-${r.b}`).join(','))
 function openTeamShift(teamId, day) {
+  const target = auth.teams.find(team => team.id === teamId)
+  if (target && day && !teamActive(target, day)) {
+    if (auth.whyOk(teamId)) return openWhy(teamId, day)
+    return ElMessage.warning(t('schedule.inactive'))
+  }
   if (teamId != null && !canShift(teamId)) return auth.whyOk(teamId) ? openWhy(teamId, day) : undefined
   if (!canShiftAny.value) return
   const d = day || todayStr.value
@@ -331,7 +336,7 @@ onMounted(async () => {
               <el-select v-model="ts.team_id" :disabled="!auth.wide('schedule.team_shift')"><el-option v-for="tm2 in auth.teams" :key="tm2.id" :label="localName(tm2)" :value="tm2.id" /></el-select>
             </el-form-item>
             <el-form-item v-if="ts.mode === 'swap'" :label="t('schedule.teamB')">
-              <el-select v-model="ts.team_b"><el-option v-for="tm2 in auth.teams.filter((x) => x.id !== ts.team_id)" :key="tm2.id" :label="localName(tm2)" :value="tm2.id" /></el-select>
+              <el-select v-model="ts.team_b"><el-option v-for="tm2 in auth.teams.filter((x) => x.id !== ts.team_id)" :disabled="!!ts.range?.length && (!teamActive(tm2, ts.range[0]) || !teamActive(tm2, ts.range[1]))" :key="tm2.id" :label="localName(tm2)" :value="tm2.id" /></el-select>
             </el-form-item>
             <el-form-item :label="t('schedule.range')">
               <el-date-picker v-model="ts.range" type="daterange" value-format="YYYY-MM-DD" :clearable="false" style="width: 100%" />
@@ -390,7 +395,7 @@ onMounted(async () => {
         </el-table>
         <p class="muted">{{ t('schedule.teamUsedHint') }}</p>
 
-        <el-dialog v-model="teamDlg" :title="teamEditing ? t('schedule.editTeam') : t('schedule.addTeam')" width="min(720px, 96vw)" :fullscreen="isNarrow()" append-to-body>
+        <el-dialog v-model="teamDlg" :title="teamEditing ? t('schedule.editTeam') : t('schedule.addTeam')" width="min(720px, 96vw)" :fullscreen="narrow" append-to-body>
           <el-form label-width="auto">
             <el-form-item :label="t('schedule.teamName')">
               <TriNames v-model="tf" />

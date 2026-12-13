@@ -7,7 +7,7 @@ import {
   ElInputNumber, ElMessage, ElMessageBox, ElOption, ElOptionGroup,
   ElRadioButton, ElRadioGroup, ElSelect, ElSwitch,
 } from 'element-plus'
-import { useShiftLabels } from '../shiftUi'
+import { useCompactLayout, useShiftLabels } from '../shiftUi'
 import dayjs from 'dayjs'
 import api from '../api'
 import { localName, localText } from '../i18n'
@@ -39,6 +39,7 @@ const form = reactive({})
 const photos = ref([])
 const saving = ref(false)
 const ui = useShiftLabels()
+const fullscreen = useCompactLayout()
 const advanced = ref(false)
 const previousText = ref('')
 const recentlyUsed = ref([])
@@ -119,7 +120,7 @@ function pick(tri, src) {
 
 async function init() {
   // 先重置表单（新的 client_id），再加载员工名单；断网时用本机缓存的名单
-  advanced.value = !!props.task || !!props.preset?.equipment_id
+  advanced.value = !fullscreen.value || !!props.task || !!props.preset?.equipment_id
   photos.value = []
   preview.value = null
   const tk = props.task
@@ -277,7 +278,6 @@ watch(() => form.lead_worker_id, (id) => {
   if (id && form.worker_ids?.includes(id)) form.worker_ids = form.worker_ids.filter((x) => x !== id)
 })
 
-const fullscreen = window.innerWidth < 768
 const preparing = ref(false)
 async function addPhotos(files) {
   preparing.value = true

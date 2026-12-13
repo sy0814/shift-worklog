@@ -11,11 +11,10 @@ import {
   ElOptionGroup, ElRadioButton, ElRadioGroup, ElSelect, ElTable,
   ElTableColumn, ElTag,
 } from 'element-plus'
-import { useShiftDate, useShiftLabels } from '../shiftUi'
+import { useCompactLayout, useShiftDate, useShiftLabels } from '../shiftUi'
 import dayjs from 'dayjs'
 import api, { download } from '../api'
 import { localName } from '../i18n'
-import { isNarrow } from '../format'
 import { useAuth } from '../stores/auth'
 import TaskCard from '../components/TaskCard.vue'
 import TaskDetail from '../components/TaskDetail.vue'
@@ -34,7 +33,8 @@ const data = ref(null)
 const loading = ref(false)
 const ui = useShiftLabels()
 const todayStr = useShiftDate()
-const mode = ref(window.innerWidth < 768 ? 'day' : 'month')
+const compact = useCompactLayout()
+const mode = ref(compact.value ? 'day' : 'month')
 const focusDay = ref(todayStr.value)
 const visibleDays = computed(() => {
   const days = data.value?.days || []
@@ -137,6 +137,12 @@ async function applyQuery(q) {
 onMounted(() => applyQuery(route.query))
 watch(() => route.query, (q) => { if (q.worker || q.team || q.month) applyQuery(q) })
 
+function dayLabel(c) {
+  if (c.hours) return fullHours(c.hours)
+  if (c.code) return c.code
+  if (c.status === 'present' && c.shift_kind) return t('shift.' + c.shift_kind)
+  return c.status ? t('att.st.' + c.status) : '—'
+}
 function code(c) {
   if (!c || c.status == null) return ''
   if (c.code) return c.code // 出勤月表里的原始写法（AL、SL、BT……）原样显示
@@ -277,9 +283,9 @@ const exportOpen = ref(false)
     </div>
     <div class="toolbar">
       <div v-if="mode !== 'month'" class="day-nav">
-        <el-button @click="step(-1)">‹</el-button>
+        <el-button :aria-label="dayjs(focusDay).subtract(1, 'day').format('YYYY-MM-DD')" @click="step(-1)">‹</el-button>
         <el-date-picker :model-value="focusDay" value-format="YYYY-MM-DD" :clearable="false" @update:model-value="focus" />
-        <el-button @click="step(1)">›</el-button>
+        <el-button :aria-label="dayjs(focusDay).add(1, 'day').format('YYYY-MM-DD')" @click="step(1)">›</el-button>
       </div>
       <el-date-picker v-else v-model="month" type="month" value-format="YYYY-MM" :clearable="false" style="width: 130px" />
       <el-radio-group v-model="teamId">
@@ -303,7 +309,7 @@ const exportOpen = ref(false)
         <button v-for="w in data.workers" :key="w.id" type="button" @click="openCell(w, focusDay)">
           <b>{{ w.name }} <small v-if="isGuest(w)">{{ t('att.guest') }}</small></b>
           <span v-if="data.cells[w.id][focusDay]" :class="'s-' + data.cells[w.id][focusDay].status">
-            {{ code(data.cells[w.id][focusDay]) || '—' }}
+            {{ dayLabel(data.cells[w.id][focusDay]) }}
             <small v-if="otCell[w.id + '|' + focusDay]">+{{ fmtH(otCell[w.id + '|' + focusDay]) }}</small>
           </span>
           <span>›</span>
@@ -362,7 +368,7 @@ const exportOpen = ref(false)
     </template>
     <OvertimeDialog v-model="otOpen" :preset="otPreset" @saved="load" />
 
-    <el-dialog v-model="dlg" :close-on-click-modal="false" :title="cur.worker ? `${cur.worker.name} · ${cur.day}` : ''" width="min(640px, 96vw)" :fullscreen="isNarrow()" append-to-body>
+    <el-dialog v-model="dlg" :close-on-click-modal="false" :title="cur.worker ? `${cur.worker.name} · ${cur.day}` : ''" width="min(640px, 96vw)" :fullscreen="compact" append-to-body>
       <template v-if="cur.worker">
         <div class="why-row">
           <span v-if="cur.cell.source !== 'default'" class="muted small">
@@ -427,7 +433,7 @@ const exportOpen = ref(false)
       </template>
     </el-dialog>
 
-    <el-dialog v-model="batchOpen" :title="t('att.batch')" width="min(640px, 96vw)" :fullscreen="isNarrow()" append-to-body>
+    <el-dialog v-model="batchOpen" :title="t('att.batch')" width="min(640px, 96vw)" :fullscreen="compact" append-to-body>
       <el-form label-width="auto">
         <el-form-item :label="t('att.workers')">
           <el-select v-model="batch.worker_ids" multiple filterable style="width: 100%">

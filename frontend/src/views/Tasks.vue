@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useShiftLabels } from '../shiftUi'
+import dayjs from 'dayjs'
+import { useShiftDate, useShiftLabels } from '../shiftUi'
 import { Plus } from '@element-plus/icons-vue'
 import api from '../api'
 import { onNetworkRecovery } from '../net'
@@ -46,6 +47,14 @@ const loading = ref(false)
 const PAGE = 30
 const ui = useShiftLabels()
 const expand = ref(false)
+const shiftDay = useShiftDate()
+function quickDates(key) {
+  const today = dayjs(shiftDay.value)
+  const start = key === 'week' ? today.subtract((today.day() + 6) % 7, 'day')
+    : today.add({ yesterday: -1, today: 0, tomorrow: 1 }[key], 'day')
+  const end = key === 'week' ? start.add(6, 'day') : start
+  filters.dates = [start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD')]
+}
 const selectedName = computed(() => people.value.find(w => w.id === filters.worker_id)?.name)
 let requestId = 0
 let searchTimer
@@ -59,7 +68,10 @@ watch(() => filters.q, () => {
 })
 onUnmounted(() => clearTimeout(searchTimer))
 
-async function load(append = false) {
+function refreshList() {
+  return load(false, Math.min(200, Math.max(PAGE, items.value.length)))
+}
+async function load(append = false, limit = PAGE) {
   if (!auth.user) return // 退出过程中别的监听触发的加载
   if (append && (loading.value || searchTimer)) return
   clearTimeout(searchTimer)
@@ -79,7 +91,7 @@ async function load(append = false) {
       params.append('date_to', filters.dates[1])
     }
     if (filters.q.trim()) params.append('q', filters.q.trim())
-    params.append('limit', PAGE)
+    params.append('limit', limit)
     params.append('offset', append ? items.value.length : 0)
     const { data, headers } = await api.get('/tasks', { params })
     if (id !== requestId) return
@@ -111,8 +123,8 @@ const peopleGroups = computed(() => {
   return groups.filter((g) => g.list.length)
 })
 // 离线草稿同步成功后刷新列表
-watch(() => outbox.lastSyncedTaskIds.length, () => load())
-onNetworkRecovery(load)
+watch(() => outbox.lastSyncedTaskIds.length, refreshList)
+onNetworkRecovery(refreshList)
 onMounted(load)
 
 // 有任务还在后台翻译时，每 4 秒刷新一次（最多 1 分钟），翻译好后列表自动显示译文
@@ -122,7 +134,7 @@ function watchTranslations(list) {
   clearTimeout(trTimer)
   if (!list.some((x) => x.translation_status === 'pending')) { trTries = 0; return }
   if (trTries++ >= 15) return
-  trTimer = setTimeout(() => load(), 4000)
+  trTimer = setTimeout(refreshList, 4000)
 }
 onUnmounted(() => clearTimeout(trTimer))
 
@@ -159,6 +171,9 @@ function open(task) {
       </el-radio-group>
       <el-date-picker class="optional" v-model="filters.dates" type="daterange" value-format="YYYY-MM-DD" unlink-panels
                       :start-placeholder="t('task.dateRange')" :end-placeholder="t('task.dateRange')" style="max-width: 260px" />
+      <div class="optional date-links">
+        <button v-for="key in ['yesterday', 'today', 'tomorrow', 'week']" :key="key" @click="quickDates(key)">{{ ui(key) }}</button>
+      </div>
       <el-input v-model="filters.q" :placeholder="t('task.search')" clearable style="width: 180px"
                 @keyup.enter="load()" @clear="load()" />
       <span class="spacer" />
@@ -179,9 +194,9 @@ function open(task) {
     </div>
 
     <el-button v-if="auth.can('task.create')" class="fab" type="primary" circle :icon="Plus" size="large" @click="formOpen = true" />
-    <TaskForm v-model="formOpen" @saved="load()" />
+    <TaskForm v-model="formOpen" @saved="refreshList" />
     <ExportDialog v-model="exportOpen" :team-id="filters.team_id" />
-    <TaskDetail v-model="detailOpen" :task-id="detailId" @changed="load()" />
+    <TaskDetail v-model="detailOpen" :task-id="detailId" @changed="refreshList" />
   </div>
 </template>
 
@@ -192,8 +207,10 @@ function open(task) {
 .fab { display: none; position: fixed; right: 20px; bottom: calc(76px + env(safe-area-inset-bottom)); width: 56px; height: 56px; font-size: 24px; box-shadow: 0 4px 12px rgba(0,0,0,.25); z-index: 10; }
 .filter-toggle { display: none; }
 .active-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.active-filters button { border: 0; color: #185b91; background: #e4effa; border-radius: 6px; padding: 8px 10px; cursor: pointer; }
+.date-links { display: flex; gap: 4px; flex-wrap: wrap; }
+.date-links button, .active-filters button { border: 0; color: #185b91; background: #e4effa; border-radius: 6px; padding: 8px 10px; cursor: pointer; }
 @media (max-width: 767px) {
+  .date-links button, .active-filters button { min-height: 42px; }
   .filter-toggle { display: inline-flex; }
   .task-filters:not(.expanded) > .el-select, .task-filters:not(.expanded) > .optional { display: none; }
   .fab { display: inline-flex; }
