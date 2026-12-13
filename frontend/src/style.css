@@ -71,3 +71,28 @@ body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", 
   .el-dialog .el-form-item__label-wrap { margin-left: 0 !important; margin-right: 0 !important; }
   .el-dialog .el-radio { white-space: normal; height: auto; min-height: 32px; }
 }
+
+
+/* Mobile controls: let long labels wrap and keep the editor actions visible above the safe area. */
+@media (max-width: 767px) {
+  .page { padding: 12px; }
+  .toolbar > .el-button, .toolbar .el-radio-button__inner,
+  .el-dialog__footer .el-button, .el-dialog .el-radio-button__inner {
+    min-height: 44px; height: auto; white-space: normal; overflow-wrap: anywhere;
+    display: inline-flex; align-items: center; justify-content: center; line-height: 1.35;
+  }
+  .toolbar .el-radio-group, .el-dialog .el-radio-group { max-width: 100%; flex-wrap: wrap; }
+  .toolbar .el-radio-button__inner, .el-dialog .el-radio-button__inner { padding: 8px 10px; }
+  .toolbar .el-radio-button, .el-dialog .el-radio-button { max-width: 100%; }
+  .el-dialog__footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .el-dialog__footer .el-button { margin: 0; min-width: 0; padding: 8px 12px; }
+  .el-dialog__footer .el-button + .el-button { margin-left: 0; }
+  .quick-task.el-dialog {
+    display: flex; flex-direction: column; max-height: 100dvh;
+    margin-top: 0; margin-bottom: 0; overflow: hidden;
+  }
+  .quick-task .el-dialog__body { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+  .quick-task .el-dialog__footer { flex: none; border-top: 1px solid var(--el-border-color-lighter); padding-top: 10px; }
+  .quick-task .el-dialog__footer .el-button { flex: 1 1 0; padding: 8px 4px; }
+  .quick-task .el-dialog__footer .el-button span { white-space: normal; }
+}

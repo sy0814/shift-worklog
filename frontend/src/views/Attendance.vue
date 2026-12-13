@@ -3,7 +3,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ScheduleGuide from '../components/ScheduleGuide.vue'
 import WhyPanel from '../components/WhyPanel.vue'
 // 出勤表：按月、按班组；点格子看此人当天做了什么，并可修改出勤
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElDatePicker, ElDialog, ElEmpty, ElForm,
@@ -11,6 +11,7 @@ import {
   ElOptionGroup, ElRadioButton, ElRadioGroup, ElSelect, ElTable,
   ElTableColumn, ElTag,
 } from 'element-plus'
+import { useShiftDate, useShiftLabels } from '../shiftUi'
 import dayjs from 'dayjs'
 import api, { download } from '../api'
 import { localName } from '../i18n'
@@ -31,23 +32,59 @@ const month = ref(dayjs().format('YYYY-MM'))
 const teamId = ref(auth.user?.team_id ?? auth.teams[0]?.id)
 const data = ref(null)
 const loading = ref(false)
-const todayStr = dayjs().format('YYYY-MM-DD')
+const ui = useShiftLabels()
+const todayStr = useShiftDate()
+const mode = ref(window.innerWidth < 768 ? 'day' : 'month')
+const focusDay = ref(todayStr.value)
+const visibleDays = computed(() => {
+  const days = data.value?.days || []
+  if (mode.value === 'month') return days
+  if (mode.value === 'day') return days.filter(day => day === focusDay.value)
+  const first = Math.max(0, Math.min(days.length - 5, days.indexOf(focusDay.value) - 2))
+  return days.slice(first, first + 5)
+})
+function focus(day) {
+  focusDay.value = day
+  month.value = day.slice(0, 7)
+}
+function step(by) {
+  focus(dayjs(focusDay.value).add(by, 'day').format('YYYY-MM-DD'))
+}
+watch(todayStr, (day, old) => {
+  if (focusDay.value === old && !dlg.value && !batchOpen.value && !otOpen.value) focus(day)
+})
+watch(month, m => {
+  if (!focusDay.value.startsWith(m)) focusDay.value = todayStr.value.startsWith(m) ? todayStr.value : m + '-01'
+})
+let version = 0
+let loadedTeam
+const saving = ref(false)
+async function submit(fn) {
+  if (saving.value) return
+  saving.value = true
+  try { await fn() } finally { saving.value = false }
+}
 
 async function load() {
+  const request = ++version
+  if (data.value && (!data.value.days[0]?.startsWith(month.value) || loadedTeam !== teamId.value)) data.value = null
   loading.value = true
   try {
     const m = dayjs(month.value + '-01')
     const params = { team_id: teamId.value, start: m.format('YYYY-MM-DD'), end: m.endOf('month').format('YYYY-MM-DD') }
     const [a, op, ol] = await Promise.all([api.get('/attendance', { params }), api.get('/overtime/people', { params }),
       api.get('/overtime', { params })])
+    if (request !== version) return
+    loadedTeam = teamId.value
     data.value = a.data
     otPeople.value = op.data
     otList.value = ol.data
   } finally {
-    loading.value = false
+    if (request === version) loading.value = false
   }
 }
-watch([month, teamId], load)
+let applyingQuery = false
+watch([month, teamId], () => { if (!applyingQuery) load() })
 
 // ---- 加班 ----
 const otPeople = ref([]) // 展开到每个人的
@@ -76,14 +113,20 @@ async function delOvertime(o) {
 const fmtH = (h) => (Number.isInteger(h) ? h : h.toFixed(1))
 // 从「为什么？」「怎么改排班？」的链接进来：?worker=员工 id&day=日期（打开这一格）；?team=班组 id&month=YYYY-MM
 async function applyQuery(q) {
+  if (q.worker && q.day) await ensureWorkers()
+  applyingQuery = true
   if (q.team && auth.teams.some((x) => x.id === Number(q.team))) teamId.value = Number(q.team)
-  if (q.month) month.value = q.month
+  if (q.month) {
+    mode.value = 'month'
+    month.value = q.month
+  }
   if (q.worker && q.day) {
-    await ensureWorkers()
     const w0 = allWorkers.value.find((x) => x.id === Number(q.worker))
-    month.value = q.day.slice(0, 7)
+    focus(q.day)
     if (w0?.team_id && auth.teams.some((x) => x.id === w0.team_id)) teamId.value = w0.team_id
   }
+  await nextTick()
+  applyingQuery = false
   await load()
   if (q.worker && q.day) {
     const w = data.value?.workers.find((x) => x.id === Number(q.worker))
@@ -118,12 +161,19 @@ const cur = reactive({ worker: null, day: null, cell: null, tasks: [], loading: 
 const form = reactive({ status: 'present', shift_kind: null, team_id: null, note: '', until: null })
 const allWorkers = ref([])
 const swapWith = ref(null)
+const swapping = ref(false)
+const swapNote = ref('')
+let cellRequest = 0
 async function ensureWorkers() {
   if (!allWorkers.value.length) allWorkers.value = (await api.get('/workers')).data
 }
 const isGuest = (w) => data.value?.guest_ids?.includes(w.id)
 const whyOpen = ref(false) // 「为什么？」展开（每次打开格子都收起，重新读）
 async function openCell(w, day) {
+  if (!data.value?.cells[w.id]?.[day] || loading.value) return
+  const request = ++cellRequest
+  swapping.value = false
+  swapNote.value = ''
   Object.assign(cur, { worker: w, day, cell: data.value.cells[w.id][day], tasks: [], loading: true })
   Object.assign(form, { status: cur.cell.status || 'present', shift_kind: cur.cell.shift_kind,
     team_id: cur.cell.team_id !== w.team_id ? cur.cell.team_id : null, note: cur.cell.note || '', until: null })
@@ -132,9 +182,10 @@ async function openCell(w, day) {
   dlg.value = true
   ensureWorkers()
   try {
-    cur.tasks = (await api.get(`/workers/${w.id}/day`, { params: { day } })).data.tasks
+    const tasks = (await api.get(`/workers/${w.id}/day`, { params: { day } })).data.tasks
+    if (request === cellRequest) cur.tasks = tasks
   } finally {
-    cur.loading = false
+    if (request === cellRequest) cur.loading = false
   }
 }
 async function save(status) {
@@ -153,7 +204,7 @@ async function save(status) {
 }
 
 async function doSwap() {
-  await api.post('/attendance/swap', { day: cur.day, worker_a: cur.worker.id, worker_b: swapWith.value, note: form.note })
+  await api.post('/attendance/swap', { day: cur.day, worker_a: cur.worker.id, worker_b: swapWith.value, note: swapNote.value })
   dlg.value = false
   ElMessage.success(t('att.swapped'))
   load()
@@ -219,42 +270,63 @@ const exportOpen = ref(false)
 <template>
   <div class="page">
     <div class="toolbar">
-      <el-date-picker v-model="month" type="month" value-format="YYYY-MM" :clearable="false" style="width: 130px" />
+      <el-radio-group v-model="mode">
+        <el-radio-button v-for="k in ['day', 'five', 'month']" :key="k" :value="k">{{ ui(k) }}</el-radio-button>
+      </el-radio-group>
+      <el-button @click="focus(todayStr)">{{ ui('today') }}</el-button>
+    </div>
+    <div class="toolbar">
+      <div v-if="mode !== 'month'" class="day-nav">
+        <el-button @click="step(-1)">‹</el-button>
+        <el-date-picker :model-value="focusDay" value-format="YYYY-MM-DD" :clearable="false" @update:model-value="focus" />
+        <el-button @click="step(1)">›</el-button>
+      </div>
+      <el-date-picker v-else v-model="month" type="month" value-format="YYYY-MM" :clearable="false" style="width: 130px" />
       <el-radio-group v-model="teamId">
         <el-radio-button v-for="tm in auth.teams" :key="tm.id" :value="tm.id">{{ localName(tm) }}</el-radio-button>
       </el-radio-group>
       <span class="spacer" />
       <el-button v-if="auth.can('attendance.edit')" @click="openBatch">{{ t('att.batch') }}</el-button>
-      <el-button v-if="auth.can('overtime.edit')" @click="openOvertime({ mode: 'team', team_id: teamId })">{{ t('ot.add') }}</el-button>
-      <el-button v-if="auth.can('export')" @click="exportOpen = true">{{ t('exp.title') }}</el-button>
-      <template v-if="auth.isAdmin">
+      <el-button v-if="auth.can('overtime.edit')" @click="openOvertime({ mode: 'team', day: focusDay, team_id: teamId })">{{ t('ot.add') }}</el-button>
+      <el-button v-if="mode === 'month' && auth.can('export')" @click="exportOpen = true">{{ t('exp.title') }}</el-button>
+      <template v-if="mode === 'month' && auth.isAdmin">
         <el-button @click="download('/attendance/template', { month: month }, `attendance_${month}.xlsx`)">{{ t('att.template') }}</el-button>
         <el-button type="primary" @click="fileInput.click()">{{ t('att.import') }}</el-button>
         <input ref="fileInput" type="file" accept=".xlsx" hidden @change="importFile" />
       </template>
     </div>
-    <div class="muted small">{{ t('att.defaultHint') }} · {{ t('att.legend') }}</div>
+    <div v-if="mode === 'month'" class="muted small">{{ t('att.defaultHint') }} · {{ t('att.legend') }}</div>
 
     <ScheduleGuide />
     <div v-loading="loading" :class="['grid-wrap', { first: !data }]">
-      <table v-if="data" class="grid">
+      <div v-if="data && mode === 'day'" class="day-list">
+        <button v-for="w in data.workers" :key="w.id" type="button" @click="openCell(w, focusDay)">
+          <b>{{ w.name }} <small v-if="isGuest(w)">{{ t('att.guest') }}</small></b>
+          <span v-if="data.cells[w.id][focusDay]" :class="'s-' + data.cells[w.id][focusDay].status">
+            {{ code(data.cells[w.id][focusDay]) || '—' }}
+            <small v-if="otCell[w.id + '|' + focusDay]">+{{ fmtH(otCell[w.id + '|' + focusDay]) }}</small>
+          </span>
+          <span>›</span>
+        </button>
+      </div>
+      <table v-else-if="data" class="grid" :class="{ compact: mode === 'five' }">
         <thead>
           <tr>
             <th class="name">{{ t('workers.name') }}</th>
-            <th v-for="d in data.days" :key="d" :class="{ today: d === todayStr }">{{ d.slice(8) }}</th>
-            <th>Σ</th>
-            <th class="otc">{{ t('ot.sum') }}</th>
+            <th v-for="d in visibleDays" :key="d" :class="{ today: d === todayStr }">{{ d.slice(8) }}</th>
+            <th v-if="mode === 'month'">Σ</th>
+            <th v-if="mode === 'month'" class="otc">{{ t('ot.sum') }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="w in data.workers" :key="w.id" :class="{ guest: isGuest(w) }">
             <td class="name">{{ w.name }}<el-tag v-if="isGuest(w)" size="small" type="warning" class="gtag">{{ t('att.guest') }} · {{ localName(auth.teamById(w.team_id)) }}</el-tag></td>
-            <td v-for="d in data.days" :key="d"
+            <td v-for="d in visibleDays" :key="d"
                 :class="['c', `s-${data.cells[w.id][d].status}`, { ex: data.cells[w.id][d].source !== 'default', today: d === todayStr }]"
                 :title="data.cells[w.id][d].hours ? fullHours(data.cells[w.id][d].hours) : ''"
                 @click="openCell(w, d)">{{ code(data.cells[w.id][d]) }}<i v-if="data.cells[w.id][d].hours" class="hmark">⏱</i><sup v-if="otCell[`${w.id}|${d}`]" class="ot">+{{ fmtH(otCell[`${w.id}|${d}`]) }}</sup></td>
-            <td class="sum">{{ counts[w.id] }}</td>
-            <td class="sum otc">{{ otSum[w.id] ? fmtH(otSum[w.id]) : '' }}</td>
+            <td v-if="mode === 'month'" class="sum">{{ counts[w.id] }}</td>
+            <td v-if="mode === 'month'" class="sum otc">{{ otSum[w.id] ? fmtH(otSum[w.id]) : '' }}</td>
           </tr>
         </tbody>
       </table>
@@ -263,7 +335,9 @@ const exportOpen = ref(false)
 
     <!-- 出勤表加载出来之前先不显示下面的加班记录，免得表格出来时把它往下推（页面跳动） -->
     <template v-if="data">
-    <h4>{{ t('ot.list') }}</h4>
+    <details :open="mode === 'month'">
+    <summary>{{ t('ot.list') }} · {{ month }}</summary>
+
     <el-table v-if="otList.length" :data="otList" size="small" class="otlist">
       <el-table-column prop="day" :label="t('ot.day')" width="110" />
       <el-table-column :label="t('ot.target')" min-width="160">
@@ -284,10 +358,11 @@ const exportOpen = ref(false)
       </el-table-column>
     </el-table>
     <div v-else class="muted small">{{ t('ot.none') }}</div>
+    </details>
     </template>
     <OvertimeDialog v-model="otOpen" :preset="otPreset" @saved="load" />
 
-    <el-dialog v-model="dlg" :title="cur.worker ? `${cur.worker.name} · ${cur.day}` : ''" width="min(640px, 96vw)" :fullscreen="isNarrow()" append-to-body>
+    <el-dialog v-model="dlg" :close-on-click-modal="false" :title="cur.worker ? `${cur.worker.name} · ${cur.day}` : ''" width="min(640px, 96vw)" :fullscreen="isNarrow()" append-to-body>
       <template v-if="cur.worker">
         <div class="why-row">
           <span v-if="cur.cell.source !== 'default'" class="muted small">
@@ -296,7 +371,11 @@ const exportOpen = ref(false)
           <el-button v-if="auth.whyOk(cur.worker.team_id)" link type="primary" size="small" style="margin-left: auto" @click="whyOpen = !whyOpen">{{ t('why.button') }} {{ whyOpen ? '▴' : '▾' }}</el-button>
         </div>
         <div v-if="whyOpen" class="why-box"><WhyPanel type="worker" :id="cur.worker.id" :day="cur.day" :hide="['attendance', 'overtime']" @navigate="dlg = false" /></div>
-        <el-form label-width="auto" :disabled="!canEdit(cur.worker)">
+        <el-radio-group v-if="canEdit(cur.worker)" v-model="swapping" class="operation">
+          <el-radio-button :value="false">{{ t('att.status') }}</el-radio-button>
+          <el-radio-button :value="true">{{ t('att.swap') }}</el-radio-button>
+        </el-radio-group>
+        <el-form v-show="!swapping" label-width="auto" :disabled="!canEdit(cur.worker)">
           <el-form-item :label="t('att.status')">
             <el-radio-group v-model="form.status">
               <el-radio-button v-for="s in ['present', 'leave', 'sick', 'absent', 'off']" :key="s" :value="s">{{ t(`att.st.${s}`) }}</el-radio-button>
@@ -319,29 +398,32 @@ const exportOpen = ref(false)
             <el-date-picker v-model="form.until" value-format="YYYY-MM-DD" :disabled-date="(d) => dayjs(d).format('YYYY-MM-DD') <= cur.day || dayjs(d).diff(cur.day, 'day') > 30" clearable style="width: 160px" />
           </el-form-item>
         </el-form>
-        <div v-if="canEdit(cur.worker)" class="btns">
-          <el-button v-if="cur.cell.status === 'present'" @click="dlg = false; openOvertime({ mode: 'people', day: cur.day, worker_ids: [cur.worker.id], team_id: cur.worker.team_id })">{{ t('ot.add') }}</el-button>
-          <el-button v-if="cur.cell.source !== 'default'" @click="save('default')">{{ t('att.reset') }}</el-button>
-          <el-button type="primary" @click="save()">{{ t('common.save') }}</el-button>
+        <div v-if="canEdit(cur.worker) && !swapping" class="btns">
+          <el-button v-if="cur.cell.status === 'present' && form.status === 'present' && auth.can('overtime.edit')" @click="openOvertime({ mode: 'people', day: cur.day, worker_ids: [cur.worker.id], team_id: cur.worker.team_id })">{{ t('ot.add') }}</el-button>
+          <el-button v-if="cur.cell.source !== 'default'" :disabled="saving" @click="submit(() => save('default'))">{{ t('att.reset') }}</el-button>
+          <el-button type="primary" :loading="saving" @click="submit(save)">{{ t('common.save') }} · {{ t('att.st.' + form.status) }}</el-button>
         </div>
 
-        <template v-if="canEdit(cur.worker)">
+        <template v-if="canEdit(cur.worker) && swapping">
           <h4>{{ t('att.swapWith') }}</h4>
+          <el-input v-model="swapNote" maxlength="200" :placeholder="t('att.note')" />
           <div class="btns left">
             <el-select v-model="swapWith" filterable clearable :placeholder="t('att.swapPick')" style="width: 220px">
               <el-option-group v-for="g in workerGroups" :key="g.label" :label="g.label">
                 <el-option v-for="x in g.list.filter((x) => x.id !== cur.worker.id)" :key="x.id" :label="x.name" :value="x.id" />
               </el-option-group>
             </el-select>
-            <el-button type="warning" :disabled="!swapWith" @click="doSwap">{{ t('att.swap') }}</el-button>
+            <el-button type="warning" :disabled="!swapWith" :loading="saving" @click="submit(doSwap)">{{ t('att.swap') }}</el-button>
           </div>
         </template>
 
-        <h4>{{ t('att.dayTasks') }}</h4>
+        <details :key="cur.worker.id + cur.day">
+        <summary>{{ t('att.dayTasks') }} · {{ cur.loading ? '…' : cur.tasks.length }}</summary>
         <div v-loading="cur.loading" class="tasks">
           <TaskCard v-for="task in cur.tasks" :key="task.id" :task="task" @click="detailId = task.id; detailOpen = true" />
           <div v-if="!cur.loading && !cur.tasks.length" class="muted">{{ t('att.noTasks') }}</div>
         </div>
+      </details>
       </template>
     </el-dialog>
 
@@ -380,7 +462,7 @@ const exportOpen = ref(false)
       </el-form>
       <template #footer>
         <el-button @click="batchOpen = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :disabled="!batch.worker_ids.length || !batch.range" @click="saveBatch">{{ t('common.save') }}</el-button>
+        <el-button type="primary" :disabled="!batch.worker_ids.length || !batch.range" :loading="saving" @click="submit(saveBatch)">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
 
@@ -390,6 +472,20 @@ const exportOpen = ref(false)
 </template>
 
 <style scoped>
+.day-nav, .day-list button { display: flex; align-items: center; gap: 8px; }
+.day-nav { max-width: 100%; }
+.day-nav :deep(.el-input) { min-width: 0; flex: 1; }
+.day-list button { width: 100%; background: white; border: 0; border-bottom: 1px solid #e4e7ed;
+  padding: 12px; min-height: 52px; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.day-list b { flex: 1; overflow-wrap: anywhere; }
+.day-list span { padding: 4px 6px; border-radius: 6px; }
+.grid.compact { table-layout: fixed; width: 100%; }
+.grid.compact .name { width: 28%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.grid.compact td { min-width: 0; overflow-wrap: anywhere; height: 46px; }
+.operation, summary { margin: 12px 0; cursor: pointer; }
+.btns { flex-wrap: wrap; }
+.btns :deep(.el-button) { height: auto; min-height: 42px; white-space: normal; margin-left: 0; }
+
 .why-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .why-box { margin: 4px 0 12px; padding: 8px 12px; border-radius: 6px; background: var(--el-fill-color-light); }
 .spacer { flex: 1; }

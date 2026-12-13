@@ -10,6 +10,7 @@ import {
   ElSwitch, ElTabPane, ElTable, ElTableColumn, ElTabs,
   ElTag, ElTimeSelect,
 } from 'element-plus'
+import { useShiftDate, useShiftLabels } from '../shiftUi'
 import dayjs from 'dayjs'
 import api from '../api'
 import { localName } from '../i18n'
@@ -56,17 +57,46 @@ watch(() => route.query, (q) => applyQuery(q))
 
 const month = ref(dayjs().format('YYYY-MM'))
 const days = ref([])
-const todayStr = dayjs().format('YYYY-MM-DD')
+const todayStr = useShiftDate()
+const ui = useShiftLabels()
+const scope = ref(window.innerWidth < 768 ? 'main' : 'all')
+const mainTeams = computed(() => auth.teams.filter(team => team.is_main))
+watch(mainTeams, teams => {
+  if (scope.value === 'main' && !teams.length) scope.value = 'all'
+}, { immediate: true })
+const myTeam = computed(() => auth.teams.find(team => team.id === auth.user?.team_id))
+const calendarTeams = computed(() => {
+  if (scope.value === 'mine' && myTeam.value) return [myTeam.value]
+  if (scope.value === 'main' && mainTeams.value.length) return mainTeams.value
+  return auth.teams
+})
+const calendar = ref(null)
+function scrollToday() {
+  nextTick(() => calendar.value?.$el.querySelector('.is-today')?.scrollIntoView({ block: 'center' }))
+}
+function goToday() {
+  month.value = todayStr.value.slice(0, 7)
+  if (days.value.some(row => row.day === todayStr.value)) scrollToday()
+  else jumpAfterLoad = true
+}
+let jumpAfterLoad = false
+watch(todayStr, (d, old) => {
+  if (!route.query.day && month.value === old.slice(0, 7)) month.value = d.slice(0, 7)
+})
 const WEEK = { zh: '日一二三四五六', sr: ['ned', 'pon', 'uto', 'sre', 'čet', 'pet', 'sub'], en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] }
 const weekday = (d) => WEEK[locale.value][dayjs(d).day()]
 
 const coverage = ref([])
-const narrow = isNarrow() // 手机上日历列宽固定，免得加载后再算一次列宽（表头左右跳）
+const narrow = window.innerWidth < 768 // 手机上日历列宽固定，免得加载后再算一次列宽（表头左右跳）
+let requestId = 0
 async function loadCalendar() {
+  const id = ++requestId
   const m = dayjs(month.value + '-01')
   const params = { start: m.format('YYYY-MM-DD'), end: m.endOf('month').format('YYYY-MM-DD') }
   const [c, cov] = await Promise.all([api.get('/shifts/calendar', { params }), api.get('/shifts/coverage', { params })])
+  if (id !== requestId) return
   days.value = c.data
+  if (jumpAfterLoad) { jumpAfterLoad = false; scrollToday() }
   coverage.value = cov.data
   // 表格第一次画出来时列宽还没算好（手机上会先窄后宽地跳一下）：等两帧算好列宽再显示
   if (!calReady.value) requestAnimationFrame(() => requestAnimationFrame(() => { calReady.value = true }))
@@ -103,7 +133,7 @@ const tsHours = computed(() => ts.ranges.filter((r) => r.a && r.b).map((r) => `$
 function openTeamShift(teamId, day) {
   if (teamId != null && !canShift(teamId)) return auth.whyOk(teamId) ? openWhy(teamId, day) : undefined
   if (!canShiftAny.value) return
-  const d = day || todayStr
+  const d = day || todayStr.value
   const cur = days.value.find((x) => x.day === d)
   const team = teamId ?? (auth.hasOwnTeamHere ? auth.user.team_id : auth.teams[0]?.id)
   const curHours = cur && teamId && cur.hours?.[teamId]
@@ -114,7 +144,13 @@ function openTeamShift(teamId, day) {
   tsWhyOpen.value = false
   tsOpen.value = true
 }
+const submitting = ref(false)
 async function saveTeamShift() {
+  if (submitting.value) return
+  submitting.value = true
+  try { await writeTeamShift() } finally { submitting.value = false }
+}
+async function writeTeamShift() {
   const [start, end] = ts.range
   if (ts.mode === 'swap') {
     await api.post('/team-shifts/swap', { team_a: ts.team_id, team_b: ts.team_b, start, end, note: ts.note })
@@ -175,11 +211,11 @@ function openTeam(team) {
   Object.assign(tf, team
     ? { name_zh: team.name_zh, name_sr: team.name_sr, name_en: team.name_en, kind: team.kind, is_main: team.is_main,
         cyc: { pattern: [...(team.pattern || ['day', 'day', 'middle', 'middle', 'off', 'night', 'night', 'off'])],
-          cycle_start: team.cycle_start || todayStr, holiday_off: team.holiday_off },
+          cycle_start: team.cycle_start || todayStr.value, holiday_off: team.holiday_off },
         temporary: !!(team.active_from || team.active_to), active_from: team.active_from, active_to: team.active_to }
     : { name_zh: '', name_sr: '', name_en: '', kind: 'cycle', is_main: false,
-        cyc: { pattern: ['day', 'day', 'middle', 'middle', 'off', 'night', 'night', 'off'], cycle_start: todayStr, holiday_off: false },
-        temporary: false, active_from: todayStr, active_to: null })
+        cyc: { pattern: ['day', 'day', 'middle', 'middle', 'off', 'night', 'night', 'off'], cycle_start: todayStr.value, holiday_off: false },
+        temporary: false, active_from: todayStr.value, active_to: null })
   teamDlg.value = true
 }
 async function saveTeam() {
@@ -236,6 +272,12 @@ onMounted(async () => {
       <el-tab-pane name="calendar" :label="t('schedule.calendar')">
         <div class="toolbar">
           <el-date-picker v-model="month" type="month" value-format="YYYY-MM" :clearable="false" />
+          <el-button @click="goToday">{{ ui('today') }}</el-button>
+          <el-radio-group v-if="auth.teams.length > 1" v-model="scope">
+            <el-radio-button v-if="mainTeams.length" value="main">{{ ui('main') }}</el-radio-button>
+            <el-radio-button value="all">{{ ui('all') }}</el-radio-button>
+            <el-radio-button v-if="myTeam" value="mine">{{ ui('mine') }}</el-radio-button>
+          </el-radio-group>
           <el-button v-if="canShiftAny" type="primary" plain @click="openTeamShift(null)">{{ t('schedule.teamShift') }}</el-button>
           <span v-if="canShiftAny || auth.canWhy" class="muted">{{ canShiftAny ? t('schedule.clickHint') : t('schedule.clickWhy') }}</span>
         </div>
@@ -244,11 +286,11 @@ onMounted(async () => {
           <div v-for="(p, i) in coverage.slice(0, 8)" :key="i">{{ covText(p) }}</div>
           <div v-if="coverage.length > 8">…（{{ coverage.length }}）</div>
         </el-alert>
-        <el-table :data="days" size="small" border :class="['cal', { hidden: !calReady }]" :row-class-name="({ row }) => [row.day === todayStr ? 'is-today' : '', covAt.has(row.day) ? 'is-gap' : ''].join(' ')">
-          <el-table-column :label="t('schedule.date')" :width="narrow ? 86 : 110" fixed>
+        <el-table ref="calendar" :data="days" :max-height="narrow ? '62vh' : undefined" size="small" border :class="['cal', { hidden: !calReady }]" :row-class-name="({ row }) => [row.day === todayStr ? 'is-today' : '', covAt.has(row.day) ? 'is-gap' : ''].join(' ')">
+          <el-table-column :label="t('schedule.date')" :width="narrow ? 68 : 110" fixed>
             <template #default="{ row }">{{ row.day.slice(5) }} <small :class="{ weekend: !row.workday }">{{ weekday(row.day) }}</small></template>
           </el-table-column>
-          <el-table-column v-for="team in auth.teams" :key="team.id" :label="localName(team)" :width="narrow ? 84 : undefined" min-width="90" align="center">
+          <el-table-column v-for="team in calendarTeams" :key="team.id" :label="localName(team)" :min-width="narrow ? 54 : 90" align="center">
             <template #default="{ row }">
               <span :class="['cell', { admin: canShift(team.id) || auth.whyOk(team.id), changed: row.changed?.[team.id] }]" @click="openTeamShift(team.id, row.day)">
                 <ShiftTag v-if="teamActive(team, row.day)" :kind="row.shifts[team.id]" :short="narrow" />
@@ -315,7 +357,7 @@ onMounted(async () => {
           </el-form>
           <template #footer>
             <el-button v-if="ts.mode === 'set'" @click="restoreTeamShift(ts.team_id, ts.range[0], ts.range[1])">{{ t('schedule.restore') }}</el-button>
-            <el-button type="primary" :disabled="!ts.team_id || !ts.range?.length || (ts.mode === 'swap' && !ts.team_b) || (ts.mode === 'set' && ts.shift_kind === 'hours' && !tsHours)" @click="saveTeamShift">{{ t('common.save') }}</el-button>
+            <el-button type="primary" :loading="submitting" :disabled="!ts.team_id || !ts.range?.length || (ts.mode === 'swap' && !ts.team_b) || (ts.mode === 'set' && ts.shift_kind === 'hours' && !tsHours)" @click="saveTeamShift">{{ t('common.save') }}</el-button>
           </template>
         </el-dialog>
       </el-tab-pane>
@@ -453,4 +495,9 @@ onMounted(async () => {
 .cyctext { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1px; }
 .small { font-size: 12px; }
 .night-hint { display: block; width: 100%; color: #909399; line-height: 1.5; margin-top: 4px; }
+@media (max-width: 767px) {
+  .cal :deep(.el-table__cell .cell) { padding: 0 2px; overflow-wrap: anywhere; }
+  .cal .cell.admin { min-height: 40px; width: 100%; justify-content: center; }
+  .cal .hrs { white-space: normal; overflow-wrap: anywhere; }
+}
 </style>

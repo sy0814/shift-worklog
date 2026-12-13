@@ -7,10 +7,10 @@ import {
   ElInputNumber, ElMessage, ElMessageBox, ElOption, ElOptionGroup,
   ElRadioButton, ElRadioGroup, ElSelect, ElSwitch,
 } from 'element-plus'
+import { useShiftLabels } from '../shiftUi'
 import dayjs from 'dayjs'
 import api from '../api'
 import { localName, localText } from '../i18n'
-import { isNarrow } from '../format'
 import { uuid } from '../offline'
 import { preparePhotos } from '../photo'
 import { useAuth } from '../stores/auth'
@@ -38,6 +38,22 @@ const workers = ref([])
 const form = reactive({})
 const photos = ref([])
 const saving = ref(false)
+const ui = useShiftLabels()
+const advanced = ref(false)
+const previousText = ref('')
+const recentlyUsed = ref([])
+const initial = ref('')
+const context = computed(() => [auth.user?.id, auth.dept].join(':'))
+watch(context, () => { previousText.value = ''; recentlyUsed.value = [] })
+async function closeForm(done) {
+  if (saving.value || preparing.value) return
+  if (initial.value && (photos.value.length || JSON.stringify(form) !== initial.value)) {
+    try { await ElMessageBox.confirm(ui('draft'), t('common.cancel'), { type: 'warning' }) }
+    catch { return }
+  }
+  if (typeof done === 'function') done()
+  else visible.value = false
+}
 const original = ref({})
 const maintenanceWaiting = computed(() => isMaintenancePlan(form.work_plan))
 const workPlanOk = computed(() => validWorkPlan(form.work_plan))
@@ -103,6 +119,7 @@ function pick(tri, src) {
 
 async function init() {
   // 先重置表单（新的 client_id），再加载员工名单；断网时用本机缓存的名单
+  advanced.value = !!props.task || !!props.preset?.equipment_id
   photos.value = []
   preview.value = null
   const tk = props.task
@@ -129,6 +146,7 @@ async function init() {
       equipment_id: props.preset?.equipment_id ?? null, kind: props.preset?.kind || 'other', transferable: true, start_at: null, end_at: null, team_id: props.preset?.team_id ?? (auth.hasOwnTeamHere ? auth.user.team_id : auth.teams[0]?.id),
     })
   }
+  initial.value = JSON.stringify(form)
   workers.value = await loadWorkers()
   loadEquipment()
 }
@@ -195,12 +213,18 @@ watch(() => [visible.value, form.booked, form.planned_at, form.plan_auto, fixedT
   }, { immediate: true })
 
 async function loadWorkers() {
+  const key = context.value
   try {
     const list = (await api.get('/workers', { silent: true })).data
-    try { localStorage.setItem('workers_cache', JSON.stringify(list)) } catch { /* 存不下就算了 */ }
+    if (key === context.value) {
+      try { localStorage.setItem('workers_cache', JSON.stringify({ key, list })) } catch { /* 存不下就算了 */ }
+    }
     return list
   } catch {
-    try { return JSON.parse(localStorage.getItem('workers_cache')) || [] } catch { return [] }
+    try {
+      const cached = JSON.parse(localStorage.getItem('workers_cache'))
+      return cached?.key === key ? cached.list : []
+    } catch { return [] }
   }
 }
 watch(visible, (v) => v && init(), { immediate: true })
@@ -237,6 +261,14 @@ const workerGroups = computed(() => {
     const kept = workers.value.filter((w) => keep.has(w.id) && !ok.has(w.id))
     if (kept.length) out.push({ label: t('assign.current'), list: kept })
   }
+  if (!props.task && recentlyUsed.value.length) {
+    const ids = new Set(recentlyUsed.value)
+    const recent = out.flatMap(g => g.list).filter(w => ids.has(w.id))
+    if (recent.length) {
+      return [{ label: ui('recent'), list: recent },
+        ...out.map(g => ({ ...g, list: g.list.filter(w => !ids.has(w.id)) })).filter(g => g.list.length)]
+    }
+  }
   return out
 })
 
@@ -245,7 +277,7 @@ watch(() => form.lead_worker_id, (id) => {
   if (id && form.worker_ids?.includes(id)) form.worker_ids = form.worker_ids.filter((x) => x !== id)
 })
 
-const fullscreen = isNarrow()
+const fullscreen = window.innerWidth < 768
 const preparing = ref(false)
 async function addPhotos(files) {
   preparing.value = true
@@ -264,14 +296,15 @@ function endError() {
   return ''
 }
 
-async function save() {
+async function save(again = false) {
+  if (saving.value || preparing.value) return
   if (!form.content?.trim() || !workPlanOk.value) return
   if (planError.value || (form.booked && planChanged.value && preview.value?.note_code)) return
   if (!form.booked && endError()) return
   saving.value = true
   try {
     if (props.task) await saveEdit()
-    else await saveNew()
+    else await saveNew(again)
   } catch (err) {
     if (props.task) throw err // 编辑表单的错误由 API 拦截器显示
     const detail = err.response?.data?.detail
@@ -282,7 +315,8 @@ async function save() {
   }
 }
 
-async function saveNew() {
+async function saveNew(again) {
+  const owner = context.value
   const body = {
     client_id: form.client_id, content: form.content.trim(), lang: locale.value,
     worker_ids: form.worker_ids, lead_worker_id: form.lead_worker_id || null, status: form.status, start_at: form.start_at || null,
@@ -297,7 +331,13 @@ async function saveNew() {
     } : {}),
   }
   const task = await outbox.submitTask(body, photos.value)
-  visible.value = false
+  if (context.value !== owner) return
+  previousText.value = body.content
+  recentlyUsed.value = [body.lead_worker_id, ...body.worker_ids].filter(Boolean)
+  if (again) {
+    await init()
+    document.querySelector('.quick-task .el-dialog__body')?.scrollTo(0, 0)
+  } else visible.value = false
   if (task) {
     ElMessage.success(t('task.created'))
     emit('saved', task)
@@ -367,7 +407,7 @@ async function saveEdit() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="task ? t('task.edit') : t('task.new')" :fullscreen="fullscreen"
+  <el-dialog v-model="visible" class="quick-task" :before-close="closeForm" :title="task ? t('task.edit') : t('task.new')" :fullscreen="fullscreen"
              width="min(640px, 96vw)" :close-on-click-modal="false" append-to-body>
     <el-form label-position="top" @submit.prevent>
       <el-form-item v-if="!task && chooseTeam" :label="t('task.team')">
@@ -383,23 +423,28 @@ async function saveEdit() {
           <el-input v-model="form.content" type="textarea" :autosize="{ minRows: 3, maxRows: 10 }"
                     :placeholder="t('task.contentPh')" maxlength="5000" />
         </el-form-item>
+        <el-button v-if="!task && previousText && !form.content" link type="primary" class="reuse" @click="form.content = previousText">{{ ui('copy') }}</el-button>
         <el-form-item :label="t('task.kind')">
           <el-radio-group v-model="form.kind" size="small">
             <el-radio-button v-for="k in ['fault', 'maintenance', 'inspection', 'other']" :key="k" :value="k">{{ t('task.kinds.' + k) }}</el-radio-button>
           </el-radio-group>
         </el-form-item>
+      <el-button v-if="!task" class="advanced-toggle" :aria-expanded="advanced" :disabled="!workPlanOk || !!planError || !!endError() || form.booked || maintenanceWaiting" @click="advanced = !advanced">
+        {{ ui('more') }} {{ advanced ? '▴' : '▾' }}
+      </el-button>
+        <div v-show="advanced" class="advanced-fields">
         <el-form-item :label="t('eq.one')">
           <el-select v-model="form.equipment_id" @change="equipmentChanged" filterable clearable :placeholder="t('eq.pick')" style="width: 100%">
             <el-option v-for="e in equipment" :key="e.id" :label="eqLabel(e)" :value="e.id" />
           </el-select>
         </el-form-item>
-        <div v-if="props.task" class="two">
-          <el-form-item :label="t('parts.part')" :style="{ visibility: form.equipment_id ? 'visible' : 'hidden' }">
+        <div v-if="props.task && form.equipment_id" class="two">
+          <el-form-item :label="t('parts.part')">
             <el-select v-model="form.equipment_part_id" clearable filterable :aria-label="t('parts.part')" style="width: 100%">
               <el-option v-for="p in partOptions" :key="p.id" :value="p.id" :label="localText(p.name).text" />
             </el-select>
           </el-form-item>
-          <el-form-item :label="t('parts.category')" :style="{ visibility: form.equipment_id && form.kind === 'fault' ? 'visible' : 'hidden' }">
+          <el-form-item :label="t('parts.category')" v-if="form.kind === 'fault'">
             <el-select v-model="form.fault_category" clearable :aria-label="t('parts.category')" style="width: 100%">
               <el-option v-for="k in faultCategories" :key="k" :value="k" :label="t('parts.categories.' + k)" />
             </el-select>
@@ -435,8 +480,9 @@ async function saveEdit() {
           </el-form-item>
           <div class="booking-preview muted small" aria-live="polite" :title="previewText">{{ previewText }}</div>
         </template>
+        </div>
       </template>
-      <div class="hint muted small" aria-live="polite">
+      <div v-if="autoBooking || assignable?.restricted" class="hint muted small" aria-live="polite">
         <template v-if="autoBooking">{{ t('booking.assignLater') }}</template>
         <template v-else-if="assignable?.restricted">
           {{ t('assign.hint', { d: assignable.shift_date.slice(5), s: t('shift.' + assignable.shift_kind) }) }}
@@ -458,6 +504,7 @@ async function saveEdit() {
           </el-option-group>
         </el-select>
       </el-form-item>
+      <div v-show="advanced">
       <el-form-item v-if="!task && !form.booked && !maintenanceWaiting" :label="t('task.status')">
         <el-radio-group v-model="form.status">
           <el-radio-button v-for="s in ['not_started', 'in_progress', 'done']" :key="s" :value="s">{{ t(`status.${s}`) }}</el-radio-button>
@@ -481,19 +528,24 @@ async function saveEdit() {
       <el-form-item v-if="!assignOnly" :label="t('task.leftover')">
         <el-input v-model="form.leftover" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="5000" />
       </el-form-item>
+      </div>
       <el-form-item v-if="!task" :label="t('photo.title')">
         <PhotoPicker @pick="addPhotos" />
         <LocalPhotos v-loading="preparing" :photos="photos" @remove="(i) => photos.splice(i, 1)" />
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button @click="visible = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="saving || preparing" :disabled="!form.content?.trim() || !workPlanOk || !!planError || (form.booked && planChanged && !!preview?.note_code)" @click="save">{{ t('common.save') }}</el-button>
+      <el-button @click="closeForm()">{{ t('common.cancel') }}</el-button>
+      <el-button v-if="!task && !preset" :disabled="saving || preparing || !form.content?.trim() || !workPlanOk || !!planError || !!preview?.note_code || !!endError()" @click="save(true)">{{ ui('again') }}</el-button>
+      <el-button type="primary" :loading="saving || preparing" :disabled="!form.content?.trim() || !workPlanOk || !!planError || (form.booked && planChanged && !!preview?.note_code)" @click="save()">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
 </template>
 
 <style scoped>
+.advanced-toggle { width: 100%; margin: 0 0 16px; }
+.reuse { margin-bottom: 12px; }
+
 .hint { margin: -6px 0 8px; min-height: 32px; }
 .booking-preview { height: 52px; line-height: 16px; overflow: auto; margin-bottom: 8px; }
 .booking-team { display: block; }
