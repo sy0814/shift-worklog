@@ -2,7 +2,6 @@
 const T = {
   inactiveDay: ['班组在 {x} 不在有效期内，请调整日期或班组', 'Grupa nije aktivna na dan {x}. Promenite datum ili grupu.', 'Team inactive on {x}. Change the date or team.'],
   draftDept: ['原车间已停用或无权访问，草稿已保留', 'Prvobitni pogon nije dostupan. Nacrt je sačuvan.', 'Original workshop unavailable. Draft retained.'],
-  bindDept: ['请确认此预订所属的车间', 'Potvrdite pogon za ovaj nalog', 'Confirm the workshop for this booking'],
   spare_issue_changed: ['异常记录已变化，请刷新后重新核对', 'Zapis nepravilnosti je promenjen. Osvežite i proverite ponovo', 'The issue record changed. Refresh and check again'],
   spare_issue_link: ['请选择本车间的备件或设备', 'Izaberite deo ili opremu ovog pogona', 'Choose a part or equipment from this workshop'],
   spare_issue_raw: ['原始数据过长，请缩短后再保存', 'Izvorni podaci su predugački. Skratite ih pre čuvanja', 'The original data is too long. Shorten it before saving'],
@@ -211,7 +210,6 @@ const T = {
 const RULES = [
   [/^team inactive on (.+)$/, 'inactiveDay'],
   [/^draft department unavailable$/, 'draftDept'],
-  [/^draft department required$/, 'bindDept'],
   [/^spare issue changed$/, 'spare_issue_changed'],
   [/^spare issue link invalid$/, 'spare_issue_link'],
   [/^spare issue raw data too large$/, 'spare_issue_raw'],

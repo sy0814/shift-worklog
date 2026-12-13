@@ -4,6 +4,7 @@ import dayjs from 'dayjs'
 import api from './api'
 
 const labels = {
+  bindDept: ['请确认此预订所属的车间', 'Potvrdite pogon za ovaj nalog', 'Confirm the workshop for this booking'],
   day: ['单日', 'Dan', 'Day'],
   yesterday: ['昨天', 'Juče', 'Yesterday'],
   tomorrow: ['明天', 'Sutra', 'Tomorrow'],
