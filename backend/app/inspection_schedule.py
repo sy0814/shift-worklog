@@ -20,7 +20,7 @@ import calendar
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-from .shifts import ALL, ORDER, Schedule, TeamInfo
+from .shifts import ALL, MAX_CYCLE, ORDER, Schedule, TeamInfo
 
 MAX_SEARCH_DAYS = 800
 MAX_SEARCH_DAYS_YEARLY = 366 * 10 + 3  # 每隔 N 年（最多 10 年）也能找到
@@ -53,8 +53,18 @@ def _shift_slots(sched: Schedule, rule: Rule, after: datetime):
     """按时间顺序产生 (开始时间, 日期, 班次)，只包含符合规则的班次（不考虑 every_n）。"""
     team = _team(sched, rule.team_id) if rule.assign == "fixed" else None
     d = rule.start_date
+    if team and team.active_from:
+        d = max(d, team.active_from)
+    if rule.every_n == 1:
+        d = max(d, after.date())
     kinds = [k for k in ORDER if k in rule.shift_kinds]
-    while d <= after.date() + timedelta(days=MAX_SEARCH_DAYS):
+    # Count matching shifts, not calendar days. A fixed team can have only
+    # one matching shift per 62-day cycle. Stop early for expired teams.
+    span = len(team.cycle.pattern) if team and team.cycle else MAX_CYCLE if team else 1
+    stop = max(d, after.date()) + timedelta(days=max(MAX_SEARCH_DAYS, (rule.every_n + 1) * span))
+    if team and team.active_to:
+        stop = min(stop, team.active_to)
+    while d <= stop:
         for k in kinds:
             if team is not None and not sched.is_on(team, d, k):
                 continue
@@ -112,6 +122,20 @@ def _year_date(mmdd: str, year: int) -> date | None:
 
 
 def upcoming(rule: Rule, after: datetime, sched: Schedule, count: int = 5) -> list[datetime]:
+    if rule.kind == "shift" and rule.shift_kinds and rule.every_n > 0 and count > 0:
+        if rule.assign == "fixed" and _team(sched, rule.team_id) is None:
+            return []
+        out = []
+        # Keep the ordinal anchored at start_date across all preview rows.
+        # Resume from the last occurrence if the initial horizon runs out.
+        for i, (start, _, _) in enumerate(_shift_slots(sched, rule, after)):
+            if start > after and i % rule.every_n == 0:
+                out.append(start)
+                if len(out) == count:
+                    return out
+        if not out:
+            return []
+        return out + upcoming(rule, out[-1], sched, count - len(out))
     out, cur = [], after
     for _ in range(count):
         nxt = next_occurrence(rule, cur, sched)

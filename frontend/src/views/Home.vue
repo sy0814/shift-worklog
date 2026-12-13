@@ -77,6 +77,7 @@ const todayTeams = computed(() => {
 })
 function viewTeam(id) {
   boardTeam.value = id
+  document.querySelector('.home-board')?.scrollIntoView({ block: 'start' })
 }
 const cards = computed(() => now.value && [
   { key: 'current', s: now.value.current, d: duty.value.current },
@@ -114,8 +115,8 @@ function open(id) {
 </script>
 
 <template>
-  <div class="page">
-    <h1 class="page-title">{{ t('home.welcome', { name: $pn(auth.user?.full_name) }) }}</h1>
+  <div class="page shift-home">
+
     <HomeSection v-if="alerts.length" section="system-alerts" :title="t('home.systemAlerts')" :count="alerts.length">
     <el-alert v-for="(a, i) in alerts" :key="i" type="error" show-icon :closable="false" class="sys-alert"
               :title="alertText(a)">
@@ -123,7 +124,7 @@ function open(id) {
     </el-alert>
     </HomeSection>
     <!-- 未闭环警示：标红置顶 -->
-    <HomeSection v-if="overdue.length" section="overdue" :title="t('overdue.title')" :count="overdue.length" class="overdue">
+    <HomeSection v-if="overdue.length" section="overdue" :title="t('overdue.title')" :count="overdue.length" :default-open="false" class="overdue">
       <div class="od-list">
         <TaskCard v-for="task in overdue" :key="task.id" :task="task" show-handover-count @click="open(task.id)" />
       </div>
@@ -131,7 +132,7 @@ function open(id) {
 
 
     <div v-if="cards" class="cards">
-      <HomeSection v-for="c in cards" :key="c.key" :section="'shift-' + c.key" :title="t(`shift.${c.key}`)"
+      <HomeSection v-for="c in cards" :default-open="c.key === 'current'" :key="c.key" :section="'shift-' + c.key" :title="t(`shift.${c.key}`)"
                    :class="['home-shift-section', c.key]">
         <template #actions><el-button link type="primary" @click="openDuty(c.key)">{{ t('home.viewPeople') }}</el-button></template>
         <el-card shadow="never" :class="['shift-card', { mine: c.s.team_ids.includes(auth.user?.team_id) }]"
@@ -177,7 +178,7 @@ function open(id) {
         </div>
     </HomeSection>
 
-    <HandoverBoard ref="boardRef" :team-id="boardTeam" @changed="refreshAll" @reset="boardTeam = 0" />
+    <HandoverBoard class="home-board" ref="boardRef" :team-id="boardTeam" @changed="refreshAll" @reset="boardTeam = 0" />
 
 
     <DutyDrawer ref="drawerRef" v-model="dutyOpen" :which="dutyWhich" @add="quickAdd" @open-task="open"
@@ -238,4 +239,14 @@ function open(id) {
   border: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .today-item:hover, .today-item.on { background: #ecf5ff; }
 .today-item.mine { outline: 1px solid #409eff; font-weight: 600; }
+@media (max-width: 767px) {
+  .shift-home { display: flex; flex-direction: column; gap: 10px; }
+  .shift-home > .home-section, .shift-home .home-shift-section { margin: 0; }
+  .cards { display: contents; }
+  .home-shift-section.current { order: -1; }
+  .home-board { order: 1; }
+  .home-shift-section.next { order: 2; }
+  .today { order: 3; }
+  .shift-card .teams { font-size: 20px; overflow-wrap: anywhere; }
+}
 </style>

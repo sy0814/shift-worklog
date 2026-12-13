@@ -20,6 +20,18 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { deny
 // 登录页的班组 / 人员名单不用缓存：离线也登录不了，旧名单只会让人以为「还没有班组」
 const NO_CACHE = [/^\/api\/analysis\/\d+\/html$/, /^\/api\/auth\/login/, /^\/api\/auth\/teams/, /^\/api\/export\//, /^\/api\/attendance\/template/, /^\/api\/glossary\/export/]
 
+// Workbox uses the original request on the network. Partition only the local cache key.
+const apiPartition = {
+  async cacheKeyWillBeUsed({ request }) {
+    const url = new URL(request.url)
+    const auth = request.headers.get('Authorization') || ''
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(auth))
+    url.searchParams.set('__session', Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join(''))
+    url.searchParams.set('__dept', request.headers.get('X-Department') || '')
+    return url.href
+  },
+}
+
 const markFromCache = {
   // 从缓存拿出来的响应加个标记头（带上缓存时间）
   cachedResponseWillBeUsed: async ({ cachedResponse }) => {
@@ -84,7 +96,7 @@ class ApiNetworkFirst extends Strategy {
 
 const apiStrategy = new ApiNetworkFirst({
   cacheName: 'api',
-  plugins: [markFromCache, new ExpirationPlugin({ maxEntries: 300, maxAgeSeconds: 7 * 24 * 3600 })],
+  plugins: [apiPartition, markFromCache, new ExpirationPlugin({ maxEntries: 300, maxAgeSeconds: 7 * 24 * 3600 })],
 })
 
 registerRoute(

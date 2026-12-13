@@ -172,9 +172,9 @@ def test_export_uses_person_hours(client, admin_h, teams, ws):
         "start_at": iso(start), "end_at": iso(end), "worker_ids": [x],
         "periods": {str(x): [{"start_at": iso(start), "end_at": iso(start + 3 * H)}]}})
     assert r.status_code == 200, r.text
-    d = (now - 9 * H).date()
+    # 导出按任务归属的班次日筛选。休班时录入的任务可能归到下一次上班。
     r = client.get("/api/export/tasks", headers=admin_h, params={
-        "start": str(d - timedelta(days=1)), "end": str(d + timedelta(days=1)), "team_id": teams["T1"], "lang": "en"})
+        "start": t["shift_date"], "end": t["shift_date"], "team_id": teams["T1"], "lang": "en"})
     assert r.status_code == 200
     wb = load_workbook(io.BytesIO(r.content))
     load = next(ws_ for ws_ in wb.worksheets if any(c.value == "WP Export" for c in ws_["A"]))

@@ -283,7 +283,7 @@ def duty(which: str = Query(default="current", pattern="^(current|next)$"), db: 
     # 用户 2026-12-10 要求）；只有不属于本车间班组的才放进管理人员
     is_mgr_row = lambda w, tid: is_mgr(w) and not (on_top(w) and tid in dept_ids)
 
-    eff = att.effective(db, workers, d - timedelta(days=1), d + timedelta(days=1))
+    eff = att.effective(db, workers, d - timedelta(days=1), d + timedelta(days=1), sched)
     ot = _overtime(db, slot, workers)
     placed = _place(db, slot, workers, eff, ot, slot_ids)
 

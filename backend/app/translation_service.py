@@ -620,6 +620,9 @@ def start_scheduler() -> None:
     # 定期巡查：每分钟检查一次有没有到时间的巡查项
     from . import inspection_service
 
+    # Revisit enabled templates left without a future date by older search limits.
+    _scheduler.add_job(inspection_service.recover_missing_shift_runs, "interval", hours=24,
+                       id="recover_shift_runs", max_instances=1, coalesce=True, next_run_time=utcnow())
     _scheduler.add_job(inspection_service.run_due, "interval", seconds=60, id="inspections",
                        max_instances=1, coalesce=True, next_run_time=utcnow())
     # 项目：可移交的子项目下班后没做完，自动移交给下一个班组

@@ -4,6 +4,7 @@
 import RowActions from '../components/RowActions.vue'
 import { useActionsWidth } from '../rowActions'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useShiftLabels } from '../shiftUi'
 import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElCheckboxButton, ElCheckboxGroup, ElDatePicker, ElDialog,
@@ -26,6 +27,7 @@ import { Plus } from '@element-plus/icons-vue'
 // embedded：放在「项目」页的标签里时不显示页面标题
 const props = defineProps({ embedded: { type: Boolean, default: false } })
 const emit = defineEmits(['open-project'])
+const ui = useShiftLabels()
 const { t, tm, locale } = useI18n()
 const actW = useActionsWidth(() => [t('common.edit'), t('insp.runNow'), t('insp.history'), t('common.delete')])
 const auth = useAuth()
@@ -206,7 +208,7 @@ const runType = { created: 'success', manual: 'primary', skipped: 'info', failed
       </el-table-column>
       <el-table-column :label="t('insp.kind')" min-width="150"><template #default="{ row }">{{ summary(row) }}</template></el-table-column>
       <el-table-column :label="t('insp.assign')" min-width="140"><template #default="{ row }">{{ who(row) }}</template></el-table-column>
-      <el-table-column :label="t('insp.nextRun')" width="130"><template #default="{ row }">{{ row.next_run_at ? fmtFull(row.next_run_at) : '—' }}</template></el-table-column>
+      <el-table-column :label="t('insp.nextRun')" width="130"><template #default="{ row }"><span v-if="row.enabled && !row.next_run_at" class="no-run">{{ ui('nextMissing') }}</span><span v-else>{{ row.next_run_at ? fmtFull(row.next_run_at) : '—' }}</span></template></el-table-column>
       <el-table-column :label="t('insp.lastRun')" width="130"><template #default="{ row }">{{ row.last_run_at ? fmtFull(row.last_run_at) : '—' }}</template></el-table-column>
       <el-table-column prop="runs" :label="t('insp.runs')" width="90" align="center" />
       <el-table-column :label="t('common.actions')" :width="actW" fixed="right">
@@ -385,4 +387,5 @@ const runType = { created: 'success', manual: 'primary', skipped: 'info', failed
 .grow { flex: 1; min-width: 0; }
 .mt4 { margin-top: 4px; }
 .row { display: flex; gap: 8px; align-items: center; }
+.no-run { color: #a44219; overflow-wrap: anywhere; }
 </style>

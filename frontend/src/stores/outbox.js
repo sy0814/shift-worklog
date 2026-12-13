@@ -48,7 +48,7 @@ export const useOutbox = defineStore('outbox', {
     async submitTask(body, photos) {
       const auth = useAuth()
       const entry = {
-        key: body.client_id, user_id: auth.user.id, type: 'task', task: body, task_id: null,
+        key: body.client_id, user_id: auth.user.id, department_id: auth.dept, type: 'task', task: body, task_id: null,
         photos, saved_at: Date.now(), error: null,
       }
       return this.saveEntry(entry)
@@ -132,7 +132,14 @@ export const useOutbox = defineStore('outbox', {
         } else if (entry.type === 'status') {
           task = (await api.post(`/tasks/${entry.task_id}/status`, { status: entry.status, expect: entry.expect, at: entry.at, end_at: entry.end_at }, { silent: true })).data
         } else if (entry.task_id == null) {
-          task = (await api.post('/tasks', entry.task, { silent: true })).data
+          // Old automatic bookings have no reliable workshop. Let the author bind them explicitly.
+          if (!entry.department_id && entry.task.plan_auto && entry.task.planned_at) {
+            throw new Error('draft department required')
+          }
+          const headers = entry.department_id ? {
+            'X-Department': String(entry.department_id), 'X-Pinned-Department': '1',
+          } : {}
+          task = (await api.post('/tasks', entry.task, { silent: true, headers })).data
           entry.task_id = task.id
           await putEntry(entry)
         }
@@ -155,7 +162,7 @@ export const useOutbox = defineStore('outbox', {
         this.lastSyncedTaskIds = [...this.lastSyncedTaskIds, entry.task_id]
         return task || { id: entry.task_id }
       } catch (err) {
-        if (isNetworkError(err)) {
+        if (err.message !== 'draft department required' && isNetworkError(err)) {
           this.online = false
           entry.error = null
           await putEntry(entry)
@@ -215,6 +222,16 @@ export const useOutbox = defineStore('outbox', {
         }
       }
       return n
+    },
+
+    async bindDepartment(key, dept) {
+      const auth = useAuth()
+      if (!dept || auth.dept !== dept || inFlight.has(key)) return
+      const entry = this.entries.find(e => e.key === key && e.user_id === auth.user?.id)
+      if (!entry || entry.department_id || entry.error !== 'draft department required') return
+      await putEntry({ ...entry, department_id: dept, error: null })
+      await this.refresh()
+      return this.syncAll()
     },
 
     async discard(key) {

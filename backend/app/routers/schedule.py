@@ -187,10 +187,17 @@ def _require_team(db: Session, user: User, *team_ids: int) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team")
 
 
+def _check_active(team, days):
+    for day in days:
+        if not team.active_on(day):
+            raise HTTPException(400, f"team inactive on {day}")
+
+
 def _apply_team_shift(db: Session, team_id: int, days: list[date], kind_of, note: str, user_id: int) -> None:
     """把班组在这些天改成 kind_of(日期)（班次或自定义时间段）；和原排班一样的日子删掉覆盖记录。"""
     sched = load_schedule(db)
     info = next(t for t in sched.teams if t.id == team_id)
+    _check_active(info, days)
     for d in days:
         entry = kind_of(d)
         kind = sched.entry_kind(entry)
@@ -234,6 +241,9 @@ def swap_team_shifts(body: TeamSwapIn, db: Session = Depends(get_db), user: User
     sched = load_schedule(db)
     a = next(t for t in sched.teams if t.id == body.team_a)
     b = next(t for t in sched.teams if t.id == body.team_b)
+    # Validate the entire range before either side is written.
+    for team in (a, b):
+        _check_active(team, days)
     shift_a = {d: sched.team_entry(a, d) for d in days}  # 先记下互换前的（含自定义时间段）
     shift_b = {d: sched.team_entry(b, d) for d in days}
     _apply_team_shift(db, a.id, days, lambda d: shift_b[d], body.note, user.id)
