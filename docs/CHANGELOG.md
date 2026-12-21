@@ -708,3 +708,12 @@
   - 坑：vue-i18n 的键里不能带点（`kindGeneric.part.missing_fields` 会被当成路径），改成嵌套对象。
   - 坑：「选中全部」先勾本页再标 allMatching（`toggleRowSelection` 触发的 selection-change 会把 allMatching 撤掉，结果只发了本页 30 条）。
 - 2026-12-21 整理 `CLAUDE.md`（用户要求：太长，每个对话都要读完）。各领域完整规则原样挪到新文件 `docs/RULES.md`（加了「手机端、PWA 与安卓 App」「前端与开发细节」两节），`CLAUDE.md` 只留文档索引、同步规则、已确定方向、各领域「必须记住」的摘要和开发约定（62 KB → 约 9 KB）。README 链接改到 RULES.md。没改代码。
+- 2026-12-15（补记，PR #81，YoungQ0807）**备件无编码导入先匹配再建档、重复备件人工核对合并**。当时只改了三份说明书，没记本文件和 RULES / AI_GUIDE，2026-12-21 补。迁移 **0042** `spare_parts.order_number`（厂家订货号，非空、默认 ""）、**0043** `spare_merges`（旧编码 → 主备件）+ `spare_movements` / `spare_usages.original_code`。新文件 `app/spare_matching.py`（导入时按「厂家 + 订货号」→「名称 + 型号 + 厂家」在本车间找，歧义的行人工选，`fingerprint` 防预览后资料被改）、`app/spare_duplicates.py`（自检找重复，空字段不算相同）、`app/spare_merge.py`（`_check_ledger` 账实校验、事务内合并、留痕），接口 `POST /api/spares/issues/merge/preview|confirm`（确认要 spare.manage + spare.adjust），前端 `SpareMergeDialog.vue`、`SpareExcelDialog.vue` 核对下拉。测试 `test_spare_matching.py`、`test_spare_merge.py`。合并没有撤销。服务器负担：没有定时任务，自检多一次本车间备件的内存比对。
+- 2026-12-21（补记，PR #86，sy0814）**任务关联多台设备**：任务表单「设备」可多选，多台时选「主设备」（默认第一台），部件和故障分类只对应主设备，换主设备时清空部件和故障分类（`5cae774`）。迁移 **0044** `task_extra_equipment(task_id, equipment_id, position)`；`app/task_equipment.py`（`selection` / `grouped` / `matches` / `links`）；按设备筛任务、设备台账任务数、设备统计（顶部合计按链去重 `unique_faults` / `unique_open`）、导出、移交（`perform_handover` 复制整组，接着干和自动移交也走它）、设备能不能删都算附加设备；改设备组记 `equipment_ids` 留痕。测试 `test_equipment_stats.py::test_multiple_equipment`、`test_equipment_parts.py`。当时没记文档，2026-12-21 补 RULES / AI_GUIDE / CLAUDE.md / 三份说明书。服务器负担：多一张小表，任务列表多一次查询，可以忽略。
+- 2026-12-21 **复查 12-04 以来的修改是否符合设计，补文档和小偏差**（用户要求）。
+  - 补上面两条漏记的修改；RULES「设备」「备件管理」、AI_GUIDE 3.4 / 3.7 / 目录 / 不变量 1 和 7、CLAUDE.md 摘要、三份说明书（任务「设备」可多选、设备统计合计去重）。
+  - `TaskForm.vue` 里写死的三语文字挪进 `i18n.js`（`eq.pickMany` / `primary` / `primaryHint`），塞语改用统一的「oprema」（原来写的是 uređaj）。
+  - `permissions.py`：`equipment.manage` 的注释被挤到 `equipment.docs` 那一行后面，放回原处。
+  - 文档和实际对齐：调模型的地方有三个（翻译 `translator.py`、分析 `analysis.call_model`、问答 `assistant._post`），原来摘要只写了 translator；只给系统管理员的功能用 `require_admin` / `who.is_admin`、不进 `PERMS`（12-04 以前就是这样，二十多处），写进不变量 1。
+  - 补设备资料的硬盘估算（RULES「设备资料」）。AI 问答的负担 RULES 里已有（每问 2～6 次 AI 调用）。
+  - 没改业务逻辑，没有迁移，不增加服务器负担。
