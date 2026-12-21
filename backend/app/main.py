@@ -13,6 +13,7 @@ from .config import get_settings
 from .routers import analysis as analysis_router, attendance, departments as departments_router, branding, duty, equipment, equipment_stats, explain as explain_router, task_logs, overtime, inspections, audit_log, auth, export, handover, llm_settings, projects, roles, schedule, server_address as server_address_router, storage, tasks, translation, users, workers
 from .seed import seed, seed_glossary
 from .security import require_admin
+from .routers import team_preview
 from .routers import work_planning, spares, spares_excel, spare_issues
 from .routers import equipment_docs, assistant as assistant_router
 
@@ -60,6 +61,7 @@ app.include_router(assistant_router.router)
 app.include_router(equipment_stats.router)
 app.include_router(storage.router)
 app.include_router(schedule.router)
+app.include_router(team_preview.router)
 app.include_router(audit_log.router)
 app.include_router(workers.router)
 app.include_router(tasks.router)
