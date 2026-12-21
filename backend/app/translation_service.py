@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from . import audit, equipment_parts, task_equipment, translator
 from .config import get_settings
 from .db import SessionLocal
-from .models import Equipment, EquipmentPart, GlossaryTerm, Project, SparePart, Task, TaskEquipment, utcnow
+from .models import Equipment, EquipmentDoc, EquipmentPart, GlossaryTerm, Project, SparePart, Task, TaskEquipment, utcnow
 
 log = logging.getLogger("translation")
 
@@ -419,6 +419,45 @@ def translate_log(log_id: int) -> str:
         return "done"
 
 
+_doc_queued: set[int] = set()
+
+
+def enqueue_doc(doc_id: int) -> None:
+    if not translator.is_configured():
+        return
+    if not _threads:
+        translate_doc(doc_id)
+        return
+    with _lock:
+        if doc_id in _doc_queued:
+            return
+        _doc_queued.add(doc_id)
+    _queue.put(("doc", doc_id))
+
+
+def translate_doc(doc_id: int) -> None:
+    try:
+        with SessionLocal() as db:
+            doc = db.get(EquipmentDoc, doc_id)
+            if not doc or not doc.is_active or doc.title_en:
+                return
+            title = doc.title
+            cached = db.scalar(select(EquipmentDoc.title_en).where(
+                EquipmentDoc.title == title, EquipmentDoc.title_en.is_not(None)).limit(1))
+        english = cached or translate_text(title).en.strip()
+        if english:
+            with SessionLocal() as db:
+                doc = db.get(EquipmentDoc, doc_id)
+                if doc and doc.is_active and doc.title == title and not doc.title_en:
+                    doc.title_en = fit(english, 500)
+                    db.commit()
+    except translator.TranslationError:
+        log.warning("equipment document %s translation pending", doc_id)
+    finally:
+        with _lock:
+            _doc_queued.discard(doc_id)
+
+
 def enqueue_log(log_id: int) -> None:
     if not _threads:
         translate_log(log_id)
@@ -561,7 +600,7 @@ def _work() -> None:
             return
         if isinstance(tid, tuple):  # ("project", id) / ("equipment", id) / ("log", id)
             try:
-                {"equipment": translate_equipment, "part": translate_part, "spare": translate_spare, "log": translate_log, "project": translate_project}[tid[0]](tid[1])
+                {"doc": translate_doc, "equipment": translate_equipment, "part": translate_part, "spare": translate_spare, "log": translate_log, "project": translate_project}[tid[0]](tid[1])
             except Exception:  # noqa: BLE001
                 log.exception("translate %s %s crashed", *tid)
             continue
@@ -617,6 +656,12 @@ def retry_pending() -> int:
             SparePart.is_active.is_(True), _spare_missing_clause()).order_by(SparePart.id).limit(50)).all()
     for sid in spare_ids:
         enqueue_spare(sid)
+    with SessionLocal() as db:
+        doc_ids = db.scalars(select(EquipmentDoc.id).where(
+            EquipmentDoc.is_active.is_(True), EquipmentDoc.title_en.is_(None)
+        ).order_by(EquipmentDoc.id).limit(25)).all()
+    for doc_id in doc_ids:
+        enqueue_doc(doc_id)
     from .models import TaskLog
 
     with SessionLocal() as db:
@@ -663,7 +708,10 @@ def start_scheduler() -> None:
 
     _scheduler.add_job(project_service.auto_handover_job, "interval", seconds=60, id="project_handover",
                        max_instances=1, coalesce=True, next_run_time=utcnow())
-    from . import storage_service
+    from . import knowledge, storage_service
+
+    _scheduler.add_job(knowledge.index_pending, "interval", seconds=60, id="document_index",
+                       max_instances=1, coalesce=True, next_run_time=utcnow())
 
     # 原图归档：每天 02:50（工厂时区），在 03:40 的备份之前
     _scheduler.add_job(storage_service.archive_job, "cron", hour=2, minute=50, id="archive_originals",

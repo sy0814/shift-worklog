@@ -1,12 +1,12 @@
 """设备资料（图纸、说明书）：看 = 能看设备的人都能看；上传 / 删除 = 角色权限「设备资料（上传、删除）」equipment.docs。"""
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, knowledge, permissions
+from .. import audit, knowledge, permissions, translation_service
 from ..db import get_db
 from ..models import Equipment, EquipmentDoc, User, utcnow
 from ..schemas import UTCDateTime
@@ -19,6 +19,8 @@ class DocOut(BaseModel):
     id: int
     equipment_id: int
     title: str
+    title_en: str | None = None
+    duplicate: bool = False
     kind: str
     filename: str
     content_type: str
@@ -43,7 +45,7 @@ def _equipment(db: Session, eid: int) -> Equipment:
 
 
 def _out(d: EquipmentDoc, can: bool) -> DocOut:
-    return DocOut(id=d.id, equipment_id=d.equipment_id, title=d.title, kind=d.kind, filename=d.filename,
+    return DocOut(id=d.id, equipment_id=d.equipment_id, title=d.title, title_en=d.title_en, kind=d.kind, filename=d.filename,
                   content_type=d.content_type, size=d.size, pages=d.pages, text_status=d.text_status,
                   text_chars=d.text_chars, created_at=d.created_at, can_delete=can)
 
@@ -58,21 +60,29 @@ def list_docs(eid: int, db: Session = Depends(get_db), user: User = Depends(get_
 
 
 @router.post("/{eid}/docs", response_model=DocOut, status_code=201)
-def upload_doc(eid: int, file: UploadFile = File(...), title: str = Form(""), kind: str = Form("manual"),
+def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(...), title: str = Form(""), kind: str = Form("manual"),
                      db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     e = _equipment(db, eid)
     permissions.require(permissions.who(db, user).dept_ok("equipment.docs", e.department_id),
                         "no permission to manage equipment documents")
-    try:  # 普通 def：在线程里跑，抽大文件的文字时不卡住别的请求
-        doc = knowledge.save(db, e, title=title.strip(), kind=kind, filename=file.filename or "", stream=file.file,
-                             user_id=user.id)
-    except knowledge.DocError as err:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
-    audit.log(db, user_id=user.id, action="create", entity="equipment_doc", entity_id=doc.id,
-              extra={"equipment_id": e.id, "title": doc.title, "filename": doc.filename, "size": doc.size,
-                     "text_status": doc.text_status})
-    db.commit()
-    return _out(doc, True)
+    with knowledge.upload_lock(file.size):
+        try:
+            doc, duplicate = knowledge.save(db, e, title=title.strip(), kind=kind, filename=file.filename or "",
+                                            stream=file.file, user_id=user.id)
+            if not duplicate:
+                audit.log(db, user_id=user.id, action="create", entity="equipment_doc", entity_id=doc.id,
+                          extra={"equipment_id": e.id, "title": doc.title, "filename": doc.filename,
+                                 "size": doc.size, "text_status": doc.text_status})
+            db.commit()
+        except knowledge.DocError as err:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
+    if doc.text_status == "pending":
+        background.add_task(knowledge.index_pending, doc.id)
+    if not doc.title_en:
+        background.add_task(translation_service.enqueue_doc, doc.id)
+    result = _out(doc, True)
+    result.duplicate = duplicate
+    return result
 
 
 @router.get("/docs/{doc_id}/file", include_in_schema=False)

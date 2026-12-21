@@ -5,7 +5,9 @@
 - 图片、CAD 图纸、扫描版 PDF：只存文件（text_status = none），AI 读不了里面的内容（不做 OCR：服务器没有显卡，太慢）
 """
 
+import hashlib
 import re
+import threading
 import uuid
 from pathlib import Path
 from typing import BinaryIO
@@ -14,6 +16,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
+from .db import SessionLocal
 from .models import Equipment, EquipmentDoc, EquipmentDocChunk
 
 MAX_BYTES = 200 * 1024 * 1024  # 一个文件最多 200 MB
@@ -113,9 +116,70 @@ def chunks(pages: list[tuple[int | None, str]]) -> list[tuple[int | None, str]]:
     return out
 
 
+# 同大小文件串行到提交为止，避免并发上传创建两份。生产环境另加跨进程事务锁。
+_upload_locks = [threading.Lock() for _ in range(64)]
+_index_lock = threading.Lock()
+
+
+def upload_lock(size: int | None):
+    return _upload_locks[hash(size) % len(_upload_locks)]
+
+
+def file_digest(path: Path) -> str:
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _existing(db: Session, size: int, digest: str, eid: int) -> tuple[EquipmentDoc | None, str | None]:
+    # 升级前没有摘要的记录只检查相同大小的文件。软删除的记录也可复用原文件。
+    if db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import text
+        db.execute(text("SELECT pg_advisory_xact_lock(7391, :size)"), {"size": size})
+    rows = db.scalars(select(EquipmentDoc).where(
+        EquipmentDoc.size == size, or_(EquipmentDoc.sha256 == digest, EquipmentDoc.sha256.is_(None))
+    ).order_by(EquipmentDoc.id))
+    shared = None
+    for row in rows:
+        path = file_path(row)
+        if not path.is_file() or path.stat().st_size != size:
+            continue
+        if row.sha256 is None:
+            row.sha256 = file_digest(path)
+        if row.sha256 == digest:
+            if row.equipment_id == eid and row.is_active:
+                return row, row.path
+            shared = shared or row.path
+    return None, shared
+
+
+def _extract(db: Session, doc: EquipmentDoc) -> None:
+    try:
+        texts, doc.pages = extract(file_path(doc), ext_of(doc.filename))
+        parts = chunks(texts)
+    except Exception:  # 损坏或加密的文档也允许下载
+        doc.text_status = "failed"
+        return
+    doc.text_status = "ok" if parts else "none"
+    doc.text_chars = sum(len(t) for _, t in parts)
+    for i, (page, text) in enumerate(parts):
+        db.add(EquipmentDocChunk(doc_id=doc.id, page=page, seq=i, text=text))
+
+
+def index_pending(doc_id: int | None = None) -> None:
+    """后台串行提取，重启后定时任务接续未完成的文件。"""
+    with _index_lock, SessionLocal() as db:
+        query = select(EquipmentDoc).where(EquipmentDoc.is_active.is_(True), EquipmentDoc.text_status == "pending")
+        if doc_id is not None:
+            query = query.where(EquipmentDoc.id == doc_id)
+        doc = db.scalar(query.order_by(EquipmentDoc.id).limit(1).with_for_update())
+        if doc is not None:
+            _extract(db, doc)
+            db.commit()
+
+
 def save(db: Session, equipment: Equipment, *, title: str, kind: str, filename: str, stream: BinaryIO,
-         user_id: int) -> EquipmentDoc:
-    """一块一块存进文件（200 MB 也不占多少内存）、抽文字。不 commit。"""
+         user_id: int) -> tuple[EquipmentDoc, bool]:
+    """返回资料和是否重复。调用者持有 upload_lock 到事务完成。"""
     ext = ext_of(filename)
     if ext not in EXTS:
         raise DocError("unsupported file type")
@@ -125,34 +189,34 @@ def save(db: Session, equipment: Equipment, *, title: str, kind: str, filename: 
     path = root() / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     size = 0
+    hasher = hashlib.sha256()
     try:
-        with open(path, "wb") as out:
+        with open(path, "xb") as out:
             while block := stream.read(1024 * 1024):
                 size += len(block)
                 if size > MAX_BYTES:
                     raise DocError("file too large")
+                hasher.update(block)
                 out.write(block)
         if not size:
             raise DocError("empty file")
+        digest = hasher.hexdigest()
+        existing, shared = _existing(db, size, digest, equipment.id)
+        if shared:
+            path.unlink()
+        if existing:
+            return existing, True
+        doc = EquipmentDoc(equipment_id=equipment.id, title=(title or Path(filename).stem)[:200], kind=kind,
+                           filename=Path(filename).name[:255], path=shared or rel.as_posix(), content_type=EXTS[ext],
+                           size=size, sha256=digest, text_status="pending", created_by=user_id)
+        db.add(doc)
+        db.flush()
+        if size < 1024 * 1024 or ext not in {".pdf", ".docx", ".txt"}:
+            _extract(db, doc)
+        return doc, False
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    status, pages, parts = "none", None, []
-    try:
-        texts, pages = extract(path, ext)
-        parts = chunks(texts)
-        status = "ok" if parts else "none"
-    except Exception:  # 文件坏了 / 加密的 PDF：照样保存文件
-        status = "failed"
-    doc = EquipmentDoc(equipment_id=equipment.id, title=(title or Path(filename).stem)[:200], kind=kind,
-                       filename=Path(filename).name[:255], path=rel.as_posix(), content_type=EXTS[ext],
-                       size=size, pages=pages, text_status=status,
-                       text_chars=sum(len(t) for _, t in parts), created_by=user_id)
-    db.add(doc)
-    db.flush()
-    for i, (page, text) in enumerate(parts):
-        db.add(EquipmentDocChunk(doc_id=doc.id, page=page, seq=i, text=text))
-    return doc
 
 
 def file_path(doc: EquipmentDoc) -> Path:

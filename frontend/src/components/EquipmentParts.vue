@@ -2,11 +2,12 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  ElButton, ElCheckbox, ElDialog, ElDrawer, ElForm, ElFormItem, ElImage, ElInput,
+  ElAutocomplete, ElInputNumber, ElButton, ElCheckbox, ElDialog, ElDrawer, ElForm, ElFormItem, ElImage, ElInput,
   ElMessageBox, ElOption, ElSelect, ElTable, ElTableColumn,
   ElTag,
 } from 'element-plus'
 import api from '../api'
+import { useAuth } from '../stores/auth'
 import { localText } from '../i18n'
 import RowActions from './RowActions.vue'
 import TriNames from './TriNames.vue'
@@ -24,7 +25,31 @@ const copier = ref(false)
 const editing = ref(null)
 const sourceId = ref(null)
 const name = ref({})
+const auth = useAuth()
+const quantity = ref(1)
 const model = ref('')
+let searchId = 0
+
+async function findModels(query, done) {
+  const request = ++searchId
+  const dept = auth.dept
+  if (!auth.can('spare.view') || !editor.value) return done([])
+  try {
+    const { data } = await api.get('/spares', { params: { q: query.trim(), page_size: 50 } })
+    if (request !== searchId) return
+    if (!editor.value || dept !== auth.dept || !auth.can('spare.view') || model.value !== query) return done([])
+    done(data.items.filter(s => s.model?.trim()).map(s => ({ ...s, value: s.model, dept })))
+  } catch {
+    if (request === searchId) done([])
+  }
+}
+
+function chooseModel(item) {
+  if (item.dept !== auth.dept || !auth.can('spare.view')) return
+  model.value = item.model
+  maker.value = item.manufacturer || ''
+  noSpare.value = false
+}
 const maker = ref('')
 const noSpare = ref(false)
 const photo = ref(null) // 新选的图片文件
@@ -80,6 +105,8 @@ onUnmounted(() => { generation++; clearTimeout(timer); window.removeEventListene
 function edit(row) {
   editing.value = row
   name.value = { ...row?.name }
+  searchId++
+  quantity.value = row?.quantity ?? 1
   model.value = row?.model || ''
   maker.value = row?.manufacturer || ''
   noSpare.value = !!row?.no_spare
@@ -122,9 +149,10 @@ async function write(method, suffix = '', data) {
 }
 
 async function save() {
+  if (!Number.isInteger(quantity.value) || quantity.value < 1) return
   const row = editing.value
   const before = new Set(rows.value.map((r) => r.id))
-  if (!await write(row ? 'patch' : 'post', row ? `/${row.id}` : '', { name: name.value, model: model.value.trim(), manufacturer: maker.value.trim(), no_spare: noSpare.value })) return
+  if (!await write(row ? 'patch' : 'post', row ? `/${row.id}` : '', { name: name.value, quantity: quantity.value, model: model.value.trim(), manufacturer: maker.value.trim(), no_spare: noSpare.value })) return
   // 新加的部件：保存后才有编号，再传图片
   const id = row?.id ?? rows.value.find((r) => !before.has(r.id))?.id
   if (id && photo.value) {
@@ -203,6 +231,7 @@ function actions(row, index) {
               <div>
                 {{ localText(row.name).text }}
                 <el-tag v-if="!row.is_active" size="small" type="info">{{ t('eq.inactive') }}</el-tag>
+                <div v-if="narrow" class="ep-sub">{{ t('parts.quantity') }} × {{ row.quantity }}</div>
                 <div v-if="narrow && row.model" class="ep-model ep-sub">{{ row.model }}<template v-if="row.manufacturer"> · {{ row.manufacturer }}</template></div>
                 <div v-if="narrow" class="ep-sub ep-spares">
                   <template v-if="row.spares.length">{{ t('parts.spare') }}：{{ row.spares.map(spareText).join('；') }}</template>
@@ -213,6 +242,7 @@ function actions(row, index) {
             </div>
           </template>
         </el-table-column>
+        <el-table-column v-if="!narrow" prop="quantity" :label="t('parts.quantity')" width="95" align="center" />
         <el-table-column v-if="!narrow" :label="t('parts.model')" min-width="120">
           <template #default="{ row }">
             <span class="ep-model">{{ row.model || '' }}</span>
@@ -245,7 +275,18 @@ function actions(row, index) {
         <TriNames v-model="name" prefix="" :maxlength="200" />
       </el-form-item>
       <el-form-item :label="t('parts.model')">
-        <el-input v-model="model" maxlength="200" :placeholder="t('parts.modelPh')" />
+        <el-autocomplete v-if="auth.can('spare.view')" :key="auth.dept" v-model="model"
+          :fetch-suggestions="findModels" :debounce="300" :placeholder="t('parts.searchModel')"
+          maxlength="200" clearable style="width: 100%" @select="chooseModel">
+          <template #default="{ item }">
+            <div>{{ item.model }} · {{ item.manufacturer || '—' }}</div>
+            <div class="ep-sub">{{ spareText(item) }}</div>
+          </template>
+        </el-autocomplete>
+        <el-input v-else v-model="model" maxlength="200" :placeholder="t('parts.modelPh')" />
+      </el-form-item>
+      <el-form-item :label="t('parts.quantity')">
+        <el-input-number v-model="quantity" :min="1" :max="2147483647" :precision="0" />
       </el-form-item>
       <el-form-item :label="t('parts.maker')">
         <el-input v-model="maker" maxlength="200" />
@@ -267,7 +308,7 @@ function actions(row, index) {
     </el-form>
     <template #footer>
       <el-button @click="editor = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="busy" :disabled="!langs.some((l) => name[l]?.trim())" @click="save">{{ t('common.save') }}</el-button>
+      <el-button type="primary" :loading="busy" :disabled="!quantity || !langs.some((l) => name[l]?.trim())" @click="save">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
 

@@ -12,7 +12,7 @@ from sqlalchemy import select
 from app import assistant, dispatch, knowledge, task_equipment, translation_service
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import AiQuestion, AuditLog, Equipment, Task, Team, Worker
+from app.models import AiQuestion, AuditLog, Equipment, EquipmentDoc, Task, Team, Worker
 
 from .conftest import login
 
@@ -274,3 +274,46 @@ def test_docs_permission_is_separate_and_size_limit(client, admin_h, leader_h, e
         assert set((knowledge.root() / "docs" / str(eid)).iterdir()) == before  # 半截文件删掉了
     finally:
         _set_perm(client, admin_h, "member", "equipment.docs", "none")
+
+
+def test_doc_reuse_and_translation(client, admin_h, equip, monkeypatch):
+    from types import SimpleNamespace
+
+    other = client.post("/api/equipment", headers=admin_h, json={
+        "code": "EQ-" + uuid.uuid4().hex[:8], "name": {"en": "Mill"}, "lang": "en"}).json()
+    data = uuid.uuid4().hex.encode()
+
+    def upload(device, name, payload=data):
+        return client.post(f"/api/equipment/{device['id']}/docs", headers=admin_h,
+                           files={"file": (name, payload, "text/plain")}).json()
+
+    first = upload(equip, "磨机图纸.txt")
+    with SessionLocal() as db:
+        original = db.get(EquipmentDoc, first["id"])
+        original.sha256 = None  # 模拟升级前的记录
+        db.commit()
+    duplicate = upload(equip, "renamed.txt")
+    assert duplicate["duplicate"] and duplicate["id"] == first["id"]
+    assert duplicate["title"] == "磨机图纸"
+    second = upload(other, "manual.txt")
+    changed = upload(equip, "磨机图纸.txt", b"x" * len(data))
+    with SessionLocal() as db:
+        a, b, c = [db.get(EquipmentDoc, d["id"]) for d in (first, second, changed)]
+        assert a.path == b.path != c.path and a.sha256 == b.sha256 != c.sha256
+        assert b.title == "manual"
+    monkeypatch.setattr(translation_service, "translate_text", lambda title: SimpleNamespace(en="Mill drawing"))
+    translation_service.translate_doc(first["id"])
+    rows = client.get(f"/api/equipment/{equip['id']}/docs", headers=admin_h).json()["items"]
+    assert len(rows) == 2
+    assert next(r for r in rows if r["id"] == first["id"])["title_en"] == "Mill drawing"
+    assert client.delete(f"/api/equipment/docs/{first['id']}", headers=admin_h).status_code == 204
+    assert client.get(f"/api/equipment/docs/{second['id']}/file", headers=admin_h).content == data
+
+
+def test_large_doc_background_index(client, admin_h, equip):
+    url = f"/api/equipment/{equip['id']}/docs"
+    doc = client.post(url, headers=admin_h, files={"file": ("big.txt", b"a" * 1048576, "text/plain")}).json()
+    assert doc["text_status"] == "pending"
+    # TestClient 等待后台任务完成，响应体是提交时的快照。
+    row = client.get(url, headers=admin_h).json()["items"][0]
+    assert row["text_status"] == "ok" and row["text_chars"] == 1048576

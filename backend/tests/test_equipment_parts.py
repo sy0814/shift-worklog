@@ -54,6 +54,11 @@ def test_part_crud_and_copy(client, admin_h, leader_h, fake):
     assert client.patch(url, headers=leader_h, json={"is_active": False}).status_code == 409
     renamed = client.patch(url, headers=leader_h, json={"name": {"sr": "Заптивка"}}).json()[0]
     assert renamed["name"]["sr"] == "Zaptivka"
+    assert renamed["quantity"] == 1
+    for invalid in (0, -1, 1.5, True, None):
+        assert client.patch(url, headers=leader_h, json={"quantity": invalid}).status_code == 422
+    assert client.patch(url, headers=leader_h, json={"quantity": 4}).json()[0]["quantity"] == 4
+    assert client.patch(url, headers=leader_h, json={"model": "6205"}).json()[0]["quantity"] == 4
     tk = new_task(client, leader_h, equipment_id=src)
     edit(client, leader_h, tk["id"], equipment_part_id=motor["id"])
     url = f"{base}/{motor['id']}"
@@ -65,6 +70,7 @@ def test_part_crud_and_copy(client, admin_h, leader_h, fake):
         assert copied.status_code == 200, copied.text
         assert [p["name"] for p in copied.json()] == [renamed["name"]]
         assert copied.json()[0]["id"] != seal["id"]
+        assert copied.json()[0]["quantity"] == 4
     assert client.delete(f"{base}/{seal['id']}", headers=leader_h).status_code == 204
     copied_id = copied.json()[0]["id"]
     assert client.delete(f"/api/equipment/{dst}", headers=admin_h).status_code == 204
