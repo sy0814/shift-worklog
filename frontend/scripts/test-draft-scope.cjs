@@ -39,12 +39,16 @@ const box=vm.runInContext(source,env)
   assert.equal(request.headers['X-Department'], '2')
   assert.equal(pending, null)
   const sw = read('sw').split('async function scopedKey')[1].split('const apiPartition')[0]
-  const key = vm.runInNewContext('async function scopedKey'+sw+'\nscopedKey', {URL,crypto:require('node:crypto').webcrypto,TextEncoder})
+  const {key, photoPartition} = vm.runInNewContext('async function scopedKey'+sw+'\n;({key:scopedKey, photoPartition})', {URL,crypto:require('node:crypto').webcrypto,TextEncoder})
   const req = (user,dept)=>new Request('https://example.org/api/duty',{headers:{Authorization:user,'X-Department':dept}})
   const a=await key(req('alice','1'))
   assert.notEqual(a,await key(req('alice','2')))
   assert.notEqual(a,await key(req('bob','1')))
   assert.ok(!a.includes('alice'))
-  assert.notEqual(await key(req('alice','1'),'scope1'),await key(req('alice','1'),'scope2'))
+  const photo = (sig,scope)=>photoPartition.cacheKeyWillBeUsed({
+    request:new Request('https://example.org/api/files/x?sig='+sig),params:{scope:Promise.resolve(scope)}
+  })
+  assert.notEqual(await photo('a','scope1'),await photo('a','scope2'))
+  assert.equal(await photo('a','scope1'),await photo('b','scope1'))
   console.log('旧预订确认、换人和缓存隔离正常')
 })().catch(err=>{console.error(err);process.exitCode=2})

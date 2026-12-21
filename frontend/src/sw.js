@@ -32,6 +32,9 @@ async function scopedKey(request, photoScope) {
   url.searchParams.set('__scope', Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join(''))
   return url.href
 }
+const photoPartition = {
+  cacheKeyWillBeUsed: async ({ request, params }) => scopedKey(request, await params.scope),
+}
 const apiPartition = { cacheKeyWillBeUsed: ({ request }) => scopedKey(request) }
 
 const markFromCache = {
@@ -126,10 +129,7 @@ registerRoute(
 const photoStrategy = new CacheFirst({
     cacheName: 'photos',
     plugins: [
-      {
-        handlerWillStart: ({ params, state }) => { state.scope = params.scope },
-        cacheKeyWillBeUsed: async ({ request, state }) => scopedKey(request, await state.scope),
-      },
+      photoPartition,
       new CacheableResponsePlugin({ statuses: [200] }),
       new ExpirationPlugin({ maxEntries: 400, maxAgeSeconds: 30 * 24 * 3600, purgeOnQuotaError: true }),
     ],
