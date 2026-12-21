@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.departments import get_dept
-from app.models import Attendance, Team, TeamShiftOverride, User, Worker
+from app.models import Attendance, Department, Team, TeamShiftOverride, User, Worker
 from app.routers import attendance, schedule
 
 
@@ -57,3 +57,13 @@ def test_protected_swaps_and_pinned_department(client):
         rejected(lambda: get_dept(req, db, admin), "draft department unavailable")
         req.headers["X-Department"] = str(a.department_id)
         assert get_dept(req, db, admin) == a.department_id
+        other = Department(code="PIN_TEST", name_zh="测试", name_en="Test", name_sr="Test")
+        db.add(other)
+        db.flush()
+        req.headers["X-Department"] = str(other.id)
+        leader = db.scalar(select(User).filter_by(username="t1_leader1"))
+        rejected(lambda: get_dept(req, db, leader), "draft department unavailable")
+        assert get_dept(req, db, admin) == other.id
+        other.is_active = False
+        db.flush()
+        rejected(lambda: get_dept(req, db, admin), "draft department unavailable")
