@@ -10,7 +10,10 @@
   avg_hours 平均从录入到完成（小时，不算巡查）
   work_hours 各段处理用时合计（开始 → 完成或移交）
   handovers 移交次数合计；logs 班次日志条数
+  faults    这台设备的故障次数（`task_equipment.is_fault`：故障维修且这台没标「正常」，或这台查出问题）
+  pending   链上最后一段这台设备标「有问题待处理」的次数
   repeat    30 天内故障 ≥ REPEAT_N 次；repeat_max 任意 30 天里最多几次故障
+每台设备的检查结果、部件、故障类别看链上最后一段这台设备那一行（task_equipment）。
 """
 
 from collections import defaultdict
@@ -20,8 +23,8 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import app_settings, equipment_parts
-from .models import Equipment, EquipmentPart, Task, TaskLog
+from . import app_settings, equipment_parts, task_equipment
+from .models import Equipment, EquipmentPart, Task, TaskEquipment, TaskLog
 from .task_service import segment_hours
 
 REPEAT_DAYS = 30
@@ -39,6 +42,11 @@ def _aware(d: datetime | None) -> datetime | None:
 class Chain:
     root: Task
     tasks: list[Task]
+    device: TaskEquipment | None = None  # 最后一段里这台设备那一行
+
+    @property
+    def fault(self) -> bool:
+        return task_equipment.is_fault(self.kind, self.device)
 
     @property
     def last(self) -> Task:
@@ -61,8 +69,6 @@ def chains(db: Session, equipment_ids: list[int], start: date, end: date) -> dic
     """{设备 id: [移交链]}，链的第一条任务班次日期在 [start, end] 里。"""
     if not equipment_ids:
         return {}
-    from . import task_equipment
-
     chain_ids = select(Task.id).where(
         task_equipment.matches(equipment_ids), Task.source_task_id.is_(None),
         Task.shift_date.between(start, end),
@@ -71,6 +77,7 @@ def chains(db: Session, equipment_ids: list[int], start: date, end: date) -> dic
     rows = list(db.scalars(select(Task).join(chain_ids, Task.id == chain_ids.c.id)))
     selected = task_equipment.grouped(db, [t for t in rows if t.source_task_id is None])
     wanted = set(equipment_ids)
+    by_id = {t.id: t for t in rows}
     child = {t.source_task_id: t for t in rows if t.source_task_id}
     out: dict[int, list[Chain]] = defaultdict(list)
     for t in rows:
@@ -82,6 +89,10 @@ def chains(db: Session, equipment_ids: list[int], start: date, end: date) -> dic
         for eid in selected[t.id]:
             if eid in wanted:
                 out[eid].append(Chain(t, seq))
+    last = task_equipment.rows(db, [by_id[c.last.id] for cs in out.values() for c in cs])
+    for eid, cs in out.items():
+        for c in cs:
+            c.device = next((r for r in last.get(c.last.id, []) if r.equipment_id == eid), None)
     return out
 
 
@@ -91,6 +102,8 @@ class Row:
     counts: dict = field(default_factory=lambda: dict.fromkeys(("fault", "maintenance", "inspection", "other"), 0))
     fault_roots: set[int] = field(default_factory=set)
     open_roots: set[int] = field(default_factory=set)
+    faults: int = 0
+    pending: int = 0
     total: int = 0
     open: int = 0
     overdue: int = 0
@@ -140,15 +153,18 @@ def build(db: Session, equipment: list[Equipment], start: date, end: date, now: 
                 if c.kind != "inspection":
                     durations.append((c.done_at - c.started).total_seconds() / 3600)
             r.work_hours += sum(segment_hours(t) or 0.0 for t in c.tasks)
-            if c.kind == "fault":
+            if c.fault:
                 r.fault_roots.add(c.root.id)
                 faults.append(c.started)
+            if c.device is not None and c.device.result == "pending":
+                r.pending += 1
         if durations:
             r.avg_hours = round(sum(durations) / len(durations), 1)
         r.work_hours = round(r.work_hours, 1)
+        r.faults = len(faults)
         r.repeat_max = repeat_max(faults)
         rows.append(r)
-    rows.sort(key=lambda r: (-r.counts["fault"], -r.total, r.equipment.code))
+    rows.sort(key=lambda r: (-r.faults, -r.total, r.equipment.code))
     return rows
 
 
@@ -168,17 +184,17 @@ def breakdown(db: Session, eid: int, cs: list[Chain]) -> dict:
     categories = dict.fromkeys(equipment_parts.CATEGORIES, 0)
     categories["unclassified"] = 0
     for c in cs:
-        pid = c.last.equipment_part_id
+        pid = c.device.equipment_part_id if c.device else None
         groups[pid if pid in parts else None].append(c)
-        if c.kind == "fault":
-            category = c.last.fault_category if c.last.equipment_id == eid else None
+        if c.fault:
+            category = c.device.fault_category if c.device else None
             categories[category if category in equipment_parts.CATEGORIES else "unclassified"] += 1
     rows = []
     for pid in [*parts, None]:
         if pid is not None and not parts[pid].is_active and pid not in groups:
             continue
         group = groups[pid]
-        faults = [c.started for c in group if c.kind == "fault"]
+        faults = [c.started for c in group if c.fault]
         rows.append({
             "part_id": pid,
             "part": equipment_parts.brief(parts[pid]) if pid is not None else None,

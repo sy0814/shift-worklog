@@ -10,7 +10,7 @@ from ..db import Base, get_db
 from ..departments import all_departments
 from ..models import Department, Team, User
 from ..schedule_service import load_schedule, local_now
-from ..schemas import DepartmentOut
+from ..schemas import DepartmentOut, FaultCategory
 from ..security import require_admin
 
 router = APIRouter(prefix="/api/departments", tags=["departments"])
@@ -58,6 +58,7 @@ class DepartmentIn(BaseModel):
     name_en: str = Field(default="", max_length=100)
     is_active: bool = True
     sort_order: int | None = None
+    default_fault_category: FaultCategory | None = None  # 不传不改，传 null 清空
 
 
 def _fields(body: DepartmentIn) -> dict:
@@ -69,6 +70,8 @@ def _fields(body: DepartmentIn) -> dict:
     out["is_active"] = body.is_active
     if body.sort_order is not None:
         out["sort_order"] = body.sort_order
+    if "default_fault_category" in body.model_fields_set:
+        out["default_fault_category"] = body.default_fault_category
     return out
 
 

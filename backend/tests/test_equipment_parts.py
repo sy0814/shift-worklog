@@ -100,14 +100,30 @@ def test_parts_xlsx(client, admin_h):
     (1, "electrical", False, (1, None)),
 ])
 def test_classification_parse(part_id, category, fault, expected):
-    classify = {"parts": [{"id": 1, "names": {"en": "Motor"}}]}
+    device = {"id": 7, "parts": [{"id": 1, "names": {"en": "Motor"}}]}
     if fault:
-        classify["fault_categories"] = ["electrical", "hydraulic"]
-    response = {"source_lang": "en", "zh": "电机", "sr": "Мотор", "en": "Motor",
-                "part_id": part_id, "fault_category": category}
-    result = translator.parse_result(json.dumps(response), "Motor", classify)
-    assert (result.part_id, result.fault_category) == expected
+        device["fault_categories"] = ["electrical", "hydraulic"]
+    classify = {"devices": [device]}
+    base = {"source_lang": "en", "zh": "电机", "sr": "Мотор", "en": "Motor"}
+    answer = {"part_id": part_id, "fault_category": category}
+    result = translator.parse_result(json.dumps(base | {"devices": [{"id": 7} | answer]}), "Motor", classify)
+    assert result.devices[7] == expected
     assert result.sr == "Motor"
+    # 只问一台时模型把答案放在顶层也认
+    assert translator.parse_result(json.dumps(base | answer), "Motor", classify).devices[7] == expected
+
+
+def test_classification_parse_several_devices():
+    classify = {"devices": [{"id": 1, "parts": [{"id": 10, "names": {}}], "fault_categories": ["electrical"]},
+                            {"id": 2, "parts": [{"id": 20, "names": {}}]}]}
+    response = {"source_lang": "en", "zh": "x", "sr": "x", "en": "x", "devices": [
+        {"id": 1, "part_id": 20, "fault_category": "electrical"},  # 别的设备的部件不认
+        {"id": 2, "part_id": 20, "fault_category": "electrical"},  # 这台没给类别
+        {"id": 3, "part_id": 10}, "junk"]}
+    result = translator.parse_result(json.dumps(response), "x", classify)
+    assert result.devices == {1: (None, "electrical"), 2: (20, None)}
+    flat = {"source_lang": "en", "zh": "x", "sr": "x", "en": "x", "part_id": 10}
+    assert translator.parse_result(json.dumps(flat), "x", classify).devices == {}  # 问了多台，顶层答案不认
 
 
 def test_task_classification_retry_edit_and_equipment_change(client, leader_h, fake):
@@ -127,7 +143,7 @@ def test_task_classification_retry_edit_and_equipment_change(client, leader_h, f
     assert (tk["equipment_part_id"], tk["fault_category"], tk["classify_source"]) == (motor, "electrical", "ai")
     assert len(fake.calls) == 1
     envelope = json.loads(fake.calls[0]["messages"][-1]["content"])
-    assert envelope["classify"]["parts"][0]["id"] == motor
+    assert envelope["classify"]["devices"][0]["parts"][0]["id"] == motor
 
     fake.classification["fault_category"] = "mechanical"
     tk = edit(client, leader_h, tid, content="新的故障")
@@ -142,8 +158,8 @@ def test_task_classification_retry_edit_and_equipment_change(client, leader_h, f
     tk = edit(client, leader_h, tid, content="重译，保留人工分类")
     assert (tk["equipment_part_id"], tk["fault_category"], tk["classify_source"]) == (motor, None, "manual")
     assert "classify" not in fake.calls[-1]["messages"][-1]["content"]
-    tk = edit(client, leader_h, tid, equipment_id=other)
-    assert tk["equipment_part_id"] is None and tk["classify_source"] == "manual"
+    tk = edit(client, leader_h, tid, equipment_id=other)  # 换了设备：新设备还没判断过，交给模型
+    assert tk["equipment_part_id"] is None and tk["classify_source"] == "ai" and tk["fault_category"] == "mechanical"
 
 
 def test_handover_and_breakdown_use_last_segment(client, admin_h, leader_h):
@@ -179,8 +195,8 @@ def test_handover_and_breakdown_use_last_segment(client, admin_h, leader_h):
 
     result = client.get("/api/equipment-stats/xlsx", headers=admin_h, params=params)
     detail = list(load_workbook(io.BytesIO(result.content))["Task chains"].values)
-    assert detail[0][-2:] == ("Parts", "Fault category")
-    assert ("PART-STATS", next_task["id"], "Motor", "Electrical") in detail
+    assert detail[0][-3:] == ("Parts", "Fault category", "Check result")
+    assert ("PART-STATS", next_task["id"], "Motor", "Electrical", None) in detail
     with SessionLocal() as db:
         rows = list(build_workbook(db, start, end, None, None, "en").active.values)
     assert rows[0][-2:] == ("Parts", "Fault category")

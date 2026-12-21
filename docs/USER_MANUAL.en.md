@@ -162,7 +162,11 @@ Tap each section heading to expand or collapse it. This device remembers the sta
 Open "Tasks" or "Home" → "New task".
 - **"Work".** Write in any of the three languages. The other two translations appear a few seconds after saving.
 - **"Type".** Choose "Breakdown repair" / "Planned maintenance" / "Inspection" / "Other". The default is "Other". Tasks from scheduled inspections are automatically set to "Inspection". Equipment statistics use this type. **Choose "Breakdown repair" when fixing equipment that broke down.** Task cards show breakdown repair and planned maintenance labels.
-- **"Equipment"** (optional) links the task to equipment. **You can select more than one** (when a job covers several machines, for example several motors on one conveyor). With two or more, "Primary equipment" appears. It is the first one by default, and you can change it. **Part and fault category apply only to the primary equipment**; changing the primary equipment clears the selected part and fault category. Handovers and "Continue work" carry the whole group of equipment.
+- **"Equipment"** (optional, one or more) links the task to equipment, for example several machines checked on one inspection round. A **"Check result"** block then appears, one box per piece of equipment:
+  - Click "OK", "Problem fixed" or "Problem not fixed"; click the same button again to clear it. With several pieces of equipment, click "✓ All OK" (everything not yet filled becomes OK), then change the one with a problem.
+  - For equipment with a problem (and for breakdown repair and planned maintenance tasks) you can choose that equipment's "Part"; for equipment with a problem and for breakdown repairs also the "Fault category".
+  - You can leave it empty and fill it in later in the task details (see below).
+  - If the workshop has a "Default fault category" (for example "Electrical" for the electrical workshop), it is preselected when you mark a problem or add equipment to a breakdown repair task; change it if it is wrong.
 - **"Lead" and "Workers".** You can choose anyone on duty in this workshop on this shift, from any team. That includes people "On break" at lunch and people whose hours overlap this shift (for example, members of the day team working 06:00-18:00 can be selected on Middle from 15:00-18:00). For anyone on leave, off or on another shift, arrange for them to work this shift in "Attendance" first. System and workshop administrators can select anyone within their scope.
 - **Suggest people.** Below “Workers”, click “Suggest people ▾”. It lists the people you can assign in this shift, ranked by the last year of records: how often they worked on this equipment / part, average hours, similar jobs, same task type, and whether they are “Busy / Assigned / Free” now. Click a name to add the person (they become the lead if there is none). It is only a suggestion based on the records in the system; more records make it more accurate.
 - **Who can create tasks.** The main team's leader and anyone working this shift whose role allows "Create tasks".
@@ -383,11 +387,12 @@ If a result is unclear, tap "Why?". It lists each step **in the order it applies
 "Equipment" lists "Equipment code", "Name", "Area", "Model" and "Note".
 
 - **"Add equipment".** Equipment codes must be unique. Name, area and note can be entered in just one language. The system translates the other two after saving. Editing a translation keeps your edit. Editing the original triggers translation again.
-- When you create or edit a task, you can select equipment (more than one if needed). The task card shows the primary equipment as "⚙ Code Name", followed by a count such as "+2" when there are more; task details list all of them. A task counts for every piece of equipment it is linked to.
+- When you create or edit a task, you can select equipment (more than one if needed). The task card shows the first piece of equipment as "⚙ Code Name", followed by a count such as "+2" when there are more; task details list all of them. A task counts for every piece of equipment it is linked to.
 - Under “Actions”, open **“Components” → “Add part”**. Enter a name in one language. The system translates empty fields after saving. You can also enter a “Model” (saved as typed, not translated), a “Manufacturer” (used with the model to find the matching spare, see “Spare parts → Alerts”), tick “No spare needed” and add one “Photo” (on a phone you can take it directly); click the small photo in the table to enlarge it, and the model is also shown when you pick a part in a task. Use “Edit part” to edit the names, model and photo and clear any fields you want translated again. Use “Move up” and “Move down” under “⋯”. Use “Deactivate” for a part linked to a task and “Delete” for an unused part.
 - **Documents (drawings, manuals).** Under “Actions”, click **“Documents”**. Everyone can view and download; uploading and deleting needs the role permission “Equipment documents (upload, delete)” (the administrator assigns it under “Admin → Roles & permissions”). Choose the type (Manual / Drawing / Other), optionally a title, then “Upload” and pick the file (PDF, Word, Excel, text, image, DWG / DXF, ZIP, max 200 MB). The system reads the text from PDF, Word and text files (“Searchable”); images and scanned PDFs are only stored (“Not searchable”).
 - Choose **“Copy parts from another equipment”**, pick the source equipment and click “OK”. The system adds its active parts that are missing from this equipment (with their model and photo).
-- If task details show **“AI guess”** next to “Part” or “Fault”, click “Edit” to open “Edit task”. Change or clear “Part” and, for a breakdown repair, “Fault category”, then click “Save”. The system preserves manual selections and carries them forward on handover.
+- **"Check result"** in the task details lists every piece of equipment of the task. Anyone who can start / complete or edit the task can click "OK", "Problem fixed" or "Problem not fixed" there and choose "Part" and "Fault category"; it is saved at once (needs a connection to the server). The task card shows "⚠ N problem(s) not fixed".
+- **"AI guess"** next to a part or category means the system guessed it from the work text (separately for each piece of equipment). Once you change it, your choice is kept and not overwritten; on handover each piece of equipment's result moves to the next segment.
 - Click the **task count** to see that equipment's tasks (open / all).
 - **"Export Excel".** Each language has its own column so Serbian colleagues can check the entries.
 - **"Import Excel".** Rows are matched by equipment code. Existing codes are updated and new codes are added. Check the file, then confirm. One bad row blocks the whole import.
@@ -402,12 +407,13 @@ Administrators, team leaders and deputy leaders can manage equipment by default.
 Next to the "Equipment" page title, switch to **"Statistics"**. Administrators, workshop administrators, team leaders and deputy leaders can view it.
 - Choose a period. The default is the last 90 days. Use "Last 30 days", "Last 90 days" or "Last 365 days".
 - The four counts at the top are "Breakdowns", "Equipment with recurring breakdowns", "Open" and "Equipment without tasks" for the selected period. A task linked to several pieces of equipment counts once for each of them in the table, but only once in "Breakdowns" and "Open" at the top.
+- **Faults are counted per piece of equipment**: equipment in a breakdown repair task (unless it is marked "OK") and equipment where an inspection or other job found a problem ("Problem fixed" or "Problem not fixed") each count once. If an inspection checks 8 machines and only one has a problem, only that one gets a fault.
 - **"Most breakdowns"** shows the top 10. Longer bars mean more breakdowns. Pay attention to equipment marked "⚠ Recurring". It had 3 or more breakdowns within 30 days.
-- **"All equipment".** For each piece of equipment, see the counts of breakdown repairs, planned maintenance, inspections and other tasks, open tasks (and overdue tasks), average time to fix (from entry to completion), work hours, handovers, shift log entries and the last task. Click a column heading to sort.
-- **Click any piece of equipment** to see its jobs in time order. Each shows type, status, which shifts handled it, time to fix and each shift's logs (what they changed or found). Click the number to open the task.
+- **"All equipment".** For each piece of equipment, see "Faults on device", "Problems not fixed", the counts of breakdown repairs, planned maintenance, inspections and other tasks, open tasks (and overdue tasks), average time to fix (from entry to completion), work hours, handovers, shift log entries and the last task. Click a column heading to sort.
+- **Click any piece of equipment** to see its jobs in time order. Each shows type, status, the check result, part and fault category of this equipment, which shifts handled it, time to fix and each shift's logs (what they changed or found). Click the number to open the task.
 - “Breakdown by part” shows “Breakdowns”, “Planned maintenance”, “Total”, “Open” and “Recurring”. A part is flagged at 3 or more breakdowns within 30 days. Tasks without a part appear under “Unclassified”. “Fault category” lists the breakdown count in each category.
-- A job counts once even if it was handed over several times. The last segment supplies the part and fault category.
-- **“Export Excel”** uses the current interface language. The “Task chains” sheet includes “Parts” and “Fault category” columns.
+- A job counts once even if it was handed over several times. The last segment supplies the check result, part and fault category.
+- **“Export Excel”** uses the current interface language. The “Task chains” sheet includes “Parts”, “Fault category” and “Check result” columns (for this equipment).
 
 ### 10.2 Spare parts
 
@@ -534,10 +540,12 @@ The glossary lists technical terms such as ball mill, flotation machine and conv
 Every change, sign-in, handover and export is recorded here as "who did what to which item: old → new". Filter by account, type or date. Records cannot be edited or deleted.
 
 ### 11.7 Export to Excel
-In the task list or Attendance, click "Export to Excel". Choose "Period", "Team", "Worker" and "Sheet language". The export includes three sheets:
+In the task list or Attendance, click "Export to Excel". Choose "Period", "Team", "Worker" and "Sheet language". The export includes these sheets:
 - Task details.
 - Workload by person (hours and overtime).
 - Attendance.
+- Shift log.
+- Equipment checks (one row for each piece of equipment of each task: check result, part, fault category).
 
 When several people take part in a task, each gets the time they took part: the whole stage by default, or only their own periods if set (see “Time per person” under hand-over).
 
@@ -550,6 +558,7 @@ Open "Settings" → "Workshops". Add a workshop (enter its name in one language 
 - With one workshop, workshop names and controls stay hidden, just as before. After you add a second workshop, the entry page becomes "Plant overview".
 - Existing teams, workers and equipment stay in the original workshop. After an upgrade it is called "Default workshop". Rename it to its actual name.
 - Disabled workshops are hidden from the overview. Only empty workshops can be deleted (no teams, workers, equipment and so on).
+- **"Default fault category"** (optional): the category preselected when people in this workshop fill in check results, for example "Electrical" for the electrical workshop, "Mechanical" for the mechanical workshop. It is only a preselection and can be changed; empty = no preselection.
 
 ### 12.2 Add teams and workers to a new workshop
 1. Click the workshop name in the top bar and switch to the new workshop. System administrators can switch. "Plant overview" is also in this menu.

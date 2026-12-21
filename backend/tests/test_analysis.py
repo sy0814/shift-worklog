@@ -13,6 +13,30 @@ from app.models import AiReport, AuditLog
 
 from .conftest import login
 
+# 日期按今天算：建任务只认 30 天内的 recorded_at（routers/tasks.py），写死的日期过一个月测试就失效
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+_TZ = ZoneInfo("Europe/Belgrade")
+DAY = date.today() - timedelta(days=5)
+START, END = (DAY - timedelta(days=20)).isoformat(), (DAY + timedelta(days=2)).isoformat()
+
+
+def _team_shifts(team_id):
+    from app.models import Team
+    with SessionLocal() as db:
+        t = db.get(Team, team_id)
+        d, n = date.fromisoformat(START), 0
+        while d <= date.fromisoformat(END):
+            n += t.pattern[(d - t.cycle_start).days % len(t.pattern)] in ("day", "middle", "night")
+            d += timedelta(days=1)
+        return n
+
+
+def _at(h, m=0):
+    return datetime(DAY.year, DAY.month, DAY.day, h, m, tzinfo=_TZ).isoformat()
+
+
 
 class FakeLLM:
     def __init__(self):
@@ -58,11 +82,11 @@ def data(client, admin_h):
     ws = client.post("/api/workers/bulk", headers=admin_h, json={"names": ["An Busy", "An Idle"], "team_id": teams["T3"]}).json()
     h3 = login(client, "t3_leader1", "t3_leader1")
     mk = lambda **kw: client.post("/api/tasks", headers=h3, json={"client_id": str(uuid.uuid4()), "lang": "en",
-                                                                 "recorded_at": "2026-11-21T10:00:00+01:00"} | kw).json()
+                                                                 "recorded_at": _at(10)} | kw).json()
     first = mk(kind="fault", content="Replace idler", worker_ids=[ws[0]["id"]], status="done",
-       start_at="2026-11-21T08:00:00+01:00", end_at="2026-11-21T11:00:00+01:00")
+       start_at=_at(8), end_at=_at(11))
     mk(kind="inspection", content="Check pump seal", worker_ids=[ws[0]["id"]], status="done",
-       start_at="2026-11-21T11:00:00+01:00", end_at="2026-11-21T12:30:00+01:00")
+       start_at=_at(11), end_at=_at(12, 30))
     mk(content="Clean thickener launder")
     added = client.post("/api/overtime", headers=admin_h, json={
         "day": first["shift_date"], "shift_kind": "day", "worker_ids": [ws[0]["id"]], "until": "17:00",
@@ -73,12 +97,12 @@ def data(client, admin_h):
 
 def test_permissions(client, leader_h):
     assert client.get("/api/analysis", headers=leader_h).status_code == 403
-    assert client.post("/api/analysis", headers=leader_h, json={"start": "2026-11-01", "end": "2026-11-30"}).status_code == 403
+    assert client.post("/api/analysis", headers=leader_h, json={"start": START, "end": END}).status_code == 403
 
 
 def test_report_flow(client, admin_h, llm, data, masked):
     r = client.post("/api/analysis", headers=admin_h,
-                    json={"start": "2026-11-01", "end": "2026-11-30", "team_id": data["team"], "lang": "sr"})
+                    json={"start": START, "end": END, "team_id": data["team"], "lang": "sr"})
     assert r.status_code == 201
     rep = client.get(f"/api/analysis/{r.json()['id']}", headers=admin_h).json()
     assert rep["status"] == "done" and rep["has_html"] and rep["report_md"].startswith("## Rezime")
@@ -87,14 +111,15 @@ def test_report_flow(client, admin_h, llm, data, masked):
     people = {p["name"]: p for p in rep["stats"]["people"]}
     busy, idle = people[data["busy"]], people[data["idle"]]
     assert busy["tasks"] == 2 and busy["done"] == 2 and busy["task_hours"] == 4.5
-    # 3 班 11 月：3 个完整循环 18 天 + 余下 6 天（位置 0~5，第 5 个是休）5 天
-    assert busy["present_shifts"] == busy["scheduled_shifts"] == 23
+    # 应上班次 = 这段时间里 3 班循环里不休息的天数（按班组自己的循环算，和日期无关）
+    shifts = _team_shifts(data["team"])
+    assert busy["present_shifts"] == busy["scheduled_shifts"] == shifts
     assert busy["overtime_hours"] == 2
-    assert busy["hours_per_present_shift"] == round(4.5 / 23, 2)
+    assert busy["hours_per_present_shift"] == round(4.5 / shifts, 2)
     assert idle["tasks"] == 0 and idle["task_hours"] == 0
     team = rep["stats"]["teams"][0]
     daily = rep["stats"]["daily"]
-    assert len(daily) == 30
+    assert len(daily) == (date.fromisoformat(END) - date.fromisoformat(START)).days + 1
     shift_day = data["shift_day"]
     assert next(row for row in daily if row["date"] == shift_day) == {
         "date": shift_day, "tasks": 3, "done": 2, "task_hours": 4.5, "overtime_hours": 2,
@@ -121,7 +146,7 @@ def test_report_flow(client, admin_h, llm, data, masked):
 
 def test_failure_and_retry(client, admin_h, llm, data):
     llm.status = 401
-    r = client.post("/api/analysis", headers=admin_h, json={"start": "2026-11-01", "end": "2026-11-30"}).json()
+    r = client.post("/api/analysis", headers=admin_h, json={"start": START, "end": END}).json()
     rep = client.get(f"/api/analysis/{r['id']}", headers=admin_h).json()
     assert rep["status"] == "failed" and "401" in rep["error"]
     assert len(llm.bodies) == 1  # 4xx 不重试
@@ -133,7 +158,7 @@ def test_failure_and_retry(client, admin_h, llm, data):
 
 def test_server_error_retried_once(client, admin_h, llm, data):
     llm.status = 503
-    r = client.post("/api/analysis", headers=admin_h, json={"start": "2026-11-01", "end": "2026-11-30"}).json()
+    r = client.post("/api/analysis", headers=admin_h, json={"start": START, "end": END}).json()
     assert client.get(f"/api/analysis/{r['id']}", headers=admin_h).json()["status"] == "failed"
     assert len(llm.bodies) == 2
 
@@ -146,7 +171,7 @@ def test_empty_period_and_validation(client, admin_h, llm):
 
 
 def test_not_configured(client, admin_h):
-    assert client.post("/api/analysis", headers=admin_h, json={"start": "2026-11-01", "end": "2026-11-30"}).status_code == 503
+    assert client.post("/api/analysis", headers=admin_h, json={"start": START, "end": END}).status_code == 503
 
 
 def test_names_pseudonymized_and_restored(client, admin_h, llm, data, masked):
@@ -155,7 +180,7 @@ def test_names_pseudonymized_and_restored(client, admin_h, llm, data, masked):
     ws = client.post("/api/workers/bulk", headers=admin_h, json={"names": ["张伟", "欧阳娜娜"], "team_id": teams["T3"]}).json()
     h3 = login(client, "t3_leader1", "t3_leader1")
     client.post("/api/tasks", headers=h3, json={
-        "client_id": str(uuid.uuid4()), "lang": "zh", "recorded_at": "2026-11-21T10:00:00+01:00",
+        "client_id": str(uuid.uuid4()), "lang": "zh", "recorded_at": _at(10),
         "content": "张伟和欧阳娜娜、An Busy 一起更换 3 号泵", "worker_ids": [ws[0]["id"], ws[1]["id"]]})
 
     def answer(body):  # 模型「写」的报告：只会用到它看到的代号
@@ -174,7 +199,7 @@ def test_names_pseudonymized_and_restored(client, admin_h, llm, data, masked):
 
     llm.reply = answer
     r = client.post("/api/analysis", headers=admin_h,
-                    json={"start": "2026-11-01", "end": "2026-11-30", "team_id": data["team"], "lang": "en"}).json()
+                    json={"start": START, "end": END, "team_id": data["team"], "lang": "en"}).json()
     rep = client.get(f"/api/analysis/{r['id']}", headers=admin_h).json()
     raw = json.dumps(llm.bodies[-1], ensure_ascii=False)
     for name in ("张伟", "欧阳娜娜", "An Busy", "An Idle"):
@@ -202,7 +227,7 @@ def test_real_names_by_default(client, admin_h, llm, data):
     ws = client.post("/api/workers/bulk", headers=admin_h, json={"names": ["李强"], "team_id": teams["T3"]}).json()
     h3 = login(client, "t3_leader1", "t3_leader1")
     client.post("/api/tasks", headers=h3, json={
-        "client_id": str(uuid.uuid4()), "lang": "zh", "recorded_at": "2026-11-21T10:00:00+01:00",
+        "client_id": str(uuid.uuid4()), "lang": "zh", "recorded_at": _at(10),
         "content": "李强更换 5 号泵", "worker_ids": [ws[0]["id"]]})
     llm.reply = lambda body: json.dumps({
         "summary": "李强 did one task; 李强 (Li Qiang) again", "points": [{"level": "good", "text": "An Busy"}],
@@ -210,7 +235,7 @@ def test_real_names_by_default(client, admin_h, llm, data):
                       {"kind": "person", "who": "Nobody", "reason": "made up"}],
     })
     r = client.post("/api/analysis", headers=admin_h,
-                    json={"start": "2026-11-01", "end": "2026-11-30", "team_id": data["team"], "lang": "en"}).json()
+                    json={"start": START, "end": END, "team_id": data["team"], "lang": "en"}).json()
     body = llm.bodies[-1]
     raw = json.dumps(body, ensure_ascii=False)
     assert "李强" in raw and "An Busy" in raw and "PERSON_" not in body["messages"][1]["content"]
@@ -236,7 +261,7 @@ def test_pinyin_and_display():
 def test_invalid_json_retried(client, admin_h, llm, data):
     llm.reply = lambda body: "bad JSON" if len(llm.bodies) == 1 else "{}"
     r = client.post("/api/analysis", headers=admin_h, json={
-        "start": "2026-11-01", "end": "2026-11-30", "team_id": data["team"],
+        "start": START, "end": END, "team_id": data["team"],
     }).json()
     rep = client.get(f"/api/analysis/{r['id']}", headers=admin_h).json()
     assert rep["status"] == "failed"
@@ -247,7 +272,7 @@ def test_invalid_json_retried(client, admin_h, llm, data):
 
 def test_html_export(client, admin_h, leader_h, llm, data):
     report = client.post("/api/analysis", headers=admin_h, json={
-        "start": "2026-11-01", "end": "2026-11-30", "team_id": data["team"], "lang": "en",
+        "start": START, "end": END, "team_id": data["team"], "lang": "en",
     }).json()
     rid = report["id"]
     path = f"/api/analysis/{rid}/html"
@@ -271,7 +296,7 @@ def test_html_export(client, admin_h, leader_h, llm, data):
         assert db.scalar(audit_count) == 0
     exported = client.get(path, headers=admin_h, params={"download": 1})
     assert exported.status_code == 200 and exported.content == view.content
-    assert exported.headers["Content-Disposition"] == 'attachment; filename="ai-report-2026-11-01-2026-11-30.html"'
+    assert exported.headers["Content-Disposition"] == f'attachment; filename="ai-report-{START}-{END}.html"'
     with SessionLocal() as db:
         assert db.scalar(audit_count) == 1
         old = db.get(AiReport, rid)

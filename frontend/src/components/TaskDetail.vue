@@ -30,6 +30,7 @@ import SegmentDialog from './SegmentDialog.vue'
 import TransText from './TransText.vue'
 import TaskLogs from './TaskLogs.vue'
 import TaskSpareParts from './TaskSpareParts.vue'
+import TaskDevices from './TaskDevices.vue'
 import TranslationEditor from './TranslationEditor.vue'
 
 const props = defineProps({ taskId: { type: Number, default: null } })
@@ -42,6 +43,33 @@ const router = useRouter()
 
 const currentId = ref(null) // 可以在移交链上前后跳转
 const task = ref(null)
+// 每台设备的检查结果：能开始 / 完成或修改这条任务的人直接在详情里填（PUT /tasks/{id}/devices，只能联网）
+const canFillDevices = computed(() => !!(task.value?.perms?.edit || task.value?.perms?.status) && !task.value?.pendingSync)
+// 同一时刻的多处改动（例如「全部正常」）合成一次请求
+let deviceBatch = null
+function saveDevice(i, change) {
+  const tk = task.value
+  const row = tk.devices[i]
+  if (!deviceBatch) {
+    deviceBatch = { task: tk, rows: new Map(), before: tk.devices.map((d) => ({ ...d })) }
+    queueMicrotask(flushDevices)
+  }
+  Object.assign(row, change, 'part_id' in change || 'fault_category' in change ? { classify_source: 'manual' } : {})
+  if ('part_id' in change) row.part = null
+  const id = row.equipment.id
+  deviceBatch.rows.set(id, { ...(deviceBatch.rows.get(id) || { equipment_id: id }), ...change })
+}
+async function flushDevices() {
+  const { task: tk, rows, before } = deviceBatch
+  deviceBatch = null
+  try {
+    const { data } = await api.put(`/tasks/${tk.id}/devices`, { devices: [...rows.values()] })
+    if (task.value?.id === tk.id) task.value = overlay(data)
+    emit('changed')
+  } catch {
+    if (task.value === tk) tk.devices = before
+  }
+}
 const parts = ref(null)
 const hoOpen = ref(false)
 const trOpen = ref(false)
@@ -392,20 +420,13 @@ function histText(h) {
         <el-tag v-else-if="task.source_task_id != null" size="small" effect="plain">{{ t('ho.continued', { n: task.handover_count + 1 }) }}</el-tag>
         <span class="muted">{{ task.shift_date }}</span>
         <el-tag v-if="task.inspection_id" size="small" type="success" effect="plain">{{ t('insp.tag') }} · {{ task.inspection_name }}</el-tag>
-        <el-tag v-if="task.equipment" class="device" size="small" :type="task.equipments?.length > 1 ? 'primary' : 'info'" effect="plain">⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}</el-tag>
-        <el-tag v-for="e in task.equipments?.slice(1)" :key="e.id" class="device" size="small" type="info" effect="plain">+ {{ e.code }} {{ localText(e.name, e.source_lang).text }}</el-tag>
+        <el-tag v-if="task.equipment" class="device" size="small" type="info" effect="plain">⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}<b v-if="task.equipments?.length > 1"> +{{ task.equipments.length - 1 }}</b></el-tag>
         <el-tag v-if="task.project" size="small" type="primary" effect="plain" class="proj-link" role="link" tabindex="0"
                 @click="openProject(task.project.id)" @keydown.enter="openProject(task.project.id)">📁 {{ localText(task.project.name, task.project.source_lang).text }} · {{ task.project.done }}/{{ task.project.total }}</el-tag>
         <el-tag v-if="task.transferable === false" size="small" type="info" effect="plain">🔒 {{ t('task.notTransferable') }}</el-tag>
       </div>
 
       <div v-if="task.work_plan" class="mt"><WorkPlanBadge :plan="task.work_plan" /></div>
-      <div v-if="task.equipment" class="classification">
-        <span v-if="task.equipment_part" class="classification-part" :title="localText(task.equipment_part).text">{{ t('parts.part') }}: {{ localText(task.equipment_part).text }}</span>
-        <span v-if="task.equipment_part && task.fault_category" aria-hidden="true"> · </span>
-        <span v-if="task.fault_category">{{ t('parts.fault') }}: {{ t('parts.categories.' + task.fault_category) }}</span>
-        <el-tag v-if="task.classify_source === 'ai'" size="small" type="info" effect="plain">{{ t('parts.ai') }}</el-tag>
-      </div>
 
       <el-alert v-if="task.overdue" type="error" :closable="false" show-icon class="mt"
                 :title="task.work_plan ? t('workPlan.plannedLate') : `${t('overdue.badge')} · ${t('overdue.hours', { n: Math.floor(task.age_hours) })}${task.handover_count ? ' · ' + t('ho.times', { n: task.handover_count }) : ''}`" />
@@ -483,6 +504,12 @@ function histText(h) {
           <TransText :tri="task.leftover" :src-lang="task.leftover_source_lang" field="leftover" :manual-fields="task.manual_fields" />
         </el-descriptions-item>
       </el-descriptions>
+
+      <section v-if="task.devices?.length" class="task-detail-devices">
+        <h4>{{ t('devres.title') }}</h4>
+        <TaskDevices :rows="task.devices" :kind="task.kind" :readonly="!canFillDevices"
+                     :default-category="auth.defaultFaultCategory(task.team_id)" @change="saveDevice" />
+      </section>
 
       <h4>{{ t('photo.title') }} ({{ task.attachments.length }})</h4>
       <TaskPhotos :photos="task.attachments" :can-delete="(p) => p.can_delete" @delete="deletePhoto" />
@@ -583,9 +610,8 @@ function histText(h) {
 </template>
 
 <style scoped>
-.classification { display: flex; align-items: center; gap: 4px; min-height: 24px; font-size: 12px; }
-.classification-part { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.classification > :not(.classification-part) { flex-shrink: 0; }
+.task-detail-devices { margin-top: 4px; }
+.device { max-width: 100%; height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .task-parts { min-height: 104px; }
 .task-parts h4 small { margin-inline-start: 8px; font-weight: normal; }
 .task-parts ol { padding-inline-start: 24px; }
@@ -595,7 +621,6 @@ function histText(h) {
 .proj-link { cursor: pointer; }
 .part-person { padding-inline-start: 8px; }
 .part-own { color: var(--el-color-warning-dark-2, #b88230); }
-.device { max-width: 100%; height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .team { font-weight: 600; }
 .content { font-size: 16px; line-height: 1.6; margin: 12px 0 4px; white-space: pre-wrap; word-break: break-word; }

@@ -64,7 +64,7 @@
 - 移交 = 移交链，每班一段；「今天先到这 / 接着干」也是一段（不加 `handover_count`）。
 - 备件**只扣一次**：申请预留、确认时才减库存并生成一笔出库流水；库存操作要联网人工确认。
 - 设备部件 ↔ 备件按「型号 + 厂家」匹配（`app/part_match.py`），不建关联表。
-- 任务可关联多台设备：第一台 = 主设备（`tasks.equipment_id`，部件和故障分类只对应它），其余在 `task_extra_equipment`；按设备查任务一律用 `task_equipment.matches` / `grouped`。
+- 一条任务可关联多台设备，**每台各记检查结果、部件、故障类别**（`task_equipment`，读写只走 `app/task_equipment.py`；`tasks.equipment_id` = 第一台，由 `save()` 维护）。设备统计的故障按设备算。
 - 重复备件只能人工核对后合并（`spare_merge.py`，要 `spare.manage` + `spare.adjust`，没有撤销）；自检只记异常。
 
 ### 翻译与 AI

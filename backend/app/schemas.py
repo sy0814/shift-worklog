@@ -46,6 +46,7 @@ class DepartmentOut(ORM):
     name_en: str
     sort_order: int = 0
     is_active: bool = True
+    default_fault_category: str | None = None  # 填设备检查结果时预先选上的故障类别
 
 
 class UserOut(ORM):
@@ -255,6 +256,21 @@ class WorkPlanOut(BaseModel):
     waiting: bool = False
 
 
+DeviceResult = Literal["normal", "fixed", "pending"]
+
+
+class TaskDeviceIn(BaseModel):
+    """任务里的一台设备。result / part_id / fault_category 只改传了的（null = 清空）。"""
+    equipment_id: int
+    result: DeviceResult | None = None  # normal 正常 / fixed 有问题已处理 / pending 有问题待处理
+    part_id: int | None = None
+    fault_category: FaultCategory | None = None
+
+
+class TaskDevicesIn(BaseModel):
+    devices: list[TaskDeviceIn] = Field(max_length=1000)
+
+
 class TaskCreate(BaseModel):
     work_plan: WorkPlanIn | None = None
     planned_at: datetime | None = None
@@ -267,7 +283,8 @@ class TaskCreate(BaseModel):
     worker_ids: list[int] = Field(default_factory=list, max_length=200)
     lead_worker_id: int | None = None  # 带队人员（可不填）
     equipment_ids: list[int] = Field(default_factory=list, max_length=1000)
-    equipment_id: int | None = None  # 关联的设备（可不填）
+    devices: list[TaskDeviceIn] | None = Field(default=None, max_length=1000)  # 设备和各自的检查结果（按顺序）
+    equipment_id: int | None = None  # 旧客户端：只关联一台
     kind: TaskKind = "other"  # 任务类型
     transferable: bool = True  # False = 不可移交，一直留在本班组
     status: Literal["not_started", "in_progress", "done"] = "not_started"
@@ -288,9 +305,10 @@ class TaskUpdate(BaseModel):
     leftover_lang: Lang | None = None  # 遗留问题文字的语言（默认同 lang）
     worker_ids: list[int] | None = Field(default=None, max_length=200)
     lead_worker_id: int | None = None  # 传了就改（null = 去掉带队人），不传不改
-    equipment_part_id: int | None = None
-    fault_category: FaultCategory | None = None
+    equipment_part_id: int | None = None  # 旧客户端：第一台设备的部件
+    fault_category: FaultCategory | None = None  # 旧客户端：第一台设备的故障类别
     equipment_ids: list[int] = Field(default_factory=list, max_length=1000)
+    devices: list[TaskDeviceIn] | None = Field(default=None, max_length=1000)  # 传了就按它改设备和各自的结果
     equipment_id: int | None = None  # 传了就改（null = 不关联设备），不传不改
     kind: TaskKind | None = None
     transferable: bool | None = None  # 传了就改
@@ -423,6 +441,15 @@ class ProjectBrief(BaseModel):
     total: int
 
 
+class TaskDeviceOut(BaseModel):
+    equipment: "EquipmentBrief"
+    result: DeviceResult | None = None
+    part_id: int | None = None
+    part: Trilingual | None = None
+    fault_category: FaultCategory | None = None
+    classify_source: Literal["ai", "manual"] | None = None
+
+
 class EquipmentBrief(BaseModel):
     id: int
     code: str
@@ -488,10 +515,12 @@ class TaskOut(BaseModel):
     # 当前用户对这条任务能做什么：edit / status（开始、完成）/ handover / discard / photo（传照片）/ correct（校对译文）
     perms: dict[str, bool] = {}
     project: "ProjectBrief | None" = None  # 属于哪个项目（子项目）
+    # 第一台设备的部件 / 类别（旧页面用；新页面看 devices）
     equipment_part_id: int | None = None
     equipment_part: Trilingual | None = None
     fault_category: FaultCategory | None = None
     classify_source: Literal["ai", "manual"] | None = None
+    devices: list["TaskDeviceOut"] = Field(default_factory=list)  # 每台设备和它的检查结果
     equipment_ids: list[int] = Field(default_factory=list)
     equipments: list[EquipmentBrief] = Field(default_factory=list)
     equipment: EquipmentBrief | None = None  # 关联的设备
@@ -593,4 +622,5 @@ class ImportResult(BaseModel):
     skipped: int
 
 
+TaskDeviceOut.model_rebuild()
 TaskOut.model_rebuild()

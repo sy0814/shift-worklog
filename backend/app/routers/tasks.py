@@ -20,7 +20,7 @@ from ..task_plan_service import PlanSlot, plan_slot
 from ..config import get_settings
 from ..db import get_db
 from ..images import InvalidImage, parse_exif_datetime, process_upload
-from ..models import Attachment, AuditLog, EquipmentPart, Task, TaskHandover, Team, User, Worker, utcnow
+from ..models import Attachment, AuditLog, Task, TaskHandover, Team, User, Worker, utcnow
 from ..schedule_service import load_schedule, local_now
 from ..schemas import (
     AttachmentOut,
@@ -29,6 +29,8 @@ from ..schemas import (
     SegmentEdit,
     SegmentWorker,
     TaskCreate,
+    TaskDeviceIn,
+    TaskDevicesIn,
     TaskOut,
     TaskPage,
     TaskSegment,
@@ -484,6 +486,8 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
     task.lead_worker_id = lead_id
     selected = task_equipment.selection(db, body, [])
     task.equipment_id = selected[0] if selected else None
+    if not selected and _classification_given(body):
+        raise HTTPException(400, "classification requires equipment")
     task.transferable = body.transferable
     if body.work_plan and body.work_plan.mode in planning_service.MAINTENANCE and planned is not None:
         raise HTTPException(400, "maintenance plan cannot use booking")
@@ -495,11 +499,12 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
         planning_service.require_started(task.work_plan, now)
     db.add(task)
     db.flush()
-    task_equipment.add_extras(db, task.id, selected)
+    rows = task_equipment.save(db, task, selected)
+    task_equipment.apply(db, rows, body.kind, _device_inputs(body, selected), reset_ai=False)
     audit.log(db, user_id=user.id, action="create", entity="task", entity_id=task.id, new={
         "content": body.content.strip(), "lang": body.lang, "team_id": team_id,
         "status": body.status, "worker_ids": member_ids, "lead_worker_id": lead_id, "equipment_id": task.equipment_id,
-        "equipment_ids": selected,
+        "equipment_ids": selected, **({"devices": task_equipment.snapshot(rows)} if body.devices else {}),
         "kind": body.kind,
         "transferable": body.transferable,
         "work_plan": planning_service.snapshot(task.work_plan),
@@ -553,49 +558,34 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
             changes[f] = task_service.to_utc(data[f])
     if "end_at" in changes:
         changes["end_at"] = _end_not_future(changes["end_at"], utcnow())
-    selection_changed = False
-    if {"equipment_id", "equipment_ids"} & data.keys():
-        previous = task_equipment.grouped(db, [task])[task.id]
-        selected = task_equipment.selection(db, body, previous)
-        changes["equipment_id"] = selected[0] if selected else None
-        selection_changed = previous != selected
-        if selection_changed:
-            task_equipment.replace_extras(db, task.id, selected)
-            audit.log(db, user_id=user.id, action="update", entity="task", entity_id=task.id,
-                      field="equipment_ids", old=previous, new=selected)
     if data.get("transferable") is not None:
         changes["transferable"] = data["transferable"]
     if data.get("kind") is not None:
         changes["kind"] = data["kind"]
-    equipment_id = changes.get("equipment_id", task.equipment_id)
     kind = changes.get("kind", task.kind)
-    equipment_changed = equipment_id != task.equipment_id
-    manual_fields = {"equipment_part_id", "fault_category"} & data.keys()
-    if manual_fields and equipment_id is None:
+    previous_rows = task_equipment.rows(db, [task])[task.id]
+    previous = [r.equipment_id for r in previous_rows]
+    before = task_equipment.snapshot(previous_rows)
+    selected = previous
+    if {"equipment_id", "equipment_ids", "devices"} & data.keys():
+        selected = task_equipment.selection(db, body, previous)
+    if not selected and _classification_given(body):
         raise HTTPException(400, "classification requires equipment")
-    if equipment_changed:
-        changes.update(equipment_part_id=None, fault_category=None)
-    # 设备、类型或内容变了，AI 推测的部件 / 故障分类作废，后台重新判断（人改过的不动）
-    reclassify = task.classify_source != "manual" and not manual_fields and (
-        equipment_changed or kind != task.kind or any(text_changed.values()))
-    if reclassify:
-        changes.update(equipment_part_id=None, fault_category=None, classify_source=None)
-    if kind != "fault" or equipment_id is None:
-        changes["fault_category"] = None
-    if "equipment_part_id" in manual_fields:
-        pid = data["equipment_part_id"]
-        if pid is not None:
-            part = db.get(EquipmentPart, pid, with_for_update=True)
-            if (part is None or part.equipment_id != equipment_id
-                    or (not part.is_active and pid != task.equipment_part_id)):
-                raise HTTPException(400, "invalid equipment part")
-        changes["equipment_part_id"] = pid
-    if "fault_category" in manual_fields:
-        if kind != "fault" and data["fault_category"] is not None:
-            raise HTTPException(400, "fault category requires a fault task")
-        changes["fault_category"] = data["fault_category"]
-    if manual_fields:
-        changes["classify_source"] = "manual"
+    rows = task_equipment.save(db, task, selected) if selected != previous else previous_rows
+    if selected != previous:
+        changes["equipment_id"] = task.equipment_id  # save() 已经改了，这里只为留痕
+        task.equipment_id = previous[0] if previous else None
+        audit.log(db, user_id=user.id, action="update", entity="task", entity_id=task.id,
+                  field="equipment_ids", old=previous, new=selected)
+    # 内容或类型变了：模型猜的部件 / 故障类别作废，后台重新判断（人改过的不动）
+    task_equipment.apply(db, rows, kind, _device_inputs(body, selected),
+                         reset_ai=kind != task.kind or any(text_changed.values()))
+    after = task_equipment.snapshot(rows)
+    devices_changed = before != after and [d["equipment_id"] for d in before] == [d["equipment_id"] for d in after]
+    if devices_changed or (selected != previous and any(d["result"] or d["part_id"] for d in before + after)):
+        audit.log(db, user_id=user.id, action="update", entity="task", entity_id=task.id,
+                  field="devices", old=before, new=after)
+    selection_changed = selected != previous or before != after
     planned = task_service.aware(task.chain_started_at) if task.visible_from is not None else None
     plan_auto = task.plan_auto
     if editing_plan:
@@ -680,7 +670,53 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
         task.updated_by = user.id
         task.updated_at = utcnow()
     db.commit()
-    if task.translation_status == "pending" or translation_service.needs_classify(task):
+    if task.translation_status == "pending" or translation_service.needs_classify(db, task):
+        translation_service.enqueue(task.id)
+        db.expire_all()
+    return task_service.one_out(db, task_service.get_task_or_404(db, task.id), user)
+
+
+def _classification_given(body) -> bool:
+    legacy = {"equipment_part_id", "fault_category"} & body.model_fields_set
+    return bool(legacy) or any({"result", "part_id", "fault_category"} & d.model_fields_set for d in body.devices or [])
+
+
+def _device_inputs(body, selected: list[int]) -> dict:
+    """{设备 id: 这台要改的}。旧客户端顶层的 equipment_part_id / fault_category 算第一台的。"""
+    inputs = {d.equipment_id: d for d in body.devices or []}
+    legacy = {"equipment_part_id", "fault_category"} & body.model_fields_set
+    if legacy and selected:
+        first = inputs.get(selected[0])
+        values = first.model_dump(exclude_unset=True) if first else {"equipment_id": selected[0]}
+        if "equipment_part_id" in legacy:
+            values["part_id"] = body.equipment_part_id
+        if "fault_category" in legacy:
+            values["fault_category"] = body.fault_category
+        inputs[selected[0]] = TaskDeviceIn(**values)
+    return inputs
+
+
+@router.put("/tasks/{task_id}/devices", response_model=TaskOut)
+def set_devices(task_id: int, body: TaskDevicesIn, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    """在任务详情里填每台设备的检查结果 / 部件 / 故障类别（不增删设备）。能开始 / 完成或修改这条任务的人能填。"""
+    task = task_service.get_task_or_404(db, task_id, lock=True)
+    perms = task_service.task_perms(permissions.who(db, user), task)
+    permissions.require(perms["edit"] or perms["status"])
+    rows = task_equipment.rows(db, [task])[task.id]
+    linked = {r.equipment_id for r in rows}
+    if any(d.equipment_id not in linked for d in body.devices):
+        raise HTTPException(400, "unknown equipment")
+    before = task_equipment.snapshot(rows)
+    task_equipment.apply(db, rows, task.kind, {d.equipment_id: d for d in body.devices}, reset_ai=False)
+    after = task_equipment.snapshot(rows)
+    if before != after:
+        audit.log(db, user_id=user.id, action="update", entity="task", entity_id=task.id,
+                  field="devices", old=before, new=after)
+        task.updated_by = user.id
+        task.updated_at = utcnow()
+    db.commit()
+    if translation_service.needs_classify(db, task):
         translation_service.enqueue(task.id)
         db.expire_all()
     return task_service.one_out(db, task_service.get_task_or_404(db, task.id), user)

@@ -32,7 +32,7 @@ router = APIRouter(prefix="/api", tags=["export"])
 L = {
     "zh": {
         "continue": "接着干",
-        "sheet_tasks": "任务明细", "sheet_load": "人员工作量", "sheet_att": "出勤", "sheet_logs": "班次日志",
+        "sheet_tasks": "任务明细", "sheet_devices": "设备检查", "device": "设备", "sheet_load": "人员工作量", "sheet_att": "出勤", "sheet_logs": "班次日志",
         "logs": ["任务编号", "记录时间", "班次日期", "班次", "班组", "记录人", "内容", "原文", "工作内容"],
         "tasks": ["编号", "班次日期", "班次", "班组", "状态", "工作内容", "原文", "遗留问题", "带队人员", "参与人员", "开始时间",
                   "完成时间", "工时(小时)", "发布人", "最后修改人", "完成确认人", "移交", "废弃原因", "图片数", "已移交次数", "设备", "类型"],
@@ -48,7 +48,7 @@ L = {
     },
     "sr": {
         "continue": "Nastavi rad",
-        "sheet_tasks": "Zadaci", "sheet_load": "Opterećenje", "sheet_att": "Prisustvo", "sheet_logs": "Dnevnik smene",
+        "sheet_tasks": "Zadaci", "sheet_devices": "Provera opreme", "device": "Oprema", "sheet_load": "Opterećenje", "sheet_att": "Prisustvo", "sheet_logs": "Dnevnik smene",
         "logs": ["Br. zadatka", "Vreme", "Datum smene", "Smena", "Ekipa", "Upisao", "Sadržaj", "Original", "Opis posla"],
         "tasks": ["Br.", "Datum smene", "Smena", "Ekipa", "Status", "Opis posla", "Original", "Preostali problemi",
                   "Vođa ekipe", "Učesnici", "Početak", "Završetak", "Sati", "Uneo", "Poslednja izmena", "Potvrdio", "Predaja",
@@ -65,7 +65,7 @@ L = {
     },
     "en": {
         "continue": "Continue work",
-        "sheet_tasks": "Tasks", "sheet_load": "Workload", "sheet_att": "Attendance", "sheet_logs": "Shift log",
+        "sheet_tasks": "Tasks", "sheet_devices": "Equipment checks", "device": "Equipment", "sheet_load": "Workload", "sheet_att": "Attendance", "sheet_logs": "Shift log",
         "logs": ["Task no.", "Time", "Shift date", "Shift", "Team", "Written by", "Note", "Original", "Work"],
         "tasks": ["No.", "Shift date", "Shift", "Team", "Status", "Work", "Original", "Open issues", "Lead", "Workers", "Start",
                   "Finish", "Hours", "Posted by", "Last edited by", "Confirmed by", "Handover", "Discard reason", "Photos",
@@ -145,11 +145,12 @@ def build_workbook(db: Session, start: date, end: date, team_id: int | None, wor
     from .. import equipment_parts, task_equipment
     from ..models import Equipment, EquipmentPart
 
-    selected = task_equipment.grouped(db, tasks)
+    devices = task_equipment.rows(db, tasks)
+    selected = {tid: [r.equipment_id for r in rs] for tid, rs in devices.items()}
     eq_ids = {eid for group in selected.values() for eid in group}
     eq = {e.id: f"{e.code} {getattr(e, f'name_{lang}') or e.name_zh or e.name_sr or e.name_en or ''}".strip()
           for e in db.scalars(select(Equipment).where(Equipment.id.in_(eq_ids)))} if eq_ids else {}
-    part_ids = {t.equipment_part_id for t in tasks if t.equipment_part_id}
+    part_ids = {r.equipment_part_id for rs in devices.values() for r in rs if r.equipment_part_id}
     parts = {p.id: equipment_parts.name(p, lang) for p in db.scalars(
         select(EquipmentPart).where(EquipmentPart.id.in_(part_ids)))} if part_ids else {}
     i = equipment_parts.LANGS.index(lang)
@@ -180,8 +181,10 @@ def build_workbook(db: Session, start: date, end: date, team_id: int | None, wor
             _local(t.start_at), _local(t.end_at), _hours(t),
             names.get(t.created_by, ""), names.get(t.updated_by, ""), names.get(t.confirmed_by, "") if t.confirmed_by else "",
             "; ".join(ho), reason, len(t.attachments), t.handover_count, "; ".join(eq[eid] for eid in selected[t.id] if eid in eq),
-            T["kind"].get(t.kind or "other", ""), parts.get(t.equipment_part_id, ""),
-            equipment_parts.CATEGORIES.get(t.fault_category, ("", "", ""))[i],
+            T["kind"].get(t.kind or "other", ""),
+            "; ".join(parts[r.equipment_part_id] for r in devices[t.id] if r.equipment_part_id in parts),
+            "; ".join(equipment_parts.CATEGORIES[r.fault_category][i] for r in devices[t.id]
+                      if r.fault_category in equipment_parts.CATEGORIES),
         ])
     widths = [7, 12, 8, 10, 10, 50, 40, 35, 14, 25, 16, 16, 9, 12, 12, 12, 22, 30, 7, 8, 22, 12, 22, 22]
     for i, wdt in enumerate(widths, start=1):
@@ -273,6 +276,25 @@ def build_workbook(db: Session, start: date, end: date, team_id: int | None, wor
             for c in ws4[get_column_letter(i)]:
                 c.alignment = WRAP_TOP
     ws4.freeze_panes = "A2"
+
+    # ---- 设备检查：每条任务的每台设备一行 ----
+    li = equipment_parts.LANGS.index(lang)
+    ws5 = wb.create_sheet(T["sheet_devices"])
+    _header(ws5, [T["tasks"][0], T["tasks"][1], T["tasks"][3], T["tasks"][4], T["device"],
+                  equipment_parts.RESULT_LABEL[li], equipment_parts.PART_LABEL[li], equipment_parts.CATEGORY_LABEL[li]])
+    for t in tasks:
+        stage = "continued" if t.id in ho_out and ho_out[t.id].kind == "continue" else t.status
+        for r in devices[t.id]:
+            ws5.append([t.id, t.shift_date, tname(t.team_id), T["status"].get(stage, stage), eq.get(r.equipment_id, ""),
+                        equipment_parts.RESULTS[r.result][li] if r.result in equipment_parts.RESULTS else "",
+                        parts.get(r.equipment_part_id, ""),
+                        equipment_parts.CATEGORIES[r.fault_category][li] if r.fault_category in equipment_parts.CATEGORIES else ""])
+    for c in ws5["B"][1:]:
+        c.number_format = "yyyy-mm-dd"
+    for n, wdt in enumerate([7, 12, 10, 10, 30, 14, 22, 14], start=1):
+        ws5.column_dimensions[get_column_letter(n)].width = wdt
+    ws5.freeze_panes = "A2"
+    ws5.auto_filter.ref = ws5.dimensions
     return wb
 
 

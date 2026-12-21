@@ -9,7 +9,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app import assistant, dispatch, knowledge, translation_service
+from app import assistant, dispatch, knowledge, task_equipment, translation_service
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import AiQuestion, AuditLog, Equipment, Task, Team, Worker
@@ -123,6 +123,9 @@ def _task(db, team_id, workers, *, equipment_id=None, kind="fault", content="Pum
              translation_status="done", created_by=1, updated_by=1, recorded_at=end)
     t.workers = workers
     db.add(t)
+    if equipment_id:
+        db.flush()
+        task_equipment.save(db, t, [equipment_id])
     return t
 
 

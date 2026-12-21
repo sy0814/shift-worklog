@@ -20,6 +20,11 @@ export const useAuth = defineStore('auth', {
     // 有多个车间才显示车间（只有一个时界面和以前一样）
     multiDept: (s) => s.departments.filter((d) => d.is_active).length > 1,
     deptById: (s) => (id) => s.departments.find((d) => d.id === id),
+    // 干活的班组所属车间的默认故障类别（车间管理里设；空 = 不预选）。没有班组就用当前车间
+    defaultFaultCategory: (s) => (teamId) => {
+      const dept = s.allTeams.find((t) => t.id === teamId)?.department_id ?? s.dept ?? s.departments[0]?.id
+      return s.departments.find((d) => d.id === dept)?.default_fault_category || null
+    },
     currentDept: (s) => s.departments.find((d) => d.id === s.dept) || null,
     canSwitchDept: (s) => !!s.user?.can_switch_dept,
     isAdmin: (s) => s.user?.role === 'admin',

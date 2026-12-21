@@ -472,7 +472,9 @@ def test_equipment_parts_migration_preserves_existing_tasks(engine):
         command.upgrade(cfg, "0026")
     with engine.begin() as conn:
         _seed(conn)
-    migrate.upgrade(engine)
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0044")  # 0045 把这三列挪到了 task_equipment
     with engine.connect() as conn:
         existing = conn.execute(text(
             "SELECT content_zh, equipment_part_id, fault_category, classify_source FROM tasks"
@@ -513,3 +515,41 @@ def test_0032_inherits_engineer_request_scope_without_granting_stock_authority(e
         assert value["task.edit"] == "dept"
         for field in ("stock", "manage", "adjust", "import_export"):
             assert value["spare." + field] == "none"
+
+
+def test_0045_moves_classification_to_each_device(engine):
+    """0045：第一台设备的部件 / 类别 / 判断来源和 0044 的附加设备都并进 task_equipment；退回时还原。"""
+    cfg = migrate.alembic_config()
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0044")
+    with engine.begin() as c:
+        _seed(c)
+        for eid in (1, 2, 3):
+            c.execute(text(
+                "INSERT INTO equipment (id, code, name_zh, source_lang, translation_status, is_active, model, "
+                "created_by, updated_by, created_at, updated_at) VALUES (:id, :code, '设备', 'zh', 'done', true, '', "
+                "1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"), {"id": eid, "code": f"M45-{eid}"})
+        c.execute(text("INSERT INTO equipment_parts (id, equipment_id, name_zh, sort_order, is_active, no_spare, created_at) "
+                       "VALUES (9, 1, '电机', 0, true, false, CURRENT_TIMESTAMP)"))
+        c.execute(text("UPDATE tasks SET equipment_id = 1, equipment_part_id = 9, fault_category = 'electrical', "
+                       "classify_source = 'manual' WHERE id = 1"))
+        c.execute(text("INSERT INTO task_extra_equipment (task_id, equipment_id, position) VALUES (1, 3, 1), (1, 2, 2)"))
+    migrate.upgrade(engine)
+    with engine.connect() as c:
+        rows = c.execute(text("SELECT equipment_id, position, result, equipment_part_id, fault_category, classify_source "
+                              "FROM task_equipment WHERE task_id = 1 ORDER BY position")).all()
+        assert [tuple(r) for r in rows] == [(1, 0, None, 9, "electrical", "manual"),
+                                            (3, 1, None, None, None, "ai"), (2, 2, None, None, None, "ai")]
+        assert "task_extra_equipment" not in inspect(c).get_table_names()
+        assert "equipment_part_id" not in {col["name"] for col in inspect(c).get_columns("tasks")}
+    with engine.begin() as c:
+        c.execute(text("UPDATE task_equipment SET result = 'pending' WHERE equipment_id = 3"))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.downgrade(cfg, "0044")
+    with engine.connect() as c:
+        assert tuple(c.execute(text("SELECT equipment_id, equipment_part_id, fault_category, classify_source "
+                                    "FROM tasks WHERE id = 1")).one()) == (1, 9, "electrical", "manual")
+        assert [tuple(r) for r in c.execute(text(
+            "SELECT equipment_id, position FROM task_extra_equipment ORDER BY position")).all()] == [(3, 1), (2, 2)]

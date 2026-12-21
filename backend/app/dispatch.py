@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from . import work_periods
+from . import task_equipment, work_periods
 from .models import Task, Worker
 from .task_service import OPEN
 
@@ -51,7 +51,10 @@ def recommend(db: Session, candidate_ids: set[int], *, today: date, equipment_id
         .where(Task.shift_date >= since, Task.workers.any(Worker.id.in_(candidate_ids)))
     ).all()
     query_grams = _bigrams(text)
-    periods = work_periods.load(db, [t.id for t in rows if t.equipment_id == equipment_id and equipment_id])
+    devices = task_equipment.rows(db, list(rows)) if equipment_id is not None or part_id is not None else {}
+    eq_of = {tid: {r.equipment_id for r in rs} for tid, rs in devices.items()}
+    parts_of = {tid: {r.equipment_part_id for r in rs} for tid, rs in devices.items()}
+    periods = work_periods.load(db, [t.id for t in rows if equipment_id in eq_of.get(t.id, ())])
     stat = {wid: defaultdict(float) for wid in workers}
     last = {}
     eq_hours = defaultdict(list)
@@ -69,8 +72,8 @@ def recommend(db: Session, candidate_ids: set[int], *, today: date, equipment_id
                     stat[wid]["assigned"] += 1
         if t.status not in DONE:
             continue
-        same_eq = equipment_id is not None and t.equipment_id == equipment_id
-        same_part = part_id is not None and t.equipment_part_id == part_id
+        same_eq = equipment_id is not None and equipment_id in eq_of.get(t.id, ())
+        same_part = part_id is not None and part_id in parts_of.get(t.id, ())
         sim = max((similarity(query_grams, g) for g in _task_grams(t)), default=0) if query_grams else 0
         for wid in members:
             s = stat[wid]

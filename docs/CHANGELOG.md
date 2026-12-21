@@ -717,3 +717,20 @@
   - 文档和实际对齐：调模型的地方有三个（翻译 `translator.py`、分析 `analysis.call_model`、问答 `assistant._post`），原来摘要只写了 translator；只给系统管理员的功能用 `require_admin` / `who.is_admin`、不进 `PERMS`（12-04 以前就是这样，二十多处），写进不变量 1。
   - 补设备资料的硬盘估算（RULES「设备资料」）。AI 问答的负担 RULES 里已有（每问 2～6 次 AI 调用）。
   - 没改业务逻辑，没有迁移，不增加服务器负担。
+
+- 2026-12-21 **一条任务多台设备，每台设备独立记检修结果**（用户：实际检修一条任务可能涉及多台设备，每台的检查结果、故障部件、故障类别都可能不同；PR #86 只做了多选，部件 / 类别只记主设备。用户同意的方案：每台一行；AI 自动归类选「每台设备都猜」；「问题待处理」先不自动生成故障任务）。
+  - 迁移 **0045**：新表 `task_equipment`（task_id + equipment_id 主键、position、result、equipment_part_id、fault_category、classify_source）。0044 的 `task_extra_equipment` 和 tasks 上的三列（部件、类别、判断来源）并进来后删掉；附加设备的判断来源：任务判断过的记 `ai`（升级后不会一下子补调很多次模型）。`tasks.equipment_id` 保留 = 第一台。降级只还原第一台的部件 / 类别，检查结果丢失。
+  - 后端：`app/task_equipment.py` 重写（`save` / `copy` / `apply` / `is_fault` / `category_allowed`）；`TaskCreate` / `TaskUpdate.devices`、`TaskOut.devices`（旧字段 = 第一台）、新接口 `PUT /api/tasks/{id}/devices`；翻译归类改成每台设备（`translator._devices`、`translation_service._classify_request` / `_apply_classification`，提示词第 10 条）；设备统计 `Chain.device`、`StatRow.faults` / `pending`、时间线带这台的结果；统计 Excel 任务链表加「检查结果」列、加两列；任务导出加「设备检查」表；移交、项目子项目、推荐人员、AI 问答、部件「用过」判断都改用 `task_equipment`。
+  - 前端：新组件 `TaskDevices.vue`（任务表单和详情共用；第二行部件 / 类别始终占位，点结果不跳）；表单去掉 PR #86 的「主设备」选择；详情里直接填（联网）；任务卡片「⚠ N 台问题待处理」；设备统计加「故障次数」「问题待处理」两列，前 10 按故障次数。
+  - 坑：所有建任务写设备的地方都要走 `task_equipment.save()`（项目子项目 `project_service`、项目改设备 `routers/projects.py`），直接 `Task(equipment_id=…)` 没有设备行，统计、推荐都看不到（`tests/test_assistant.py` 的 `_task` 就是这么失败的）。
+  - 服务器负担：没有新定时任务；每条任务多几行很小的记录（一台设备一行）；AI 调用次数不变（多台设备在同一次翻译里一起问，提示词每台多几十个字）。
+  - 测试：`tests/test_task_devices.py`；`test_migrations.py` 加 0045 升降级测试。
+
+- 2026-12-21 车间默认故障类别（用户：我们是电气车间默认电气问题，但系统可能推广）
+  - 每个车间可设「默认故障类别」（`departments.default_fault_category`，迁移 0046；车间管理对话框和表格）。按干活班组所属车间取，不按设备所属车间。
+  - 只在界面预先选上（设成有问题而类别空、故障维修任务加设备、类型改成故障维修），保存后算人工；打开旧任务不改，后端不自动补——否则「未归类」统计失真。
+  - 前端：`auth.defaultFaultCategory(teamId)`；`TaskDevices.vue` 的 `defaultCategory`；`TaskForm.fillDefault`；`TaskDetail` 传任务班组的默认值。
+  - 服务器负担：可以忽略（车间表多一列）。
+  - 测试：`tests/test_task_devices.py::test_department_default_fault_category`。
+  - 顺手修：`tests/test_analysis.py` 写死 2026-11-21 建任务，过了 30 天（建任务只认 30 天内的 `recorded_at`）到今天全部失败；改成按今天往前推的日期，应上班次按 3 班自己的循环算。
+  - 合并 PR #88（补文档）时：它按 PR #86 的「主设备」写的说明（RULES / AI_GUIDE / CLAUDE.md / 三份说明书）改成每台设备各记结果的写法；它新加的 `eq.pickMany` / `primary` / `primaryHint` 随「主设备」选择一起删掉；保留它补的「顶部合计按任务链去重」和备件合并规则。

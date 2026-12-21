@@ -7,7 +7,7 @@
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
@@ -35,8 +35,8 @@ class Translation:
     sr: str
     en: str
 
-    part_id: int | None = None
-    fault_category: str | None = None
+    # 每台设备模型猜的 {设备 id: (部件 id, 故障类别)}；没让判断时为空
+    devices: dict = field(default_factory=dict)
 
     def get(self, lang: str) -> str:
         return getattr(self, lang)
@@ -70,7 +70,7 @@ Rules:
 7. People's names: keep Latin-script names exactly as written (e.g. Petar Petrović) in every language. Write Chinese names in Hanyu Pinyin with tone marks omitted (e.g. 张伟 → Zhang Wei) in both sr and en; never use Serbian phonetic spelling for them. Serbian names in zh: keep them in Latin script.
 8. Use the glossary below. When a glossary term appears, use the given translation.
 9. Use concise, plain shop-floor language, as in a maintenance log.
-10. If the user message is a JSON envelope with text and classify, translate its text. Also return part_id (an integer ID from classify.parts or null) and fault_category (a string from classify.fault_categories or null). Use null when the text does not support a clear match. If no fault categories are supplied, return null for fault_category."""
+10. If the user message is a JSON envelope with text and classify, translate its text. classify.devices lists the equipment the entry is about. Also return "devices": [{"id": <device id>, "part_id": <an integer ID from that device's parts or null>, "fault_category": <a string from that device's fault_categories or null>}], one item per listed device. Use null when the text does not support a clear match for that device. If a device has no fault_categories, return null for its fault_category."""
 
 
 def glossary_block(entries: list[GlossaryEntry]) -> str:
@@ -115,14 +115,28 @@ def parse_result(raw: str, original: str, classify: dict | None = None) -> Trans
         out[lang] = v.strip()
     out[src] = original  # 原文原样保留
     out["sr"] = to_latin(out["sr"])
-    classify = classify or {}
-    part_id = data.get("part_id")
-    category = data.get("fault_category")
-    if type(part_id) is not int or part_id not in {p["id"] for p in classify.get("parts", [])}:
-        part_id = None
-    if not isinstance(category, str) or category not in classify.get("fault_categories", ()):
-        category = None
-    return Translation(source_lang=src, **out, part_id=part_id, fault_category=category)
+    return Translation(source_lang=src, **out, devices=_devices(data, classify or {}))
+
+
+def _devices(data: dict, classify: dict) -> dict:
+    """从模型返回里取出每台设备的部件 / 故障类别，只认 classify 里给过的 id 和类别。
+    只问一台设备时，模型直接在顶层给 part_id / fault_category 也认。"""
+    offered = {d["id"]: d for d in classify.get("devices", [])}
+    answers = data.get("devices")
+    if not isinstance(answers, list):
+        answers = [{"id": next(iter(offered)), **data}] if len(offered) == 1 else []
+    out = {}
+    for a in answers:
+        if not isinstance(a, dict) or type(a.get("id")) is not int or a["id"] not in offered or a["id"] in out:
+            continue
+        device = offered[a["id"]]
+        part_id, category = a.get("part_id"), a.get("fault_category")
+        if type(part_id) is not int or part_id not in {p["id"] for p in device.get("parts", [])}:
+            part_id = None
+        if not isinstance(category, str) or category not in device.get("fault_categories", ()):
+            category = None
+        out[a["id"]] = (part_id, category)
+    return out
 
 
 def translate(text: str, glossary: list[GlossaryEntry], *, client: httpx.Client | None = None,

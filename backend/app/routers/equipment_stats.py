@@ -41,6 +41,8 @@ class StatRow(BaseModel):
     maintenance: int
     inspection: int
     other: int
+    faults: int  # 这台设备的故障次数（巡查发现问题也算，故障维修里这台标了「正常」的不算）
+    pending: int  # 这台设备「有问题待处理」的次数
     total: int
     open: int
     overdue: int
@@ -85,6 +87,11 @@ class ChainOut(BaseModel):
     hours: float | None  # 从录入到完成
     team_ids: list[int]  # 经过的班组（按先后）
     logs: list[LogBrief]
+    # 这台设备在这件事里的检查结果、部件、故障类别（链上最后一段）
+    result: str | None = None
+    part: Trilingual | None = None
+    fault_category: str | None = None
+    fault: bool = False
 
 
 def _check(db: Session, user: User) -> None:
@@ -126,7 +133,7 @@ def get_stats(start: date | None = None, end: date | None = None, db: Session = 
     faults = {tid for row in rows for tid in row.fault_roots}
     opened = {tid for row in rows for tid in row.open_roots}
     return StatsOut(start=start, end=end, idle=idle, unique_faults=len(faults), unique_open=len(opened), items=[StatRow(
-        equipment=_brief(r.equipment), **r.counts, total=r.total, open=r.open, overdue=r.overdue,
+        equipment=_brief(r.equipment), **r.counts, faults=r.faults, pending=r.pending, total=r.total, open=r.open, overdue=r.overdue,
         avg_hours=r.avg_hours, work_hours=r.work_hours, handovers=r.handovers, logs=r.logs, last_at=r.last_at,
         repeat=r.repeat, repeat_max=r.repeat_max) for r in rows])
 
@@ -174,10 +181,14 @@ def timeline(eid: int, start: date | None = None, end: date | None = None, db: S
     by_task: dict[int, list[TaskLog]] = {}
     for x in logs:
         by_task.setdefault(x.task_id, []).append(x)
+    parts = equipment_parts.briefs(db, {c.device.equipment_part_id for c in cs if c.device and c.device.equipment_part_id})
     out = []
     for c in sorted(cs, key=lambda c: c.started, reverse=True):
         r, done = c.root, c.done_at
+        d = c.device
         out.append(ChainOut(
+            result=d.result if d else None, part=parts.get(d.equipment_part_id) if d else None,
+            fault_category=d.fault_category if d else None, fault=c.fault,
             task_id=r.id, last_task_id=c.last.id, kind=c.kind, source_lang=r.source_lang,
             content=Trilingual(zh=c.last.content_zh, sr=c.last.content_sr, en=c.last.content_en),
             started_at=c.started, status=c.last.status, done_at=done,
@@ -192,12 +203,14 @@ def timeline(eid: int, start: date | None = None, end: date | None = None, db: S
 
 
 HEAD = {
-    "zh": ["设备编号", "名称", "区域", "故障维修", "计划检修", "巡查", "其他", "合计", "未完成", "超时未完成",
+    "zh": ["设备编号", "名称", "区域", "故障维修", "计划检修", "巡查", "其他", "合计", "故障次数", "问题待处理", "未完成", "超时未完成",
            "平均修好用时(小时)", "处理用时合计(小时)", "移交次数", "班次日志", "最近一次", f"{es.REPEAT_DAYS}天内最多故障", "反复故障"],
-    "sr": ["Oznaka", "Naziv", "Lokacija", "Kvarovi", "Plan. održavanje", "Obilasci", "Ostalo", "Ukupno", "Otvoreno",
+    "sr": ["Oznaka", "Naziv", "Lokacija", "Kvarovi", "Plan. održavanje", "Obilasci", "Ostalo", "Ukupno",
+           "Kvarovi na uređaju", "Neotklonjeni problemi", "Otvoreno",
            "Kasni", "Prosečno do popravke (h)", "Ukupno sati rada", "Predaje", "Zapisi u dnevniku", "Poslednji put",
            f"Najviše kvarova za {es.REPEAT_DAYS} dana", "Ponavlja se"],
-    "en": ["Code", "Name", "Area", "Breakdowns", "Planned maint.", "Inspections", "Other", "Total", "Open", "Overdue",
+    "en": ["Code", "Name", "Area", "Breakdowns", "Planned maint.", "Inspections", "Other", "Total",
+           "Faults on device", "Problems not fixed", "Open", "Overdue",
            "Avg. hours to fix", "Total work hours", "Handovers", "Log entries", "Last", f"Max breakdowns in {es.REPEAT_DAYS} days",
            "Recurring"],
 }
@@ -226,12 +239,12 @@ def export_stats(start: date | None = None, end: date | None = None, lang: Lang 
     for r in rows:
         e = r.equipment
         ws.append([e.code, pick(e, "name"), pick(e, "area"), r.counts["fault"], r.counts["maintenance"],
-                   r.counts["inspection"], r.counts["other"], r.total, r.open, r.overdue, r.avg_hours, r.work_hours,
+                   r.counts["inspection"], r.counts["other"], r.total, r.faults, r.pending, r.open, r.overdue, r.avg_hours, r.work_hours,
                    r.handovers, r.logs, r.last_at.astimezone(tz).replace(tzinfo=None) if r.last_at else None,
                    r.repeat_max, YES[lang] if r.repeat else ""])
         if r.repeat:
             ws.cell(ws.max_row, len(HEAD[lang])).font = Font(bold=True, color="C00000")
-    for i, w in enumerate([14, 28, 18] + [10] * 14, start=1):
+    for i, w in enumerate([14, 28, 18] + [10] * 16, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.freeze_panes = "D3"
     by_equipment = es.chains(db, [r.equipment.id for r in rows], start, end)
@@ -240,18 +253,20 @@ def export_stats(start: date | None = None, end: date | None = None, lang: Lang 
     i = equipment_parts.LANGS.index(lang)
     detail = wb.create_sheet(("任务链", "Lanci zadataka", "Task chains")[i])
     detail.append([HEAD[lang][0], ("任务编号", "ID zadatka", "Task ID")[i],
-                   equipment_parts.PART_LABEL[i], equipment_parts.CATEGORY_LABEL[i]])
+                   equipment_parts.PART_LABEL[i], equipment_parts.CATEGORY_LABEL[i], equipment_parts.RESULT_LABEL[i]])
     for r in rows:
         for c in sorted(by_equipment[r.equipment.id], key=lambda c: c.started):
-            part = parts.get(c.last.equipment_part_id)
+            d = c.device
+            part = parts.get(d.equipment_part_id) if d else None
             pname = (equipment_parts.name(part, lang) if part and part.equipment_id == r.equipment.id
                      else equipment_parts.UNCLASSIFIED[i])
-            category = equipment_parts.CATEGORIES.get(c.last.fault_category) if (
-                c.kind == "fault" and c.last.equipment_id == r.equipment.id) else None
-            detail.append([r.equipment.code, c.last.id, pname, category[i] if category else None])
+            category = equipment_parts.CATEGORIES.get(d.fault_category) if d and c.fault else None
+            result = equipment_parts.RESULTS.get(d.result) if d else None
+            detail.append([r.equipment.code, c.last.id, pname, category[i] if category else None,
+                           result[i] if result else None])
     detail.freeze_panes = "A2"
     detail.auto_filter.ref = detail.dimensions
-    for col, width in zip("ABCD", (18, 16, 28, 24)):
+    for col, width in zip("ABCDE", (18, 16, 28, 24, 20)):
         detail.column_dimensions[col].width = width
     buf = io.BytesIO()
     wb.save(buf)

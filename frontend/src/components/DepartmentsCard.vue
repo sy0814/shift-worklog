@@ -7,7 +7,7 @@ import { reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElCard, ElCheckbox, ElDialog, ElForm,
-  ElFormItem, ElMessage, ElMessageBox, ElTable, ElTableColumn,
+  ElFormItem, ElMessage, ElMessageBox, ElOption, ElSelect, ElTable, ElTableColumn,
   ElTag,
 } from 'element-plus'
 import api from '../api'
@@ -21,13 +21,15 @@ const auth = useAuth()
 
 const open = ref(false)
 const editing = ref(null)
-const form = reactive({ name_zh: '', name_sr: '', name_en: '', is_active: true })
+const form = reactive({ name_zh: '', name_sr: '', name_en: '', is_active: true, default_fault_category: null })
+const CATEGORIES = ['electrical', 'mechanical', 'hydraulic', 'lubrication', 'instrument', 'other']
 const teamsOf = (id) => auth.allTeams.filter((x) => x.department_id === id).length
 
 function edit(d) {
   editing.value = d
-  Object.assign(form, d ? { name_zh: d.name_zh, name_sr: d.name_sr, name_en: d.name_en, is_active: d.is_active }
-    : { name_zh: '', name_sr: '', name_en: '', is_active: true })
+  Object.assign(form, d ? { name_zh: d.name_zh, name_sr: d.name_sr, name_en: d.name_en, is_active: d.is_active,
+    default_fault_category: d.default_fault_category ?? null }
+    : { name_zh: '', name_sr: '', name_en: '', is_active: true, default_fault_category: null })
   open.value = true
 }
 async function save() {
@@ -58,6 +60,12 @@ async function remove(d) {
           <div class="muted small">{{ [row.name_zh, row.name_sr, row.name_en].filter((x) => x !== localName(row)).join(' / ') }}</div>
         </template>
       </el-table-column>
+      <el-table-column :label="t('dept.defaultCategory')" min-width="130">
+        <template #default="{ row }">
+          <span v-if="row.default_fault_category">{{ t('parts.categories.' + row.default_fault_category) }}</span>
+          <span v-else class="muted">—</span>
+        </template>
+      </el-table-column>
       <el-table-column :label="t('workers.team')" width="110" align="center">
         <template #default="{ row }">{{ teamsOf(row.id) }}</template>
       </el-table-column>
@@ -72,6 +80,12 @@ async function remove(d) {
     <el-dialog v-model="open" :title="editing ? t('common.edit') : t('dept.add')" width="min(520px, 94vw)" append-to-body>
       <el-form label-position="top">
         <el-form-item :label="t('dept.name')"><TriNames v-model="form" :maxlength="100" /></el-form-item>
+        <el-form-item :label="t('dept.defaultCategory')">
+          <el-select v-model="form.default_fault_category" clearable :placeholder="t('dept.noDefault')" class="dept-card-cat">
+            <el-option v-for="c in CATEGORIES" :key="c" :value="c" :label="t('parts.categories.' + c)" />
+          </el-select>
+          <div class="dept-card-cat-hint">{{ t('dept.defaultCategoryHint') }}</div>
+        </el-form-item>
         <el-form-item><el-checkbox v-model="form.is_active">{{ t('dept.active') }}</el-checkbox></el-form-item>
       </el-form>
       <template #footer>
@@ -86,6 +100,8 @@ async function remove(d) {
 .hd { display: flex; justify-content: space-between; align-items: center; }
 .muted { color: #909399; }
 .small { font-size: 12px; }
+.dept-card-cat { width: 100%; }
+.dept-card-cat-hint { color: #909399; font-size: 12px; line-height: 1.5; margin-top: 4px; }
 .ml { margin-left: 6px; }
 .mb { margin-bottom: 16px; }
 </style>
