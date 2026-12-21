@@ -76,7 +76,7 @@ onUnmounted(() => {
         <div v-if="e.task" class="text">{{ e.task.content }}</div>
         <div v-if="e.label" class="text">{{ e.label }}</div>
         <div v-if="e.photos.length" class="muted">{{ t('outbox.photos', { n: e.photos.filter((p) => !p.done).length }) }}</div>
-        <div v-if="e.error" class="err">{{ t('outbox.failed') }}: {{ translateError(e.error, locale, t) }}
+        <div v-if="e.error" class="err">{{ t('outbox.failed') }}: {{ e.error === 'draft department required' ? t('outbox.chooseOrigin') : translateError(e.error, locale, t) }}
           <el-button v-if="e.error === 'draft department required' && auth.currentDept?.is_active" link type="primary" @click="bind(e)">
             {{ t('outbox.syncNow') }} → {{ localName(auth.currentDept) }}
           </el-button>
