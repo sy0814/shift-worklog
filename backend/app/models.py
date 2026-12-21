@@ -427,6 +427,14 @@ class Task(Base):
         order_by="Attachment.taken_at", viewonly=True)
 
 
+class TaskExtraEquipment(Base):
+    __tablename__ = "task_extra_equipment"
+
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), primary_key=True, index=True)
+    position: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
 class TaskWorker(Base):
     __tablename__ = "task_workers"
 

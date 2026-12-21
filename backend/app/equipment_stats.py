@@ -61,12 +61,16 @@ def chains(db: Session, equipment_ids: list[int], start: date, end: date) -> dic
     """{设备 id: [移交链]}，链的第一条任务班次日期在 [start, end] 里。"""
     if not equipment_ids:
         return {}
+    from . import task_equipment
+
     chain_ids = select(Task.id).where(
-        Task.equipment_id.in_(equipment_ids), Task.source_task_id.is_(None),
+        task_equipment.matches(equipment_ids), Task.source_task_id.is_(None),
         Task.shift_date.between(start, end),
     ).cte(recursive=True)
     chain_ids = chain_ids.union_all(select(Task.id).join(chain_ids, Task.source_task_id == chain_ids.c.id))
     rows = list(db.scalars(select(Task).join(chain_ids, Task.id == chain_ids.c.id)))
+    selected = task_equipment.grouped(db, [t for t in rows if t.source_task_id is None])
+    wanted = set(equipment_ids)
     child = {t.source_task_id: t for t in rows if t.source_task_id}
     out: dict[int, list[Chain]] = defaultdict(list)
     for t in rows:
@@ -75,7 +79,9 @@ def chains(db: Session, equipment_ids: list[int], start: date, end: date) -> dic
         seq = [t]
         while seq[-1].id in child:
             seq.append(child[seq[-1].id])
-        out[t.equipment_id].append(Chain(t, seq))
+        for eid in selected[t.id]:
+            if eid in wanted:
+                out[eid].append(Chain(t, seq))
     return out
 
 
@@ -83,6 +89,8 @@ def chains(db: Session, equipment_ids: list[int], start: date, end: date) -> dic
 class Row:
     equipment: Equipment
     counts: dict = field(default_factory=lambda: dict.fromkeys(("fault", "maintenance", "inspection", "other"), 0))
+    fault_roots: set[int] = field(default_factory=set)
+    open_roots: set[int] = field(default_factory=set)
     total: int = 0
     open: int = 0
     overdue: int = 0
@@ -101,7 +109,7 @@ class Row:
 def build(db: Session, equipment: list[Equipment], start: date, end: date, now: datetime) -> list[Row]:
     ids = [e.id for e in equipment]
     by_eq = chains(db, ids, start, end)
-    all_ids = [t.id for cs in by_eq.values() for c in cs for t in c.tasks]
+    all_ids = {t.id for cs in by_eq.values() for c in cs for t in c.tasks}
     log_counts: dict[int, int] = {}
     if all_ids:
         log_counts = dict(db.execute(select(TaskLog.task_id, func.count()).where(
@@ -124,6 +132,7 @@ def build(db: Session, equipment: list[Equipment], start: date, end: date, now: 
             r.logs += sum(log_counts.get(t.id, 0) for t in c.tasks)
             r.last_at = max(r.last_at or c.started, c.started)
             if c.last.status in OPEN:
+                r.open_roots.add(c.root.id)
                 r.open += 1
                 if planning_service.is_overdue(c.last, now, cfg["overdue_hours"], cfg["overdue_handovers"]):
                     r.overdue += 1
@@ -132,6 +141,7 @@ def build(db: Session, equipment: list[Equipment], start: date, end: date, now: 
                     durations.append((c.done_at - c.started).total_seconds() / 3600)
             r.work_hours += sum(segment_hours(t) or 0.0 for t in c.tasks)
             if c.kind == "fault":
+                r.fault_roots.add(c.root.id)
                 faults.append(c.started)
         if durations:
             r.avg_hours = round(sum(durations) / len(durations), 1)

@@ -39,7 +39,10 @@ const planned = computed(() => props.task.visible_from && (props.task.status ===
       <el-tag v-if="task.project" size="small" type="primary" effect="plain" class="ptag">📁 {{ localText(task.project.name, task.project.source_lang).text }} {{ task.project.done }}/{{ task.project.total }}</el-tag>
       <el-tag v-if="task.kind === 'fault' || task.kind === 'maintenance'" size="small" :type="task.kind === 'fault' ? 'danger' : 'warning'" effect="plain" class="ptag">{{ t('task.kinds.' + task.kind) }}</el-tag>
       <el-tag v-if="task.log_count" size="small" type="info" effect="plain" class="ptag" :title="t('tlog.countHint', { n: task.log_count })">📝 {{ task.log_count }}</el-tag>
-      <el-tag v-if="task.equipment" size="small" type="info" effect="plain" class="ptag">⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}<template v-if="task.equipment_part"> · {{ localText(task.equipment_part).text }}</template></el-tag>
+      <el-tag v-if="task.equipment" size="small" type="info" effect="plain" class="ptag equipment-tag">
+        <span>⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}<template v-if="task.equipment_part"> · {{ localText(task.equipment_part).text }}</template></span>
+        <strong v-if="task.equipments?.length > 1">+{{ task.equipments.length - 1 }}</strong>
+      </el-tag>
       <el-tag v-if="task.transferable === false" size="small" type="info" effect="plain">🔒 {{ t('task.notTransferable') }}</el-tag>
       <el-tag v-if="task.round_no" size="small" effect="plain">{{ t('continuation.round', { n: task.round_no }) }}</el-tag>
       <el-tag v-else-if="task.source_task_id != null" size="small" effect="plain">{{ t('ho.continued', { n: task.handover_count + 1 }) }}</el-tag>
@@ -83,4 +86,7 @@ const planned = computed(() => props.task.visible_from && (props.task.status ===
 .row3 { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; }
 .muted { color: #909399; display: inline-flex; align-items: center; gap: 2px; }
 .ptag { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.equipment-tag :deep(.el-tag__content) { display: flex; min-width: 0; gap: 5px; }
+.equipment-tag span { overflow: hidden; text-overflow: ellipsis; }
+.equipment-tag strong { flex: none; }
 </style>

@@ -80,11 +80,14 @@ def _out(e: Equipment, stats: dict, can) -> EquipmentOut:
 
 def _stats(db: Session, ids: list[int] | None = None) -> dict:
     """设备 id → (任务数, 未完成数, 最近任务的班次日期)；已移交的不算（链上只算最新一条）。"""
-    q = (select(Task.equipment_id, Task.status, func.count(), func.max(Task.shift_date))
-         .where(Task.equipment_id.is_not(None), Task.status != "handed_over")
-         .group_by(Task.equipment_id, Task.status))
+    from .. import task_equipment
+
+    links = task_equipment.links()
+    q = (select(links.c.equipment_id, Task.status, func.count(), func.max(Task.shift_date))
+         .join(Task, Task.id == links.c.task_id).where(Task.status != "handed_over")
+         .group_by(links.c.equipment_id, Task.status))
     if ids is not None:
-        q = q.where(Task.equipment_id.in_(ids))
+        q = q.where(links.c.equipment_id.in_(ids))
     out: dict[int, list] = {}
     for eid, st, n, last in db.execute(q).all():
         cur = out.setdefault(eid, [0, 0, None])
@@ -247,7 +250,9 @@ def _update(db: Session, e: Equipment, body: EquipmentIn) -> dict:
 def delete_equipment(eid: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """只能删没关联过任务的设备；关联过的请停用。"""
     e = _part_owner(db, eid, user)
-    if db.scalar(select(func.count()).select_from(Task).where(Task.equipment_id == eid)):
+    from .. import task_equipment
+
+    if db.scalar(select(Task.id).where(task_equipment.matches([eid])).limit(1)):
         raise HTTPException(status.HTTP_409_CONFLICT, "equipment has tasks; deactivate it instead")
     if usage.equipment_refs(db, eid):
         raise HTTPException(status.HTTP_409_CONFLICT, "equipment has related records; deactivate it instead")

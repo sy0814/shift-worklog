@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from .. import task_equipment
 from .. import audit, departments, permissions, planning_service, roster, task_service, translation_service, work_periods
 from ..departments import get_dept
 from ..task_plan_service import PlanSlot, plan_slot
@@ -52,13 +53,6 @@ TRANSITIONS = {
 # ---------------- 工具 ----------------
 def _upload_root() -> Path:
     return Path(get_settings().upload_dir)
-
-
-def _check_equipment(db: Session, eid: int | None) -> None:
-    from ..models import Equipment
-
-    if eid is not None and db.get(Equipment, eid) is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown equipment")
 
 
 def _check_assignable(db: Session, w: "permissions.Who", team_id: int, d, k: str, new_ids: set[int]) -> None:
@@ -235,7 +229,7 @@ def list_tasks(
     if worker_id:
         query = query.where(Task.workers.any(Worker.id == worker_id))
     if equipment_id:
-        query = query.where(Task.equipment_id == equipment_id)
+        query = query.where(task_equipment.matches([equipment_id]))
     if overdue:
         query = query.where(task_service.overdue_clause(db, utcnow()))
     if q:
@@ -488,8 +482,8 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
     _check_assignable(db, w, team_id, shift_date, shift_kind, set(member_ids) | ({lead_id} if lead_id else set()))
     task.workers = _load_workers(db, member_ids + ([lead_id] if lead_id else []))
     task.lead_worker_id = lead_id
-    _check_equipment(db, body.equipment_id)
-    task.equipment_id = body.equipment_id
+    selected = task_equipment.selection(db, body, [])
+    task.equipment_id = selected[0] if selected else None
     task.transferable = body.transferable
     if body.work_plan and body.work_plan.mode in planning_service.MAINTENANCE and planned is not None:
         raise HTTPException(400, "maintenance plan cannot use booking")
@@ -501,9 +495,11 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
         planning_service.require_started(task.work_plan, now)
     db.add(task)
     db.flush()
+    task_equipment.add_extras(db, task.id, selected)
     audit.log(db, user_id=user.id, action="create", entity="task", entity_id=task.id, new={
         "content": body.content.strip(), "lang": body.lang, "team_id": team_id,
-        "status": body.status, "worker_ids": member_ids, "lead_worker_id": lead_id, "equipment_id": body.equipment_id,
+        "status": body.status, "worker_ids": member_ids, "lead_worker_id": lead_id, "equipment_id": task.equipment_id,
+        "equipment_ids": selected,
         "kind": body.kind,
         "transferable": body.transferable,
         "work_plan": planning_service.snapshot(task.work_plan),
@@ -557,9 +553,16 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
             changes[f] = task_service.to_utc(data[f])
     if "end_at" in changes:
         changes["end_at"] = _end_not_future(changes["end_at"], utcnow())
-    if "equipment_id" in data:
-        _check_equipment(db, data["equipment_id"])
-        changes["equipment_id"] = data["equipment_id"]
+    selection_changed = False
+    if {"equipment_id", "equipment_ids"} & data.keys():
+        previous = task_equipment.grouped(db, [task])[task.id]
+        selected = task_equipment.selection(db, body, previous)
+        changes["equipment_id"] = selected[0] if selected else None
+        selection_changed = previous != selected
+        if selection_changed:
+            task_equipment.replace_extras(db, task.id, selected)
+            audit.log(db, user_id=user.id, action="update", entity="task", entity_id=task.id,
+                      field="equipment_ids", old=previous, new=selected)
     if data.get("transferable") is not None:
         changes["transferable"] = data["transferable"]
     if data.get("kind") is not None:
@@ -571,7 +574,7 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
     if manual_fields and equipment_id is None:
         raise HTTPException(400, "classification requires equipment")
     if equipment_changed:
-        changes["equipment_part_id"] = None
+        changes.update(equipment_part_id=None, fault_category=None)
     # 设备、类型或内容变了，AI 推测的部件 / 故障分类作废，后台重新判断（人改过的不动）
     reclassify = task.classify_source != "manual" and not manual_fields and (
         equipment_changed or kind != task.kind or any(text_changed.values()))
@@ -660,7 +663,7 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
         planning_service.move_duration_start(db, task.work_plan, planned or utcnow(), user.id)
         changed_plan = True
     changed = audit.log_changes(db, task, changes, user_id=user.id, entity="task", entity_id=task.id)
-    changed |= changed_plan
+    changed |= changed_plan or selection_changed
     for field, rt in text_changed.items():
         translation_service.mark_text_changed(task, field, retranslate=rt)
 

@@ -153,3 +153,51 @@ def test_chain_work_hours_and_worker_attribution(client, admin_h, teams, monkeyp
             book = build_workbook(db, start, end, None, worker["id"], "en")
             assert book.active.max_row == 2
             assert book.worksheets[1].cell(row=2, column=12).value == hours
+
+
+def test_multiple_equipment(client, admin_h, leader_h, teams):
+    a = eq(client, admin_h, "MULTI-A", "一号")
+    b = eq(client, admin_h, "MULTI-B", "二号")
+    c = eq(client, admin_h, "MULTI-C", "三号")
+    start = date.today() - timedelta(days=3)
+    end = date.today() + timedelta(days=3)
+
+    def stats():
+        return client.get("/api/equipment-stats", headers=admin_h, params={"start": start, "end": end}).json()
+
+    before = stats()
+    body = {"client_id": str(uuid.uuid4()), "content": "联合检查", "lang": "zh",
+            "kind": "fault", "equipment_ids": [a, b, a]}
+    result = client.post("/api/tasks", headers=leader_h, json=body)
+    assert result.status_code == 201, result.text
+    t = result.json()
+    assert t["equipment_ids"] == [a, b] and t["equipment"]["id"] == a
+    assert [e["id"] for e in t["equipments"]] == [a, b]
+    tid = t["id"]
+
+    def patch(**data):
+        return client.patch(f"/api/tasks/{tid}", headers=leader_h, json=data)
+
+    assert patch(equipment_ids=[a, c, b]).json()["equipment_ids"] == [a, c, b]
+    assert patch(equipment_ids=[c, 999999]).status_code == 400
+    assert patch(equipment_id=a).json()["equipment_ids"] == [a, c, b]
+    assert patch(equipment_ids=[]).json()["equipment"] is None
+    assert patch(equipment_ids=[b, a]).json()["equipment"]["id"] == b
+    assert client.delete(f"/api/equipment/{a}", headers=admin_h).status_code == 409
+    for eid in (a, b):
+        page = client.get("/api/tasks", headers=leader_h, params={"equipment_id": eid}).json()
+        assert [item["id"] for item in page["items"]] == [tid]
+    with SessionLocal() as db:
+        sheet = build_workbook(db, start, end, None, None, "zh").active
+        assert any("MULTI-B" in str(cell.value) and "MULTI-A" in str(cell.value) for row in sheet for cell in row)
+
+    new = client.post("/api/handover", headers=leader_h, json={"task_ids": [tid], "to_team_id": teams["T2"]})
+    assert new.json()[0]["equipment_ids"] == [b, a]
+    after = stats()
+    assert after["unique_faults"] == before["unique_faults"] + 1
+    assert after["unique_open"] == before["unique_open"] + 1
+    rows = {r["equipment"]["id"]: r for r in after["items"]}
+    assert c not in rows
+    for eid in (a, b):
+        assert rows[eid]["total"] == rows[eid]["handovers"] == 1
+        assert client.get(f"/api/equipment/{eid}", headers=admin_h).json()["tasks_total"] == 1

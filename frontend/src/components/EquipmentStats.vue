@@ -39,9 +39,9 @@ const area = (e) => localText(e.area, e.source_lang).text || ''
 const items = computed(() => data.value?.items || [])
 const sum = (k) => items.value.reduce((a, x) => a + x[k], 0)
 const tiles = computed(() => [
-  { label: t('eqs.faults'), value: sum('fault') },
+  { label: t('eqs.faults'), value: data.value?.unique_faults ?? sum('fault') },
   { label: t('eqs.repeatCount'), value: items.value.filter((x) => x.repeat).length, warn: items.value.some((x) => x.repeat) },
-  { label: t('eqs.openAll'), value: sum('open') },
+  { label: t('eqs.openAll'), value: data.value?.unique_open ?? sum('open') },
   { label: t('eqs.idle'), value: data.value?.idle ?? 0 },
 ])
 // 故障次数前 10（一个系列：一种颜色，不要图例，数字写在条的末端）
