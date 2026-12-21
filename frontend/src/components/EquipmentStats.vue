@@ -45,9 +45,10 @@ const tiles = computed(() => [
   { label: t('eqs.idle'), value: data.value?.idle ?? 0 },
 ])
 // 故障次数前 10（一个系列：一种颜色，不要图例，数字写在条的末端）
-const top = computed(() => items.value.filter((x) => x.fault > 0).slice(0, 10))
-const maxFault = computed(() => Math.max(1, ...top.value.map((x) => x.fault)))
-const barTip = (x) => `${x.equipment.code} ${name(x.equipment)}\n${t('task.kinds.fault')} ${x.fault} · ${t('task.kinds.maintenance')} ${x.maintenance} · ${t('task.kinds.inspection')} ${x.inspection}`
+// 按设备的故障次数（巡查发现问题也算，故障维修里这台标了「正常」的不算）
+const top = computed(() => [...items.value].filter((x) => x.faults > 0).sort((a, b) => b.faults - a.faults).slice(0, 10))
+const maxFault = computed(() => Math.max(1, ...top.value.map((x) => x.faults)))
+const barTip = (x) => `${x.equipment.code} ${name(x.equipment)}\n${t('devres.faultsCol')} ${x.faults} · ${t('task.kinds.fault')} ${x.fault} · ${t('task.kinds.maintenance')} ${x.maintenance} · ${t('task.kinds.inspection')} ${x.inspection}`
   + (x.avg_hours != null ? `\n${t('eqs.avg')} ${x.avg_hours} h` : '')
 
 // 某台设备的时间线
@@ -85,6 +86,7 @@ function refreshTimeline() {
 }
 const detailOpen = ref(false)
 const detailId = ref(null)
+const RESULT_TYPE = { normal: 'success', fixed: 'warning', pending: 'danger' }
 const KIND_TYPE = { fault: 'danger', maintenance: 'warning', inspection: 'success', other: 'info' }
 </script>
 
@@ -114,19 +116,25 @@ const KIND_TYPE = { fault: 'danger', maintenance: 'warning', inspection: 'succes
         <div v-for="x in top" :key="x.equipment.id" class="bar-row" :title="barTip(x)" @click="openTimeline(x)">
           <div class="bar-label"><b>{{ x.equipment.code }}</b> <span class="muted">{{ name(x.equipment) }}</span></div>
           <div class="bar-track">
-            <div class="bar" :style="{ width: `calc((100% - 96px) * ${x.fault / maxFault})` }" />
-            <span class="bar-val">{{ x.fault }}</span>
+            <div class="bar" :style="{ width: `calc((100% - 96px) * ${x.faults / maxFault})` }" />
+            <span class="bar-val">{{ x.faults }}</span>
             <el-tag v-if="x.repeat" size="small" type="warning" effect="plain" class="rep">⚠ {{ t('eqs.repeat') }}</el-tag>
           </div>
         </div>
 
         <h4>{{ t('eqs.tableTitle') }}</h4>
-        <el-table :data="items" size="small" border :default-sort="{ prop: 'fault', order: 'descending' }" class="tbl" @row-click="openTimeline">
+        <el-table :data="items" size="small" border :default-sort="{ prop: 'faults', order: 'descending' }" class="tbl" @row-click="openTimeline">
           <el-table-column :label="t('eq.one')" min-width="170" fixed>
             <template #default="{ row }">
               <b>{{ row.equipment.code }}</b> {{ name(row.equipment) }}
               <div class="muted small">{{ area(row.equipment) }}</div>
             </template>
+          </el-table-column>
+          <el-table-column prop="faults" :label="t('devres.faultsCol')" width="100" sortable align="center">
+            <template #header><span :title="t('devres.faultHint')">{{ t('devres.faultsCol') }}</span></template>
+          </el-table-column>
+          <el-table-column prop="pending" :label="t('devres.pendingCol')" width="110" sortable align="center">
+            <template #default="{ row }"><span :class="{ overdue: row.pending }">{{ row.pending }}</span></template>
           </el-table-column>
           <el-table-column prop="fault" :label="t('task.kinds.fault')" width="90" sortable align="center" />
           <el-table-column prop="maintenance" :label="t('task.kinds.maintenance')" width="96" sortable align="center" />
@@ -183,6 +191,11 @@ const KIND_TYPE = { fault: 'danger', maintenance: 'warning', inspection: 'succes
             <span v-if="c.hours != null" class="muted">{{ t('eqs.fixedIn', { h: c.hours }) }}</span>
             <el-button link type="primary" size="small" class="open" @click="detailId = c.last_task_id; detailOpen = true">#{{ c.last_task_id }}</el-button>
           </div>
+          <div v-if="c.result || c.part || c.fault_category" class="ev-device small">
+            <el-tag v-if="c.result" size="small" effect="plain" :type="RESULT_TYPE[c.result]">{{ t('devres.' + c.result) }}</el-tag>
+            <span v-if="c.part">{{ t('parts.part') }}: {{ localText(c.part).text }}</span>
+            <span v-if="c.fault_category">{{ t('parts.fault') }}: {{ t('parts.categories.' + c.fault_category) }}</span>
+          </div>
           <TransText :tri="c.content" :src-lang="c.source_lang" field="content" compact />
           <div v-for="(x, i) in c.logs" :key="i" class="log">
             <div class="muted small"><ShiftTag :kind="x.shift_kind" /> {{ x.shift_date.slice(5) }} · {{ $pn(x.author) }} · {{ fmtTime(x.recorded_at) }}</div>
@@ -197,6 +210,7 @@ const KIND_TYPE = { fault: 'danger', maintenance: 'warning', inspection: 'succes
 
 <style scoped>
 .part-breakdown { margin-bottom: 16px; }
+.ev-device { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0; }
 .part-category-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 .part-category-counts div { display: flex; justify-content: space-between; gap: 4px; padding: 4px 6px; background: var(--el-fill-color-light); }
 .part-category-counts dd { margin: 0; font-variant-numeric: tabular-nums; }

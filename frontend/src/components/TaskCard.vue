@@ -21,6 +21,7 @@ const pending = computed(() => { const p = outbox.pendingStatus(props.task.id); 
 const status = computed(() => pending.value || (props.task.continued ? 'continued' : props.task.taken_over ? 'in_progress' : props.task.status))
 const leftover = computed(() => localText(props.task.leftover, props.task.leftover_source_lang))
 // 项目设了计划开始、还没到：写「计划 … 开始」（这之前它不在待办里，只在项目、任务页能看到）
+const pendingDevices = computed(() => (props.task.devices || []).filter((d) => d.result === 'pending').length)
 const planned = computed(() => props.task.visible_from && (props.task.status === 'not_started' || new Date(props.task.chain_started_at) > new Date()))
 </script>
 
@@ -40,9 +41,10 @@ const planned = computed(() => props.task.visible_from && (props.task.status ===
       <el-tag v-if="task.kind === 'fault' || task.kind === 'maintenance'" size="small" :type="task.kind === 'fault' ? 'danger' : 'warning'" effect="plain" class="ptag">{{ t('task.kinds.' + task.kind) }}</el-tag>
       <el-tag v-if="task.log_count" size="small" type="info" effect="plain" class="ptag" :title="t('tlog.countHint', { n: task.log_count })">📝 {{ task.log_count }}</el-tag>
       <el-tag v-if="task.equipment" size="small" type="info" effect="plain" class="ptag equipment-tag">
-        <span>⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}<template v-if="task.equipment_part"> · {{ localText(task.equipment_part).text }}</template></span>
+        <span>⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}<template v-if="task.equipment_part && !(task.equipments?.length > 1)"> · {{ localText(task.equipment_part).text }}</template></span>
         <strong v-if="task.equipments?.length > 1">+{{ task.equipments.length - 1 }}</strong>
       </el-tag>
+      <el-tag v-if="pendingDevices" size="small" type="danger" effect="plain" class="ptag">⚠ {{ t('devres.pendingN', { n: pendingDevices }) }}</el-tag>
       <el-tag v-if="task.transferable === false" size="small" type="info" effect="plain">🔒 {{ t('task.notTransferable') }}</el-tag>
       <el-tag v-if="task.round_no" size="small" effect="plain">{{ t('continuation.round', { n: task.round_no }) }}</el-tag>
       <el-tag v-else-if="task.source_task_id != null" size="small" effect="plain">{{ t('ho.continued', { n: task.handover_count + 1 }) }}</el-tag>

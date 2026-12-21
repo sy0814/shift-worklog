@@ -708,3 +708,10 @@
   - 坑：vue-i18n 的键里不能带点（`kindGeneric.part.missing_fields` 会被当成路径），改成嵌套对象。
   - 坑：「选中全部」先勾本页再标 allMatching（`toggleRowSelection` 触发的 selection-change 会把 allMatching 撤掉，结果只发了本页 30 条）。
 - 2026-12-21 整理 `CLAUDE.md`（用户要求：太长，每个对话都要读完）。各领域完整规则原样挪到新文件 `docs/RULES.md`（加了「手机端、PWA 与安卓 App」「前端与开发细节」两节），`CLAUDE.md` 只留文档索引、同步规则、已确定方向、各领域「必须记住」的摘要和开发约定（62 KB → 约 9 KB）。README 链接改到 RULES.md。没改代码。
+- 2026-12-21 **一条任务多台设备，每台设备独立记检修结果**（用户：实际检修一条任务可能涉及多台设备，每台的检查结果、故障部件、故障类别都可能不同；PR #86 只做了多选，部件 / 类别只记主设备。用户同意的方案：每台一行；AI 自动归类选「每台设备都猜」；「问题待处理」先不自动生成故障任务）。
+  - 迁移 **0045**：新表 `task_equipment`（task_id + equipment_id 主键、position、result、equipment_part_id、fault_category、classify_source）。0044 的 `task_extra_equipment` 和 tasks 上的三列（部件、类别、判断来源）并进来后删掉；附加设备的判断来源：任务判断过的记 `ai`（升级后不会一下子补调很多次模型）。`tasks.equipment_id` 保留 = 第一台。降级只还原第一台的部件 / 类别，检查结果丢失。
+  - 后端：`app/task_equipment.py` 重写（`save` / `copy` / `apply` / `is_fault` / `category_allowed`）；`TaskCreate` / `TaskUpdate.devices`、`TaskOut.devices`（旧字段 = 第一台）、新接口 `PUT /api/tasks/{id}/devices`；翻译归类改成每台设备（`translator._devices`、`translation_service._classify_request` / `_apply_classification`，提示词第 10 条）；设备统计 `Chain.device`、`StatRow.faults` / `pending`、时间线带这台的结果；统计 Excel 任务链表加「检查结果」列、加两列；任务导出加「设备检查」表；移交、项目子项目、推荐人员、AI 问答、部件「用过」判断都改用 `task_equipment`。
+  - 前端：新组件 `TaskDevices.vue`（任务表单和详情共用；第二行部件 / 类别始终占位，点结果不跳）；表单去掉 PR #86 的「主设备」选择；详情里直接填（联网）；任务卡片「⚠ N 台问题待处理」；设备统计加「故障次数」「问题待处理」两列，前 10 按故障次数。
+  - 坑：所有建任务写设备的地方都要走 `task_equipment.save()`（项目子项目 `project_service`、项目改设备 `routers/projects.py`），直接 `Task(equipment_id=…)` 没有设备行，统计、推荐都看不到（`tests/test_assistant.py` 的 `_task` 就是这么失败的）。
+  - 服务器负担：没有新定时任务；每条任务多几行很小的记录（一台设备一行）；AI 调用次数不变（多台设备在同一次翻译里一起问，提示词每台多几十个字）。
+  - 测试：`tests/test_task_devices.py`；`test_migrations.py` 加 0045 升降级测试。

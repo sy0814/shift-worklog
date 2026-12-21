@@ -162,7 +162,10 @@ Dodirnite naslov svakog odeljka da ga proširite ili skupite. Uređaj pamti stan
 Otvorite „Zadaci" ili početnu stranu → „Novi zadatak".
 - **„Opis posla".** Pišite na bilo kom od tri jezika. Ostala dva prevoda pojavljuju se nekoliko sekundi posle čuvanja.
 - **„Vrsta".** Izaberite „Kvar" / „Planirano održavanje" / „Obilazak" / „Ostalo". Podrazumevano je „Ostalo". Zadaci iz periodičnih obilazaka automatski dobijaju „Obilazak". Statistika opreme se vodi po vrsti zadatka. **Kad popravljate pokvarenu opremu, izaberite „Kvar".** Na kartici zadatka označene su popravke kvarova i plansko održavanje.
-- **„Oprema"** (neobavezno) povezuje zadatak sa opremom iz spiska.
+- **„Oprema"** (neobavezno, može više) povezuje zadatak sa opremom iz spiska, na primer kad se u jednom obilasku pregleda više mašina. Ispod se tada pojavljuje **„Rezultat provere"**, poseban blok za svaku opremu:
+  - Kliknite „Ispravno", „Problem otklonjen" ili „Problem nije otklonjen"; ponovni klik na isto dugme poništava izbor. Kod više opreme kliknite „✓ Sve ispravno" (svi koji još nisu popunjeni postaju „Ispravno"), pa izmenite onu sa problemom.
+  - Za opremu sa problemom (i za zadatke „Kvar" i „Planirano održavanje") možete izabrati „Deo" te opreme; za opremu sa problemom i za zadatke „Kvar" i „Kategorija kvara".
+  - Možete popuniti i kasnije, u detaljima zadatka (vidi dole).
 - **„Vođa ekipe" i „Učesnici".** Možete izabrati sve ljude na ovoj smeni u pogonu, bez obzira na ekipu. Tu su i oni koji su „Pauza" za ručak i oni kojima radno vreme prelazi u ovu smenu. Na primer, radnici dnevne ekipe sa radnim vremenom 06:00-18:00 mogu se birati u drugoj smeni od 15:00-18:00. Ako je neko na odsustvu, slobodan ili radi drugu smenu, prvo ga rasporedite u ovu smenu u „Prisustvo". Administratori sistema i pogona mogu da biraju radnike u okviru svojih prava.
 - **Predlog ljudi.** Ispod „Učesnici” kliknite „Predlog ljudi ▾”. Lista prikazuje ljude koje možete rasporediti u ovoj smeni, poređane po zapisima iz poslednje godine: koliko puta su radili na ovoj opremi / delu, prosečno vreme, slični poslovi, ista vrsta zadatka i da li su sada „Zauzet / Raspoređen / Slobodan”. Klik na ime dodaje osobu u zadatak (ako nema vođe ekipe, postaje vođa). To je samo predlog iz zapisa u sistemu; što više zapisa, to tačnije.
 - **Ko može da napravi zadatak.** Šef smene glavne ekipe i svi koji rade u toj smeni i imaju pravo „Novi zadatak".
@@ -387,7 +390,8 @@ Na strani „Oprema" su „Šifra opreme", „Naziv", „Lokacija", „Model / t
 - U koloni „Radnje” otvorite **„Delovi opreme” → „Dodaj deo”**. Unesite naziv na jednom jeziku. Sistem posle čuvanja prevodi prazna polja. Možete upisati i „Model / tip” (čuva se kako je upisan, bez prevoda), „Proizvođač” (zajedno sa modelom služi da se nađe odgovarajući rezervni deo, vidi „Rezervni delovi → Upozorenja”), označiti „Nije potreban rezervni deo” i dodati jednu „Sliku” (na telefonu možete odmah fotografisati); kliknite malu sliku u tabeli da je uvećate, a model se prikazuje i kada birate deo u zadatku. „Izmeni deo” menja naziv, model i sliku. Ispraznite polja koja treba ponovo prevesti. U meniju „⋯” koristite „Pomeri gore” i „Pomeri dole”. Za deo sa zadacima izaberite „Deaktiviraj”, a za nekorišćeni deo „Obriši”.
 - **Dokumentacija (crteži, uputstva).** U koloni „Radnje” kliknite **„Dokumentacija”**. Svi mogu da gledaju i preuzimaju; za otpremanje i brisanje potrebna je dozvola uloge „Dokumentacija opreme (otpremanje, brisanje)” (administrator je dodeljuje u „Upravljanje → Uloge i prava”). Izaberite vrstu (Uputstvo / Crtež / Ostalo), po želji naslov, pa „Otpremi” i fajl (PDF, Word, Excel, tekst, slika, DWG / DXF, ZIP, najviše 200 MB). Tekst iz PDF, Word i tekstualnih fajlova sistem čita („Pretraživo”); slike i skenirani PDF se samo čuvaju („Nije pretraživo”).
 - Izaberite **„Kopiraj delove sa druge opreme”**, odaberite izvornu opremu i kliknite „Potvrdi”. Sistem dodaje njene aktivne delove koji nedostaju (zajedno sa modelom i slikom).
-- Ako uz „Deo” ili „Kvar” u detaljima zadatka vidite **„AI procena”**, kliknite „Izmeni” da otvorite „Izmena zadatka”. Promenite ili obrišite izbor u polju „Deo” i, za popravku kvara, „Kategorija kvara”, pa kliknite „Sačuvaj”. Sistem čuva ručni izbor i prenosi ga pri predaji.
+- **„Rezultat provere"** u detaljima zadatka prikazuje svu opremu ovog zadatka. Ko može da pokrene / završi ili izmeni zadatak, može odmah da klikne „Ispravno", „Problem otklonjen" ili „Problem nije otklonjen" i izabere „Deo" i „Kategorija kvara"; čuva se odmah (potrebna je veza sa serverom). Na kartici zadatka stoji upozorenje „⚠ Neotklonjen problem: N".
+- **„AI procena"** uz deo ili kategoriju znači da je sistem pogodio na osnovu opisa posla (posebno za svaku opremu). Kad ih promenite, sistem čuva ručni izbor i više ga ne menja; pri predaji rezultat svake opreme prelazi na sledeći segment.
 - Dodirnite **broj zadataka** da vidite zadatke te opreme (otvoreni / svi).
 - **„Izvoz u Excel".** Svaki jezik ima svoju kolonu da kolege iz Srbije mogu da provere unose.
 - **„Uvoz iz Excela".** Redovi se povezuju po šifri opreme. Postojeće šifre se ažuriraju, nove se dodaju. Prvo proverite, pa potvrdite. Ako jedan red ima grešku, ništa se ne uvozi.
@@ -402,12 +406,13 @@ Administratori, šefovi smena i zamenici podrazumevano mogu da upravljaju opremo
 Pored naslova strane „Oprema" pređite na **„Statistika"**. Vide je administratori sistema i pogona, šefovi smena i zamenici.
 - Izaberite period. Podrazumevano je poslednjih 90 dana. Koristite „Poslednjih 30 dana", „Poslednjih 90 dana" ili „Poslednjih 365 dana".
 - Gore su četiri broja za taj period: „Kvarovi", „Oprema sa ponovljenim kvarovima", „Otvoreno" i „Oprema bez zadataka".
+- **Kvarovi se broje po opremi**: oprema u zadatku „Kvar" (osim ako je označena „Ispravno") i oprema kod koje je pri obilasku ili drugom poslu nađen problem („Problem otklonjen" ili „Problem nije otklonjen") računa se po jednom. Ako se u obilasku pregleda 8 mašina i samo jedna ima problem, kvar se upisuje samo njoj.
 - **„Oprema sa najviše kvarova"** prikazuje prvih 10. Duža traka znači više kvarova. Obratite pažnju na opremu označenu sa „⚠ Ponavlja se". Imala je najmanje 3 kvara u 30 dana.
-- **„Sva oprema".** Za svaku opremu navedeni su broj popravki kvarova, planskog održavanja, obilazaka i ostalih zadataka, otvoreni zadaci (i oni koji kasne), prosečno vreme do popravke (od unosa do završetka), sati rada, broj predaja, broj unosa u dnevnik smene i poslednji zadatak. Dodirnite zaglavlje kolone da sortirate.
-- **Dodirnite bilo koju opremu** da vidite njene poslove po vremenu. Za svaki piše vrsta, stanje, koje su smene radile, koliko je trajala popravka i šta je svaka smena zapisala u dnevnik (šta je zamenila ili otkrila). Dodirnite broj da otvorite zadatak.
+- **„Sva oprema".** Za svaku opremu navedeni su „Kvarovi na uređaju", „Neotklonjeni problemi", broj popravki kvarova, planskog održavanja, obilazaka i ostalih zadataka, otvoreni zadaci (i oni koji kasne), prosečno vreme do popravke (od unosa do završetka), sati rada, broj predaja, broj unosa u dnevnik smene i poslednji zadatak. Dodirnite zaglavlje kolone da sortirate.
+- **Dodirnite bilo koju opremu** da vidite njene poslove po vremenu. Za svaki piše vrsta, stanje, rezultat provere, deo i kategorija kvara za ovu opremu, koje su smene radile, koliko je trajala popravka i šta je svaka smena zapisala u dnevnik (šta je zamenila ili otkrila). Dodirnite broj da otvorite zadatak.
 - „Statistika po delovima” prikazuje „Kvarovi”, „Planirano održavanje”, „Ukupno”, „Otvoreno” i „Ponavlja se”. Deo dobija oznaku ako ima bar 3 kvara u 30 dana. Zadaci bez dela ulaze u „Nerazvrstano”. „Kategorija kvara” prikazuje broj kvarova po kategoriji.
-- Posao se računa jednom i kad je predat više puta. Deo i kategorija kvara uzimaju se iz poslednjeg segmenta.
-- **„Izvoz u Excel”** koristi trenutni jezik interfejsa. List „Lanci zadataka” ima kolone „Delovi” i „Kategorija kvara”.
+- Posao se računa jednom i kad je predat više puta. Rezultat provere, deo i kategorija kvara uzimaju se iz poslednjeg segmenta.
+- **„Izvoz u Excel”** koristi trenutni jezik interfejsa. List „Lanci zadataka” ima kolone „Delovi”, „Kategorija kvara” i „Rezultat provere” (za ovu opremu).
 
 ### 10.2 Rezervni delovi
 
@@ -534,10 +539,12 @@ Rečnik sadrži stručne izraze kao što su kuglični mlin, flotaciona mašina i
 Ovde se beleži svaka izmena, prijava, predaja i izvoz u obliku „ko je uradio šta i na kom zapisu: staro → novo". Pretražujte po nalogu, vrsti ili datumu. Zapisi se ne mogu menjati ni brisati.
 
 ### 11.7 Izvoz u Excel
-Na listi zadataka ili strani za prisustvo izaberite „Izvoz u Excel". Izaberite „Period", „Ekipa", „Radnik" i „Jezik tabele". Izvoz sadrži tri lista:
+Na listi zadataka ili strani za prisustvo izaberite „Izvoz u Excel". Izaberite „Period", „Ekipa", „Radnik" i „Jezik tabele". Izvoz sadrži ove listove:
 - Detalji zadataka.
 - Opterećenje po osobi (sati rada i prekovremeni rad).
 - Prisustvo.
+- Dnevnik smene.
+- Provera opreme (jedan red za svaku opremu svakog zadatka: rezultat provere, deo, kategorija kvara).
 
 Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvovao: bez posebnog vremena cela etapa, sa posebnim vremenom samo njegovi periodi (vidi „Vreme po osobi” kod predaje).
 

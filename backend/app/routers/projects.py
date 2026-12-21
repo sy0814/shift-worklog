@@ -294,9 +294,15 @@ def update_project(pid: int, body: ProjectUpdate, db: Session = Depends(get_db),
                 Task.equipment_id == p.equipment_id,
                 ~select(SpareUsage.id).where(SpareUsage.task_id == Task.id, SpareUsage.status != "cancelled").exists(),
             ))
+            from .. import task_equipment
+
             for sub in inherited:
-                if audit.log_changes(db, sub, {"equipment_id": data["equipment_id"]}, user_id=user.id,
-                                     entity="task", entity_id=sub.id):
+                old_ids = task_equipment.grouped(db, [sub])[sub.id]
+                new_ids = list(dict.fromkeys(([data["equipment_id"]] if data["equipment_id"] else []) + old_ids[1:]))
+                if new_ids != old_ids:
+                    audit.log(db, user_id=user.id, action="update", entity="task", entity_id=sub.id,
+                              field="equipment_id", old=sub.equipment_id, new=new_ids[0] if new_ids else None)
+                    task_equipment.save(db, sub, new_ids)
                     sub.updated_by, sub.updated_at = user.id, utcnow()
         changes["equipment_id"] = data["equipment_id"]
     if "start_at" in data:

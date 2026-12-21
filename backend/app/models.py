@@ -376,10 +376,8 @@ class Task(Base):
     source_task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"), nullable=True)
     inspection_id: Mapped[int | None] = mapped_column(ForeignKey("inspection_templates.id"), nullable=True, index=True)
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)  # 属于哪个项目（子项目）
-    equipment_part_id: Mapped[int | None] = mapped_column(ForeignKey("equipment_parts.id"), index=True)
-    fault_category: Mapped[str | None] = mapped_column(String(20))
-    classify_source: Mapped[str | None] = mapped_column(String(6))
-    equipment_id: Mapped[int | None] = mapped_column(ForeignKey("equipment.id"), nullable=True, index=True)  # 关联的设备
+    # 第一台关联设备（= task_equipment 里 position 0 那台，由 app/task_equipment.py 维护）；部件、检查结果在 task_equipment
+    equipment_id: Mapped[int | None] = mapped_column(ForeignKey("equipment.id"), nullable=True, index=True)
     # 可移交：False = 这条任务一直留在本班组（不能手动移交、不参加自动移交）。项目子项目还要看项目的设置
     transferable: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # 带队人员（一个，可不填）。带队人同时也在 workers（task_workers）里，所以按「参与」统计时自动算上他
@@ -427,12 +425,21 @@ class Task(Base):
         order_by="Attachment.taken_at", viewonly=True)
 
 
-class TaskExtraEquipment(Base):
-    __tablename__ = "task_extra_equipment"
+class TaskEquipment(Base):
+    """任务关联的设备，一台一行（迁移 0045）。每台各自记检查结果、部件、故障类别；
+    读写只经 app/task_equipment.py。移交时整份复制到新的一段，设备统计看链上最后一段。"""
+
+    __tablename__ = "task_equipment"
 
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
     equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), primary_key=True, index=True)
     position: Mapped[int] = mapped_column(Integer, server_default="0")
+    # 检查结果：None 未填 / normal 正常 / fixed 有问题已处理 / pending 有问题待处理
+    result: Mapped[str | None] = mapped_column(String(10))
+    equipment_part_id: Mapped[int | None] = mapped_column(ForeignKey("equipment_parts.id"), index=True)
+    fault_category: Mapped[str | None] = mapped_column(String(20))
+    # 部件 / 故障类别是谁填的：None 还没判断 / ai 模型判断过 / manual 人工填的（机器不再覆盖）
+    classify_source: Mapped[str | None] = mapped_column(String(6))
 
 
 class TaskWorker(Base):

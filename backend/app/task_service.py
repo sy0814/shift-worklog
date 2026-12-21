@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session, selectinload
 from . import app_settings, permissions, planning_service, roster
 from .config import get_settings
 from .models import Attachment, InspectionTemplate, Task, TaskHandover, User, Worker, utcnow
-from .schemas import AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskOut, Trilingual, WorkerOut
+from .schemas import (AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskDeviceOut, TaskOut, Trilingual,
+                      WorkerOut)
 from .security import file_token
 from .shifts import Schedule
 
@@ -189,7 +190,7 @@ class OutCtx:
     inspections: dict[int, str]  # 巡查项 id → 名称
     who: "permissions.Who | None"  # 当前用户的权限
     projects: dict  # 项目 id → ProjectBrief
-    equipment_ids: dict[int, list[int]]
+    devices: dict[int, list]  # 任务 id → [TaskEquipment]（按顺序）
     equipment: dict  # 设备 id → EquipmentBrief
     parts: dict
     rounds: dict[int, int]
@@ -304,9 +305,9 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
     slot, on_duty = continuation_slot(db, sched, who, local_now()) if sched and who else ((None, None, None), False)
     from . import task_equipment
 
-    selected = task_equipment.grouped(db, tasks)
+    devices = task_equipment.rows(db, tasks)
     return OutCtx(
-        equipment_ids=selected,
+        devices=devices,
         rounds=round_numbers(incoming, outgoing, ids),
         sched=sched,
         continue_slot=(slot[0], on_duty),
@@ -314,8 +315,8 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         inspections=inspections,
         who=who,
         projects=project_briefs(db, {t.project_id for t in tasks if t.project_id}),
-        parts=briefs(db, {t.equipment_part_id for t in tasks if t.equipment_part_id}),
-        equipment=equipment_briefs(db, {eid for group in selected.values() for eid in group}),
+        parts=briefs(db, {r.equipment_part_id for rs in devices.values() for r in rs if r.equipment_part_id}),
+        equipment=equipment_briefs(db, {r.equipment_id for rs in devices.values() for r in rs}),
         log_counts=log_counts(db, tasks),
         taken_over=taken_over_ids(db, tasks, {h.to_task_id: h for h in hos}),
         names=names(db),
@@ -351,12 +352,21 @@ def ho_info(h: TaskHandover | None, incoming: bool, names: dict[int, str]) -> Ha
     )
 
 
+def _first_device(row, ctx: OutCtx) -> dict:
+    if row is None:
+        return {}
+    return {"equipment_part_id": row.equipment_part_id, "equipment_part": ctx.parts.get(row.equipment_part_id),
+            "fault_category": row.fault_category, "classify_source": row.classify_source}
+
+
 def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
     names = ctx.names
     perms = task_perms(ctx.who, task)
     age = (ctx.now - aware(task.chain_started_at)).total_seconds() / 3600
     late_start = (task.work_plan is None or task.work_plan.mode == "normal") and task.status == "not_started" and task.visible_from is not None and age >= 0
     overdue = planning_service.is_overdue(task, ctx.now, ctx.overdue_hours, ctx.overdue_handovers)
+    rows = ctx.devices.get(task.id, [])
+    first = rows[0] if rows else None
     return TaskOut(
         work_plan=planning_service.out(task.work_plan, ctx.now),
         id=task.id, client_id=task.client_id,
@@ -394,10 +404,12 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
         can_correct=perms["correct"],
         perms=perms,
         project=ctx.projects.get(task.project_id),
-        equipment_part_id=task.equipment_part_id, equipment_part=ctx.parts.get(task.equipment_part_id),
-        fault_category=task.fault_category, classify_source=task.classify_source,
-        equipment_ids=ctx.equipment_ids[task.id],
-        equipments=[ctx.equipment[i] for i in ctx.equipment_ids[task.id] if i in ctx.equipment],
+        **_first_device(first, ctx),
+        devices=[TaskDeviceOut(equipment=ctx.equipment[r.equipment_id], result=r.result, part_id=r.equipment_part_id,
+                               part=ctx.parts.get(r.equipment_part_id), fault_category=r.fault_category,
+                               classify_source=r.classify_source) for r in rows if r.equipment_id in ctx.equipment],
+        equipment_ids=[r.equipment_id for r in rows],
+        equipments=[ctx.equipment[r.equipment_id] for r in rows if r.equipment_id in ctx.equipment],
         equipment=ctx.equipment.get(task.equipment_id), transferable=can_transfer(task), kind=task.kind or "other",
         log_count=(ctx.log_counts or {}).get(task.id, 0),
         chain_started_at=task.chain_started_at, visible_from=task.visible_from, handover_count=task.handover_count,

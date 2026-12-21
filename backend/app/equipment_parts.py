@@ -9,6 +9,13 @@ LANGS = ("zh", "sr", "en")
 PART_LABEL = ("部件", "Delovi", "Parts")
 CATEGORY_LABEL = ("故障类别", "Kategorija kvara", "Fault category")
 UNCLASSIFIED = ("未归类", "Nerazvrstano", "Unclassified")
+RESULT_LABEL = ("检查结果", "Rezultat provere", "Check result")
+# 任务里每台设备的检查结果（task_equipment.result），和前端 i18n.js 的 devres 一致
+RESULTS = {
+    "normal": ("正常", "Ispravno", "OK"),
+    "fixed": ("问题已处理", "Problem otklonjen", "Problem fixed"),
+    "pending": ("问题待处理", "Problem nije otklonjen", "Problem not fixed"),
+}
 CATEGORIES = {
     "electrical": ("电气", "Električni", "Electrical"),
     "mechanical": ("机械", "Mehanički", "Mechanical"),

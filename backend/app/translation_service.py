@@ -13,10 +13,10 @@ import httpx
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session
 
-from . import audit, equipment_parts, translator
+from . import audit, equipment_parts, task_equipment, translator
 from .config import get_settings
 from .db import SessionLocal
-from .models import Equipment, EquipmentPart, GlossaryTerm, Project, SparePart, Task, utcnow
+from .models import Equipment, EquipmentPart, GlossaryTerm, Project, SparePart, Task, TaskEquipment, utcnow
 
 log = logging.getLogger("translation")
 
@@ -52,9 +52,37 @@ def needs_translation(task: Task, field: str) -> bool:
                for l in LANGS if l != lang)
 
 
-def needs_classify(task: Task) -> bool:
-    """关联了设备、还没判断过部件 / 故障分类（人没改过）：不用翻译时也单独让模型判断一次。"""
-    return bool(task.equipment_id) and task.classify_source is None and task.status != "discarded"
+def _unclassified(db: Session, task: Task) -> list:
+    """还没判断过部件 / 故障类别的设备（人填过、模型判断过的不算）。"""
+    if task.status == "discarded":
+        return []
+    return list(db.scalars(select(TaskEquipment).where(
+        TaskEquipment.task_id == task.id, TaskEquipment.classify_source.is_(None)).order_by(TaskEquipment.position)))
+
+
+def needs_classify(db: Session, task: Task) -> bool:
+    """有设备还没判断过部件 / 故障类别：不用翻译时也单独让模型判断一次。"""
+    return bool(_unclassified(db, task))
+
+
+def _classify_request(db: Session, task: Task, rows: list) -> dict | None:
+    """给模型的 classify：每台设备的部件，能填故障类别的设备再给类别。没什么可判断的设备直接标「判断过」。"""
+    devices = []
+    names = {e.id: e for e in db.scalars(select(Equipment).where(Equipment.id.in_([r.equipment_id for r in rows])))}
+    for r in rows:
+        parts = db.scalars(equipment_parts.parts_query().where(
+            EquipmentPart.equipment_id == r.equipment_id, EquipmentPart.is_active.is_(True)))
+        device = {"id": r.equipment_id, "parts": [{"id": p.id, "names": equipment_parts.names(p)} for p in parts]}
+        e = names.get(r.equipment_id)
+        if e is not None:
+            device["name"] = " ".join(x for x in (e.code, e.name_zh or e.name_en or e.name_sr) if x)
+        if task_equipment.category_allowed(task.kind, r.result):
+            device["fault_categories"] = list(equipment_parts.CATEGORIES)
+        if device["parts"] or "fault_categories" in device:
+            devices.append(device)
+        else:
+            r.classify_source = "ai"  # 这台设备没有部件、也不能填类别：没什么可判断的，不调接口
+    return {"devices": devices} if devices else None
 
 
 def pending_fields(task: Task) -> list[str]:
@@ -123,7 +151,7 @@ def _translate_task(task_id: int) -> str:
             return "missing"
         fields = pending_fields(task)
         # 译文都有了、但还没判断部件 / 故障分类（例如后来才关联设备）：拿原文单独判断一次，只存分类不动译文
-        classify_only = not fields and needs_classify(task)
+        classify_only = not fields and needs_classify(db, task)
         if not fields and not classify_only:
             refresh_status(task)
             db.commit()
@@ -132,22 +160,16 @@ def _translate_task(task_id: int) -> str:
             return task.translation_status  # 没配 Key：保持「待翻译」
         glossary = load_glossary(db)
         jobs = [(f, *source_text(task, f)) for f in (fields or ["content"])]
-        equipment_id, kind = task.equipment_id, task.kind
+        kind = task.kind
         classify_field = "content" if "content" in fields or classify_only else "leftover"
         classify = None
-        if equipment_id and task.classify_source != "manual" and (classify_only or classify_field in fields) and (
-                classify_field == "content" or task.classify_source is None):
-            parts = db.scalars(equipment_parts.parts_query().where(
-                EquipmentPart.equipment_id == equipment_id, EquipmentPart.is_active.is_(True)))
-            classify = {"parts": [{"id": p.id, "names": equipment_parts.names(p)} for p in parts]}
-            if kind == "fault":
-                classify["fault_categories"] = list(equipment_parts.CATEGORIES)
-            elif not classify["parts"]:
-                classify = None
-        if classify_only and classify is None:  # 这台设备没有部件、也不是故障维修：没什么可判断的，不调接口
-            task.classify_source = "ai"
+        if classify_only or classify_field in fields:
+            pending = _unclassified(db, task)
+            classify = _classify_request(db, task, pending) if pending else None
+        if classify_only and classify is None:
             db.commit()
             return task.translation_status
+        db.commit()
         db.rollback()  # 调接口期间不占着数据库事务
 
     results, error = {}, None
@@ -170,14 +192,8 @@ def _translate_task(task_id: int) -> str:
                 continue
             if field in fields:
                 _apply(db, task, field, text, result)
-            if (classify and field == classify_field and task.classify_source != "manual"
-                    and (task.equipment_id, task.kind) == (equipment_id, kind)):
-                part = db.get(EquipmentPart, result.part_id, with_for_update=True) if result.part_id else None
-                audit.log_changes(db, task, {
-                    "equipment_part_id": part.id if part and part.is_active and part.equipment_id == equipment_id else None,
-                    "fault_category": result.fault_category if kind == "fault" else None,
-                    "classify_source": "ai",
-                }, user_id=None, entity="task", entity_id=task.id, action="translate")
+            if classify and field == classify_field and task.kind == kind:
+                _apply_classification(db, task, classify, result)
         if error:
             task.translation_attempts = (task.translation_attempts or 0) + 1
             task.translation_error = error[:1000]
@@ -185,6 +201,26 @@ def _translate_task(task_id: int) -> str:
         refresh_status(task)
         db.commit()
         return task.translation_status
+
+
+def _apply_classification(db: Session, task: Task, classify: dict, result: translator.Translation) -> None:
+    """把模型猜的部件 / 类别写到还没判断过的设备上（期间人工填了的、设备去掉了的跳过）。"""
+    asked = {d["id"] for d in classify["devices"]}
+    rows = [r for r in _unclassified(db, task) if r.equipment_id in asked]
+    if not rows:
+        return
+    everything = task_equipment.rows(db, [task])[task.id]
+    before = task_equipment.snapshot(everything)
+    for r in rows:
+        part_id, category = result.devices.get(r.equipment_id, (None, None))
+        part = db.get(EquipmentPart, part_id, with_for_update=True) if part_id else None
+        r.equipment_part_id = part.id if part and part.is_active and part.equipment_id == r.equipment_id else None
+        r.fault_category = category if task_equipment.category_allowed(task.kind, r.result) else None
+        r.classify_source = "ai"
+    after = task_equipment.snapshot(everything)
+    if before != after:
+        audit.log(db, user_id=None, action="translate", entity="task", entity_id=task.id,
+                  field="devices", old=before, new=after)
 
 
 # ---------------- 翻译队列 ----------------

@@ -146,7 +146,11 @@ def recommend(task_id: int | None = None, team_id: int | None = None, equipment_
                             permissions.who(db, user).task_ok("task.edit", task))
         exclude = task.id
         equipment_id = equipment_id if equipment_id is not None else task.equipment_id
-        part_id = part_id if part_id is not None else task.equipment_part_id
+        if part_id is None:
+            from .. import task_equipment
+
+            first = next(iter(task_equipment.rows(db, [task])[task.id]), None)
+            part_id = first.equipment_part_id if first and first.equipment_id == equipment_id else None
         kind = kind or task.kind
         text = text or (getattr(task, f"content_{task.source_lang}") or "")
     slot = assignable(team_id=team_id, task_id=task_id, at=None, db=db, user=user)

@@ -139,6 +139,10 @@ def create_sub(db: Session, project: Project, content: str, lang: str, user_id: 
         t.lead_worker_id = worker.id
     db.add(t)
     db.flush()
+    if project.equipment_id:
+        from . import task_equipment
+
+        task_equipment.save(db, t, [project.equipment_id])
     audit.log(db, user_id=user_id if log_user is True else log_user, action="create" if log_user is not None else "auto_create",
               entity="task", entity_id=t.id, new={
         "content": content.strip(), "lang": lang, "team_id": team_id, "project_id": project.id,

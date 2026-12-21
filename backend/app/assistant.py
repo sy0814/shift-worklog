@@ -22,7 +22,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from . import app_settings, departments, dispatch, knowledge, llm_config, permissions, planning_service
-from . import roster, translation_service, work_periods
+from . import roster, task_equipment, translation_service, work_periods
 from .models import (Department, Equipment, EquipmentDoc, EquipmentPart, SpareBalance, SparePart, Task, Team,
                      User, Worker, utcnow)
 from .schedule_service import load_schedule, local_now
@@ -117,19 +117,21 @@ def _hours(t: Task) -> float | None:
     return None
 
 
-def _task_row(ctx: Ctx, t: Task, teams: dict, eq: dict, parts: dict, cfg: dict) -> dict:
+def _task_row(ctx: Ctx, t: Task, teams: dict, eq: dict, parts: dict, cfg: dict, devices: list) -> dict:
     lead = next((w.name for w in t.workers if w.id == t.lead_worker_id), None)
     row = {
         "id": t.id, "date": t.shift_date.isoformat(), "shift": t.shift_kind, "team": teams.get(t.team_id, "-"),
         "status": t.status, "kind": t.kind, "content": _text(t, ctx.lang)[:300],
         "lead": lead, "workers": [w.name for w in t.workers],
     }
-    if t.equipment_id:
-        row["equipment"] = eq.get(t.equipment_id)
-    if t.equipment_part_id:
-        row["part"] = parts.get(t.equipment_part_id)
-    if t.fault_category:
-        row["fault_category"] = t.fault_category
+    if devices:
+        row["equipment"] = "; ".join(eq.get(d.equipment_id, "?") for d in devices)
+        checked = [{"equipment": eq.get(d.equipment_id), **({"result": d.result} if d.result else {}),
+                    **({"part": parts.get(d.equipment_part_id)} if d.equipment_part_id else {}),
+                    **({"fault_category": d.fault_category} if d.fault_category else {})}
+                   for d in devices if d.result or d.equipment_part_id or d.fault_category]
+        if checked:
+            row["devices"] = checked  # 每台设备的检查结果 normal / fixed / pending、部件、故障类别
     if (left := _text(t, ctx.lang, "leftover")):
         row["leftover"] = left[:200]
     if (h := _hours(t)) is not None:
@@ -143,13 +145,14 @@ def _task_row(ctx: Ctx, t: Task, teams: dict, eq: dict, parts: dict, cfg: dict) 
 
 def _rows(ctx: Ctx, tasks: list[Task]) -> list[dict]:
     teams = _team_names(ctx)
-    eids = {t.equipment_id for t in tasks if t.equipment_id}
-    pids = {t.equipment_part_id for t in tasks if t.equipment_part_id}
+    devices = task_equipment.rows(ctx.db, tasks)
+    eids = {d.equipment_id for ds in devices.values() for d in ds}
+    pids = {d.equipment_part_id for ds in devices.values() for d in ds if d.equipment_part_id}
     eq = {e.id: f"{e.code} {_l(e, 'name', ctx.lang)}".strip()
           for e in ctx.db.scalars(select(Equipment).where(Equipment.id.in_(eids or [-1])))}
     parts = {p.id: _l(p, "name", ctx.lang) for p in ctx.db.scalars(select(EquipmentPart).where(EquipmentPart.id.in_(pids or [-1])))}
     cfg = app_settings.get_all(ctx.db)
-    return [_task_row(ctx, t, teams, eq, parts, cfg) for t in tasks]
+    return [_task_row(ctx, t, teams, eq, parts, cfg, devices[t.id]) for t in tasks]
 
 
 # ---------------- 工具 ----------------
@@ -162,7 +165,7 @@ def tool_search_tasks(ctx: Ctx, keyword: str = "", equipment: str = "", worker: 
         es = _equipment_ids(ctx, equipment, 10)
         if not es:
             return {"total": 0, "items": [], "note": f"no equipment matches '{equipment}'"}
-        q = q.where(Task.equipment_id.in_([e.id for e in es]))
+        q = q.where(task_equipment.matches([e.id for e in es]))
     if worker:
         ws = _workers(ctx, worker, 10)
         if not ws:
@@ -208,16 +211,19 @@ def tool_equipment_history(ctx: Ctx, equipment: str, days: int = 180) -> dict:
     out = []
     for e in es:
         base = _visible(ctx, select(Task).options(selectinload(Task.workers))).where(
-            Task.equipment_id == e.id, Task.shift_date >= since, Task.status != "handed_over")
+            task_equipment.matches([e.id]), Task.shift_date >= since, Task.status != "handed_over")
         tasks = list(ctx.db.scalars(base.order_by(Task.shift_date.desc(), Task.id.desc())))
         by_kind = {}
         for t in tasks:
             by_kind[t.kind] = by_kind.get(t.kind, 0) + 1
-        faults = [t for t in tasks if t.kind == "fault"]
+        mine = {tid: next((d for d in ds if d.equipment_id == e.id), None)
+                for tid, ds in task_equipment.rows(ctx.db, tasks).items()}
+        faults = [t for t in tasks if task_equipment.is_fault(t.kind, mine[t.id])]
         part_counts = {}
         for t in faults:
-            if t.equipment_part_id:
-                part_counts[t.equipment_part_id] = part_counts.get(t.equipment_part_id, 0) + 1
+            if mine[t.id] and mine[t.id].equipment_part_id:
+                pid = mine[t.id].equipment_part_id
+                part_counts[pid] = part_counts.get(pid, 0) + 1
         part_rows = list(ctx.db.scalars(select(EquipmentPart).where(EquipmentPart.equipment_id == e.id)
                                         .order_by(EquipmentPart.sort_order, EquipmentPart.id)))
         parts = {p.id: _l(p, "name", ctx.lang) for p in part_rows}

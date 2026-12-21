@@ -127,7 +127,7 @@ def test_export(client, admin_h, leader_h, teams, ws):
     assert r.status_code == 200 and "spreadsheetml" in r.headers["content-type"]
     wb = load_workbook(io.BytesIO(r.content))
     att_sheet = f"Prisustvo {day[5:7]}-{day[:4]}"  # 出勤：工厂的月表格式，每个月一张
-    assert wb.sheetnames == ["Zadaci", "Opterećenje", att_sheet, "Dnevnik smene"]
+    assert wb.sheetnames == ["Zadaci", "Opterećenje", att_sheet, "Dnevnik smene", "Provera opreme"]
     logs = list(wb["Dnevnik smene"].iter_rows(values_only=True))
     lg = dict(zip(logs[0], next(x for x in logs if x[0] == tk["id"])))
     assert lg["Sadržaj"] == "托辊轴承已换新" and lg["Opis posla"] == "导出测试：更换托辊"

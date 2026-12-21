@@ -333,8 +333,9 @@ def _spare_brief(spare):
 
 
 def _parts_out(db, eid, user=None):
-    used = set(db.scalars(select(Task.equipment_part_id).join(
-        EquipmentPart, EquipmentPart.id == Task.equipment_part_id).where(EquipmentPart.equipment_id == eid).distinct()))
+    from .. import task_equipment
+
+    used = task_equipment.used_parts(db, eid)
     parts = _parts(db, eid)
     matches = part_match.spares_by_part(db, parts, db.get(Equipment, eid))
     who = permissions.who(db, user) if user else None
@@ -413,7 +414,9 @@ def _part_for_write(db, user, eid, pid):
     part = db.get(EquipmentPart, pid, with_for_update=True)
     if part is None or part.equipment_id != eid:
         raise HTTPException(404, "equipment part not found")
-    used = db.scalar(select(Task.id).where(Task.equipment_part_id == pid).limit(1)) is not None
+    from .. import task_equipment
+
+    used = task_equipment.part_used(db, pid)
     return part, used
 
 
