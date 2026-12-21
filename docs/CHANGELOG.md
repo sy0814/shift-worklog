@@ -707,3 +707,4 @@
 - 2026-12-16 备件「异常提醒」按类型筛选、批量处理（用户要求：看同一种异常有多少条，能批量处理）。后端 `routers/spare_issues.py`：`GET /issues/kinds`（各类型条数，跟着状态 / 搜索）、`GET /issues?kind=`、`POST /issues/batch`（ids 或当前筛选，最多 5000；resolve / reopen / note 追加 / unlink 只处理 no_part、equipment_mapping）；单条 PATCH 的改动逻辑抽成 `_apply` 共用。前端 `SpareIssues.vue`：「全部类型」下拉带条数、勾选列（手机卡片左上角）、「选中当前筛选的全部 N 条」、批量按钮一直占位（没选时灰）。没有迁移。测试 `tests/test_spare_issue_batch.py`。
   - 坑：vue-i18n 的键里不能带点（`kindGeneric.part.missing_fields` 会被当成路径），改成嵌套对象。
   - 坑：「选中全部」先勾本页再标 allMatching（`toggleRowSelection` 触发的 selection-change 会把 allMatching 撤掉，结果只发了本页 30 条）。
+- 2026-12-21 整理 `CLAUDE.md`（用户要求：太长，每个对话都要读完）。各领域完整规则原样挪到新文件 `docs/RULES.md`（加了「手机端、PWA 与安卓 App」「前端与开发细节」两节），`CLAUDE.md` 只留文档索引、同步规则、已确定方向、各领域「必须记住」的摘要和开发约定（62 KB → 约 9 KB）。README 链接改到 RULES.md。没改代码。
