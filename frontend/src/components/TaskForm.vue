@@ -37,11 +37,6 @@ const outbox = useOutbox()
 
 const workers = ref([])
 const form = reactive({ equipment_ids: [] })
-const equipmentText = computed(() => ({
-  zh: ['选择设备（可多选）', '主设备', '部件和故障分类仅对应主设备'],
-  sr: ['Izaberite jedan ili više uređaja', 'Glavni uređaj', 'Deo i kategorija kvara odnose se samo na glavni uređaj'],
-  en: ['Select one or more devices', 'Primary device', 'Part and fault category apply only to the primary device'],
-}[locale.value]))
 const photos = ref([])
 const saving = ref(false)
 const original = ref({})
@@ -425,15 +420,15 @@ async function saveEdit() {
         </el-form-item>
         <el-form-item :label="t('eq.one')">
           <el-select :model-value="form.equipment_ids" @update:model-value="equipmentChanged"
-                     multiple filterable clearable :reserve-keyword="false" :placeholder="equipmentText[0]" style="width: 100%">
+                     multiple filterable clearable :reserve-keyword="false" :placeholder="t('eq.pickMany')" style="width: 100%">
             <el-option v-for="e in equipment" :key="e.id" :label="eqLabel(e)" :value="e.id" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="form.equipment_ids.length > 1" :label="equipmentText[1]">
-          <el-select :model-value="form.equipment_id" @change="makePrimary" :aria-label="equipmentText[1]" style="width: 100%">
+        <el-form-item v-if="form.equipment_ids.length > 1" :label="t('eq.primary')">
+          <el-select :model-value="form.equipment_id" @change="makePrimary" :aria-label="t('eq.primary')" style="width: 100%">
             <el-option v-for="e in chosenEquipment" :key="e.id" :label="eqLabel(e)" :value="e.id" />
           </el-select>
-          <small class="muted" style="line-height: 1.4; margin-top: 4px">{{ equipmentText[2] }}</small>
+          <small class="muted" style="line-height: 1.4; margin-top: 4px">{{ t('eq.primaryHint') }}</small>
         </el-form-item>
         <div v-if="props.task && form.equipment_id" :class="{ two: form.kind === 'fault' }">
           <el-form-item :label="t('parts.part')">
