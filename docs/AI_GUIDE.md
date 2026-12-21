@@ -262,6 +262,8 @@ npm run build    # 输出到 backend/static
 
 ## 7. 主要接口一览（前缀 `/api`）
 
+发件箱重发使用 X-Department 和 X-Pinned-Department=1，get_dept 在不可用或回退到其他车间时拒绝。按会话及车间区分 API 缓存。frontend 下运行 node scripts/test-draft-scope.cjs。
+
 | 领域 | 接口 |
 |---|---|
 | 车间 | `GET /departments`（导航页，不需要登录，含此刻在班班组、`default_fault_category`）、`POST/PUT/DELETE /departments/{id}`（系统管理员；`default_fault_category` 不传 = 不改，null = 清空） |

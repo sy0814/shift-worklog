@@ -734,3 +734,5 @@
   - 测试：`tests/test_task_devices.py::test_department_default_fault_category`。
   - 顺手修：`tests/test_analysis.py` 写死 2026-11-21 建任务，过了 30 天（建任务只认 30 天内的 `recorded_at`）到今天全部失败；改成按今天往前推的日期，应上班次按 3 班自己的循环算。
   - 合并 PR #88（补文档）时：它按 PR #86 的「主设备」写的说明（RULES / AI_GUIDE / CLAUDE.md / 三份说明书）改成每台设备各记结果的写法；它新加的 `eq.pickMany` / `primary` / `primaryHint` 随「主设备」选择一起删掉；保留它补的「顶部合计按任务链去重」和备件合并规则。
+
+- 2026-12-21 同组移交不再跳过离班后的下一班。保护个人缺勤和整段有效期，发件箱绑定原车间、隔离缓存（handover / attendance / schedule / departments / outbox / sw）。无迁移。

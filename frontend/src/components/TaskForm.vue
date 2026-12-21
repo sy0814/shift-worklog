@@ -222,12 +222,13 @@ watch(() => [visible.value, form.booked, form.planned_at, form.plan_auto, fixedT
   }, { immediate: true })
 
 async function loadWorkers() {
+  const key = 'workers_cache:' + auth.user.id + ':' + auth.dept
   try {
     const list = (await api.get('/workers', { silent: true })).data
-    try { localStorage.setItem('workers_cache', JSON.stringify(list)) } catch { /* 存不下就算了 */ }
+    try { localStorage.setItem(key, JSON.stringify(list)) } catch { /* 存不下就算了 */ }
     return list
   } catch {
-    try { return JSON.parse(localStorage.getItem('workers_cache')) || [] } catch { return [] }
+    try { return JSON.parse(localStorage.getItem(key)) || [] } catch { return [] }
   }
 }
 watch(visible, (v) => v && init(), { immediate: true })

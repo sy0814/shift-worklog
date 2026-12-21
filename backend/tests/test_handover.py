@@ -216,8 +216,7 @@ def test_same_team_and_ordered_segments(client, admin_h, teams, segment_clock):
     with SessionLocal() as db:
         sched = load_schedule(db)
         team = sched.team(teams["T1"])
-        received = sched.receiving_slot(team, segment_clock)
-        expected = sched.next_shift_of_team(team, *received)
+        expected = sched.next_shift_of_team(team, *sched.shift_at(segment_clock))
     preview = client.get("/api/handover/default", headers=admin_h,
                          params={"team_id": teams["T1"], "task_ids": source["id"]}).json()
     assert preview["segment_end_default"] is None
@@ -269,3 +268,24 @@ def test_own_team_next_shift_not_on_todays_board(client, admin_h, teams, segment
         assert nxt["id"] not in listed and src["id"] not in listed
     else:  # 不在班时交接班显示它的下一个班，就是新的一段归属的班
         assert nxt["id"] in listed
+
+
+@pytest.mark.parametrize("stamp,expected", [
+    ("2027-02-01T14:59", "2027-02-02"),
+    ("2027-02-01T15:00", "2027-02-02"),
+    ("2027-02-01T15:01", "2027-02-02"),
+    ("2027-02-05T15:01", "2027-02-08"),
+    ("2027-02-07T23:30", "2027-02-08"),
+])
+def test_same_team_boundary(client, admin_h, teams, monkeypatch, stamp, expected):
+    now = datetime.fromisoformat(stamp)
+    monkeypatch.setattr(handover_router, "local_now", lambda: now)
+    monkeypatch.setattr(handover_router, "utcnow", lambda: to_utc(now))
+    tid = teams["DAY"]
+    ids = [new_task(client, admin_h, team_id=tid)["id"] for _ in range(2)]
+    res = client.post("/api/handover", headers=admin_h, json={"task_ids": ids, "to_team_id": tid})
+    assert res.status_code == 200, res.text
+    assert [(t["shift_date"], t["shift_kind"]) for t in res.json()] == [(expected, "day")] * 2
+    board = client.get("/api/board", headers=admin_h, params={"team_id": tid}).json()
+    listed = {t["id"] for t in board["received"] + board["todo"]}
+    assert all((t["id"] in listed) == (now.hour >= 15) for t in res.json())

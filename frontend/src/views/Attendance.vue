@@ -13,6 +13,7 @@ import {
 } from 'element-plus'
 import dayjs from 'dayjs'
 import api, { download } from '../api'
+import { translateError } from '../apiErrors'
 import { localName } from '../i18n'
 import { isNarrow } from '../format'
 import { useAuth } from '../stores/auth'
@@ -23,7 +24,7 @@ import OvertimeDialog from '../components/OvertimeDialog.vue'
 import { fullHours } from '../cycle'
 import { fmtFull } from '../format'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const auth = useAuth()
 const route = useRoute()
 const router = useRouter()
@@ -152,8 +153,19 @@ async function save(status) {
   load()
 }
 
+const swapping = ref(false)
+const protectedAbsence = computed(() => ['leave', 'sick', 'absent'].includes(cur.cell?.status))
 async function doSwap() {
-  await api.post('/attendance/swap', { day: cur.day, worker_a: cur.worker.id, worker_b: swapWith.value, note: form.note })
+  if (swapping.value || protectedAbsence.value) return
+  swapping.value = true
+  try {
+    await api.post('/attendance/swap', { day: cur.day, worker_a: cur.worker.id, worker_b: swapWith.value, note: form.note })
+  } catch {
+    // 对方也可能刚请假；接口拦截器已显示原因，保留当前表单。
+    return
+  } finally {
+    swapping.value = false
+  }
   dlg.value = false
   ElMessage.success(t('att.swapped'))
   load()
@@ -327,13 +339,14 @@ const exportOpen = ref(false)
 
         <template v-if="canEdit(cur.worker)">
           <h4>{{ t('att.swapWith') }}</h4>
-          <div class="btns left">
+          <p v-if="protectedAbsence">{{ translateError('swap protected absence', locale, t) }}</p>
+          <div v-else class="btns left">
             <el-select v-model="swapWith" filterable clearable :placeholder="t('att.swapPick')" style="width: 220px">
               <el-option-group v-for="g in workerGroups" :key="g.label" :label="g.label">
                 <el-option v-for="x in g.list.filter((x) => x.id !== cur.worker.id)" :key="x.id" :label="x.name" :value="x.id" />
               </el-option-group>
             </el-select>
-            <el-button type="warning" :disabled="!swapWith" @click="doSwap">{{ t('att.swap') }}</el-button>
+            <el-button type="warning" :disabled="!swapWith" :loading="swapping" @click="doSwap">{{ t('att.swap') }}</el-button>
           </div>
         </template>
 

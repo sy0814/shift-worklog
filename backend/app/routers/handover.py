@@ -108,7 +108,9 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "no target team")
         team = _team_info(sched, target)
         rd, rk = receiving_slot if receiving_slot is not None else sched.receiving_slot(team, now_local)
-        if kind == "handover" and target == src.team_id:
+        # 离班后 receiving_slot 已经是最近下一班；仅当前班（含查无排班的回退）需再前进。
+        if (kind == "handover" and target == src.team_id and receiving_slot is None
+                and (rd, rk) == sched.shift_at(now_local)):
             try:
                 rd, rk = sched.next_shift_of_team(team, rd, rk)
             except ValueError:  # 不固定班组没安排班：至少放到下一个班次
