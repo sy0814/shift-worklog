@@ -715,3 +715,11 @@
   - 坑：所有建任务写设备的地方都要走 `task_equipment.save()`（项目子项目 `project_service`、项目改设备 `routers/projects.py`），直接 `Task(equipment_id=…)` 没有设备行，统计、推荐都看不到（`tests/test_assistant.py` 的 `_task` 就是这么失败的）。
   - 服务器负担：没有新定时任务；每条任务多几行很小的记录（一台设备一行）；AI 调用次数不变（多台设备在同一次翻译里一起问，提示词每台多几十个字）。
   - 测试：`tests/test_task_devices.py`；`test_migrations.py` 加 0045 升降级测试。
+
+- 2026-12-21 车间默认故障类别（用户：我们是电气车间默认电气问题，但系统可能推广）
+  - 每个车间可设「默认故障类别」（`departments.default_fault_category`，迁移 0046；车间管理对话框和表格）。按干活班组所属车间取，不按设备所属车间。
+  - 只在界面预先选上（设成有问题而类别空、故障维修任务加设备、类型改成故障维修），保存后算人工；打开旧任务不改，后端不自动补——否则「未归类」统计失真。
+  - 前端：`auth.defaultFaultCategory(teamId)`；`TaskDevices.vue` 的 `defaultCategory`；`TaskForm.fillDefault`；`TaskDetail` 传任务班组的默认值。
+  - 服务器负担：可以忽略（车间表多一列）。
+  - 测试：`tests/test_task_devices.py::test_department_default_fault_category`。
+  - 顺手修：`tests/test_analysis.py` 写死 2026-11-21 建任务，过了 30 天（建任务只认 30 天内的 `recorded_at`）到今天全部失败；改成按今天往前推的日期，应上班次按 3 班自己的循环算。

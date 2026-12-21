@@ -166,6 +166,7 @@ Otvorite „Zadaci" ili početnu stranu → „Novi zadatak".
   - Kliknite „Ispravno", „Problem otklonjen" ili „Problem nije otklonjen"; ponovni klik na isto dugme poništava izbor. Kod više opreme kliknite „✓ Sve ispravno" (svi koji još nisu popunjeni postaju „Ispravno"), pa izmenite onu sa problemom.
   - Za opremu sa problemom (i za zadatke „Kvar" i „Planirano održavanje") možete izabrati „Deo" te opreme; za opremu sa problemom i za zadatke „Kvar" i „Kategorija kvara".
   - Možete popuniti i kasnije, u detaljima zadatka (vidi dole).
+  - Ako pogon ima „Podrazumevana kategorija kvara" (na primer elektro pogon: „Električni"), kad označite problem ili dodate opremu zadatku „Kvar", „Kategorija kvara" je unapred izabrana; promenite je ako nije tačna.
 - **„Vođa ekipe" i „Učesnici".** Možete izabrati sve ljude na ovoj smeni u pogonu, bez obzira na ekipu. Tu su i oni koji su „Pauza" za ručak i oni kojima radno vreme prelazi u ovu smenu. Na primer, radnici dnevne ekipe sa radnim vremenom 06:00-18:00 mogu se birati u drugoj smeni od 15:00-18:00. Ako je neko na odsustvu, slobodan ili radi drugu smenu, prvo ga rasporedite u ovu smenu u „Prisustvo". Administratori sistema i pogona mogu da biraju radnike u okviru svojih prava.
 - **Predlog ljudi.** Ispod „Učesnici” kliknite „Predlog ljudi ▾”. Lista prikazuje ljude koje možete rasporediti u ovoj smeni, poređane po zapisima iz poslednje godine: koliko puta su radili na ovoj opremi / delu, prosečno vreme, slični poslovi, ista vrsta zadatka i da li su sada „Zauzet / Raspoređen / Slobodan”. Klik na ime dodaje osobu u zadatak (ako nema vođe ekipe, postaje vođa). To je samo predlog iz zapisa u sistemu; što više zapisa, to tačnije.
 - **Ko može da napravi zadatak.** Šef smene glavne ekipe i svi koji rade u toj smeni i imaju pravo „Novi zadatak".
@@ -557,6 +558,7 @@ Otvorite „Podešavanja" → „Pogoni". Dodajte pogon (unesite naziv na jednom
 - Ako ima samo jedan pogon, nazivi i komande za pogone se ne prikazuju, kao ranije. Kad dodate drugi pogon, početna strana za ulaz postaje „Pogoni fabrike".
 - Postojeće ekipe, radnici i oprema ostaju u prvobitnom pogonu. Posle nadogradnje zove se „Podrazumevani pogon". Preimenujte ga u stvarni naziv.
 - Isključeni pogoni se ne vide u pregledu. Možete obrisati samo prazan pogon (bez ekipa, radnika, opreme i slično).
+- **„Podrazumevana kategorija kvara"** (neobavezno): kategorija koja se unapred bira kad ljudi iz ovog pogona popunjavaju rezultat provere, na primer „Električni" za elektro pogon, „Mehanički" za mašinsku radionicu. Samo je predizbor i može se promeniti; prazno = bez predizbora.
 
 ### 12.2 Dodavanje ekipa i radnika novom pogonu
 1. U gornjoj traci dodirnite naziv pogona i pređite na novi pogon. Administratori sistema mogu da menjaju pogone. U tom meniju je i „Pogoni fabrike".

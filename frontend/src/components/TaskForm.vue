@@ -158,6 +158,17 @@ function deviceRows(tk) {
   }
   return (tk.equipments ?? (tk.equipment ? [tk.equipment] : [])).map((e) => blankDevice(e))
 }
+// 车间默认故障类别：只在人操作时预先选上（设成有问题、故障维修任务加设备、改成故障维修），打开旧任务不自动改
+const defaultCategory = computed(() => auth.defaultFaultCategory(props.task?.team_id ?? form.team_id ?? auth.user?.team_id))
+function fillDefault(d) {
+  if (defaultCategory.value && !d.fault_category && form.kind === 'fault') {
+    Object.assign(d, { fault_category: defaultCategory.value, classify_source: 'manual' })
+  }
+  return d
+}
+watch(() => form.kind, (kind, old) => {
+  if (visible.value && kind === 'fault' && old && old !== 'fault') form.devices.forEach(fillDefault)
+})
 const blankDevice = (e) => ({ equipment: e, result: null, part_id: null, part: null, fault_category: null, classify_source: null })
 function equipmentChanged(ids) {
   form.equipment_ids = ids
@@ -165,7 +176,8 @@ function equipmentChanged(ids) {
   const byId = new Map(equipment.value.map((e) => [e.id, e]))
   const kept = new Map(form.devices.map((d) => [d.equipment.id, d]))
   const old = new Map((original.value.devices || []).map((d) => [d.equipment.id, d]))
-  form.devices = ids.map((id) => kept.get(id) ?? (old.get(id) ? { ...old.get(id) } : blankDevice(byId.get(id) ?? { id, code: '#' + id, name: {} })))
+  form.devices = ids.map((id) => kept.get(id) ?? (old.get(id) ? { ...old.get(id) }
+    : fillDefault(blankDevice(byId.get(id) ?? { id, code: '#' + id, name: {} }))))
 }
 function deviceChanged(i, change) {
   const d = form.devices[i]
@@ -418,7 +430,7 @@ async function saveEdit() {
           </el-select>
         </el-form-item>
         <el-form-item v-if="form.devices.length" :label="t('devres.title')" class="task-form-devices">
-          <TaskDevices :rows="form.devices" :kind="form.kind" @change="deviceChanged" />
+          <TaskDevices :rows="form.devices" :kind="form.kind" :default-category="defaultCategory" @change="deviceChanged" />
         </el-form-item>
         <template v-if="!task?.project">
           <WorkPlanFields v-model="form.work_plan" :started="!!task?.start_at || task?.status === 'in_progress'" />

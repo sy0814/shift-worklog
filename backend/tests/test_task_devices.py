@@ -152,3 +152,22 @@ def test_ai_classifies_every_device(client, admin_h, leader_h, fake):
     d = by_eq(t)
     assert (d[a]["part_id"], d[a]["classify_source"]) == (None, "ai")
     assert (d[b]["part_id"], d[b]["classify_source"]) == (None, "manual")
+
+
+def test_department_default_fault_category(client, admin_h, leader_h):
+    """车间的默认故障类别（迁移 0046，用户 2026-12-21）：只存设置，预先选上由前端做；不传不改，传 null 清空。"""
+    dept = client.get("/api/departments").json()["departments"][0]
+    url = f"/api/departments/{dept['id']}"
+    names = {k: dept[k] for k in ("name_zh", "name_sr", "name_en")}
+    assert client.put(url, headers=leader_h, json=names | {"default_fault_category": "electrical"}).status_code == 403
+    assert client.put(url, headers=admin_h, json=names | {"default_fault_category": "nonsense"}).status_code == 422
+    r = client.put(url, headers=admin_h, json=names | {"default_fault_category": "electrical"})
+    assert r.status_code == 200 and r.json()["default_fault_category"] == "electrical"
+    assert client.put(url, headers=admin_h, json=names).json()["default_fault_category"] == "electrical"  # 不传不改
+    listed = next(d for d in client.get("/api/departments").json()["departments"] if d["id"] == dept["id"])
+    assert listed["default_fault_category"] == "electrical"
+    # 后台不自动补：没填的设备照旧没有类别
+    a = eq(client, admin_h, "DEVDEF-A", "默认类别")
+    t = create(client, leader_h, [{"equipment_id": a, "result": "pending"}])
+    assert t["devices"][0]["fault_category"] is None
+    assert client.put(url, headers=admin_h, json=names | {"default_fault_category": None}).json()["default_fault_category"] is None

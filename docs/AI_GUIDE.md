@@ -107,6 +107,7 @@ deploy/Caddyfile, deploy/install/install.html
 - 班组之上的一层：`teams.department_id` 必填；`workers.department_id`（有班组时 = 班组的车间，`before_flush` 自动同步；车间管理员这种没班组的人单独设）；`equipment.department_id`（空 = 全厂共用）；`inspection_templates.department_id`（「派给在班班组」在哪个车间找）；`ai_reports.department_id`。
 - **排班按车间分开**：`TeamInfo.dept`；`teams_on(d, k, dept)`、`main_team_on(d, k, dept)`、`coverage_problems(..., dept)` 的 `dept` 不给（`shifts.ALL`）= 不分车间（只给旧测试和单车间用）；`group_of`、`handover_target`、`default_handover_target` 自动用 team 自己的车间。**新代码里凡是「某班次哪个班组在班」都要带车间。**
 - **当前车间**：路由加参数 `dept: int | None = Depends(get_dept)`。只有能切换的人（系统管理员、角色的 `task.view` 为 `all`）认请求头 `X-Department`，其他人永远是自己的车间（`departments.current`）。列表类接口（首页、交接班、警示、在岗、日历、排班检查、调班列表、任务列表、项目、巡查、设备、出勤、加班、导出、AI 分析、名册导入导出）按当前车间筛。
+- **默认故障类别** `departments.default_fault_category`（迁移 0046）：只给前端预选用（`auth.defaultFaultCategory(teamId)` → 班组的车间；`TaskDevices` 的 `defaultCategory`，`TaskForm.fillDefault`）。后端**不**拿它自动填任务的类别。
 - `GET /api/teams` 返回**所有车间**的班组（带 `department_id`），前端 `auth.teams` 再按当前车间筛；跨车间移交时用 `auth.allTeams`。
 - 跨车间：移交可以交给任何车间的班组（`perform_handover` 不限车间）；借调 = 出勤里顶别的车间的班组。
 - 只有一个车间时前端不显示车间（`auth.multiDept`），行为和加车间以前完全一样。
@@ -255,7 +256,7 @@ npm run build    # 输出到 backend/static
 
 | 领域 | 接口 |
 |---|---|
-| 车间 | `GET /departments`（导航页，不需要登录，含此刻在班班组）、`POST/PUT/DELETE /departments/{id}`（系统管理员） |
+| 车间 | `GET /departments`（导航页，不需要登录，含此刻在班班组、`default_fault_category`）、`POST/PUT/DELETE /departments/{id}`（系统管理员；`default_fault_category` 不传 = 不改，null = 清空） |
 | 登录 | `POST /auth/login`（表单）、`GET /auth/teams?department_id=`、`GET /auth/teams/{id}/people`、`POST /auth/pin`、`GET/PATCH /auth/me`（还没改默认密码时也能 PATCH，第一次登录存登录页的语言）、`POST /auth/change-password`、`GET /auth/login-hint`（不用登录：`{default_password}`，关了是 null） |
 | 任务 | `GET/POST /tasks`、`GET/PATCH /tasks/{id}`、`PUT /tasks/{id}/devices`（`{devices: [{equipment_id, result?, part_id?, fault_category?}]}`，只填已关联设备的结果，权限 = 能开始 / 完成或修改）、`POST /tasks/{id}/status`（可带 `end_at`：完成时的结束时间）、`POST /tasks/{id}/pause`（`{action: pause|resume, end_at?}`，今天先到这 / 取消暂停）、`POST /tasks/{id}/continue`（`{end_at?, team_id?}`，接着干：kind=continue 的移交，返回新段）、`POST /tasks/{id}/attachments`、`DELETE /attachments/{id}`、`GET /files/{id}/{thumb\|view\|original}?t=`、`GET /tasks/{id}/history`、`GET /tasks/{id}/segments`（与任务详情共用可见性规则；返回按顺序排列的 `segments`，含班次、班组、带队人、参与人、起止时间、时长 `hours`、`person_hours`、`workers`（每人 `periods` / `hours`，`periods` 为空 = 整段）、`can_edit` 和状态，以及 `total_hours` / `total_person_hours`）、`PUT /tasks/{id}/segment`（`SegmentEdit`：起止时间、带队人、参与人员、`periods` {员工 id: [{start_at, end_at|null}]}；已移交 / 已完成要 `task.edit_done`；返回同 GET）、`GET /assignable`（预订可传 `at` / `team_id`；返回 `team_id` = 任务会放进的班组）；`GET /tasks/plan-preview?at=&team_id=`（省略班组则预览当时在班的主班组）；`TaskCreate` / `TaskUpdate` 增 `planned_at`、`lead_minutes`、`plan_auto`，PATCH 显式传 `planned_at: null` 取消预订 |
 | 安卓 App | `GET /api/app-info`（不用登录：服务器上 App 的版本）、`GET /api/discover`（不用登录：局域网发现，返回系统标识、三语名称和协议版本；只对 `https://localhost` 和 `http://localhost` 允许跨域）、`GET /app.apk`（安装包，Caddy 80 端口也转到这里） |

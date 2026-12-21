@@ -166,6 +166,7 @@ Open "Tasks" or "Home" → "New task".
   - Click "OK", "Problem fixed" or "Problem not fixed"; click the same button again to clear it. With several pieces of equipment, click "✓ All OK" (everything not yet filled becomes OK), then change the one with a problem.
   - For equipment with a problem (and for breakdown repair and planned maintenance tasks) you can choose that equipment's "Part"; for equipment with a problem and for breakdown repairs also the "Fault category".
   - You can leave it empty and fill it in later in the task details (see below).
+  - If the workshop has a "Default fault category" (for example "Electrical" for the electrical workshop), it is preselected when you mark a problem or add equipment to a breakdown repair task; change it if it is wrong.
 - **"Lead" and "Workers".** You can choose anyone on duty in this workshop on this shift, from any team. That includes people "On break" at lunch and people whose hours overlap this shift (for example, members of the day team working 06:00-18:00 can be selected on Middle from 15:00-18:00). For anyone on leave, off or on another shift, arrange for them to work this shift in "Attendance" first. System and workshop administrators can select anyone within their scope.
 - **Suggest people.** Below “Workers”, click “Suggest people ▾”. It lists the people you can assign in this shift, ranked by the last year of records: how often they worked on this equipment / part, average hours, similar jobs, same task type, and whether they are “Busy / Assigned / Free” now. Click a name to add the person (they become the lead if there is none). It is only a suggestion based on the records in the system; more records make it more accurate.
 - **Who can create tasks.** The main team's leader and anyone working this shift whose role allows "Create tasks".
@@ -557,6 +558,7 @@ Open "Settings" → "Workshops". Add a workshop (enter its name in one language 
 - With one workshop, workshop names and controls stay hidden, just as before. After you add a second workshop, the entry page becomes "Plant overview".
 - Existing teams, workers and equipment stay in the original workshop. After an upgrade it is called "Default workshop". Rename it to its actual name.
 - Disabled workshops are hidden from the overview. Only empty workshops can be deleted (no teams, workers, equipment and so on).
+- **"Default fault category"** (optional): the category preselected when people in this workshop fill in check results, for example "Electrical" for the electrical workshop, "Mechanical" for the mechanical workshop. It is only a preselection and can be changed; empty = no preselection.
 
 ### 12.2 Add teams and workers to a new workshop
 1. Click the workshop name in the top bar and switch to the new workshop. System administrators can switch. "Plant overview" is also in this menu.

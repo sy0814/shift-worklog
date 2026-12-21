@@ -12,6 +12,8 @@ const props = defineProps({
   rows: { type: Array, required: true },
   kind: { type: String, default: 'other' },
   readonly: { type: Boolean, default: false },
+  // 车间的默认故障类别：设成「有问题」时类别还空着就预先选上（人能改）
+  defaultCategory: { type: String, default: null },
 })
 // change(index, { result? , part_id?, fault_category? })：只给改了的字段
 const emit = defineEmits(['change'])
@@ -43,7 +45,13 @@ function partOptions(r) {
 }
 
 function setResult(i, key) {
-  emit('change', i, { result: props.rows[i].result === key ? null : key })
+  const r = props.rows[i]
+  const result = r.result === key ? null : key
+  const change = { result }
+  if (props.defaultCategory && !r.fault_category && (result === 'fixed' || result === 'pending')) {
+    change.fault_category = props.defaultCategory
+  }
+  emit('change', i, change)
 }
 const allNormalShown = computed(() => !props.readonly && props.rows.length > 1)
 function allNormal() {

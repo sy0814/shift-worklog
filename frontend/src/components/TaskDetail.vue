@@ -507,7 +507,8 @@ function histText(h) {
 
       <section v-if="task.devices?.length" class="task-detail-devices">
         <h4>{{ t('devres.title') }}</h4>
-        <TaskDevices :rows="task.devices" :kind="task.kind" :readonly="!canFillDevices" @change="saveDevice" />
+        <TaskDevices :rows="task.devices" :kind="task.kind" :readonly="!canFillDevices"
+                     :default-category="auth.defaultFaultCategory(task.team_id)" @change="saveDevice" />
       </section>
 
       <h4>{{ t('photo.title') }} ({{ task.attachments.length }})</h4>
