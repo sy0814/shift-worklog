@@ -251,3 +251,17 @@ def test_part_model_and_photo(client, admin_h, leader_h, fake):
     denied = client.post(f"{base}/{di['id']}/photo", headers=member, files={"file": ("di.jpg", buf.getvalue(), "image/jpeg")})
     assert denied.status_code == 403
     assert client.patch(f"{base}/{di['id']}", headers=member, json={"model": "X"}).status_code == 403
+
+
+def test_primary_equipment_owns_classification(client, admin_h, leader_h, fake):
+    a = eq(client, admin_h, "PRIMARY-A", "一号设备")
+    b = eq(client, admin_h, "PRIMARY-B", "二号设备")
+    motor = part(client, leader_h, a, {"zh": "电机"})["id"]
+    tid = new_task(client, leader_h, equipment_id=a, kind="fault")["id"]
+    edit(client, leader_h, tid, equipment_part_id=motor, fault_category="electrical")
+    linked = edit(client, leader_h, tid, equipment_ids=[a, b])
+    assert (linked["equipment_part_id"], linked["fault_category"]) == (motor, "electrical")
+    switched = edit(client, leader_h, tid, equipment_ids=[b, a])
+    assert (switched["equipment_part_id"], switched["fault_category"]) == (None, None)
+    invalid = client.patch(f"/api/tasks/{tid}", headers=leader_h, json={"equipment_part_id": motor})
+    assert invalid.status_code == 400

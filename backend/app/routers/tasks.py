@@ -574,7 +574,7 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
     if manual_fields and equipment_id is None:
         raise HTTPException(400, "classification requires equipment")
     if equipment_changed:
-        changes["equipment_part_id"] = None
+        changes.update(equipment_part_id=None, fault_category=None)
     # 设备、类型或内容变了，AI 推测的部件 / 故障分类作废，后台重新判断（人改过的不动）
     reclassify = task.classify_source != "manual" and not manual_fields and (
         equipment_changed or kind != task.kind or any(text_changed.values()))

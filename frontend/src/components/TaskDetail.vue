@@ -340,6 +340,7 @@ function parse(v) {
 function fieldLabel(f) {
   const m = /^(content|leftover|discard_reason)_(zh|sr|en)$/.exec(f)
   if (m) return `${t('tr.fields.' + m[1])} (${m[2]})`
+  if (f === 'equipment_ids') return t('eq.one')
   if (f === 'kind') return t('task.kind') // 审计字段表里的 kind 是巡查的「周期」，任务这里是任务类型
   return te(`log.field.${f}`) ? t(`log.field.${f}`) : f
 }
@@ -391,8 +392,8 @@ function histText(h) {
         <el-tag v-else-if="task.source_task_id != null" size="small" effect="plain">{{ t('ho.continued', { n: task.handover_count + 1 }) }}</el-tag>
         <span class="muted">{{ task.shift_date }}</span>
         <el-tag v-if="task.inspection_id" size="small" type="success" effect="plain">{{ t('insp.tag') }} · {{ task.inspection_name }}</el-tag>
-        <el-tag v-if="task.equipment" size="small" type="info" effect="plain">⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}</el-tag>
-        <el-tag v-for="e in task.equipments?.slice(1)" :key="e.id" size="small" type="info" effect="plain">+ {{ e.code }} {{ localText(e.name, e.source_lang).text }}</el-tag>
+        <el-tag v-if="task.equipment" class="device" size="small" :type="task.equipments?.length > 1 ? 'primary' : 'info'" effect="plain">⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}</el-tag>
+        <el-tag v-for="e in task.equipments?.slice(1)" :key="e.id" class="device" size="small" type="info" effect="plain">+ {{ e.code }} {{ localText(e.name, e.source_lang).text }}</el-tag>
         <el-tag v-if="task.project" size="small" type="primary" effect="plain" class="proj-link" role="link" tabindex="0"
                 @click="openProject(task.project.id)" @keydown.enter="openProject(task.project.id)">📁 {{ localText(task.project.name, task.project.source_lang).text }} · {{ task.project.done }}/{{ task.project.total }}</el-tag>
         <el-tag v-if="task.transferable === false" size="small" type="info" effect="plain">🔒 {{ t('task.notTransferable') }}</el-tag>
@@ -594,6 +595,7 @@ function histText(h) {
 .proj-link { cursor: pointer; }
 .part-person { padding-inline-start: 8px; }
 .part-own { color: var(--el-color-warning-dark-2, #b88230); }
+.device { max-width: 100%; height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .team { font-weight: 600; }
 .content { font-size: 16px; line-height: 1.6; margin: 12px 0 4px; white-space: pre-wrap; word-break: break-word; }

@@ -175,7 +175,10 @@ watch(() => [visible.value, props.task?.id, form.equipment_id], async ([open, id
     if (current) parts.value = data
   } catch { /* The current selection can still be shown from task details. */ }
 })
-const chosenEquipment = computed(() => equipment.value.filter(e => form.equipment_ids.includes(e.id)))
+const chosenEquipment = computed(() => {
+  const byId = new Map(equipment.value.map(e => [e.id, e]))
+  return form.equipment_ids.map(id => byId.get(id)).filter(Boolean)
+})
 function makePrimary(id) {
   equipmentChanged([id, ...form.equipment_ids.filter(i => i !== id)])
 }
@@ -185,6 +188,7 @@ function equipmentChanged(ids) {
   if (form.equipment_id === primary) return
   form.equipment_id = primary
   form.equipment_part_id = currentPart.value?.id ?? null
+  form.fault_category = primary === props.task?.equipment?.id ? props.task.fault_category ?? null : null
 }
 
 // 能分配的人：同一班次在岗的人（班长只能选这些；管理员不限，但「本班在岗」排在最前）
@@ -353,7 +357,7 @@ async function saveEdit() {
     const part = form.equipment_part_id ?? null
     const category = form.fault_category ?? null
     if (part !== (sameEquipment ? o.equipment_part_id : null)) patch.equipment_part_id = part
-    if (form.kind === 'fault' && category !== o.fault_category) patch.fault_category = category
+    if (form.kind === 'fault' && category !== (sameEquipment ? o.fault_category : null)) patch.fault_category = category
   }
   if (!props.task.project && JSON.stringify(planBody(form.work_plan)) !== JSON.stringify(planBody(o.work_plan))) patch.work_plan = planBody(form.work_plan)
   if (form.transferable !== o.transferable) patch.transferable = form.transferable
@@ -431,13 +435,13 @@ async function saveEdit() {
           </el-select>
           <small class="muted" style="line-height: 1.4; margin-top: 4px">{{ equipmentText[2] }}</small>
         </el-form-item>
-        <div v-if="props.task" class="two">
-          <el-form-item :label="t('parts.part')" :style="{ visibility: form.equipment_id ? 'visible' : 'hidden' }">
+        <div v-if="props.task && form.equipment_id" :class="{ two: form.kind === 'fault' }">
+          <el-form-item :label="t('parts.part')">
             <el-select v-model="form.equipment_part_id" clearable filterable :aria-label="t('parts.part')" style="width: 100%">
               <el-option v-for="p in partOptions" :key="p.id" :value="p.id" :label="localText(p.name).text + (p.model ? ` · ${p.model}` : '')" />
             </el-select>
           </el-form-item>
-          <el-form-item :label="t('parts.category')" :style="{ visibility: form.equipment_id && form.kind === 'fault' ? 'visible' : 'hidden' }">
+          <el-form-item v-if="form.kind === 'fault'" :label="t('parts.category')">
             <el-select v-model="form.fault_category" clearable :aria-label="t('parts.category')" style="width: 100%">
               <el-option v-for="k in faultCategories" :key="k" :value="k" :label="t('parts.categories.' + k)" />
             </el-select>
