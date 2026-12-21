@@ -135,7 +135,9 @@ export const useAuth = defineStore('auth', {
     logout() {
       // 离线草稿按用户保存在本机，退出登录不会删除，下次同一账号登录后继续同步
       localStorage.removeItem('token')
-      localStorage.removeItem('workers_cache')
+      for (const key of Object.keys(localStorage)) {
+        if (key === 'workers_cache' || key.startsWith('workers_cache:')) localStorage.removeItem(key)
+      }
       this.lastSecret = null
       clearOfflineData()
       this.user = null

@@ -233,6 +233,9 @@ def swap(body: AttendanceSwap, db: Session = Depends(get_db), user: User = Depen
         raise HTTPException(status.HTTP_403_FORBIDDEN, "neither worker is in your team")
     eff = att.effective(db, [a, b], body.day, body.day)
     ea, eb = eff[a.id][body.day], eff[b.id][body.day]
+    # 个人请假、病假、缺勤不是可转移的班次；在任何写入之前检查双方。
+    if any(x.status in ("leave", "sick", "absent") for x in (ea, eb)):
+        raise HTTPException(400, "swap protected absence")
     if (ea.status, ea.shift_kind, ea.team_id) == (eb.status, eb.shift_kind, eb.team_id):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "both have the same shift that day")
     note = body.note.strip() or f"swap {a.name} ⇄ {b.name}"

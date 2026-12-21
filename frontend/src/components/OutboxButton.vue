@@ -7,10 +7,22 @@ import { Upload } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import { onNetworkRecovery } from '../net'
 import { useOutbox, waitForSync } from '../stores/outbox'
+import { useAuth } from '../stores/auth'
+import { localName } from '../i18n'
 import { translateError } from '../apiErrors'
 
 const { t, locale } = useI18n()
 const outbox = useOutbox()
+const auth = useAuth()
+
+async function bind(e) {
+  const dept = auth.dept
+  const label = localName(auth.currentDept)
+  try {
+    await ElMessageBox.confirm(e.task.content + ' → ' + label, t('outbox.syncNow'), { type: 'warning' })
+  } catch { return }
+  try { await outbox.bindDepartment(e.key, dept) } catch { /* error is shown on the draft */ }
+}
 
 async function sync(manual = false) {
   if (!outbox.count) return
@@ -60,10 +72,14 @@ onUnmounted(() => {
           <b v-else>{{ e.type === 'task' ? t('outbox.newTask') : t('outbox.addPhotos') + ' #' + e.task_id }}</b>
           <span class="muted"> · {{ dayjs(e.saved_at).format('MM-DD HH:mm') }}</span>
         </div>
+        <div v-if="e.department_id" class="muted">{{ auth.deptById(e.department_id) ? localName(auth.deptById(e.department_id)) : '#' + e.department_id }}</div>
         <div v-if="e.task" class="text">{{ e.task.content }}</div>
         <div v-if="e.label" class="text">{{ e.label }}</div>
         <div v-if="e.photos.length" class="muted">{{ t('outbox.photos', { n: e.photos.filter((p) => !p.done).length }) }}</div>
         <div v-if="e.error" class="err">{{ t('outbox.failed') }}: {{ translateError(e.error, locale, t) }}
+          <el-button v-if="e.error === 'draft department required' && auth.currentDept?.is_active" link type="primary" @click="bind(e)">
+            {{ t('outbox.syncNow') }} → {{ localName(auth.currentDept) }}
+          </el-button>
           <el-button link type="danger" size="small" @click="discard(e)">{{ t('outbox.discard') }}</el-button>
         </div>
       </div>

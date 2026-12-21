@@ -92,6 +92,7 @@ export const useOutbox = defineStore('outbox', {
     async saveEntry(entry) {
       const running = inFlight.get(entry.key)
       if (running) return navigator.onLine === false ? null : waitForSync(running.promise)
+      entry.department_id = useAuth().dept
       await putEntry(entry)
       await this.refresh()
       return waitForSync(this.syncEntry(entry))
@@ -126,13 +127,19 @@ export const useOutbox = defineStore('outbox', {
     /** 同步一条。成功返回任务或日志；网络失败保留在本地；服务器拒绝则记录错误并抛出 */
     async sendEntry(entry, token) {
       try {
+        const headers = entry.department_id ? {
+          'X-Department': String(entry.department_id), 'X-Pinned-Department': '1',
+        } : {}
         let task = null
         if (entry.type === 'log') {
-          task = (await api.post(`/tasks/${entry.task_id}/logs`, entry.log, { silent: true })).data
+          task = (await api.post(`/tasks/${entry.task_id}/logs`, entry.log, { silent: true, headers })).data
         } else if (entry.type === 'status') {
-          task = (await api.post(`/tasks/${entry.task_id}/status`, { status: entry.status, expect: entry.expect, at: entry.at, end_at: entry.end_at, start_at: entry.start_at }, { silent: true })).data
+          task = (await api.post(`/tasks/${entry.task_id}/status`, { status: entry.status, expect: entry.expect, at: entry.at, end_at: entry.end_at, start_at: entry.start_at }, { silent: true, headers })).data
         } else if (entry.task_id == null) {
-          task = (await api.post('/tasks', entry.task, { silent: true })).data
+          if (!entry.department_id && entry.task.plan_auto && entry.task.planned_at) {
+            throw new Error('draft department required')
+          }
+          task = (await api.post('/tasks', entry.task, { silent: true, headers })).data
           entry.task_id = task.id
           await putEntry(entry)
         }
@@ -145,7 +152,7 @@ export const useOutbox = defineStore('outbox', {
           if (p.lastModified) fd.append('last_modified', String(p.lastModified))
           if (p.exif_datetime) fd.append('exif_datetime', p.exif_datetime)
           if (p.exif_offset) fd.append('exif_offset', p.exif_offset)
-          await api.post(`/tasks/${entry.task_id}/attachments`, fd, { silent: true, timeout: 120000 })
+          await api.post(`/tasks/${entry.task_id}/attachments`, fd, { silent: true, headers, timeout: 120000 })
           p.done = true
           await putEntry(entry)
         }
@@ -155,7 +162,7 @@ export const useOutbox = defineStore('outbox', {
         this.lastSyncedTaskIds = [...this.lastSyncedTaskIds, entry.task_id]
         return task || { id: entry.task_id }
       } catch (err) {
-        if (isNetworkError(err)) {
+        if (err.message !== 'draft department required' && isNetworkError(err)) {
           this.online = false
           entry.error = null
           await putEntry(entry)
@@ -215,6 +222,19 @@ export const useOutbox = defineStore('outbox', {
         }
       }
       return n
+    },
+
+    async bindDepartment(key, dept) {
+      const auth = useAuth()
+      if (!dept || dept !== auth.dept || inFlight.has(key)) return
+      const entry = (await getEntries(auth.user.id)).find(e => e.key === key)
+      if (!entry || entry.department_id || entry.error !== 'draft department required'
+        || auth.user?.id !== entry.user_id || dept !== auth.dept) return
+      entry.department_id = dept
+      entry.error = null
+      await putEntry(entry)
+      await this.refresh()
+      return this.syncEntry(entry)
     },
 
     async discard(key) {

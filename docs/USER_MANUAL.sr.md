@@ -5,6 +5,8 @@
 > Za instalaciju, ažuriranje, pravljenje i vraćanje rezervnih kopija pogledajte vodič za instalaciju: [中文](../deploy/windows/README.md) · [Srpski](../deploy/windows/README.sr.md) · [English](../deploy/windows/README.en.md).
 > Za programere (i AI) pogledajte [AI_GUIDE.md](AI_GUIDE.md).
 
+**Zamene i slanje van mreže**　Posle smene vaša ekipa dobija zadatak u prvoj narednoj smeni. Za odsustvo, bolovanje ili izostanak odredite zamenu ili ispravite prisustvo. Obe ekipe moraju biti aktivne tokom celog perioda. Nacrti se šalju u prvobitni pogon. Za staru automatsku rezervaciju bez pogona izaberite prvobitni pogon i potvrdite slanje u listi za sinhronizaciju. Nacrt ostaje ako pogon nije dostupan.
+
 ---
 
 ## Sadržaj

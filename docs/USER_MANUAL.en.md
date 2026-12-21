@@ -5,6 +5,8 @@
 > For installation, updates, backup and recovery, see the deployment guide: [中文](../deploy/windows/README.md) · [Srpski](../deploy/windows/README.sr.md) · [English](../deploy/windows/README.en.md).
 > For developers (and AI), see [AI_GUIDE.md](AI_GUIDE.md).
 
+**Swaps and offline sending**　After work, a handover to your team goes to its first upcoming shift. Arrange cover or correct attendance for leave, sickness or absence. Both teams must be active throughout a swap. Drafts use the original workshop. For an older automatic booking with no workshop, switch to the original workshop and confirm in the outbox. Unavailable workshops leave drafts pending.
+
 ---
 
 ## Contents

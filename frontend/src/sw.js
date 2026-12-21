@@ -21,6 +21,19 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { deny
 // 登录页的班组 / 人员名单不用缓存：离线也登录不了，旧名单只会让人以为「还没有班组」
 const NO_CACHE = [/^\/api\/analysis\/\d+\/html$/, /^\/api\/auth\/login/, /^\/api\/auth\/teams/, /^\/api\/export\//, /^\/api\/attendance\/template/, /^\/api\/glossary\/export/]
 
+// img 请求没有登录头，只能沿用该页面最近一次带登录头的读取上下文。
+const photoScopes = new Map()
+async function scopedKey(request, photoScope) {
+  const url = new URL(request.url)
+  const auth = request.headers.get('Authorization') || ''
+  const scope = photoScope || auth + '\n' + (request.headers.get('X-Department') || '')
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope))
+  if (photoScope) url.search = ''
+  url.searchParams.set('__scope', Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join(''))
+  return url.href
+}
+const apiPartition = { cacheKeyWillBeUsed: ({ request }) => scopedKey(request) }
+
 const markFromCache = {
   // 从缓存拿出来的响应加个标记头（带上缓存时间）
   cachedResponseWillBeUsed: async ({ cachedResponse }) => {
@@ -85,29 +98,48 @@ class ApiNetworkFirst extends Strategy {
 
 const apiStrategy = new ApiNetworkFirst({
   cacheName: 'api',
-  plugins: [markFromCache, new ExpirationPlugin({ maxEntries: 300, maxAgeSeconds: 7 * 24 * 3600 })],
+  plugins: [apiPartition, markFromCache, new ExpirationPlugin({ maxEntries: 300, maxAgeSeconds: 7 * 24 * 3600 })],
 })
 
 registerRoute(
   ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/api/')
     && !url.pathname.startsWith('/api/files/') && !NO_CACHE.some((r) => r.test(url.pathname)),
-  apiStrategy,
+  ({ event, request }) => {
+    if (event.clientId && request.headers.has('Authorization')) {
+      // 仅记录摘要，服务工作线程重启后首次获取上下文前直接走网络。
+      photoScopes.set(event.clientId, scopedKey(request).then(key => new URL(key).searchParams.get('__scope')))
+      if (photoScopes.size > 100) photoScopes.delete(photoScopes.keys().next().value)
+    }
+    return apiStrategy.handle({ event, request })
+  },
 )
 
 registerRoute(
   ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/api/files/'),
-  new CacheFirst({
+  ({ event, request }) => {
+    const scope = photoScopes.get(event.clientId)
+    if (!scope) return fetch(request)
+    return photoStrategy.handle({ event, request, params: { scope } })
+  },
+)
+
+const photoStrategy = new CacheFirst({
     cacheName: 'photos',
     plugins: [
-      { cacheKeyWillBeUsed: async ({ request }) => { const u = new URL(request.url); u.search = ''; return u.href } },
+      {
+        handlerWillStart: ({ params, state }) => { state.scope = params.scope },
+        cacheKeyWillBeUsed: async ({ request, state }) => scopedKey(request, await state.scope),
+      },
       new CacheableResponsePlugin({ statuses: [200] }),
       new ExpirationPlugin({ maxEntries: 400, maxAgeSeconds: 30 * 24 * 3600, purgeOnQuotaError: true }),
     ],
-  }),
-)
+  })
 
 // 页面通知：有新版本时由页面决定何时刷新（避免冲掉正在填的表单）
 self.addEventListener('message', (e) => {
   if (e.data?.type === 'SKIP_WAITING') self.skipWaiting()
-  if (e.data?.type === 'CLEAR_DATA') e.waitUntil(Promise.all([caches.delete('api'), caches.delete('photos')]))
+  if (e.data?.type === 'CLEAR_DATA') {
+    photoScopes.clear()
+    e.waitUntil(Promise.all([caches.delete('api'), caches.delete('photos')]))
+  }
 })

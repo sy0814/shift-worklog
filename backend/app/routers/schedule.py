@@ -234,6 +234,9 @@ def swap_team_shifts(body: TeamSwapIn, db: Session = Depends(get_db), user: User
     sched = load_schedule(db)
     a = next(t for t in sched.teams if t.id == body.team_a)
     b = next(t for t in sched.teams if t.id == body.team_b)
+    for day in days:
+        if not a.active_on(day) or not b.active_on(day):
+            raise HTTPException(400, f"swap inactive on {day}")
     shift_a = {d: sched.team_entry(a, d) for d in days}  # 先记下互换前的（含自定义时间段）
     shift_b = {d: sched.team_entry(b, d) for d in days}
     _apply_team_shift(db, a.id, days, lambda d: shift_b[d], body.note, user.id)

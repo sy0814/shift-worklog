@@ -7,7 +7,7 @@
 - 只有一个车间时，前端不显示车间，和以前完全一样。
 """
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
@@ -86,4 +86,10 @@ def current(db: Session, user: User, header: str | None) -> int | None:
 
 def get_dept(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> int | None:
     """FastAPI 依赖：当前车间 id。"""
-    return current(db, user, request.headers.get("X-Department"))
+    header = request.headers.get("X-Department")
+    dept = current(db, user, header)
+    if request.headers.get("X-Pinned-Department") == "1":
+        target = db.get(Department, dept) if dept is not None else None
+        if not target or not target.is_active or str(dept) != header:
+            raise HTTPException(409, "draft department unavailable")
+    return dept

@@ -5,6 +5,8 @@
 > 装系统、更新、备份恢复请看部署指南：[中文](../deploy/windows/README.md) · [Srpski](../deploy/windows/README.sr.md) · [English](../deploy/windows/README.en.md)。
 > 写代码的人（和 AI）请看 [AI_GUIDE.md](AI_GUIDE.md)。
 
+**换班和离线发送**　下班后交给本班组，任务进入最近一次上班。请假、病假或缺勤时请安排顶班或更正出勤，不能转给别人。互换日期必须全部在两组有效期内。离线任务按录入车间发送。旧自动预订若提示缺少车间，请先切到原车间，再在待同步列表确认。原车间不可用时保留草稿。
+
 ---
 
 ## 目录
