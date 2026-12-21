@@ -44,6 +44,7 @@ backend/
     shifts.py             ★ 排班引擎（纯函数）：Cycle、TeamInfo、Schedule
     schedule_service.py   从库里构造 Schedule（含「成员带出来的班次」）、local_now()、循环校验
     task_service.py       任务查询、权限、可分配人员、可见性和响应数据
+    task_equipment.py     任务的设备（task_equipment 一台一行，各记检查结果 / 部件 / 类别）：save / copy / apply / matches / links / grouped
     worker_history.py     员工班组 / 个人排班变更记录（Timelines）、账号同步
     attendance_service.py 出勤：默认按排班推算 + 例外记录（effective()）
     work_hours.py         自定义上班时间的「实际时间」：午休 / 跨班次分界 / 落在别的班次里
@@ -58,6 +59,11 @@ backend/
     feishu.py             飞书群自定义机器人：Webhook 地址校验（只认 open.feishu.cn / open.larksuite.com）、加密存库、签名、发富文本
     analysis_html.py      三语 HTML 模板、独立报表区块、内联 SVG 图表、打印样式
     pseudonym.py          姓名假名化：人名 ↔ PERSON_01 代号、中文名本地转拼音（pypinyin）
+    spare_service.py      ★ 备件：余额、预留 / 确认出库（只扣一次）、流水、资料缺项
+    spare_excel.py / spare_matching.py  备件 Excel 预检和确认；无编码行先在本车间匹配再建档
+    spare_issue_service.py 备件异常提醒和手动自检
+    spare_duplicates.py / spare_merge.py  找重复备件；人工核对后合并（事务内，旧编码进 spare_merges）
+    part_match.py         设备部件 ↔ 备件按「型号 + 厂家」匹配（只读，不建关联表）
     inspection_schedule.py 定期巡查周期计算（纯函数）
     inspection_service.py  巡查到点派发
     project_service.py    项目进度、子项目创建、下班后自动移交
@@ -159,6 +165,8 @@ deploy/Caddyfile, deploy/install/install.html
 
 - `spare_parts` 保存当前车间内唯一编码、三语名称 / 备注、型号、单位、最低库存和照片；`spare_equipment` 是多对多适用设备，和设备结构表 `equipment_parts` 区分。`projects.equipment_id` 为子任务提供默认设备，项目改设备不重写已开始、已移交或已发生用料的段。
 - `spare_balances` 按物料 / 库位记现有、预留及版本，约束 `quantity >= reserved_qty >= 0`；三位小数，件 / 套为整数。`SpareUsage` pending只预留，confirm原子改状态并把现有 / 预留同时减少，唯一出库流水键保证重复确认不重扣。普通同任务链同物料复用申请，追加需明确标志和原因；退回累计不得超过已确认数量。`spare_service.change_balance` 的SQL条件和更新都按三位精度计算，不能只在Python检查。
+- **无编码导入匹配**（迁移 0042 `spare_parts.order_number`，`app/spare_matching.py`）：编码空的行按「厂家 + 订货号」→「名称 + 型号 + 厂家」在本车间找，唯一在用 → 沿用编码只补空白；歧义的行要前端给 `resolutions`（选已有 / 另建），`fingerprint` 记预览时候选的资料，确认时变了要重新预览。同一备件多行先合并（设备默认追加，`replace` 才去掉）。
+- **重复备件合并**（迁移 0043，`app/spare_duplicates.py` 找、`app/spare_merge.py` 合）：`spare_duplicates.basis` 判 order / exact / identity / partial / model，空字段不算相同，`conflicts` 列出挡住合并的差异（单位、订货号、厂家）；自检写 `spare_issues`（source_key 按一对备件）。`POST /api/spares/issues/merge/preview`（spare.manage）→ `confirm`（再要 spare.adjust，带 token，变了 409 `spare merge changed`）。`_check_ledger` 账实不符拒绝合并；合并在一个事务里：余额同库位相加、用料 / 流水改 `spare_id` 并写 `original_code`，旧记录停用并进 `spare_merges(source_id, target_id, source_code)`，搜索旧编码走 `alias_matches`。没有撤销。
 - `spare_movements` 追加流水；盘点携带版本且不能覆盖预留，调库同事务处理两处余额，冲销关联原记录并防重复。`spare_import_batches` 保存24小时预检快照和幂等结果；资料 / 期初 / 盘点分离，提交时再校验版本、权限与编码，有错整批回滚。工作簿中编码、型号等按文本保存，导出不执行用户文本公式。
 - 路由 `/api/spares` 提供台账、图片、申请、确认 / 取消 / 退回及收盘调库；Excel静态路由先于动态物料路由注册。`spare.view/request/manage/stock/adjust/import_export` 独立授权，全部数据按车间限定；带task_id时先验证当前任务可见再取整链，跨车间只返回历史用料摘要，不返回原库库存 / 库位 / 照片，也不允许借当前车间确认原库记录。
 - 三语名称 / 备注只在提交事务里保存，commit后 `enqueue_spare` 交既有翻译队列，重试查询仍缺译列。翻译前后核对原文快照，仅填仍空缺的列，不覆盖人工内容；禁止在Excel事务内对每行同步调用LLM。照片保留完整比例，采用独立签名URL。
@@ -175,7 +183,7 @@ deploy/Caddyfile, deploy/install/install.html
 
 ## 4. 必须遵守的规则（不变量）
 
-1. **权限只走 `permissions.who(db, user)`**：`scope(perm)` / `has` / `team_ok` / `task_ok` / `dept_ok` / `teams_in` / `visible_team_ids`。范围有 dept（本车间）时不要再写 `scope == "all"` 这种判断，用 `team_ok` / `dept_ok`；「像管理员一样不受限」用 `scope in ("dept", "all")`。新功能要在 `PERMS` 里加权限名和可选范围，在 `LEADER_PERMS` / `MEMBER_PERMS` 给默认值，**迁移里给已有角色补默认值**，前端 `i18n.js` 的 `rp.perms` 里加三语名称（key 里的 `.` 换成 `_`）。前端用 `auth.can(perm)` / `auth.scope(perm)` / `auth.teamOk(perm, teamId)` / `auth.deptOk(perm)` / `auth.wide(perm)` 控制显示，但后端必须再校验。
+1. **权限只走 `permissions.who(db, user)`**：`scope(perm)` / `has` / `team_ok` / `task_ok` / `dept_ok` / `teams_in` / `visible_team_ids`。范围有 dept（本车间）时不要再写 `scope == "all"` 这种判断，用 `team_ok` / `dept_ok`；「像管理员一样不受限」用 `scope in ("dept", "all")`。新功能要在 `PERMS` 里加权限名和可选范围，在 `LEADER_PERMS` / `MEMBER_PERMS` 给默认值，**迁移里给已有角色补默认值**，前端 `i18n.js` 的 `rp.perms` 里加三语名称（key 里的 `.` 换成 `_`）。前端用 `auth.can(perm)` / `auth.scope(perm)` / `auth.teamOk(perm, teamId)` / `auth.deptOk(perm)` / `auth.wide(perm)` 控制显示，但后端必须再校验。**只给系统管理员的功能**（系统设置、AI 定期报表、看所有人的 AI 问答记录、系统级异常、车间管理……）不是可分配的角色权限，用 `security.require_admin` 或 `who.is_admin`，不加进 `PERMS`（2026-12-04 以前就是这样，二十多处）。
 2. **所有修改写留痕**：`audit.log()` / `audit.log_changes()`。`audit_log` 由数据库触发器禁止 UPDATE / DELETE。系统自动的操作 `user_id=None`。留痕里不记密码、API Key。
 3. **改了 `models.py` 必须写迁移**（`backend/migrations/versions/00NN_*.py`，revision 用四位数字串 `"0017"`，down_revision 指上一个）。新增非空列给 `server_default`；布尔用 `sa.true()/sa.false()`；SQLite 改表用 `op.batch_alter_table`。`tests/test_migrations.py` 会比对模型和迁移。
 4. **三语**：
@@ -186,7 +194,7 @@ deploy/Caddyfile, deploy/install/install.html
    - 用户可能看到的服务器错误，在 `apiErrors.js` 加正则 → 三语提示。
 5. **时间**：库里存 UTC（`DateTime(timezone=True)`），SQLite 读出来没有时区要按 UTC 补；排班计算用工厂本地 naive 时间（`local_now()`、`shift_window`）；给前端的本地时间要带时区。
 6. **排班引擎保持纯函数**，数据库读取放 `schedule_service.py`。成员默认出勤用 `team_entry` / `worker_entry`，不要用 `shift_of`。
-7. **翻译只经过 `translator.py`**；业务代码调 `translation_service.enqueue*`，不要在请求里同步调接口（名称类和 `/api/translate` 除外）。单进程部署（进程内锁）。
+7. **调模型只在三处**：翻译 `translator.py`、AI 分析 `analysis.call_model`、AI 问答 `assistant._post`（地址 / Key / 模型从 `llm_config.current()`，客户端 `translation_service.client_factory()`）；别处要用模型先问用户。**翻译只经过 `translator.py`**；业务代码调 `translation_service.enqueue*`，不要在请求里同步调接口（名称类和 `/api/translate` 除外）。单进程部署（进程内锁）。
 8. **API Key / 密钥不进代码和仓库**：.env 的 `DEEPSEEK_API_KEY`，或页面设置里加密存库（`secretbox`，用 SECRET_KEY 派生）。
 9. **Windows 脚本**：`.ps1` 必须 **UTF-8 带 BOM + CRLF**，只用 PowerShell 5.1 语法；传给外部程序的参数里不要带双引号；调外部程序时局部 `$ErrorActionPreference='Continue'` 只看 `$LASTEXITCODE`（用 `Invoke-Native`）；icacls 用 SID；`alembic.ini` 必须纯 ASCII。改了脚本提示、步骤或网页菜单名，**同步改三份部署指南**。
 10. **页面不能跳**：用户很在意点击后布局跳动。

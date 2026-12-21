@@ -56,7 +56,7 @@
 ### 出勤、在岗、权限
 - **出勤只存例外**，某人某天的判定只在 `attendance_service.resolve` 一处。
 - **某个班次谁算在岗只在 `app/roster.py` 一处算**（首页、能选的人、任务归属、班组权限都用它，不要另写一套）。
-- **后端所有「谁能做什么」都走 `permissions.who(db, user)`**，新权限加到 `PERMS`（AI_GUIDE 不变量 1）。
+- **后端所有「谁能做什么」都走 `permissions.who(db, user)`**，新权限加到 `PERMS`（AI_GUIDE 不变量 1）；只给系统管理员的功能用 `require_admin` / `who.is_admin`，不进 `PERMS`。
 - 只能删完全没用过的员工 / 账号（`app/usage.py`），用过的只能停用。
 
 ### 任务、项目、备件
@@ -65,9 +65,10 @@
 - 备件**只扣一次**：申请预留、确认时才减库存并生成一笔出库流水；库存操作要联网人工确认。
 - 设备部件 ↔ 备件按「型号 + 厂家」匹配（`app/part_match.py`），不建关联表。
 - 一条任务可关联多台设备，**每台各记检查结果、部件、故障类别**（`task_equipment`，读写只走 `app/task_equipment.py`；`tasks.equipment_id` = 第一台，由 `save()` 维护）。设备统计的故障按设备算。
+- 重复备件只能人工核对后合并（`spare_merge.py`，要 `spare.manage` + `spare.adjust`，没有撤销）；自检只记异常。
 
 ### 翻译与 AI
-- 调模型只在 `translator.py`；业务代码只调 `translation_service.enqueue*`（后台线程，不阻塞录入）。人工校对过的译文机器不覆盖。
+- 调模型只在三处：翻译 `translator.py`、AI 分析 `analysis.call_model`、AI 问答 `assistant._post`（配置都从 `llm_config`）。翻译业务代码只调 `translation_service.enqueue*`（后台线程，不阻塞录入）。人工校对过的译文机器不覆盖。
 - API Key 只在 `.env` 或加密存库，不进代码和仓库。
 - AI 工作量分析的数字全部由程序算；AI 问答只能调 `app/assistant.py` 里固定的查询、按提问人权限过滤，不直接碰数据库。
 
