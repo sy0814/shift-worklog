@@ -344,8 +344,8 @@ See which shift each team works each day. Warnings for the month appear at the t
 - **Move the whole team to a different shift on selected days.** Choose Day / Middle / Night / Off or "⏱ Custom hours" (for example, 07:00–12:00, 14:00–17:00).
 - **Swap two teams** for selected days. Swap again to switch them back.
 - Use "Back to schedule" to undo a change.
-- After saving, the system lists **anyone unaffected** on those days. Their personal cycle or attendance record takes priority. It also shows if any shifts have no team.
-- The home page, handover, default attendance and inspection dispatch follow the new schedule. After you save, the system warns you if any shift is uncovered.
+- Choose “Preview change” to compare teams, staffing, cross-workshop cover and visible automatic bookings. Open “Individual exceptions and reasons” for personal cycles and attendance. Notices distinguish new, existing and resolved issues. A lower count is a warning, with no fixed minimum.
+- Check full dates, shift date and handover for custom hours. For April 1, 22:00–06:00 starts on March 31. Choose “Back to edit” or “Confirm and save”. Preview again if the data changed.
 - Team leaders can change their own team. For a swap, one of the two teams must be their own.
 
 ### 9.3 Teams (administrators)

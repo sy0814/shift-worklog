@@ -1,4 +1,5 @@
 <script setup>
+import TeamShiftPreview from '../components/TeamShiftPreview.vue'
 import RowActions from '../components/RowActions.vue'
 import { useActionsWidth } from '../rowActions'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
@@ -76,6 +77,7 @@ const calReady = ref(false)
 const covText = (p) => {
   const d = `${p.day.slice(5)} ${weekday(p.day)}`
   const sh = t('shift.' + p.shift_kind)
+  if (p.problem === 'nomain') return d + ' ' + sh + ' · ' + t('shiftPreview.nomain') + ' · ' + p.team_ids.map(id => localName(auth.teamById(id))).join(' + ')
   return p.problem === 'none' ? t('schedule.covNone', { d, s: sh })
     : t('schedule.covMulti', { d, s: sh, teams: p.team_ids.map((id) => localName(auth.teamById(id))).join(' + ') })
 }
@@ -114,34 +116,45 @@ function openTeamShift(teamId, day) {
   tsWhyOpen.value = false
   tsOpen.value = true
 }
-async function saveTeamShift() {
+const impact = ref(null)
+const savingShift = ref(false)
+let previewRound = 0
+watch([tsOpen, () => auth.dept], () => {
+  previewRound++
+  impact.value = null
+}, { flush: 'sync' })
+
+async function previewShift() {
+  if (savingShift.value) return
   const [start, end] = ts.range
-  if (ts.mode === 'swap') {
-    await api.post('/team-shifts/swap', { team_a: ts.team_id, team_b: ts.team_b, start, end, note: ts.note })
-  } else {
-    const custom = ts.shift_kind === 'hours'
-    await api.put('/team-shifts', { team_id: ts.team_id, start, end, shift_kind: custom ? 'day' : ts.shift_kind,
-      hours: custom ? tsHours.value : null, note: ts.note })
-  }
-  tsOpen.value = false
-  await loadCalendar()
-  await warnAfterSave(start, end, ts.mode === 'swap' ? [ts.team_id, ts.team_b] : [ts.team_id])
+  const change = ts.mode === 'swap'
+    ? { team_a: ts.team_id, team_b: ts.team_b, start, end, note: ts.note }
+    : { team_id: ts.team_id, start, end, note: ts.note,
+        shift_kind: ts.shift_kind === 'hours' ? 'day' : ts.shift_kind,
+        hours: ts.shift_kind === 'hours' ? tsHours.value : null }
+  const round = ++previewRound
+  savingShift.value = true
+  try {
+    const { data } = await api.post('/team-shifts/preview', change)
+    if (round === previewRound) impact.value = { ...data, change }
+  } catch { /* API interceptor displays the error */ }
+  finally { savingShift.value = false }
 }
-// 保存后提醒：这几天有没有班次没人上（月份外的日子也查）；哪些人不受这次调班影响（个人循环 / 有出勤记录）
-async function warnAfterSave(start, end, teamIds) {
-  const [cov, ...un] = await Promise.all([api.get('/shifts/coverage', { params: { start, end } }),
-    ...teamIds.map((id) => api.get('/team-shifts/unaffected', { params: { team_id: id, start, end } }))])
-  const probs = cov.data
-  const people = un.flatMap((r) => r.data)
-  if (!probs.length && !people.length) return ElMessage.success(t('common.saved'))
-  const days = (ds) => ds.map((d) => d.slice(5)).join('、')
-  const parts = []
-  if (people.length) {
-    parts.push([t('schedule.unaffected'), ...people.map((p) => '· ' + t(p.reason === 'personal' ? 'schedule.unPersonal' : 'schedule.unAttendance',
-      { name: p.name, days: days(p.days) }))].join('\n'))
-  }
-  if (probs.length) parts.push([t('schedule.covAfter'), ...probs.map(covText)].join('\n'))
-  ElMessageBox.alert(parts.join('\n\n'), t('schedule.savedNote'), { type: 'warning', customStyle: { whiteSpace: 'pre-line' } })
+
+async function confirmShift() {
+  if (savingShift.value || !impact.value) return
+  savingShift.value = true
+  const { change, revision } = impact.value
+  try {
+    await api.post('/team-shifts/confirm', { change, revision })
+    tsOpen.value = false
+    ElMessage.success(t('common.saved'))
+    await loadCalendar()
+  } catch {
+    // A response can be lost after a successful commit. Never retry a swap blindly.
+    impact.value = null
+    await loadCalendar().catch(() => {})
+  } finally { savingShift.value = false }
 }
 async function restoreTeamShift(teamId, start, end) {
   await api.delete('/team-shifts', { params: { team_id: teamId, start, end } })
@@ -273,12 +286,14 @@ onMounted(async () => {
         </template>
 
         <el-dialog v-model="tsOpen" :title="t('schedule.teamShift')" width="min(640px, 94vw)" append-to-body>
+          <TeamShiftPreview v-if="impact" :days="impact.days" />
+          <template v-else>
           <p class="muted">{{ t('schedule.teamShiftHint') }}</p>
           <template v-if="ts.why && auth.whyOk(ts.why.team)">
             <el-button link type="primary" size="small" @click="tsWhyOpen = !tsWhyOpen">{{ t('why.button') }} {{ localName(auth.teamById(ts.why.team)) }} · {{ ts.why.day }} {{ tsWhyOpen ? '▴' : '▾' }}</el-button>
             <div v-if="tsWhyOpen" class="why-box"><WhyPanel type="team" :id="ts.why.team" :day="ts.why.day" :hide="['team_override']" @navigate="tsOpen = false" /></div>
           </template>
-          <el-form label-width="auto">
+          <el-form label-width="auto" :disabled="savingShift">
             <el-form-item>
               <el-radio-group v-model="ts.mode">
                 <el-radio-button value="set">{{ t('schedule.mode.set') }}</el-radio-button>
@@ -313,9 +328,16 @@ onMounted(async () => {
             </el-form-item>
             <el-form-item :label="t('schedule.note')"><el-input v-model="ts.note" maxlength="200" /></el-form-item>
           </el-form>
+          </template>
           <template #footer>
-            <el-button v-if="ts.mode === 'set'" @click="restoreTeamShift(ts.team_id, ts.range[0], ts.range[1])">{{ t('schedule.restore') }}</el-button>
-            <el-button type="primary" :disabled="!ts.team_id || !ts.range?.length || (ts.mode === 'swap' && !ts.team_b) || (ts.mode === 'set' && ts.shift_kind === 'hours' && !tsHours)" @click="saveTeamShift">{{ t('common.save') }}</el-button>
+            <template v-if="impact">
+              <el-button :disabled="savingShift" @click="impact = null">{{ t('shiftPreview.back') }}</el-button>
+              <el-button type="primary" :loading="savingShift" @click="confirmShift">{{ t('shiftPreview.confirm') }}</el-button>
+            </template>
+            <template v-else>
+            <el-button v-if="ts.mode === 'set'" :disabled="savingShift" @click="restoreTeamShift(ts.team_id, ts.range[0], ts.range[1])">{{ t('schedule.restore') }}</el-button>
+            <el-button type="primary" :disabled="!ts.team_id || !ts.range?.length || (ts.mode === 'swap' && !ts.team_b) || (ts.mode === 'set' && ts.shift_kind === 'hours' && !tsHours)" :loading="savingShift" @click="previewShift">{{ t('shiftPreview.preview') }}</el-button>
+            </template>
           </template>
         </el-dialog>
       </el-tab-pane>

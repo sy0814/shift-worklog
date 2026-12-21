@@ -344,8 +344,8 @@ Prikazuje koju smenu svaka ekipa radi svakog dana. Gore su upozorenja za mesec, 
 - **Prebacite celu ekipu u drugu smenu određenih dana.** Izaberite prvu / drugu / treću smenu / slobodno ili „⏱ Tačno vreme" (na primer, 07:00–12:00, 14:00–17:00).
 - **Zamenite dve ekipe** za određene dane. Ponovite zamenu da ih vratite.
 - Izaberite „Vrati po rasporedu" da poništite promenu.
-- Posle čuvanja sistem prikazuje **na koga promena ne utiče** tih dana. Za njih važi lični ciklus ili zapis o prisustvu. Sistem pokazuje i da li ima smena bez ekipe.
-- Po novom rasporedu rade početna strana, primopredaja, podrazumevano prisustvo i dodela obilazaka. Posle čuvanja sistem upozorava ako neka smena nije pokrivena.
+- Kliknite na „Pregled izmene” da uporedite ekipe, broj radnika, ispomoć drugih pogona i vidljive automatske rezervacije. Otvorite „Lični izuzeci i razlozi” za lične cikluse i prisustvo. Upozorenja su nova, postojeća ili rešena. Manji broj radnika je upozorenje bez fiksnog minimuma.
+- Proverite datume, datum smene i primopredaju. Za 1. april interval 22:00–06:00 počinje 31. marta. Izaberite „Nazad na izmenu” ili „Potvrdi i sačuvaj”. Ako su se podaci promenili, ponovite pregled.
 - Šef smene može da menja smenu svoje ekipe. Za zamenu je dovoljno da je jedna od dve ekipe njegova.
 
 ### 9.3 Ekipe (administratori)
