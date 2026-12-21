@@ -54,6 +54,8 @@ class StatRow(BaseModel):
 
 
 class StatsOut(BaseModel):
+    unique_faults: int
+    unique_open: int
     start: date
     end: date
     repeat_days: int = es.REPEAT_DAYS
@@ -121,7 +123,9 @@ def get_stats(start: date | None = None, end: date | None = None, db: Session = 
     _check(db, user)
     start, end = _range(start, end)
     rows, idle = _stats(db, dept, start, end)
-    return StatsOut(start=start, end=end, idle=idle, items=[StatRow(
+    faults = {tid for row in rows for tid in row.fault_roots}
+    opened = {tid for row in rows for tid in row.open_roots}
+    return StatsOut(start=start, end=end, idle=idle, unique_faults=len(faults), unique_open=len(opened), items=[StatRow(
         equipment=_brief(r.equipment), **r.counts, total=r.total, open=r.open, overdue=r.overdue,
         avg_hours=r.avg_hours, work_hours=r.work_hours, handovers=r.handovers, logs=r.logs, last_at=r.last_at,
         repeat=r.repeat, repeat_max=r.repeat_max) for r in rows])

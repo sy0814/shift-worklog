@@ -36,7 +36,12 @@ const chooseTeam = computed(() => auth.isAdmin || !auth.hasOwnTeamHere || auth.w
 const outbox = useOutbox()
 
 const workers = ref([])
-const form = reactive({})
+const form = reactive({ equipment_ids: [] })
+const equipmentText = computed(() => ({
+  zh: ['选择设备（可多选）', '主设备', '部件和故障分类仅对应主设备'],
+  sr: ['Izaberite jedan ili više uređaja', 'Glavni uređaj', 'Deo i kategorija kvara odnose se samo na glavni uređaj'],
+  en: ['Select one or more devices', 'Primary device', 'Part and fault category apply only to the primary device'],
+}[locale.value]))
 const photos = ref([])
 const saving = ref(false)
 const original = ref({})
@@ -112,6 +117,7 @@ async function init() {
     const l = pick(tk.leftover, tk.leftover_source_lang)
     original.value = {
       content: c.text, contentLang: c.lang, leftover: l.text, leftoverLang: l.lang,
+      equipment_ids: tk.equipment_ids ?? (tk.equipment ? [tk.equipment.id] : []),
       worker_ids: tk.workers.map((w) => w.id), lead_worker_id: tk.lead?.id ?? null, equipment_id: tk.equipment?.id ?? null, kind: tk.kind || 'other', transferable: tk.transferable !== false,
       equipment_part_id: tk.equipment_part_id ?? null, fault_category: tk.fault_category ?? null,
       start_at: toLocal(tk.start_at), end_at: toLocal(tk.end_at),
@@ -120,13 +126,15 @@ async function init() {
       lead_minutes: tk.visible_from ? dayjs(tk.chain_started_at).diff(tk.visible_from, 'minute') : 30,
       plan_auto: !!tk.plan_auto, work_plan: planInput(tk.work_plan),
     }
-    Object.assign(form, { ...original.value, work_plan: { ...original.value.work_plan }, worker_ids: [...original.value.worker_ids] })
+    Object.assign(form, { ...original.value, equipment_ids: [...original.value.equipment_ids], work_plan: { ...original.value.work_plan }, worker_ids: [...original.value.worker_ids] })
   } else {
     original.value = {}
     Object.assign(form, {
       work_plan: planInput(null), booked: false, planned_at: null, lead_minutes: 30, plan_auto: auth.deptOk('task.create'), // 班长默认「固定班组」（本班组），车间管理员默认自动
       client_id: uuid(), content: '', leftover: '', status: 'not_started',
       worker_ids: [...(props.preset?.worker_ids || [])], lead_worker_id: props.preset?.lead_worker_id ?? null,
+      equipment_ids: props.preset?.equipment_id ? [props.preset.equipment_id] : [],
+      equipment_part_id: null, fault_category: null,
       equipment_id: props.preset?.equipment_id ?? null, kind: props.preset?.kind || 'other', transferable: true, start_at: null, end_at: null, team_id: props.preset?.team_id ?? (auth.hasOwnTeamHere ? auth.user.team_id : auth.teams[0]?.id),
     })
   }
@@ -140,8 +148,9 @@ async function loadEquipment() {
   try {
     equipment.value = (await api.get('/equipment', { silent: true })).data
   } catch { /* 没有也能录入 */ }
-  const cur = props.task?.equipment
-  if (cur && !equipment.value.some((e) => e.id === cur.id)) equipment.value.push(cur) // 已停用的设备也显示
+  const current = props.task?.equipments ?? (props.task?.equipment ? [props.task.equipment] : [])
+  const loaded = new Set(equipment.value.map(e => e.id))
+  equipment.value.push(...current.filter(e => !loaded.has(e.id)))
 }
 const eqLabel = (e) => `${e.code} ${localText(e.name, e.source_lang).text}`
 
@@ -166,7 +175,15 @@ watch(() => [visible.value, props.task?.id, form.equipment_id], async ([open, id
     if (current) parts.value = data
   } catch { /* The current selection can still be shown from task details. */ }
 })
-function equipmentChanged() {
+const chosenEquipment = computed(() => equipment.value.filter(e => form.equipment_ids.includes(e.id)))
+function makePrimary(id) {
+  equipmentChanged([id, ...form.equipment_ids.filter(i => i !== id)])
+}
+function equipmentChanged(ids) {
+  form.equipment_ids = ids
+  const primary = ids[0] ?? null
+  if (form.equipment_id === primary) return
+  form.equipment_id = primary
   form.equipment_part_id = currentPart.value?.id ?? null
 }
 
@@ -300,7 +317,7 @@ async function saveNew() {
   const body = {
     client_id: form.client_id, content: form.content.trim(), lang: locale.value,
     worker_ids: form.worker_ids, lead_worker_id: form.lead_worker_id || null, status: form.status, start_at: form.start_at || null,
-    equipment_id: form.equipment_id || null, kind: form.kind, transferable: form.transferable,
+    equipment_ids: [...form.equipment_ids], kind: form.kind, transferable: form.transferable,
     end_at: form.end_at || null, leftover: form.leftover?.trim() || null,
     recorded_at: new Date().toISOString(), work_plan: planBody(form.work_plan),
     ...(chooseTeam.value ? { team_id: form.team_id } : {}),
@@ -330,7 +347,7 @@ async function saveEdit() {
   }
   if ([...form.worker_ids].sort().join() !== [...o.worker_ids].sort().join()) patch.worker_ids = form.worker_ids
   if ((form.lead_worker_id || null) !== (o.lead_worker_id || null)) patch.lead_worker_id = form.lead_worker_id || null
-  if ((form.equipment_id || null) !== (o.equipment_id || null)) patch.equipment_id = form.equipment_id || null
+  if (form.equipment_ids.join() !== o.equipment_ids.join()) patch.equipment_ids = [...form.equipment_ids]
   if (form.equipment_id) {
     const sameEquipment = form.equipment_id === o.equipment_id
     const part = form.equipment_part_id ?? null
@@ -403,9 +420,16 @@ async function saveEdit() {
           </el-radio-group>
         </el-form-item>
         <el-form-item :label="t('eq.one')">
-          <el-select v-model="form.equipment_id" @change="equipmentChanged" filterable clearable :placeholder="t('eq.pick')" style="width: 100%">
+          <el-select :model-value="form.equipment_ids" @update:model-value="equipmentChanged"
+                     multiple filterable clearable :reserve-keyword="false" :placeholder="equipmentText[0]" style="width: 100%">
             <el-option v-for="e in equipment" :key="e.id" :label="eqLabel(e)" :value="e.id" />
           </el-select>
+        </el-form-item>
+        <el-form-item v-if="form.equipment_ids.length > 1" :label="equipmentText[1]">
+          <el-select :model-value="form.equipment_id" @change="makePrimary" :aria-label="equipmentText[1]" style="width: 100%">
+            <el-option v-for="e in chosenEquipment" :key="e.id" :label="eqLabel(e)" :value="e.id" />
+          </el-select>
+          <small class="muted" style="line-height: 1.4; margin-top: 4px">{{ equipmentText[2] }}</small>
         </el-form-item>
         <div v-if="props.task" class="two">
           <el-form-item :label="t('parts.part')" :style="{ visibility: form.equipment_id ? 'visible' : 'hidden' }">

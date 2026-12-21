@@ -142,10 +142,11 @@ def build_workbook(db: Session, start: date, end: date, team_id: int | None, wor
     ho_out = {h.from_task_id: h for h in hos}
     ho_in = {h.to_task_id: h for h in hos}
 
-    from .. import equipment_parts
+    from .. import equipment_parts, task_equipment
     from ..models import Equipment, EquipmentPart
 
-    eq_ids = {t.equipment_id for t in tasks if t.equipment_id}
+    selected = task_equipment.grouped(db, tasks)
+    eq_ids = {eid for group in selected.values() for eid in group}
     eq = {e.id: f"{e.code} {getattr(e, f'name_{lang}') or e.name_zh or e.name_sr or e.name_en or ''}".strip()
           for e in db.scalars(select(Equipment).where(Equipment.id.in_(eq_ids)))} if eq_ids else {}
     part_ids = {t.equipment_part_id for t in tasks if t.equipment_part_id}
@@ -178,7 +179,7 @@ def build_workbook(db: Session, start: date, end: date, team_id: int | None, wor
             ", ".join(w.name for w in t.workers if w.id != t.lead_worker_id),
             _local(t.start_at), _local(t.end_at), _hours(t),
             names.get(t.created_by, ""), names.get(t.updated_by, ""), names.get(t.confirmed_by, "") if t.confirmed_by else "",
-            "; ".join(ho), reason, len(t.attachments), t.handover_count, eq.get(t.equipment_id, ""),
+            "; ".join(ho), reason, len(t.attachments), t.handover_count, "; ".join(eq[eid] for eid in selected[t.id] if eid in eq),
             T["kind"].get(t.kind or "other", ""), parts.get(t.equipment_part_id, ""),
             equipment_parts.CATEGORIES.get(t.fault_category, ("", "", ""))[i],
         ])

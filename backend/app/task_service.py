@@ -189,6 +189,7 @@ class OutCtx:
     inspections: dict[int, str]  # 巡查项 id → 名称
     who: "permissions.Who | None"  # 当前用户的权限
     projects: dict  # 项目 id → ProjectBrief
+    equipment_ids: dict[int, list[int]]
     equipment: dict  # 设备 id → EquipmentBrief
     parts: dict
     rounds: dict[int, int]
@@ -301,7 +302,11 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
 
     sched = load_schedule(db) if any(t.status == "in_progress" for t in tasks) else None
     slot, on_duty = continuation_slot(db, sched, who, local_now()) if sched and who else ((None, None, None), False)
+    from . import task_equipment
+
+    selected = task_equipment.grouped(db, tasks)
     return OutCtx(
+        equipment_ids=selected,
         rounds=round_numbers(incoming, outgoing, ids),
         sched=sched,
         continue_slot=(slot[0], on_duty),
@@ -310,7 +315,7 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         who=who,
         projects=project_briefs(db, {t.project_id for t in tasks if t.project_id}),
         parts=briefs(db, {t.equipment_part_id for t in tasks if t.equipment_part_id}),
-        equipment=equipment_briefs(db, {t.equipment_id for t in tasks if t.equipment_id}),
+        equipment=equipment_briefs(db, {eid for group in selected.values() for eid in group}),
         log_counts=log_counts(db, tasks),
         taken_over=taken_over_ids(db, tasks, {h.to_task_id: h for h in hos}),
         names=names(db),
@@ -391,6 +396,8 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
         project=ctx.projects.get(task.project_id),
         equipment_part_id=task.equipment_part_id, equipment_part=ctx.parts.get(task.equipment_part_id),
         fault_category=task.fault_category, classify_source=task.classify_source,
+        equipment_ids=ctx.equipment_ids[task.id],
+        equipments=[ctx.equipment[i] for i in ctx.equipment_ids[task.id] if i in ctx.equipment],
         equipment=ctx.equipment.get(task.equipment_id), transferable=can_transfer(task), kind=task.kind or "other",
         log_count=(ctx.log_counts or {}).get(task.id, 0),
         chain_started_at=task.chain_started_at, visible_from=task.visible_from, handover_count=task.handover_count,

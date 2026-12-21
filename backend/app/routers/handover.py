@@ -99,6 +99,9 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
     end_at = to_utc(end_at)
     log_user = None if auto else actor_id
     created: list[Task] = []
+    from .. import task_equipment
+
+    selected = task_equipment.grouped(db, tasks)
     for src in tasks:
         default = sched.default_handover_target(_team_info(sched, src.team_id), now_local) if kind == "handover" else None
         target = to_team_id or (default.id if default else None)
@@ -147,6 +150,7 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
         translation_service.refresh_status(new)
         db.add(new)
         db.flush()
+        task_equipment.add_extras(db, new.id, selected[src.id])
 
         # 图片带过去：新建记录指向同一批文件
         for a in src.attachments:

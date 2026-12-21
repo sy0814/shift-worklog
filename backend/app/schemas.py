@@ -266,6 +266,7 @@ class TaskCreate(BaseModel):
     team_id: int | None = None  # 班长忽略此字段，固定为本班组；管理员必填
     worker_ids: list[int] = Field(default_factory=list, max_length=200)
     lead_worker_id: int | None = None  # 带队人员（可不填）
+    equipment_ids: list[int] = Field(default_factory=list, max_length=1000)
     equipment_id: int | None = None  # 关联的设备（可不填）
     kind: TaskKind = "other"  # 任务类型
     transferable: bool = True  # False = 不可移交，一直留在本班组
@@ -289,6 +290,7 @@ class TaskUpdate(BaseModel):
     lead_worker_id: int | None = None  # 传了就改（null = 去掉带队人），不传不改
     equipment_part_id: int | None = None
     fault_category: FaultCategory | None = None
+    equipment_ids: list[int] = Field(default_factory=list, max_length=1000)
     equipment_id: int | None = None  # 传了就改（null = 不关联设备），不传不改
     kind: TaskKind | None = None
     transferable: bool | None = None  # 传了就改
@@ -490,6 +492,8 @@ class TaskOut(BaseModel):
     equipment_part: Trilingual | None = None
     fault_category: FaultCategory | None = None
     classify_source: Literal["ai", "manual"] | None = None
+    equipment_ids: list[int] = Field(default_factory=list)
+    equipments: list[EquipmentBrief] = Field(default_factory=list)
     equipment: EquipmentBrief | None = None  # 关联的设备
     kind: str = "other"  # 任务类型：fault / maintenance / inspection / other
     log_count: int = 0  # 整条移交链上的班次日志条数（不含删掉的）

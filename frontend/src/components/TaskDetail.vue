@@ -392,6 +392,7 @@ function histText(h) {
         <span class="muted">{{ task.shift_date }}</span>
         <el-tag v-if="task.inspection_id" size="small" type="success" effect="plain">{{ t('insp.tag') }} · {{ task.inspection_name }}</el-tag>
         <el-tag v-if="task.equipment" size="small" type="info" effect="plain">⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}</el-tag>
+        <el-tag v-for="e in task.equipments?.slice(1)" :key="e.id" size="small" type="info" effect="plain">+ {{ e.code }} {{ localText(e.name, e.source_lang).text }}</el-tag>
         <el-tag v-if="task.project" size="small" type="primary" effect="plain" class="proj-link" role="link" tabindex="0"
                 @click="openProject(task.project.id)" @keydown.enter="openProject(task.project.id)">📁 {{ localText(task.project.name, task.project.source_lang).text }} · {{ task.project.done }}/{{ task.project.total }}</el-tag>
         <el-tag v-if="task.transferable === false" size="small" type="info" effect="plain">🔒 {{ t('task.notTransferable') }}</el-tag>
