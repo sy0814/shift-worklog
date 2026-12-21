@@ -300,6 +300,8 @@ class Equipment(Base):
 class EquipmentPart(Base):
     __tablename__ = "equipment_parts"
 
+    quantity: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+
     id: Mapped[int] = mapped_column(primary_key=True)
     equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id", ondelete="CASCADE"), index=True)
     name_zh: Mapped[str | None] = mapped_column(String(200))

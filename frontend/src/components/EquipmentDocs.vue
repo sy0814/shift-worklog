@@ -27,6 +27,24 @@ onUnmounted(stopPolling)
 const rows = ref([])
 const loading = ref(false)
 const uploading = ref(false)
+const dragging = ref(false)
+const currentFile = ref('')
+function handlePaste(event) {
+  if (!open.value || !canManage.value || !event.clipboardData?.files.length) return
+  event.preventDefault()
+  uploadFiles(event.clipboardData.files)
+}
+watch(open, value => {
+  dragging.value = false
+  if (value) document.addEventListener('paste', handlePaste)
+  else document.removeEventListener('paste', handlePaste)
+}, { immediate: true })
+onUnmounted(() => document.removeEventListener('paste', handlePaste))
+
+function handleDrop(event) {
+  dragging.value = false
+  uploadFiles(event.dataTransfer.files)
+}
 const title = ref('')
 const kind = ref('manual')
 const fileInput = ref(null)
@@ -52,6 +70,7 @@ async function load(retries = 12, silent = false) {
 }
 watch([open, () => props.equipment?.id], ([v]) => {
   stopPolling()
+  canManage.value = false
   if (v) { rows.value = []; title.value = ''; load() }
 })
 watch(locale, () => { if (open.value) load() })
@@ -60,31 +79,53 @@ function size(n) {
   return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
 }
 
-async function onFile(e) {
-  const f = e.target.files?.[0]
+function onFile(e) {
+  const files = Array.from(e.target.files)
   e.target.value = ''
-  if (!f) return
-  if (f.size > 200 * 1048576) { ElMessage.error(t('docs.tooLarge')); return }
-  const fd = new FormData()
-  fd.append('file', f)
-  fd.append('title', title.value.trim())
-  fd.append('kind', kind.value)
-  progress.value = speed.value = 0
+  uploadFiles(files)
+}
+
+async function uploadFiles(input) {
+  const files = Array.from(input)
+  if (!files.length || !canManage.value || !open.value || uploading.value) return
+  const eid = props.equipment.id
+  const category = kind.value
+  const customTitle = title.value.trim()
+  const allowed = ACCEPT.split(',')
   uploading.value = true
+  let saved = false
   try {
-    const r = await api.post(`/equipment/${props.equipment.id}/docs`, fd, {
-      timeout: 1800000,
-      onUploadProgress({ loaded, total, rate }) {
-        progress.value = Math.min(100, Math.floor(100 * loaded / (total || f.size || 1)))
-        speed.value = rate || 0
-      },
-    })
-    if (r.data.duplicate) ElMessage.info(t('docs.duplicate'))
-    else if (r.data.text_status === 'pending') ElMessage.success(t('docs.text.pending'))
-    else ElMessage.success(r.data.text_status === 'ok' ? t('docs.uploadedText') : t('docs.uploadedNoText'))
-    title.value = ''
-    await load()
-  } catch { /* api.js 已经提示了错误 */
+    for (const [index, f] of files.entries()) {
+      if (!open.value || props.equipment?.id !== eid || !canManage.value) break
+      if (f.size > 200 * 1048576) { ElMessage.error(f.name + ' · ' + t('docs.tooLarge')); continue }
+      if (!allowed.some(ext => f.name.toLowerCase().endsWith(ext))) {
+        ElMessage.error(f.name + ' · ' + t('docs.unsupported'))
+        continue
+      }
+      currentFile.value = `${index + 1}/${files.length} · ${f.name}`
+      progress.value = speed.value = 0
+      const fd = new FormData()
+      fd.append('file', f)
+      fd.append('title', files.length === 1 ? customTitle : '')
+      fd.append('kind', category)
+      try {
+        const { data } = await api.post(`/equipment/${eid}/docs`, fd, {
+          timeout: 1800000,
+          onUploadProgress({ loaded, total, rate }) {
+            progress.value = Math.min(100, Math.floor(100 * loaded / (total || f.size || 1)))
+            speed.value = rate || 0
+          },
+        })
+        saved = true
+        if (data.duplicate) ElMessage.info(f.name + ' · ' + t('docs.duplicate'))
+        else if (data.text_status === 'pending') ElMessage.success(t('docs.text.pending'))
+        else ElMessage.success(data.text_status === 'ok' ? t('docs.uploadedText') : t('docs.uploadedNoText'))
+      } catch { /* api.js 已提示错误，继续下一份 */ }
+    }
+    if (saved && open.value && eid === props.equipment?.id) {
+      if (files.length === 1 && title.value.trim() === customTitle) title.value = ''
+      await load()
+    }
   } finally {
     uploading.value = false
   }
@@ -99,7 +140,8 @@ async function remove(row) {
 
 <template>
   <el-drawer v-model="open" :title="`${t('docs.title')} · ${label}`" size="min(660px, 100%)" append-to-body>
-    <div class="eqdocs-box" v-loading="loading">
+    <div class="eqdocs-box" v-loading="loading" @dragover.prevent="dragging = canManage && !uploading"
+      @dragleave.self="dragging = false" @drop.prevent="handleDrop">
       <el-alert type="info" :closable="false" show-icon :title="t('docs.hint')" class="eqdocs-hint" />
       <div v-if="canManage" class="eqdocs-upload">
         <el-input v-model="title" :placeholder="t('docs.titlePh')" maxlength="200" class="eqdocs-title" />
@@ -107,9 +149,12 @@ async function remove(row) {
           <el-option v-for="k in ['manual', 'drawing', 'other']" :key="k" :value="k" :label="t('docs.kind.' + k)" />
         </el-select>
         <el-button type="primary" :loading="uploading" @click="fileInput.click()">{{ t('docs.upload') }}</el-button>
-        <input ref="fileInput" type="file" :accept="ACCEPT" hidden @change="onFile">
+        <input ref="fileInput" type="file" multiple :accept="ACCEPT" hidden @change="onFile">
       </div>
+      <button v-if="canManage" type="button" class="eqdocs-drop" :class="{ active: dragging }"
+        :disabled="uploading" @click="fileInput.click()">{{ t('docs.drop') }}</button>
       <div v-if="uploading" role="status">
+        <div style="overflow-wrap: anywhere">{{ currentFile }}</div>
         <progress :value="progress" max="100"></progress> {{ progress }}%
         <span v-if="progress === 100">{{ t('docs.processing') }}</span>
         <span v-else-if="speed">{{ size(speed) }}/s</span>
@@ -136,6 +181,9 @@ async function remove(row) {
 </template>
 
 <style scoped>
+.eqdocs-drop { width: 100%; margin-bottom: 12px; border: 1px dashed var(--el-color-primary); padding: 16px;
+  border-radius: 8px; background: var(--el-fill-color-blank); color: var(--el-color-primary); cursor: pointer; }
+.eqdocs-drop.active, .eqdocs-drop:hover { background: var(--el-color-primary-light-9); }
 .eqdocs-hint { margin-bottom: 12px; }
 .eqdocs-upload { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .eqdocs-title { flex: 1 1 200px; }
