@@ -65,7 +65,7 @@ docker compose up -d --build
 | Docker 卷 | 内容 |
 |---|---|
 | `pgdata` | 数据库（任务、留痕、出勤、账号……） |
-| `uploads` | 任务图片 |
+| `uploads` | 图片和设备资料（包括 `docs` 子目录），与数据库一起备份、恢复。外部归档的原图需要另行复制。 |
 | `caddy_data` | HTTPS 根证书和私钥。丢了会生成新的，所有手机都要重装证书 |
 
 ### 注意

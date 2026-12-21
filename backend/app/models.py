@@ -827,6 +827,8 @@ class EquipmentDoc(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
     title: Mapped[str] = mapped_column(String(200))
+    title_en: Mapped[str | None] = mapped_column(String(500))
+    sha256: Mapped[str | None] = mapped_column(String(64), index=True)
     kind: Mapped[str] = mapped_column(String(12), default="manual", server_default="manual")  # manual / drawing / other
     filename: Mapped[str] = mapped_column(String(255))
     path: Mapped[str] = mapped_column(String(300))  # 相对 upload_dir

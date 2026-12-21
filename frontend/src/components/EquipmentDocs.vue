@@ -1,7 +1,7 @@
 <script setup>
 // 设备资料（图纸、说明书）：所有人能看、下载；能管这台设备的人能上传、删除。
 // PDF / Word / 文本会抽出文字给 AI 问答查；图片、CAD 图纸只保存文件。
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElTag,
@@ -12,7 +12,18 @@ import { localText } from '../i18n'
 const props = defineProps({ equipment: { type: Object, default: null } })
 const canManage = ref(false) // 角色权限「设备资料（上传、删除）」，服务器按这台设备的车间判断
 const open = defineModel({ type: Boolean })
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const displayTitle = row => locale.value === 'en' && row.title_en ? row.title_en : row.title
+const progress = ref(0)
+const speed = ref(0)
+let timer
+let generation = 0
+function stopPolling() {
+  clearTimeout(timer)
+  generation++
+  loading.value = false
+}
+onUnmounted(stopPolling)
 const rows = ref([])
 const loading = ref(false)
 const uploading = ref(false)
@@ -22,18 +33,28 @@ const fileInput = ref(null)
 const ACCEPT = '.pdf,.docx,.doc,.xlsx,.xls,.txt,.png,.jpg,.jpeg,.webp,.dwg,.dxf,.zip'
 const label = computed(() => props.equipment ? `${props.equipment.code} · ${localText(props.equipment.name, props.equipment.source_lang).text}` : '')
 
-async function load() {
-  if (!props.equipment) return
-  loading.value = true
+async function load(retries = 12, silent = false) {
+  stopPolling()
+  if (!props.equipment || !open.value) return
+  const current = generation
+  loading.value = !silent
   try {
     const { data } = await api.get(`/equipment/${props.equipment.id}/docs`)
+    if (generation !== current) return
     rows.value = data.items
+    if (retries && rows.value.some(row => row.text_status === 'pending' || (locale.value === 'en' && !row.title_en))) {
+      timer = setTimeout(() => load(retries - 1, true).catch(() => {}), 5000)
+    }
     canManage.value = data.can_upload
   } finally {
-    loading.value = false
+    if (generation === current) loading.value = false
   }
 }
-watch(open, (v) => { if (v) { rows.value = []; title.value = ''; load() } })
+watch([open, () => props.equipment?.id], ([v]) => {
+  stopPolling()
+  if (v) { rows.value = []; title.value = ''; load() }
+})
+watch(locale, () => { if (open.value) load() })
 
 function size(n) {
   return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
@@ -48,10 +69,19 @@ async function onFile(e) {
   fd.append('file', f)
   fd.append('title', title.value.trim())
   fd.append('kind', kind.value)
+  progress.value = speed.value = 0
   uploading.value = true
   try {
-    const r = await api.post(`/equipment/${props.equipment.id}/docs`, fd, { timeout: 1800000 })
-    ElMessage.success(r.data.text_status === 'ok' ? t('docs.uploadedText') : t('docs.uploadedNoText'))
+    const r = await api.post(`/equipment/${props.equipment.id}/docs`, fd, {
+      timeout: 1800000,
+      onUploadProgress({ loaded, total, rate }) {
+        progress.value = Math.min(100, Math.floor(100 * loaded / (total || f.size || 1)))
+        speed.value = rate || 0
+      },
+    })
+    if (r.data.duplicate) ElMessage.info(t('docs.duplicate'))
+    else if (r.data.text_status === 'pending') ElMessage.success(t('docs.text.pending'))
+    else ElMessage.success(r.data.text_status === 'ok' ? t('docs.uploadedText') : t('docs.uploadedNoText'))
     title.value = ''
     await load()
   } catch { /* api.js 已经提示了错误 */
@@ -61,7 +91,7 @@ async function onFile(e) {
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(t('docs.confirmDelete', { name: row.title }), t('common.delete'), { type: 'warning' })
+  await ElMessageBox.confirm(t('docs.confirmDelete', { name: displayTitle(row) }), t('common.delete'), { type: 'warning' })
   await api.delete(`/equipment/docs/${row.id}`)
   await load()
 }
@@ -79,12 +109,17 @@ async function remove(row) {
         <el-button type="primary" :loading="uploading" @click="fileInput.click()">{{ t('docs.upload') }}</el-button>
         <input ref="fileInput" type="file" :accept="ACCEPT" hidden @change="onFile">
       </div>
+      <div v-if="uploading" role="status">
+        <progress :value="progress" max="100"></progress> {{ progress }}%
+        <span v-if="progress === 100">{{ t('docs.processing') }}</span>
+        <span v-else-if="speed">{{ size(speed) }}/s</span>
+      </div>
       <div v-if="!rows.length && !loading" class="eqdocs-empty">{{ t('docs.empty') }}</div>
       <div v-for="row in rows" :key="row.id" class="eqdocs-row">
         <div class="eqdocs-main">
           <div class="eqdocs-name">
             <el-tag size="small" :type="row.kind === 'drawing' ? 'warning' : row.kind === 'manual' ? 'primary' : 'info'">{{ t('docs.kind.' + row.kind) }}</el-tag>
-            <span>{{ row.title }}</span>
+            <span :title="row.title">{{ displayTitle(row) }}</span>
           </div>
           <div class="eqdocs-meta">
             {{ row.filename }} · {{ size(row.size) }}<template v-if="row.pages"> · {{ t('docs.pages', { n: row.pages }) }}</template>
