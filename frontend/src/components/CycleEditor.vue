@@ -1,12 +1,12 @@
 <script setup>
-import HoursTemplates from './HoursTemplates.vue'
-import { ElButton, ElDatePicker, ElDialog, ElInputNumber, ElOption, ElSelect, ElSwitch } from 'element-plus'
+import HoursRanges from './HoursRanges.vue'
+import { ElButton, ElDatePicker, ElDialog, ElInputNumber, ElSwitch } from 'element-plus'
 // 循环排班编辑器（班组和个人排班共用）：几天一循环、每天上什么（点格子切换 白→中→夜→休）、循环第 1 天、节假日休息
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
 import ShiftTag from './ShiftTag.vue'
-import { isHours, shortEntry, splitHours, fullHours } from '../cycle'
+import { isHours, shortEntry, fullHours, joinRanges, toRanges } from '../cycle'
 
 const model = defineModel({ type: Object, required: true }) // { pattern: [], cycle_start: 'YYYY-MM-DD', holiday_off: bool }
 const { t, locale } = useI18n()
@@ -32,18 +32,12 @@ function toggle(i) {
 const hoursOpen = ref(false)
 const hoursDay = ref(0)
 const ranges = ref([])
-function applyTemplate(hours) {
-  ranges.value = splitHours(hours).map(([a, b]) => ({ a, b }))
-}
-const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
 function openHours(i) {
   hoursDay.value = i
-  const cur = model.value.pattern[i]
-  ranges.value = isHours(cur) ? splitHours(cur).map(([a, b]) => ({ a, b }))
-    : [{ a: '07:00', b: '12:00' }, { a: '14:00', b: '17:00' }]
+  ranges.value = toRanges(model.value.pattern[i], '07:00-12:00,14:00-17:00')
   hoursOpen.value = true
 }
-const hoursText = computed(() => ranges.value.every(r => r.a && r.b) ? ranges.value.map((r) => `${r.a}-${r.b}`).join(',') : '')
+const hoursText = computed(() => joinRanges(ranges.value))
 function applyHours(all) {
   if (!hoursText.value) return
   const p = [...model.value.pattern]
@@ -103,17 +97,9 @@ const preview = computed(() => {
     </div>
     <div class="muted small">{{ t('cyc.clickHint') }}</div>
     <el-dialog destroy-on-close v-model="hoursOpen" :title="t('cyc.hoursTitle', { n: hoursDay + 1 })" width="min(420px, 94vw)" append-to-body>
-      <p class="muted small">{{ t('cyc.hoursHint') }}</p>
-      <HoursTemplates :hours="hoursText" @apply="applyTemplate" />
-      <div v-for="(r, j) in ranges" :key="j" class="rng">
-        <el-select v-model="r.a" size="small" filterable style="width: 100px"><el-option v-for="x in TIMES" :key="x" :value="x" /></el-select>
-        <span>–</span>
-        <el-select v-model="r.b" size="small" filterable style="width: 100px"><el-option v-for="x in [...TIMES, '24:00']" :key="x" :value="x" /></el-select>
-        <el-button v-if="ranges.length > 1" size="small" link type="danger" @click="ranges.splice(j, 1)">✕</el-button>
-      </div>
-      <el-button v-if="ranges.length < 4" size="small" @click="ranges.push({ a: '', b: '' })">+ {{ t('cyc.addRange') }}</el-button>
+      <HoursRanges v-model="ranges" />
       <template #footer>
-        <el-button @click="applyHours(true)">{{ t('cyc.applyAll') }}</el-button>
+        <el-button :disabled="!hoursText" @click="applyHours(true)">{{ t('cyc.applyAll') }}</el-button>
         <el-button type="primary" :disabled="!hoursText" @click="applyHours(false)">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
@@ -164,7 +150,6 @@ const preview = computed(() => {
 .dwrap .d { flex: 1; min-height: 46px; }
 .clock { position: absolute; top: 1px; right: 1px; border: 0; background: none; padding: 0 2px; font-size: 11px; cursor: pointer; opacity: .55; }
 .clock:hover { opacity: 1; }
-.rng { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 .hrs-tag { font-size: 11px; color: #1d7a66; background: #e8f8f5; border-radius: 4px; padding: 1px 4px; white-space: nowrap; }
 .pv { background: #f5f7fa; border-radius: 6px; padding: 6px 8px; }
 .pvrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; margin-top: 4px; }

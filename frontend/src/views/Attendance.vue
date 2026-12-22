@@ -21,8 +21,8 @@ import TaskCard from '../components/TaskCard.vue'
 import TaskDetail from '../components/TaskDetail.vue'
 import ExportDialog from '../components/ExportDialog.vue'
 import OvertimeDialog from '../components/OvertimeDialog.vue'
-import AttendanceHours from '../components/AttendanceHours.vue'
-import { fullHours, splitHours } from '../cycle'
+import HoursRanges from '../components/HoursRanges.vue'
+import { fullHours, joinRanges, toRanges } from '../cycle'
 import { fmtFull } from '../format'
 
 const { t, locale } = useI18n()
@@ -117,12 +117,12 @@ const counts = computed(() => {
 // ---- 点格子：当天任务 + 修改出勤 ----
 const dlg = ref(false)
 const cur = reactive({ worker: null, day: null, cell: null, tasks: [], loading: false })
-function ranges(hours) {
-  return hours ? splitHours(hours).map(([a, b]) => [a, b === '24:00' ? '00:00' : b]) : [['07:00', '15:00']]
-}
+const ranges = (hours) => toRanges(hours, '07:00-15:00')
+// 选了「设置上班时间」但有一格没填（或打的字认不出）：不能保存
+const hoursMissing = (state) => state.status === 'present' && state.shift_kind === 'hours' && !joinRanges(state.ranges)
 function shiftFields(state, status) {
   if (status !== 'present') return { shift_kind: null, hours: null }
-  if (state.shift_kind === 'hours') return { shift_kind: null, hours: state.ranges.map(pair => pair.join('-')).join(',') }
+  if (state.shift_kind === 'hours') return { shift_kind: null, hours: joinRanges(state.ranges) }
   return { shift_kind: state.shift_kind, hours: null }
 }
 const dayOvertime = computed(() => otList.value.filter(o => o.day === cur.day && o.worker_id === cur.worker?.id))
@@ -332,7 +332,7 @@ const exportOpen = ref(false)
                 <el-radio-button v-for="k in ['day', 'middle', 'night']" :key="k" :value="k">{{ t(`shift.${k}`) }}</el-radio-button>
                 <el-radio-button value="hours">{{ t('cyc.setHours') }}</el-radio-button>
               </el-radio-group>
-              <AttendanceHours v-if="form.shift_kind === 'hours'" v-model="form.ranges" />
+              <HoursRanges v-if="form.shift_kind === 'hours'" v-model="form.ranges" />
             </el-form-item>
             <el-form-item :label="t('att.teamActual')">
               <el-select v-model="form.team_id" clearable :placeholder="localName(auth.teamById(cur.worker.team_id))" style="width: 160px">
@@ -348,7 +348,7 @@ const exportOpen = ref(false)
         <div v-if="canEdit(cur.worker)" class="btns">
           <el-button v-if="cur.cell.status === 'present'" @click="dlg = false; openOvertime({ mode: 'people', day: cur.day, worker_ids: [cur.worker.id], team_id: cur.worker.team_id, existing: personalOt })">{{ t(personalOt ? 'ot.edit' : 'ot.add') }}</el-button>
           <el-button v-if="cur.cell.source !== 'default' || dayOvertime.length" @click="save('default')">{{ t(dayOvertime.length || form.until ? 'att.resetOvertime' : 'att.reset') }}</el-button>
-          <el-button type="primary" @click="save()">{{ t('common.save') }}</el-button>
+          <el-button type="primary" :disabled="hoursMissing(form)" @click="save()">{{ t('common.save') }}</el-button>
         </div>
 
         <template v-if="canEdit(cur.worker)">
@@ -395,7 +395,7 @@ const exportOpen = ref(false)
               <el-radio-button v-for="k in ['day', 'middle', 'night']" :key="k" :value="k">{{ t(`shift.${k}`) }}</el-radio-button>
               <el-radio-button value="hours">{{ t('cyc.setHours') }}</el-radio-button>
             </el-radio-group>
-            <AttendanceHours v-if="batch.shift_kind === 'hours'" v-model="batch.ranges" />
+            <HoursRanges v-if="batch.shift_kind === 'hours'" v-model="batch.ranges" />
             <el-button v-if="batch.shift_kind" link size="small" @click="batch.shift_kind = null">✕</el-button>
             <div class="muted small" style="width: 100%">{{ t('att.shiftAuto') }}</div>
           </el-form-item>
@@ -409,7 +409,7 @@ const exportOpen = ref(false)
       </el-form>
       <template #footer>
         <el-button @click="batchOpen = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :disabled="!batch.worker_ids.length || !batch.range" @click="saveBatch">{{ t('common.save') }}</el-button>
+        <el-button type="primary" :disabled="!batch.worker_ids.length || !batch.range || hoursMissing(batch)" @click="saveBatch">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
 

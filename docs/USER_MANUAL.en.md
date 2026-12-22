@@ -342,6 +342,8 @@ See which shift each team works each day. Warnings for the month appear at the t
 
 ### 9.2 Team shift changes (temporary)
 - **Move the whole team to a different shift on selected days.** Choose Day / Middle / Night / Off or "⏱ Custom hours" (for example, 07:00–12:00, 14:00–17:00).
+  - Working hours are entered the same way everywhere (attendance, team shift change, shift cycle), to the minute. On a computer, pick a full or half hour from the list, or type `0715` or `7:15`. On a phone, use its own time picker. A red box means the time was not recognised: correct it before saving.
+  - Use "Save as template" for hours you need often, then choose them under "My hours templates". To change a template, select it, edit the hours, save it again under the same name and confirm. Only you can see your templates. Changing one does not affect shifts already set.
 - **Swap two teams** for selected days. Swap again to switch them back.
 - Use "Back to schedule" to undo a change.
 - Choose “Preview change” to compare teams, staffing, cross-workshop cover and visible automatic bookings. Open “Individual exceptions and reasons” for personal cycles and attendance. Notices distinguish new, existing and resolved issues. A lower count is a warning, with no fixed minimum.
