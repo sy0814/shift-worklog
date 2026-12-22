@@ -1,5 +1,5 @@
 <script setup>
-import { appTitle } from '../branding'
+import { appTitle, loadMenuNames, menuName } from '../branding'
 // 布局：电脑 = 顶部导航（管理类页面收进「管理」下拉）；手机 = 精简顶栏 + 底部标签栏 + 抽屉菜单
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -33,9 +33,10 @@ const onResize = () => { narrow.value = window.innerWidth < 768 }
 onMounted(() => window.addEventListener('resize', onResize))
 onUnmounted(() => window.removeEventListener('resize', onResize))
 
-// 「拓扑图」下拉里的页面。以后的监控视频拓扑图加在这里（再加路由和权限）
+loadMenuNames()
+// 「拓扑图」下拉里的页面（名称在系统设置里能改）。以后的监控视频拓扑图加在这里（再加路由和权限）
 const topology = computed(() => [
-  ...(auth.can('topology.view') ? [{ name: 'topology', label: t('topo.network') }] : []),
+  ...(auth.can('topology.view') ? [{ name: 'topology', label: menuName('topology') }] : []),
 ])
 const main = computed(() => [
   { name: 'home', label: t('nav.home'), icon: House },
@@ -45,7 +46,7 @@ const main = computed(() => [
   { name: 'equipment', label: t('eq.title'), icon: Setting },
   ...(auth.can('spare.view') ? [{ name: 'spares', label: t('spare.title'), icon: Setting }] : []),
   ...(auth.can('ai.ask') ? [{ name: 'assistant', label: t('asst.title'), icon: ChatDotRound }] : []),
-  ...(topology.value.length ? [{ name: 'topology', label: t('topo.menu'), icon: Connection, children: topology.value }] : []), // 下拉（用户 2026-12-22：放在出勤前面）
+  ...(topology.value.length ? [{ name: 'topology', label: menuName('topo_menu'), icon: Connection, children: topology.value }] : []), // 下拉（用户 2026-12-22：放在出勤前面）
   { name: 'attendance', label: t('att.title'), icon: Calendar },
   { name: 'schedule', label: t('nav.schedule'), icon: Clock },
   ...(!auth.isAdmin && !auth.can('worker.manage') && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers') }] : []), // 班长：给成员重设个人密码
