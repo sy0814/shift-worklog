@@ -1,0 +1,220 @@
+<script setup>
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ElButton, ElCheckbox, ElDrawer, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElTag } from 'element-plus'
+import api from '../api'
+import { useAuth } from '../stores/auth'
+
+const open = defineModel({ type: Boolean })
+const { t, locale } = useI18n()
+const auth = useAuth()
+const base = '/assistant/imports'
+const rows = ref([])
+const devices = ref([])
+const ai = ref(false)
+const instruction = ref('')
+const bulkTargets = ref([])
+const bulkKind = ref('')
+const files = ref()
+const folder = ref()
+const busy = ref(false)
+const progress = ref('')
+const drafts = computed(() => rows.value.filter(r => r.state === 'draft'))
+const selected = computed(() => drafts.value.filter(r => r.checked))
+const ready = computed(() => selected.value.length && selected.value.every(r => r.targets.length && r.title.trim()))
+const label = e => e.code + ' · ' + (e[locale.value] || e.zh || e.en || e.sr || '')
+const kinds = ['manual', 'drawing', 'other']
+const duplicate = r => r.targets.length && r.targets.every(id => r.existing.includes(id))
+const accept = '.pdf,.docx,.doc,.xlsx,.xls,.txt,.png,.jpg,.jpeg,.webp,.dwg,.dxf,.zip'
+let generation = 0
+let loaded = false
+
+async function refresh() {
+  const current = ++generation
+  busy.value = true
+  try {
+    const { data } = await api.get(base)
+    if (current !== generation) return
+    devices.value = data.equipment
+    rows.value = data.rows
+    loaded = true
+  } finally { if (current === generation) busy.value = false }
+}
+function paste(e) {
+  if (open.value && !busy.value && e.clipboardData?.files.length) {
+    e.preventDefault()
+    upload(e.clipboardData.files)
+  }
+}
+watch(open, value => {
+  if (value) {
+    if (!loaded) refresh()
+    document.addEventListener('paste', paste)
+  } else document.removeEventListener('paste', paste)
+})
+watch(() => [auth.dept, auth.user?.id], () => {
+  generation++
+  loaded = busy.value = ai.value = open.value = false
+  devices.value = []
+  rows.value = []
+  bulkTargets.value = []
+  progress.value = instruction.value = bulkKind.value = ''
+})
+onUnmounted(() => { generation++; document.removeEventListener('paste', paste) })
+
+async function each(items, action) {
+  if (busy.value || !items.length) return
+  const current = generation
+  let failed = 0
+  busy.value = true
+  try {
+    for (const [i, item] of items.entries()) {
+      if (current !== generation) break
+      progress.value = (i + 1) + ' / ' + items.length + ' · ' + (item.filename || item.name)
+      try {
+        const data = await action(item)
+        if (current !== generation) return
+        if (data?.token) {
+          const old = rows.value.find(r => r.token === data.token)
+          if (data.repeated) {
+            ElMessage.info(t('review.repeated'))
+            if (old) continue
+          }
+          if (old) Object.assign(old, data, { checked: false })
+          else rows.value.unshift({ ...data, checked: !!data.targets.length && !duplicate(data) })
+        } else if (data?.ok) rows.value = rows.value.filter(r => r.token !== item.token)
+        else if (data?.targets) Object.assign(item, data, { method: 'ai' })
+      } catch { failed++ }
+    }
+  } finally {
+    if (current === generation) {
+      busy.value = false
+      progress.value = ''
+      if (failed) ElMessage.warning(t('review.failed', { n: failed }))
+    }
+  }
+}
+function upload(input) {
+  const list = Array.from(input)
+  const useAI = ai.value
+  const supported = list.filter(f => accept.split(',').some(ext => f.name.toLowerCase().endsWith(ext)))
+  if (supported.length !== list.length) ElMessage.warning(t('docs.unsupported'))
+  each(supported, async f => {
+    const fd = new FormData()
+    fd.append('file', f)
+    fd.append('use_ai', String(useAI))
+    return (await api.post(base + '/preview', fd, { timeout: 1800000 })).data
+  })
+}
+function pick(e) {
+  upload(e.target.files)
+  e.target.value = ''
+}
+function apply() {
+  for (const row of selected.value) {
+    if (bulkTargets.value.length) row.targets = [...bulkTargets.value]
+    if (bulkKind.value) row.kind = bulkKind.value
+  }
+}
+const choice = ({ title, title_en, title_sr, kind, targets }) => ({ title, title_en, title_sr, kind, targets })
+function revise() {
+  const prompt = instruction.value.trim()
+  each([...selected.value], async r => (await api.post(base + '/' + r.token + '/revise',
+    { current: choice(r), instruction: prompt }, { timeout: 180000 })).data)
+}
+async function confirm() {
+  const items = [...selected.value]
+  if (!ready.value || !await ElMessageBox.confirm(t('review.confirm', { n: items.length }), t('review.open')).catch(() => false)) return
+  await each(items, async r => (await api.post(base + '/' + r.token + '/confirm',
+    { ...choice(r), confirm: true }, { timeout: 1800000 })).data)
+}
+async function remove(items) {
+  if (!await ElMessageBox.confirm(t('review.remove', { n: items.length }), t('review.open')).catch(() => false)) return
+  await each(items, async r => (await api.delete(base + '/' + r.token)).data)
+}
+</script>
+
+<template>
+  <el-drawer v-model="open" :title="t('review.open')" size="min(1080px, 100%)" append-to-body>
+    <div class="review" @dragover.prevent @drop.prevent="upload($event.dataTransfer.files)">
+      <div class="drop">
+        <strong>{{ t('review.drop') }}</strong>
+        <p>{{ t('review.hint') }}</p>
+        <input ref="files" hidden multiple type="file" :accept="accept" @change="pick">
+        <input ref="folder" hidden multiple type="file" webkitdirectory @change="pick">
+        <el-button type="primary" :disabled="busy || !devices.length" @click="files.click()">{{ t('review.files') }}</el-button>
+        <el-button :disabled="busy || !devices.length" @click="folder.click()">{{ t('review.folder') }}</el-button>
+      </div>
+      <el-checkbox v-model="ai" :disabled="busy">{{ t('review.ai') }}</el-checkbox>
+      <p class="note">{{ t('review.privacy') }}</p>
+      <p v-if="!busy && !devices.length">{{ t('review.noEquipment') }}</p>
+      <p v-if="progress" role="status">{{ progress }}</p>
+      <div v-if="drafts.length" class="tools">
+        <el-checkbox :model-value="selected.length === drafts.length" :disabled="busy"
+          @change="value => drafts.forEach(r => r.checked = value)">{{ t('review.all') }}</el-checkbox>
+        <el-select v-model="bulkTargets" multiple filterable collapse-tags :multiple-limit="30" :disabled="busy" :placeholder="t('review.device')">
+          <el-option v-for="e in devices" :key="e.id" :label="label(e)" :value="e.id" />
+        </el-select>
+        <el-select v-model="bulkKind" clearable :disabled="busy" :placeholder="t('review.category')">
+          <el-option v-for="k in kinds" :key="k" :label="t('docs.kind.' + k)" :value="k" />
+        </el-select>
+        <el-button :disabled="busy || !selected.length" @click="apply">{{ t('review.apply') }}</el-button>
+      </div>
+      <div v-if="ai && drafts.length" class="tools">
+        <el-input v-model="instruction" maxlength="500" :disabled="busy" :placeholder="t('review.prompt')" />
+        <el-button :disabled="busy || !selected.length || !instruction.trim()" @click="revise">{{ t('review.revise') }}</el-button>
+      </div>
+      <article v-for="r in rows" :key="r.token">
+        <div class="filename">
+          <el-checkbox v-if="r.state === 'draft'" v-model="r.checked" :disabled="busy" :aria-label="r.filename" />
+          <b>{{ r.filename }}</b>
+          <el-tag v-if="r.state === 'done'" type="success">{{ t('review.done', { n: r.created.length, d: r.existing.length }) }}</el-tag>
+          <template v-else>
+            <el-tag :type="r.method === 'ai' ? 'success' : 'info'">{{ t('review.' + r.method) }}</el-tag>
+            <el-tag v-if="!r.targets.length" type="warning">{{ t('review.unmatched') }}</el-tag>
+            <el-tag v-else-if="duplicate(r)" type="info">{{ t('review.duplicate') }}</el-tag>
+          </template>
+          <el-button link type="danger" :disabled="busy" @click="remove([r])">{{ t(r.state === 'done' ? 'review.undo' : 'common.delete') }}</el-button>
+        </div>
+        <div class="fields">
+          <div>
+            <el-input v-for="(field, lang) in { ZH: 'title', EN: 'title_en', SR: 'title_sr' }" :key="field"
+              v-model="r[field]" :disabled="busy || r.state === 'done'" :maxlength="field === 'title' ? 200 : 500">
+              <template #prepend>{{ lang }}</template>
+            </el-input>
+          </div>
+          <div>
+            <el-select v-model="r.targets" multiple filterable :multiple-limit="30" :disabled="busy || r.state === 'done'" :placeholder="t('review.device')">
+              <el-option v-for="e in devices" :key="e.id" :label="label(e)" :value="e.id" />
+            </el-select>
+            <el-select v-model="r.kind" :disabled="busy || r.state === 'done'">
+              <el-option v-for="k in kinds" :key="k" :label="t('docs.kind.' + k)" :value="k" />
+            </el-select>
+          </div>
+        </div>
+      </article>
+    </div>
+    <template #footer>
+      <div class="footer">
+        <span>{{ t('review.count', { n: drafts.length, s: selected.length }) }}</span>
+        <el-button :disabled="busy || !selected.length" @click="remove([...selected])">{{ t('common.delete') }}</el-button>
+        <el-button type="primary" :disabled="busy || !ready" @click="confirm">{{ t('review.submit') }}</el-button>
+      </div>
+    </template>
+  </el-drawer>
+</template>
+
+<style scoped>
+.review { overflow-wrap:anywhere; }
+.drop { text-align:center; border:1px dashed var(--el-color-primary); background:var(--el-color-primary-light-9); padding:16px; border-radius:9px; }
+.note,.drop p { font-size:13px; color:var(--el-text-color-regular); line-height:1.5; margin:4px 0 12px; }
+.tools,.filename,.footer { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.tools { margin-bottom:12px; }
+.tools .el-select,.tools .el-input { flex:1 1 180px; }
+article { border-top:1px solid var(--el-border-color); padding:12px 0; }
+.filename b { flex:1 1 180px; }
+.fields { display:grid; grid-template-columns:1.3fr 1fr; gap:12px; margin-top:8px; }
+.fields > div { display:grid; align-content:start; gap:6px; min-width:0; }
+.footer { justify-content:flex-end; }
+@media(max-width:650px){.fields{grid-template-columns:1fr}}
+</style>

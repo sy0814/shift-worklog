@@ -13,7 +13,7 @@ const props = defineProps({ equipment: { type: Object, default: null } })
 const canManage = ref(false) // 角色权限「设备资料（上传、删除）」，服务器按这台设备的车间判断
 const open = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
-const displayTitle = row => locale.value === 'en' && row.title_en ? row.title_en : row.title
+const displayTitle = row => row['title_' + locale.value] || row.title
 const progress = ref(0)
 const speed = ref(0)
 let timer

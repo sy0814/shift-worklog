@@ -241,7 +241,7 @@ def terms_of(query: str) -> list[str]:
     return res[:12]
 
 
-def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int = 5) -> list[dict]:
+def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int = 5, lang: str = "zh") -> list[dict]:
     """按关键词找资料里的段落：命中的关键词越多越靠前。equipment_ids = None 不限设备（调用方已按车间限好）。"""
     terms = terms_of(query)
     if not terms:
@@ -257,10 +257,29 @@ def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int 
         scored.append((len(hits) + sum(low.count(t.lower()) for t in hits) * 0.1, chunk, doc, hits))
     scored.sort(key=lambda x: -x[0])
     out = []
-    for _, chunk, doc, hits in scored[:limit]:
+    for _, chunk, doc, hits in scored[:limit]:  # 保留正文命中的页码
         low = chunk.text.lower()
         pos = min(low.find(h.lower()) for h in hits)
         start = max(0, pos - 300)
-        out.append({"doc_id": doc.id, "doc": doc.title, "equipment_id": doc.equipment_id, "page": chunk.page,
+        out.append({"doc_id": doc.id, "doc": getattr(doc, f"title_{lang}", None) or doc.title,
+                    "filename": doc.filename, "equipment_id": doc.equipment_id, "page": chunk.page,
                     "text": chunk.text[start:start + 900]})
-    return out
+    # 图纸、扫描件可能没有正文。只补充未命中的文件，避免丢失已有的页码引用。
+    meta = select(EquipmentDoc).where(EquipmentDoc.is_active.is_(True), or_(*[
+        col.icontains(term, autoescape=True)
+        for col in (EquipmentDoc.title, EquipmentDoc.title_en, EquipmentDoc.title_sr, EquipmentDoc.filename)
+        for term in terms]))
+    if equipment_ids is not None:
+        meta = meta.where(EquipmentDoc.equipment_id.in_(equipment_ids))
+    seen = {h["doc_id"] for h in out}
+    matches = []
+    for doc in db.scalars(meta.order_by(EquipmentDoc.id.desc()).limit(200)):
+        if doc.id in seen:
+            continue
+        name = f"{doc.title} {doc.title_en or ''} {doc.title_sr or ''} {doc.filename}".lower()
+        matches.append((sum(len(t) for t in terms if t.lower() in name), doc))
+    matches.sort(key=lambda pair: -pair[0])
+    extra = [{"doc_id": d.id, "doc": getattr(d, f"title_{lang}", None) or d.title,
+              "filename": d.filename, "equipment_id": d.equipment_id, "page": None,
+              "text": "Filename/title match only. No matching passage."} for _, d in matches[:limit]]
+    return out + extra

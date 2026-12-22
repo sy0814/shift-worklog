@@ -34,6 +34,7 @@ class AskOut(BaseModel):
     id: int
     answer: str
     tools: list[str]
+    sources: list[dict] = Field(default_factory=list)
 
 
 class QuestionOut(BaseModel):
@@ -79,7 +80,7 @@ def ask(body: AskIn, db: Session = Depends(get_db), user: User = Depends(get_cur
     db.commit()
     if row.status != "ok":
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"assistant: {row.error}")
-    return AskOut(id=row.id, answer=row.answer, tools=[t["name"] for t in row.tools])
+    return AskOut(id=row.id, answer=row.answer, sources=list(ctx.sources.values())[:60], tools=[t["name"] for t in row.tools])
 
 
 @router.get("/assistant/history", response_model=list[QuestionOut])

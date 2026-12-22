@@ -53,6 +53,7 @@ class Ctx:
     now: datetime = field(default_factory=local_now)
     sched: object = None
     used: list = field(default_factory=list)
+    sources: dict = field(default_factory=dict)
 
     def __post_init__(self):
         self.sched = self.sched or load_schedule(self.db)
@@ -118,6 +119,7 @@ def _hours(t: Task) -> float | None:
 
 
 def _task_row(ctx: Ctx, t: Task, teams: dict, eq: dict, parts: dict, cfg: dict, devices: list) -> dict:
+    ctx.sources[("task", t.id)] = {"type": "task", "id": t.id, "title": _text(t, ctx.lang)[:100]}
     lead = next((w.name for w in t.workers if w.id == t.lead_worker_id), None)
     row = {
         "id": t.id, "date": t.shift_date.isoformat(), "shift": t.shift_kind, "team": teams.get(t.team_id, "-"),
@@ -227,8 +229,13 @@ def tool_equipment_history(ctx: Ctx, equipment: str, days: int = 180) -> dict:
         part_rows = list(ctx.db.scalars(select(EquipmentPart).where(EquipmentPart.equipment_id == e.id)
                                         .order_by(EquipmentPart.sort_order, EquipmentPart.id)))
         parts = {p.id: _l(p, "name", ctx.lang) for p in part_rows}
-        docs = [d.title for d in ctx.db.scalars(select(EquipmentDoc).where(
-            EquipmentDoc.equipment_id == e.id, EquipmentDoc.is_active.is_(True)))]
+        docs = []
+        for doc in ctx.db.scalars(select(EquipmentDoc).where(
+                EquipmentDoc.equipment_id == e.id, EquipmentDoc.is_active.is_(True))):
+            title = getattr(doc, f"title_{ctx.lang}", None) or doc.title
+            docs.append(title)
+            ctx.sources[("doc", doc.id, None)] = {"type": "doc", "id": doc.id, "title": title,
+                "filename": doc.filename, "equipment": e.code, "page": None}
         out.append({
             "code": e.code, "name": _l(e, "name", ctx.lang), "area": _l(e, "area", ctx.lang), "model": e.model,
             "active": e.is_active, "since": since.isoformat(), "tasks_total": len(tasks), "by_kind": by_kind,
@@ -303,11 +310,14 @@ def tool_search_documents(ctx: Ctx, query: str, equipment: str = "") -> dict:
     else:
         ids = list(ctx.db.scalars(select(Equipment.id).where(
             or_(Equipment.department_id == ctx.dept, Equipment.department_id.is_(None)))))
-    hits = knowledge.search(ctx.db, query, ids, limit=5)
+    hits = knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang)
     names = {e.id: f"{e.code} {_l(e, 'name', ctx.lang)}" for e in ctx.db.scalars(
         select(Equipment).where(Equipment.id.in_({h["equipment_id"] for h in hits} or {-1})))}
     for h in hits:
         h["equipment"] = names.get(h.pop("equipment_id"))
+        ctx.sources[("doc", h["doc_id"], h["page"])] = {
+            "type": "doc", "id": h["doc_id"], "title": h["doc"], "filename": h["filename"],
+            "equipment": h["equipment"], "page": h["page"]}
     return {"results": hits} if hits else {"results": [], "note": "nothing found in the uploaded documents"}
 
 
@@ -381,7 +391,7 @@ TOOL_SPECS = [
         {"worker": S, "date_from": S, "date_to": S}, ["worker"]),
     _fn("on_duty", "Who is on duty now (or in the next shift) in the user's workshop and whether each is busy, "
         "assigned or idle.", {"which": {"type": "string", "enum": ["current", "next"]}}),
-    _fn("search_documents", "Search the text of uploaded equipment documents (manuals, specifications). "
+    _fn("search_documents", "Find drawings and manuals by title, filename or content. Use for file requests even for scans. "
         "Use for technical questions: parameters, fault codes, wiring, maintenance procedures.",
         {"query": S | {"description": "a few keywords, e.g. 'overcurrent fault code' or '过流 故障代码'"},
          "equipment": S | {"description": "optional equipment code or name"}}, ["query"]),

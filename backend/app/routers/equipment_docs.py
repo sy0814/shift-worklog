@@ -20,6 +20,7 @@ class DocOut(BaseModel):
     equipment_id: int
     title: str
     title_en: str | None = None
+    title_sr: str | None = None
     duplicate: bool = False
     kind: str
     filename: str
@@ -45,7 +46,7 @@ def _equipment(db: Session, eid: int) -> Equipment:
 
 
 def _out(d: EquipmentDoc, can: bool) -> DocOut:
-    return DocOut(id=d.id, equipment_id=d.equipment_id, title=d.title, title_en=d.title_en, kind=d.kind, filename=d.filename,
+    return DocOut(id=d.id, equipment_id=d.equipment_id, title=d.title, title_en=d.title_en, title_sr=d.title_sr, kind=d.kind, filename=d.filename,
                   content_type=d.content_type, size=d.size, pages=d.pages, text_status=d.text_status,
                   text_chars=d.text_chars, created_at=d.created_at, can_delete=can)
 
