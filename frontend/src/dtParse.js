@@ -80,3 +80,15 @@ export function shapeDayFirst(format, text) {
   const pattern = f.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&').replace('YYYY', '\\d{4}').replace(/MM|DD|HH|mm/g, '\\d{1,2}')
   return new RegExp('^' + pattern + '$').test(String(text || '').trim()) ? f.indexOf('DD') < f.indexOf('MM') : null
 }
+
+/** 只有几点几分：0715 / 715 / 7:15 / 7.15 / 7 → '07:15'、'07:00'；24:00 → '00:00'；认不出返回 null */
+export function parseTime(text) {
+  const s = String(text ?? '').trim()
+  const m = /^(\d{1,2})(?:[:：. ](\d{2}))?$/.exec(s) || /^(\d{1,2})(\d{2})$/.exec(s)
+  if (!m) return null
+  let h = Number(m[1])
+  const min = Number(m[2] || 0)
+  if (h === 24 && min === 0) h = 0
+  if (h > 23 || min > 59) return null
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`
+}

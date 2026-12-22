@@ -85,6 +85,8 @@ frontend/src/
   photo.js                手机端压缩、读 EXIF
   scripts/check-element-imports.mjs  检查每个 .vue 用到的 <el-*> 都 import 了（Element Plus 按需引入，CI 在构建前跑）
   components/DateTimeField.vue  选「日期 + 时间」：手机用系统自带选择器 + 「现在」，电脑用 el-date-picker + 数字快速输入（新加的时间框都用它）；min / max 两边都管，max 可写 'now'
+  components/TimeField.vue      只选「几点几分」：手机用系统自带选择器，电脑打字（0715）或点半点列表；认不出 = 框变红、值为空
+  components/HoursRanges.vue    自定义上班时间的几段 + 时间模板（出勤、循环排班、班组调班共用；数组和字符串互转用 cycle.js 的 toRanges / joinRanges）
   components/SegmentDialog.vue  任务详情「各段」里修改一段：起止时间、人员、每人单独的时间（PUT /tasks/{id}/segment）
   dtParse.js              数字快速输入的识别（11300810 → 11-30 08:10，年份、月日 / 日月规则见文件开头）
   cycle.js                排班写法显示（「7-12 14-17」、休息时间）

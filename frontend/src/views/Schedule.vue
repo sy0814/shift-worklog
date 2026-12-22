@@ -1,5 +1,5 @@
 <script setup>
-import HoursTemplates from '../components/HoursTemplates.vue'
+import HoursRanges from '../components/HoursRanges.vue'
 import TeamShiftPreview from '../components/TeamShiftPreview.vue'
 import RowActions from '../components/RowActions.vue'
 import { useActionsWidth } from '../rowActions'
@@ -24,7 +24,7 @@ import WhyPanel from '../components/WhyPanel.vue'
 import WhyDialog from '../components/WhyDialog.vue'
 import ScheduleGuide from '../components/ScheduleGuide.vue'
 import { useRoute, useRouter } from 'vue-router'
-import { fullHours, shortEntry, splitHours } from '../cycle'
+import { fullHours, joinRanges, shortEntry, toRanges } from '../cycle'
 
 const { t, tm, locale } = useI18n()
 const actW1 = useActionsWidth(() => [t('schedule.restore')])
@@ -101,11 +101,7 @@ function openWhy(teamId, day) {
   Object.assign(why, { open: true, team: teamId, day, title: `${localName(auth.teamById(teamId))} · ${day}` })
 }
 // 自定义上班时间（shift_kind = 'hours' 时）
-function applyTemplate(hours) {
-  ts.ranges = splitHours(hours).map(([a, b]) => ({ a, b }))
-}
-const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
-const tsHours = computed(() => ts.ranges.every(r => r.a && r.b) ? ts.ranges.map((r) => `${r.a}-${r.b}`).join(',') : '')
+const tsHours = computed(() => joinRanges(ts.ranges))
 function openTeamShift(teamId, day) {
   if (teamId != null && !canShift(teamId)) return auth.whyOk(teamId) ? openWhy(teamId, day) : undefined
   if (!canShiftAny.value) return
@@ -115,7 +111,7 @@ function openTeamShift(teamId, day) {
   const curHours = cur && teamId && cur.hours?.[teamId]
   Object.assign(ts, { mode: 'set', team_id: team, team_b: null, range: [d, d],
     shift_kind: curHours ? 'hours' : (cur && teamId && cur.shifts[teamId]) || 'day', note: '',
-    ranges: curHours ? splitHours(curHours).map(([a, b]) => ({ a, b })) : [{ a: '07:00', b: '12:00' }, { a: '14:00', b: '17:00' }],
+    ranges: toRanges(curHours, '07:00-12:00,14:00-17:00'),
     why: teamId != null ? { team: teamId, day: d } : null })
   tsWhyOpen.value = false
   tsOpen.value = true
@@ -320,16 +316,7 @@ onMounted(async () => {
               </el-radio-group>
             </el-form-item>
             <el-form-item v-if="ts.mode === 'set' && ts.shift_kind === 'hours'" :label="t('cyc.setHours')">
-              <div class="tsr">
-                <HoursTemplates :hours="tsHours" @apply="applyTemplate" />
-                <div v-for="(r, j) in ts.ranges" :key="j" class="rng">
-                  <el-select v-model="r.a" size="small" filterable style="width: 100px"><el-option v-for="x in TIMES" :key="x" :value="x" /></el-select>
-                  <span>–</span>
-                  <el-select v-model="r.b" size="small" filterable style="width: 100px"><el-option v-for="x in [...TIMES, '24:00']" :key="x" :value="x" /></el-select>
-                  <el-button v-if="ts.ranges.length > 1" size="small" link type="danger" @click="ts.ranges.splice(j, 1)">✕</el-button>
-                </div>
-                <el-button v-if="ts.ranges.length < 4" size="small" @click="ts.ranges.push({ a: '', b: '' })">+ {{ t('cyc.addRange') }}</el-button>
-              </div>
+              <HoursRanges v-model="ts.ranges" />
             </el-form-item>
             <el-form-item :label="t('schedule.note')"><el-input v-model="ts.note" maxlength="200" /></el-form-item>
           </el-form>
@@ -456,8 +443,6 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.tsr { display: flex; flex-direction: column; gap: 6px; }
-.tsr .rng { display: flex; gap: 6px; align-items: center; }
 .weekend { color: #f56c6c; }
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .cell { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; }
