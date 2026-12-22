@@ -397,6 +397,7 @@ def test_review_ai_is_advisory(client, admin_h, equip, llm, monkeypatch):
     draft = client.post(url + "/preview", headers=admin_h, data={"use_ai": True},
                         files={"file": ("review.txt", payload.encode())}).json()
     assert draft["method"] == "fallback" and draft["targets"] == []
+    assert draft["reason"] == "unknownId"
     assert seen[0]["document"] == payload[:4000]
     path = url + "/" + draft["token"]
     result["targets"] = [equip["id"]]
@@ -500,3 +501,15 @@ def test_ocr_opt_in_and_error(client, admin_h, equip, monkeypatch):
         assert reply["reading"] == expected and reply["method"] == "fallback"
         assert client.delete(root + "/" + reply["token"], headers=admin_h).status_code == 200
     assert len(requests) == 1
+
+
+def test_compact_model_filename():
+    from types import SimpleNamespace
+    from app.routers.document_reviews import _filename_targets
+
+    devices = {1: SimpleNamespace(id=1, code="EQ-01", model="C120")}
+    assert _filename_targets("CrusherC120.pdf", devices) == [1]
+    assert _filename_targets("CrusherC1200.pdf", devices) == []
+    devices[2] = SimpleNamespace(id=2, code="EQ-02", model="C120")
+    assert _filename_targets("CrusherC120.pdf", devices) == []
+    assert _filename_targets("EQ-02_C120.pdf", devices) == [2]

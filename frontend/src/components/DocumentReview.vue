@@ -200,7 +200,7 @@ async function remove(items) {
           <b>{{ r.filename }}</b>
           <el-tag v-if="r.state === 'done'" type="success">{{ t('review.done', { n: r.created.length, d: r.existing.length }) }}</el-tag>
           <template v-else>
-            <el-tag :type="r.method === 'ai' ? 'success' : 'info'">{{ t('review.' + (r.method === 'ai' ? 'classified' : r.method)) }}</el-tag>
+            <el-tag :type="r.method === 'ai' ? 'success' : 'info'">{{ t('review.' + (r.method === 'ai' ? 'classified' : r.reason || r.method)) }}</el-tag>
             <el-button v-if="ai" size="small" :disabled="busy" @click="recognize([r])">{{ t('review.retry') }}</el-button>
             <el-tag v-if="!r.targets.length" type="warning">{{ t('review.unmatched') }}</el-tag>
             <el-tag v-else-if="duplicate(r)" type="info">{{ t('review.duplicate') }}</el-tag>

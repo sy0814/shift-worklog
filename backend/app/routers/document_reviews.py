@@ -105,10 +105,26 @@ def listing(ctx=Depends(scope)):
             "rows": [_view(r, allowed) for r in db.scalars(_mine(user, dept).order_by(DocumentReview.created_at))]}
 
 
+def _filename_targets(filename, allowed):
+    # CrusherC120 → Crusher C120；不把 C1200 判为 C120，也不在同型号多台设备中猜选。
+    split = re.sub(r"(?<=[a-z])(?=[A-Z][0-9])", " ", filename)
+    def matches(value):
+        return value and re.search(r"(?<![a-z0-9])" + re.escape(value) + r"(?![a-z0-9])", split, re.I)
+    hits = [e.id for e in allowed.values() if matches(e.code) or
+            re.search(r"(?<![a-z0-9])" + re.escape(e.code) + r"(?![a-z0-9])", filename, re.I)]
+    if not hits:
+        hits = [e.id for e in allowed.values() if len(e.model or "") >= 3 and matches(e.model)]
+    return hits if len(hits) == 1 else []
+
+
+class ClassificationError(Exception):
+    """只向界面提供固定原因码，不能返回上游的原始响应。"""
+
+
 def _suggest(filename, excerpt, allowed, current, instruction):
     cfg = llm_config.current()
     if not cfg.configured:
-        return None
+        raise ClassificationError("noConfig")
     text = (filename + " " + instruction + " " + excerpt).casefold()
     def rank(e):
         return sum(len(s) for s in (e.code, e.name_zh, e.name_en, e.name_sr, e.model)
@@ -130,11 +146,15 @@ def _suggest(filename, excerpt, allowed, current, instruction):
                              {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
                 "response_format": {"type": "json_object"}, **cfg.extra_body})
         choice = Choice.model_validate_json(reply["choices"][0]["message"]["content"])
-        if not choice.title.strip() or not set(choice.targets).issubset(allowed):
-            return None
+        if not choice.title.strip():
+            raise ClassificationError("invalidAnswer")
+        if not set(choice.targets).issubset(allowed):
+            raise ClassificationError("unknownId")
         return choice.model_dump()
-    except (assistant.AssistantError, ValueError, KeyError, TypeError, IndexError):
-        return None
+    except assistant.AssistantError as exc:
+        raise ClassificationError("providerError") from exc
+    except (ValueError, KeyError, TypeError, IndexError) as exc:
+        raise ClassificationError("invalidAnswer") from exc
 
 
 @router.post("/preview")
@@ -172,11 +192,10 @@ def preview(file: UploadFile = File(...), use_ai: bool = Form(False), use_ocr: b
                 (d.sha256 or knowledge.file_digest(knowledge.file_path(d))) == digest]
             drawing = ext in (".dwg", ".dxf") or re.search("图|drawing|schematic|crtež", filename, re.I)
             kind = "drawing" if drawing else "manual" if re.search("说明书|手册|manual|uputstvo", filename, re.I) else "other"
-            targets = [e.id for e in allowed.values() if re.search(
-                r"(?<![a-z0-9])" + re.escape(e.code) + r"(?![a-z0-9])", filename, re.I)]
+            targets = _filename_targets(filename, allowed)
             data = dict(filename=filename, size=file.size, sha256=digest, existing=existing, state="draft",
                         title=Path(filename).stem[:200], title_en="", title_sr="", kind=kind,
-                        targets=targets if len(targets) == 1 else [], method="local")
+                        targets=targets, method="local")
             item = DocumentReview(token=token, owner_id=user.id, dept_id=dept, data=data)
             db.add(item)
             db.commit()
@@ -229,7 +248,14 @@ def _recognize(ctx, token, use_ocr, force):
         if texts:
             count = len(texts)
             excerpt = "\n".join(t for t in texts if t)[:4000]
-        proposal = _suggest(filename, excerpt, allowed, Choice.model_validate(data).model_dump(), "")
+        if not data["targets"]:
+            data["targets"] = _filename_targets(filename, allowed)
+        data.pop("reason", None)
+        try:
+            proposal = _suggest(filename, excerpt, allowed, Choice.model_validate(data).model_dump(), "")
+        except ClassificationError as exc:
+            proposal = None
+            data["reason"] = str(exc)
         with _gate:
             db.expire_all()
             item = _get(ctx, token)
@@ -259,7 +285,10 @@ def revise(token: str, body: Revision, ctx=Depends(scope)):
         raise HTTPException(409, "invalid review")
     filename = item.data["filename"]
     ctx[0].commit()  # 调模型时不持有行锁
-    result = _suggest(filename, "", ctx[3], body.current.model_dump(), body.instruction)
+    try:
+        result = _suggest(filename, "", ctx[3], body.current.model_dump(), body.instruction)
+    except ClassificationError:
+        result = None
     if not result:
         raise HTTPException(502, "AI suggestion unavailable")
     return result
