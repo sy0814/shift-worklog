@@ -278,3 +278,36 @@ def test_find_device_after_cabinet_ending_in_digit():
     d = _data()
     d["sheets"]["devices"]["rows"].append({"_id": "z", "设备名": "甲区/CC401/1#HUB", "类型": "交换机"})
     assert [x["设备名"] for x in topology.Network(d).find_devices("cc401 1#hub")] == ["甲区/CC401/1#HUB"]
+
+
+def _ip(i, ip, **kw):
+    return {"_id": f"i{i}", "IP 地址": ip, **kw}
+
+
+def test_ip_table_is_optional_logged_and_searchable(client, admin_h, ledger):
+    """IP 地址表是后来加的：没有它的台账照样能存；加了以后留痕、AI 能查。"""
+    assert "ips" not in ledger["data"]["sheets"]
+    data = _data()
+    data["sheets"]["ips"] = {"cols": [], "rows": [
+        _ip(1, "192.0.2.5", **{"对应设备": "甲区/1#柜/1#交换机", "用途 / 名称": "管理口", "状态": "在用"}),
+        _ip(2, "192.0.2.50", **{"用途 / 名称": "备用电脑", "状态": "空闲"}), _ip(3, "198.51.100.5")]}
+    assert client.put("/api/topology", headers=admin_h, json={"base_version": 1, "data": data}).status_code == 200
+    with SessionLocal() as db:
+        logs = db.scalars(select(AuditLog).where(AuditLog.entity == "topology").order_by(AuditLog.id.desc()).limit(3)).all()
+        assert {"192.0.2.5", "192.0.2.50", "198.51.100.5"} == {x.entity_id for x in logs}
+    net = topology.Network(data)
+    assert [r["_id"] for r in net.find_ips("192.0.2.5")] == ["i1"]
+    assert [r["_id"] for r in net.find_ips("192.0.2")] == [r["_id"] for r in net.find_ips("192.0.2.x")] == ["i1", "i2"]
+    assert [r["_id"] for r in net.find_ips("备用电脑")] == ["i2"]
+    assert topology.valid(_data()) and not topology.valid({"sheets": data["sheets"] | {"ips": {}}})
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username == "admin"))
+        ctx = assistant.Ctx(db=db, user=user, who=permissions.who(db, user), dept=None, lang="zh")
+        got = assistant.tool_search_network(ctx, "192.0.2.5")
+        assert got["ip_addresses"] == [{"ip": "192.0.2.5", "device": "甲区/1#柜/1#交换机", "purpose": "管理口", "status": "在用"}]
+        assert assistant.tool_network_device(ctx, "甲区/1#柜/1#交换机")["ip_addresses"][0]["ip"] == "192.0.2.5"
+        assert assistant.tool_network_overview(ctx)["ip_addresses"] == 3
+    # 存上来的台账没有这张表：不报错，也不能把现有的 IP 清掉
+    assert client.put("/api/topology", headers=admin_h, json={"base_version": 2, "data": _data()}).status_code == 200
+    kept = client.get("/api/topology", headers=admin_h).json()["data"]["sheets"]["ips"]["rows"]
+    assert [r["_id"] for r in kept] == ["i1", "i2", "i3"]

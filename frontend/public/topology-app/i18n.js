@@ -342,9 +342,12 @@ const I18N_COLS = {
   devices: { '设备名': 'name', '别名': 'name', '类型': 'term', '区域': 'term', '柜号': 'name' },
   links: { 'A端设备': 'name', 'A端端口': 'name', 'B端设备': 'name', 'B端端口': 'name', '线缆类型': 'term', '状态': 'term', '来源': 'name' },
   checks: { '区域': 'term', '类别': 'term', '位置': 'name', '图表里的处理': 'term', '备注': 'term' },
+  ips: { '对应设备': 'name', '用途 / 名称': 'name', '区域': 'term', '位置': 'name', '状态': 'term' },
   routes: { '层级': 'term', '起点': 'name', '光缆 / 芯数': 'name', '终点': 'name', '终点对应本表区域': 'term', '状态': 'term', '来源': 'name' },
 };
 const i18nMode = (sheet, col) => (I18N_COLS[sheet] && I18N_COLS[sheet][col]) || '';
+// states of the IP table: a register with its own glossary does not have them yet
+const FIXED_TERMS = { en: { '在用': 'In use', '空闲': 'Free', '预留': 'Reserved' }, sr: { '在用': 'U upotrebi', '空闲': 'Slobodno', '预留': 'Rezervisano' } };
 const DATA_PAT = [
   [/第(\d+)行/g, ' row $1 '], [/第(\d+)/g, ' row $1 '], [/(\d+)行/g, 'row $1'], [/(\d+)芯/g, '$1-core '], [/？芯/g, '?-core '],
   [/[(（]新[)）]/g, ' (new) '], [/([A-Za-z0-9])进$/, '$1 in'], [/([A-Za-z0-9])出$/, '$1 out'], [/？/g, '?'],
@@ -352,7 +355,7 @@ const DATA_PAT = [
 ];
 function trDataRaw(s, mode, lang = glossLang()) {
   s = str(s); if (!s || !HAS_CJK.test(s)) return s;
-  const g = glossary(lang).map.get(s.trim()); if (g) return g;
+  const g = glossary(lang).map.get(s.trim()) || (mode === 'term' && (FIXED_TERMS[lang] || {})[s.trim()]); if (g) return g;
   let t = s; if (mode === 'name') for (const [re, rep] of lang === 'sr' ? DATA_PAT_SR : DATA_PAT) t = t.replace(re, rep);
   const e = enName(t.trim(), false, lang); return e.full ? e.text : s;
 }

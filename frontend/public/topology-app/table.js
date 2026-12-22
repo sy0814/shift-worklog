@@ -59,6 +59,9 @@ const BULK_DELETE_SHEETS = {
   routes:{stem:'route',action:'删除选中的光缆去向',name:'光缆去向',
     fields:['层级','起点','终点'],
     hint:'如有对应的连接表记录，出图仍会使用该连线。'},
+  ips:{stem:'ip',action:'删除选中的 IP',name:'IP 地址',
+    fields:['IP 地址','对应设备','用途 / 名称','状态'],
+    hint:'只删除 IP 地址表里的记录，设备和连线不变。'},
 };
 const ROW_SELECTION = Object.fromEntries(Object.entries(BULK_DELETE_SHEETS).map(([sheet,c])=>{
   const actions=[{id:c.stem+'-batch-delete',label:c.action,run:()=>confirmBulkDeleteRows(sheet),style:'danger'}];
@@ -87,6 +90,7 @@ function selectionCell(sheet,row) {
   if(sheet==='devices')label=T('选择设备')+' '+value('设备名');
   else if(sheet==='links')label=T('选择连线')+' '+[value('线缆编号'),value('A端设备')+' → '+value('B端设备')].filter(Boolean).join(' · ');
   else if(sheet==='checks')label=T('选择待核对记录')+' '+[value('序号'),value('区域'),value('位置')].filter(Boolean).join(' · ');
+  else if(sheet==='ips')label=T('选择 IP')+' '+value('IP 地址');
   else label=T('选择光缆去向')+' '+value('起点')+' → '+value('终点');
   return `<td class="device-batch-cell"><input type="checkbox" data-batch-id="${esc(row._id)}" aria-label="${esc(label)}"></td>`;
 }
@@ -284,7 +288,7 @@ function openBatchDeviceTemplates() {
 }
 
 /* ---------- sheet view ---------- */
-const UI = { devices: { q: '', f: {}, sort: null }, links: { q: '', f: {}, sort: null }, checks: { q: '', f: {}, sort: null }, routes: { q: '', f: {}, sort: null } };
+const UI = { devices: { q: '', f: {}, sort: null }, links: { q: '', f: {}, sort: null }, checks: { q: '', f: {}, sort: null }, routes: { q: '', f: {}, sort: null }, ips: { q: '', f: {}, sort: null } };
 const FILTERS = {
   devices: [
     { key: '区域', label: '区域', opts: () => S.idx.areas },
@@ -308,10 +312,16 @@ const FILTERS = {
     { key: '层级', label: '层级', opts: () => S.state.options['光缆层级'] || [] },
     { key: '状态', label: '状态', opts: () => S.state.options['去向状态'] || ['已记录', '待核实'] },
   ],
+  ips: [
+    { key: '_net', label: '网段', opts: ipNets, test: (r, v) => ipNet(r['IP 地址']) === v },
+    { key: '区域', label: '区域', opts: () => S.idx.areas },
+    { key: '状态', label: '状态', opts: () => S.state.options['IP状态'] || [] },
+    { key: '_chk', label: '检查', opts: () => ['有问题', 'OK'], test: (r, v) => (S.idx.check.get(r._id) === 'OK') === (v === 'OK') },
+  ],
 };
 function computedVal(sheet, r, col) {
   if (sheet === 'devices' && col === '连接数') return S.idx.connCount.get(r._id);
-  if (sheet === 'links' && col === '检查') return S.idx.check.get(r._id);
+  if ((sheet === 'links' || sheet === 'ips') && col === '检查') return S.idx.check.get(r._id);
   return r[col];
 }
 function filteredRows(sheet) {
@@ -327,7 +337,8 @@ function filteredRows(sheet) {
   }
   if (u.sort) {
     const { col, dir } = u.sort;
-    R.sort((a, b) => dir * coll.compare(str(computedVal(sheet, a, col)), str(computedVal(sheet, b, col))));
+    if (col === 'IP 地址') R.sort((a, b) => dir * ((ipNum(a[col]) - ipNum(b[col])) || 0));
+    else R.sort((a, b) => dir * coll.compare(str(computedVal(sheet, a, col)), str(computedVal(sheet, b, col))));
   }
   return R;
 }
@@ -335,13 +346,14 @@ function buildSheetView(sheet) {
   const v = $('#v-' + sheet);
   v.innerHTML = `<div class="fbar"><input type="search" placeholder="搜索（空格分隔多个词）" id="q-${sheet}" aria-label="搜索">
     <span id="f-${sheet}" style="display:contents"></span><span class="n" id="n-${sheet}"></span><span class="spacer"></span>
-    <button class="btn sm" id="clr-${sheet}">清除筛选</button><button class="btn sm primary" id="add-${sheet}">＋ 新增一行</button></div>
+    ${sheet === 'ips' ? ipToolbar() : ''}<button class="btn sm" id="clr-${sheet}">清除筛选</button><button class="btn sm primary" id="add-${sheet}">＋ 新增一行</button></div>
     ${sheetSelectionBar(sheet)}
     <div class="scroll" id="sc-${sheet}"><table class="grid" id="g-${sheet}"></table></div>`;
   const q = $('#q-' + sheet); q.value = UI[sheet].q;
   let tmr; q.oninput = () => { clearTimeout(tmr); tmr = setTimeout(() => { UI[sheet].q = q.value; renderGrid(sheet); }, 160); };
   $('#clr-' + sheet).onclick = () => { UI[sheet] = { q: '', f: {}, sort: null }; buildSheetView(sheet); };
   $('#add-' + sheet).onclick = () => rowForm(sheet, null, {});
+  if (sheet === 'ips') bindIpToolbar();
   renderFilters(sheet); renderGrid(sheet);
   const g = $('#g-' + sheet);
   g.addEventListener('click', e => onGridClick(sheet, e));
@@ -387,11 +399,11 @@ function renderGrid(sheet) {
   const head = `<thead><tr>${selectHead}<th></th>${C.map(c => `<th data-sort="${esc(c)}" class="${spec(sheet, c).computed ? 'computed' : ''}" title="${spec(sheet, c).computed ? '自动计算，不能编辑' : '点击排序'}">${esc(c)}${u.sort && u.sort.col === c ? `<span class="sort"> ${u.sort.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('')}</tr></thead>`;
   const all = rows(sheet);
   const body = R.map(r => {
-    const st = sheet === 'links' || sheet === 'routes' ? str(r['状态']) : '';
+    const st = sheet === 'links' || sheet === 'routes' || sheet === 'ips' ? str(r['状态']) : '';
     const cls = st === '待核实' ? 'pending' : st === '未在用' ? 'unused' : '';
     return `<tr data-id="${r._id}" class="${cls}">${selectable?selectionCell(sheet,r):''}<td class="rn"><button class="rowmenu" data-menu="1" title="行操作">⋯</button>${all.indexOf(r) + 2}</td>${C.map(c => cellHTML(sheet, r, c)).join('')}</tr>`;
   }).join('');
-  g.innerHTML = head + `<tbody>${body}</tbody>` + (R.length ? '' : `<tbody><tr><td colspan="${C.length+(selectable?2:1)}" class="empty-note">没有符合条件的行</td></tr></tbody>`);
+  g.innerHTML = head + `<tbody>${body}</tbody>` + (R.length ? '' : `<tbody><tr><td colspan="${C.length+(selectable?2:1)}" class="empty-note">${sheet === 'ips' && !all.length ? '还没有 IP 记录。点“导入 IP 表”选你的 Excel，或点“从设备清单提取”。' : '没有符合条件的行'}</td></tr></tbody>`);
   if(selectable)syncSheetSelection(sheet,R);
   $('#n-' + sheet).textContent = `${R.length} / ${all.length} 行`;
   if (sc) sc.scrollTop = top;
@@ -518,7 +530,7 @@ document.addEventListener('scroll', e => { if (editing && Date.now() - editing.t
 
 /* ---------- drop-down lists: bindings, adding, renaming, glossary helpers ---------- */
 // lists added for columns that used to be free text; filled from the values already in the sheet
-const EXTRA_LISTS = { '核对类别': ['checks', '类别'], '图表处理': ['checks', '图表里的处理'], '光缆层级': ['routes', '层级'], '去向状态': ['routes', '状态'] };
+const EXTRA_LISTS = { '核对类别': ['checks', '类别'], '图表处理': ['checks', '图表里的处理'], '光缆层级': ['routes', '层级'], '去向状态': ['routes', '状态'], 'IP状态': ['ips', '状态'] };
 function ensureOptionLists(st) {
   st.options = st.options || {};
   for (const [key, [k, c]] of Object.entries(EXTRA_LISTS)) {
@@ -526,13 +538,14 @@ function ensureOptionLists(st) {
     const vals = [];
     for (const r of ((st.sheets || {})[k] || { rows: [] }).rows) { const v = str(r[c]).trim(); if (v && !vals.includes(v)) vals.push(v); }
     if (key === '去向状态') for (const v of ['已记录', '待核实']) if (!vals.includes(v)) vals.push(v);
+    if (key === 'IP状态') for (const v of IP_STATUS) if (!vals.includes(v)) vals.push(v);
     st.options[key] = vals;
   }
 }
 // values the program itself tests for (drawing, checks, colours): their Chinese stays fixed, the English can change
 const LOCKED_OPTS = {
   '设备类型': ['交换机', 'ODF', '光纤收发器', '视频光端机', 'PLC', '工控机', '服务器', '存储', '摄像头', 'NVR'],
-  '状态': ['已核实', '待核实', '未在用'], '是/否': ['是', '否'], '去向状态': ['已记录', '待核实'],
+  '状态': ['已核实', '待核实', '未在用'], '是/否': ['是', '否'], '去向状态': ['已记录', '待核实'], 'IP状态': IP_STATUS,
 };
 const isLockedOpt = (key, v) => (LOCKED_OPTS[key] || []).includes(v);
 const NEW_OPT = '__new_option__';

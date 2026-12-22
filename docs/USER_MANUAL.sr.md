@@ -492,6 +492,7 @@ Na računaru: pređite mišem preko „Topologija" i izaberite „Topologija mre
 - **„Šema zone"**: „Topologija" pokazuje odakle dokle ide linija, „Paneli u ormaru" pokazuje portove po ormarima. Klik na uređaj pokazuje njegove veze, klik na port celu liniju.
 - **Pretraga**: upišite naziv uređaja, IP, broj kabla ili mesto i pritisnite Enter.
 - **„Uređaji", „Veze", „Trase optike", „Stavke za proveru"**: šeme se crtaju iz ovih tabela. Kliknite ćeliju da je izmenite; „Poništi" vraća izmenu.
+- **„IP adrese"**: jedan red za svaku adresu, filter po mreži, a kolona „Kontrola" označava ponovljene i neispravne adrese. Kliknite „Uvezi IP tabelu", izaberite svoj Excel (.xlsx, .xls, .csv), proverite gde ide svaka kolona, kliknite „Uvezi", pa „Sačuvaj". Ponovni uvoz samo dopunjava i ažurira iste adrese, ne briše druge redove; kolone sa lozinkama se ne uvoze. „Preuzmi iz spiska uređaja" dodaje adrese upisane u nazivima uređaja; „Preuzmi prazan šablon" daje praznu tabelu.
 - **„Sačuvaj"**: tek tada izmene vide svi. Ako napustite stranu bez čuvanja, sistem pita, a izmene ostaju kao nacrt. Ako je neko pre vas sačuvao novu verziju, ništa se ne prepisuje, već se traži ponovno učitavanje.
 - **„Istorija verzija"** (u „Podešavanja"): šta je menjano i vraćanje starije verzije (posle vraćanja kliknite „Sačuvaj").
 - **Izvoz**: „Fajl" → „Izvezi xlsx" ili „Preuzmi HTML" (rad bez mreže); „Šema zone" → „Izvoz" za CAD na kineskom, engleskom, srpskom ili dvojezično.

@@ -70,13 +70,14 @@ function rewriteRanges(s, caps, ownName, ownCap, oldOwnCap) {
   return s;
 }
 const SHEET_NAMES = { devices: '设备清单', links: '连接表', checks: '待核对清单', routes: '光缆去向' };
-const COMPUTED = { devices: '连接数', links: '检查' };
+const IP_SHEET = 'IP 地址表'; // not in the original template: written like the device templates, as a sheet of its own
+const COMPUTED = { devices: '连接数', links: '检查', ips: '检查' };
 
 
 /* English workbook: same template, values / headers / list sheet / formula texts in English, sheets renamed,
    plus a hidden “_zh” sheet (English → 中文) so that “导入 xlsx” can turn it back into the Chinese register. */
 const SHEET_NAMES_BY_LANG = { sr: SHEET_SR };
-const SHEET_EN = { '设备清单': 'Devices', '连接表': 'Connections', '待核对清单': 'Field checks', '光缆去向': 'Fibre routes', '下拉选项': 'Lists', '绘图要求': 'Drawing requirements', '设备模板': 'Device templates', '区域前缀': 'Area prefixes' };
+const SHEET_EN = { 'IP 地址表': 'IP addresses', '设备清单': 'Devices', '连接表': 'Connections', '待核对清单': 'Field checks', '光缆去向': 'Fibre routes', '下拉选项': 'Lists', '绘图要求': 'Drawing requirements', '设备模板': 'Device templates', '区域前缀': 'Area prefixes' };
 SHEET_NAMES_BY_LANG.en = SHEET_EN;
 const sheetTx = () => LANG === 'sr' ? SHEET_SR : SHEET_EN;
 const optKeyEn = k => uiDict()[k] || k;
@@ -148,6 +149,7 @@ async function writeDeviceWorkbookTables(zip, wb, rel, paths, EN, pair) {
   const tables = [
     ['设备模板', 'device_templates', TEMPLATE_COLS, S.state.templates, [32, 42, 23, 44, 14]],
     ['区域前缀', 'area_prefixes', PREFIX_COLS, entries, [44, 30]],
+    [IP_SHEET, 'ip_addresses', cols('ips').filter(c => c !== '检查'), rows('ips'), cols('ips').filter(c => c !== '检查').map(c => Math.round((spec('ips', c).w || 120) / 7))],
   ];
   const ctPath = '[Content_Types].xml';
   let ct = await zip.file(ctPath).async('string');
@@ -164,10 +166,11 @@ async function writeDeviceWorkbookTables(zip, wb, rel, paths, EN, pair) {
       ct = ct.replace('</Types>', `<Override PartName="/${path}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`);
       paths[name] = path;
     }
-    const table = [headers.map(h => EN ? uiDict()[h] : h)];
+    const table = [headers.map(h => EN ? pair(uiDict()[h] || h, h) : h)];
     for (const r of records) table.push(headers.map(h => {
       const v = str(r[h]);
       if (!EN || !v) return v;
+      if (name === IP_SHEET) { const m = i18nMode('ips', h); return m ? pair(dataEn(v, m), v) : v; }
       if (h === '类型') return pair(dataEn(v, 'term'), v);
       if (h === '区域') return pair(disp('devices', h, v), v);
       return v;
@@ -371,7 +374,7 @@ async function importXlsx(file) {
     const next = JSON.parse(JSON.stringify(S.state));
     let nid = S.state.nid || 0;
     const counts = {};
-    for (const [k, name] of Object.entries(SHEET_NAMES)) {
+    for (const [k, name] of Object.entries({ ...SHEET_NAMES, ips: IP_SHEET })) {
       const ws = sheetOf(name); if (!ws) continue;
       const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
       if (!aoa.length) continue;
@@ -394,6 +397,7 @@ async function importXlsx(file) {
       const aoa = XLSX.utils.sheet_to_json(sheetOf('绘图要求'), { header: 1, defval: '' });
       next.drawing = aoa.slice(1).filter(r => str(r[0])).map(r => ({ '项目': un(fmt(r[0])), '选择': un(fmt(r[1])), '说明': un(fmt(r[2])) }));
     }
+    ensureIpSheet(next);
     ensureOptionLists(next);
     importDeviceWorkbookTables(next, sheetOf, un);
     const templateIssue=templateImportIssue(next);
