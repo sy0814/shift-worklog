@@ -381,3 +381,28 @@ def test_review_local_and_drawing_source(client, admin_h, equip, monkeypatch):
     result = client.post("/api/assistant/ask", headers=admin_h, json={"question": "wiring"}).json()
     assert result["sources"][0]["filename"] == filename
     assert client.delete(path, headers=admin_h).status_code == 200
+
+
+def test_review_ai_is_advisory(client, admin_h, equip, llm, monkeypatch):
+    url = "/api/assistant/imports"
+    seen = []
+    result = {"title": "接线图", "title_en": "Wiring", "kind": "drawing", "targets": [-1]}
+
+    def reply(client, cfg, payload):
+        seen.append(json.loads(payload["messages"][1]["content"]))
+        return {"choices": [{"message": {"content": json.dumps(result)}}]}
+
+    monkeypatch.setattr(assistant, "_post", reply)
+    payload = uuid.uuid4().hex + "a" * 4100
+    draft = client.post(url + "/preview", headers=admin_h, data={"use_ai": True},
+                        files={"file": ("review.txt", payload.encode())}).json()
+    assert draft["method"] == "fallback" and draft["targets"] == []
+    assert seen[0]["document"] == payload[:4000]
+    path = url + "/" + draft["token"]
+    result["targets"] = [equip["id"]]
+    changed = client.post(path + "/revise", headers=admin_h, json={
+        "current": draft, "instruction": "按接线图分类"})
+    assert changed.status_code == 200 and changed.json()["kind"] == "drawing"
+    assert seen[-1]["document"] == "" and seen[-1]["operator"] == "按接线图分类"
+    assert not client.get(f"/api/equipment/{equip['id']}/docs", headers=admin_h).json()["items"]
+    assert client.delete(path, headers=admin_h).status_code == 200

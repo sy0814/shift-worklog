@@ -33,6 +33,7 @@ class Choice(BaseModel):
 
 class Confirm(Choice):
     confirm: Literal[True]
+    batch: str = Field(default="", pattern="^[a-f0-9]{0,32}$")
 
 
 class Revision(BaseModel):
@@ -169,7 +170,7 @@ def preview(file: UploadFile = File(...), use_ai: bool = Form(False), ctx=Depend
             raise
     if use_ai:
         try:
-            pages, _ = knowledge.extract(path, ext)
+            pages, _ = knowledge.extract(path, ext, max_pages=4)
             excerpt = "\n".join(t for _, t in pages[:4])[:4000]
         except Exception:
             excerpt = ""
@@ -225,7 +226,8 @@ def confirm(token: str, body: Confirm, background: BackgroundTasks, ctx=Depends(
                 created.append(doc.id)
                 audit.log(db, user_id=user.id, action="create", entity="equipment_doc", entity_id=doc.id,
                           extra={"review": token, "equipment_id": eid, "title": doc.title,
-                                 "suggested": Choice.model_validate(data).model_dump(), "kind": doc.kind})
+                                 "suggested": Choice.model_validate(data).model_dump(), "kind": doc.kind,
+                                 "batch": body.batch, "method": data["method"]})
                 if doc.text_status == "pending":
                     background.add_task(knowledge.index_pending, doc.id)
             item.data = {**data, **body.model_dump(exclude={"confirm"}), "state": "done",

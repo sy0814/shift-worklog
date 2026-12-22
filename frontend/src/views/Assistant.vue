@@ -75,6 +75,7 @@ async function scroll() {
 async function send(q) {
   const question = (q ?? input.value).trim()
   if (!question || busy.value) return
+  const dept = auth.dept
   const history = msgs.value.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })).slice(-12)
   msgs.value.push({ role: 'user', content: question })
   input.value = ''
@@ -82,6 +83,7 @@ async function send(q) {
   scroll()
   try {
     const { data } = await api.post('/assistant/ask', { question, lang: locale.value, history }, { silent: true, timeout: 180000 })
+    if (dept !== auth.dept) return
     msgs.value.push({ role: 'assistant', content: data.answer, id: data.id, sources: data.sources, rating: null })
   } catch (e) {
     msgs.value.push({ role: 'assistant', content: errText(e), error: true })

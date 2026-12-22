@@ -242,6 +242,7 @@ const messages = {
       avg: '平均修好(小时)', workHours: '处理用时(小时)', handovers: '移交', last: '最近一次', repeat: '反复故障', repeatMax: '{n} 次/30天', fixedIn: '{h} 小时修好',
     },
     review: {
+      "undoBatch": "撤销整批",
       "open": "AI 智能导入",
       "sources": "查看相关记录",
       "page": "第 {n} 页",
@@ -607,6 +608,7 @@ const messages = {
       avg: 'Prosečno do popravke (h)', workHours: 'Sati rada', handovers: 'Predaje', last: 'Poslednji put', repeat: 'Ponavlja se', repeatMax: '{n} / 30 dana', fixedIn: 'popravljeno za {h} h',
     },
     review: {
+      "undoBatch": "Poništi celu grupu",
       "open": "AI uvoz dokumenata",
       "sources": "Povezani zapisi",
       "page": "Strana {n}",
@@ -972,6 +974,7 @@ const messages = {
       avg: 'Avg. hours to fix', workHours: 'Work hours', handovers: 'Handovers', last: 'Last', repeat: 'Recurring', repeatMax: '{n} / 30 days', fixedIn: 'fixed in {h} h',
     },
     review: {
+      "undoBatch": "Undo batch",
       "open": "AI document import",
       "sources": "Related records",
       "page": "Page {n}",

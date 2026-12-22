@@ -59,7 +59,7 @@ def _clean(text: str) -> str:
     return re.sub(r"\n\s*\n+", "\n", text).strip()
 
 
-def extract(src: Path, ext: str) -> tuple[list[tuple[int | None, str]], int | None]:
+def extract(src: Path, ext: str, *, max_pages: int | None = None) -> tuple[list[tuple[int | None, str]], int | None]:
     """抽文字（从硬盘上的文件读，大文件不整个放进内存）：返回 ([(页码, 文字)], 页数)。读不出文字返回 ([], 页数)。出错抛异常。"""
     if ext == ".pdf":
         from pypdf import PdfReader
@@ -67,7 +67,7 @@ def extract(src: Path, ext: str) -> tuple[list[tuple[int | None, str]], int | No
         reader = PdfReader(str(src))
         pages, total = [], 0
         for i, p in enumerate(reader.pages, 1):
-            if total >= MAX_CHARS:  # 字够多了，后面的页不再读（省时间）
+            if (max_pages and i > max_pages) or total >= MAX_CHARS:  # 字够多了，后面的页不再读（省时间）
                 break
             try:
                 t = _clean(p.extract_text() or "")

@@ -7,7 +7,21 @@ down_revision = "0048"
 branch_labels = depends_on = None
 
 
+def _permission(enable):
+    roles = sa.table("roles", sa.column("id", sa.Integer()), sa.column("permissions", sa.JSON()))
+    conn = op.get_bind()
+    for rid, values in conn.execute(sa.select(roles.c.id, roles.c.permissions)).all():
+        updated = dict(values or {})
+        if enable:
+            updated.setdefault("ai.import", "none")
+        else:
+            updated.pop("ai.import", None)
+        if updated != values:
+            conn.execute(roles.update().where(roles.c.id == rid).values(permissions=updated))
+
+
 def upgrade():
+    _permission(True)
     op.add_column("equipment_docs", sa.Column("title_sr", sa.String(500)))
     op.create_table("document_reviews",
                     sa.Column("token", sa.String(32), primary_key=True),
@@ -20,5 +34,6 @@ def upgrade():
 
 
 def downgrade():
+    _permission(False)
     op.drop_table("document_reviews")
     op.drop_column("equipment_docs", "title_sr")

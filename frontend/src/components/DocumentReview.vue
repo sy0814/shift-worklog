@@ -35,6 +35,7 @@ async function refresh() {
   try {
     const { data } = await api.get(base)
     if (current !== generation) return
+    ai.value = false
     devices.value = data.equipment
     rows.value = data.rows
     loaded = true
@@ -48,7 +49,7 @@ function paste(e) {
 }
 watch(open, value => {
   if (value) {
-    if (!loaded) refresh()
+    if (!loaded || !rows.value.some(r => r.state === 'draft')) refresh()
     document.addEventListener('paste', paste)
   } else document.removeEventListener('paste', paste)
 })
@@ -95,6 +96,7 @@ async function each(items, action) {
   }
 }
 function upload(input) {
+  if (busy.value || !devices.value.length) return
   const list = Array.from(input)
   const useAI = ai.value
   const supported = list.filter(f => accept.split(',').some(ext => f.name.toLowerCase().endsWith(ext)))
@@ -124,12 +126,20 @@ function revise() {
 }
 async function confirm() {
   const items = [...selected.value]
+  const current = generation
   if (!ready.value || !await ElMessageBox.confirm(t('review.confirm', { n: items.length }), t('review.open')).catch(() => false)) return
+  if (current !== generation) return
+  const batch = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
   await each(items, async r => (await api.post(base + '/' + r.token + '/confirm',
-    { ...choice(r), confirm: true }, { timeout: 1800000 })).data)
+    { ...choice(r), confirm: true, batch }, { timeout: 1800000 })).data)
+}
+function batchRows(row) {
+  return rows.value.filter(r => r.state === 'done' && r.batch && r.batch === row.batch)
 }
 async function remove(items) {
+  const current = generation
   if (!await ElMessageBox.confirm(t('review.remove', { n: items.length }), t('review.open')).catch(() => false)) return
+  if (current !== generation) return
   await each(items, async r => (await api.delete(base + '/' + r.token)).data)
 }
 </script>
@@ -174,6 +184,8 @@ async function remove(items) {
             <el-tag v-if="!r.targets.length" type="warning">{{ t('review.unmatched') }}</el-tag>
             <el-tag v-else-if="duplicate(r)" type="info">{{ t('review.duplicate') }}</el-tag>
           </template>
+          <el-button v-if="r.state === 'done' && batchRows(r).length > 1 && batchRows(r)[0] === r"
+            link type="danger" :disabled="busy" @click="remove(batchRows(r))">{{ t('review.undoBatch') }} ({{ batchRows(r).length }})</el-button>
           <el-button link type="danger" :disabled="busy" @click="remove([r])">{{ t(r.state === 'done' ? 'review.undo' : 'common.delete') }}</el-button>
         </div>
         <div class="fields">
