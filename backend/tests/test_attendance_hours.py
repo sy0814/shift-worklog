@@ -2,7 +2,7 @@ def test_rest_day_overtime_edit(client, admin_h):
     day = "2031-03-09"
     team = client.post("/api/teams", headers=admin_h, json={
         "name_zh": "临时出勤测试组", "kind": "cycle", "pattern": ["day", "off"],
-        "cycle_start": "2031-03-08", "is_main": False,
+        "cycle_start": "2031-03-08", "is_main": False, "active_from": day, "active_to": day,
     }).json()
     wid = client.post("/api/workers", headers=admin_h, json={
         "name": "Temporary shift", "team_id": team["id"],
