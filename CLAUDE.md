@@ -71,6 +71,7 @@
 - 调模型只在三处：翻译 `translator.py`、AI 分析 `analysis.call_model`、AI 问答 `assistant._post`（配置都从 `llm_config`）。翻译业务代码只调 `translation_service.enqueue*`（后台线程，不阻塞录入）。人工校对过的译文机器不覆盖。
 - API Key 只在 `.env` 或加密存库，不进代码和仓库。
 - AI 工作量分析的数字全部由程序算；AI 问答只能调 `app/assistant.py` 里固定的查询、按提问人权限过滤，不直接碰数据库。
+- **AI 要改数据只能提出改动，提问的人确认后才保存**（`ai_changes.py`，用户 2026-12-22）；现在只有网络拓扑，以后的监控图用同一套。
 
 ### 留痕
 - `audit_log` 只能追加；任何修改都要经 `audit.log()` / `log_changes()` 记下（切换界面语言除外）。

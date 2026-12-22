@@ -41,7 +41,7 @@ async function load(append = false) {
 watch(() => [filters.user, filters.entity, filters.dates, locale.value], () => load())
 onMounted(() => { loadUsers(); load() })
 
-const ENTITIES = ['task', 'user', 'worker', 'attendance', 'overtime', 'inspection', 'glossary', 'holiday', 'shift_config', 'team', 'setting', 'ai_report', 'export', 'system']
+const ENTITIES = ['task', 'user', 'worker', 'attendance', 'overtime', 'inspection', 'glossary', 'holiday', 'shift_config', 'team', 'setting', 'ai_report', 'topology', 'export', 'system']
 
 // ---- 把同一次操作（同一人、同一对象、同一动作、2 秒内）的多条字段改动合成一句 ----
 const entries = computed(() => {
@@ -172,6 +172,7 @@ const userLabel = (u) => (u.user_id == null ? t('log.system') : u.name === u.use
             <b :class="{ sys: e.user_id == null }">{{ who(e) }}</b>
             {{ verb(e) }}
             <span class="target">{{ target(e) }}</span>
+            <small v-if="e.via_ai" class="muted">· {{ t('prop.viaAi') }}</small>
           </div>
           <ul v-if="details(e).length" class="details">
             <li v-for="(d, i) in details(e)" :key="i">{{ d }}</li>

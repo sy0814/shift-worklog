@@ -31,7 +31,7 @@ Object.assign(UI_EN, {
   '下载没有完成：': 'Download not finished: ', '。修改仍在页面上，请稍后再试。': '. Your changes are still on the page; try again later.', '恢复草稿': 'Restore draft',
   '数据太大，保存不了。': 'The data is too large to save.', '调整下拉选项顺序': 'Reorder options', '取消选择': 'Clear selection', '编辑': 'Edit', '配线架': 'Patch panel', '机柜': 'Cabinet',
   '在线分析仪': 'Online Analyser', '方向': 'Direction', '叠层方向待确认': 'Upper / lower panel to confirm',
-  '当前数据': 'Current data',
+  '当前数据': 'Current data', '通过 AI': 'via AI',
 });
 
 const UI_SR = {
@@ -116,7 +116,7 @@ const UI_SR = {
   '这个文件里没有台账数据，不能导入。请选择网络连线台账的 HTML 文件。': 'U fajlu nema podataka evidencije. Izaberite HTML fajl mrežne evidencije.', '用导入的文件替换当前数据': 'Zameni podatke uvezenim fajlom', '可以用“撤销”退回。': 'Može se vratiti sa „Poništi”.', '你只有查看权限，不能修改。': 'Imate samo pravo pregleda, ne i izmene.', '只读': 'Samo pregled',
   '已保存，大家打开都能看到。': 'Sačuvano. Izmene sada vide svi.', '保存到服务器 (Ctrl+S)': 'Sačuvaj na server (Ctrl+S)', '有人刚保存了新版本，你的修改没有覆盖它。': 'Neko je upravo sačuvao novu verziju; vaše izmene je nisu zamenile.', '重新载入': 'Učitaj ponovo', '重新载入后，你的修改会作为草稿保留，可以选择恢复。': 'Posle učitavanja vaše izmene ostaju kao nacrt koji možete vratiti.',
   '登录已过期，请重新登录后再保存。': 'Prijava je istekla. Prijavite se ponovo, pa sačuvajte.', '网络不通，修改仍在页面上，请稍后再保存。': 'Nema veze. Izmene su i dalje na stranici; sačuvajte kasnije.', '历史版本': 'Istorija verzija', '版本': 'Verzija', '保存人': 'Sačuvao/la', '恢复这个版本': 'Vrati ovu verziju', '当前': 'Trenutna', '还没有保存记录': 'Još ništa nije sačuvano',
-  '服务器保留最近 100 个版本。恢复后要点“保存”才生效。': 'Server čuva poslednjih 100 verzija. Vraćena verzija važi tek kada je sačuvate.', '把这个版本的数据放回来？': 'Vratiti podatke iz ove verzije?', '已放回，记得点“保存”': 'Vraćeno; ne zaboravite „Sačuvaj”', '恢复版本': 'Vraćanje verzije', '读取失败': 'Učitavanje nije uspelo', '当前数据': 'Trenutni podaci',
+  '服务器保留最近 100 个版本。恢复后要点“保存”才生效。': 'Server čuva poslednjih 100 verzija. Vraćena verzija važi tek kada je sačuvate.', '把这个版本的数据放回来？': 'Vratiti podatke iz ove verzije?', '已放回，记得点“保存”': 'Vraćeno; ne zaboravite „Sačuvaj”', '恢复版本': 'Vraćanje verzije', '读取失败': 'Učitavanje nije uspelo', '当前数据': 'Trenutni podaci', '通过 AI': 'preko AI',
   '译文语言': 'Jezik prevoda', '中文（原文）': 'Kineski (original)', '已移到“词库”页：可以逐条新增、改名（表里同步改）、删除，并填写英文和塞语。': 'Sada je na strani „Rečnik”: dodavanje, preimenovanje (menja i tabele), brisanje, engleski i srpski naziv.', '译文空着时自动翻译（灰字为自动译名）。改中文会同步改掉表里所有用到它的单元格。': 'Prazan prevod = automatski (sivo). Promena kineskog menja sve ćelije koje ga koriste.',
   '外文界面、外文 xlsx 和 CAD 图纸都用这张表翻译。名称会按词逐段替换，长词优先。': 'Koristi se za prikaz, xlsx i CAD na stranim jezicima. Nazivi se prevode deo po deo, prvo duži izrazi.', '标“固定”的选项程序要用来判断（画图、检查），中文不能改、不能删，译文可以改。': 'Opcije „fiksno” koristi program: kineski se ne menja i ne briše, prevod može.', '每行：中文 = 译文': 'Po redu: kineski = prevod', '中文和译文都要填': 'Popunite kineski i prevod', '新选项的译文': 'Prevod',
   '设备不在清单里：': 'Uređaj nije u spisku: ', '导出失败：': 'Izvoz nije uspeo: ', '导入失败：': 'Uvoz nije uspeo: ', '保存失败：': 'Čuvanje nije uspelo: ', '生成 HTML 失败：': 'HTML nije napravljen: ', '下载没有完成：': 'Preuzimanje nije završeno: ', '。修改仍在页面上，请稍后再试。': '. Izmene su i dalje na stranici; pokušajte kasnije.', '恢复草稿': 'Vraćanje nacrta', '数据太大，保存不了。': 'Podaci su preveliki.', '调整下拉选项顺序': 'Redosled opcija', '叠层方向待确认': 'Gornji / donji panel za proveru', '条': '',

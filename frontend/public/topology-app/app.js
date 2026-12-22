@@ -928,7 +928,7 @@ async function loadServerVersions() {
   if (!document.contains(box)) return;
   if (!list.length) { box.innerHTML = head + `<div class="hint">${esc(T('还没有保存记录'))}</div>`; return; }
   box.innerHTML = head + `<div class="save-history-scroll"><table class="dict-t" data-raw="1"><thead><tr>${['版本', '保存时间', '保存人', '改动摘要', ''].map(h => `<th>${esc(T(h))}</th>`).join('')}</tr></thead><tbody>${list.map(v =>
-    `<tr><td class="mono">${v.version}</td><td>${esc(HOST.time(v.saved_at))}</td><td>${esc(v.saved_by)}</td><td>${(saveSummaryLines(v.summary || {}).concat(((v.summary || {}).settings || []).length || Object.keys((v.summary || {}).sheets || {}).length ? [] : [T('无数据改动')])).map(s => `<div>${esc(s)}</div>`).join('')}</td>
+    `<tr><td class="mono">${v.version}</td><td>${esc(HOST.time(v.saved_at))}</td><td>${esc(v.saved_by)}${(v.summary || {}).ai_question ? `<div class="hint">${esc(T('通过 AI'))}</div>` : ''}</td><td>${(saveSummaryLines(v.summary || {}).concat(((v.summary || {}).settings || []).length || Object.keys((v.summary || {}).sheets || {}).length ? [] : [T('无数据改动')])).map(s => `<div>${esc(s)}</div>`).join('')}</td>
     <td class="act">${v.version === HOST.version ? esc(T('当前')) : S.readOnlyHard ? '' : `<button class="btn sm" data-ver="${v.version}">${esc(T('恢复这个版本'))}</button>`}</td></tr>`).join('')}</tbody></table></div>`;
   $$('[data-ver]', box).forEach(b => b.onclick = async () => {
     if (!await confirmBox(T('恢复这个版本'), `<div data-raw="1">${esc(T('把这个版本的数据放回来？'))} (${b.dataset.ver})</div>`, T('恢复这个版本'))) return;

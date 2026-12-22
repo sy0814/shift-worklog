@@ -18,6 +18,7 @@ router = APIRouter(prefix="/api/audit", tags=["audit"])
 
 class AuditItem(AuditOut):
     user_name: str | None
+    via_ai: bool = False  # AI 提出、这个人确认的改动
     label: str | None  # 对象的可读名称：任务内容、人名、日期……
 
 
@@ -117,7 +118,8 @@ def list_audit(
     names = dict(db.execute(select(User.id, User.full_name)).all())
     labels = _labels(db, rows, lang)
     return AuditPage(total=total, items=[
-        AuditItem(**AuditOut.model_validate(r).model_dump(), user_name=names.get(r.user_id), label=labels.get(r.id))
+        AuditItem(**AuditOut.model_validate(r).model_dump(), user_name=names.get(r.user_id), label=labels.get(r.id),
+                  via_ai=bool((r.extra or {}).get("ai_question")))
         for r in rows])
 
 

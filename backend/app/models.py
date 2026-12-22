@@ -889,6 +889,8 @@ class AiQuestion(Base):
     error: Mapped[str | None] = mapped_column(Text)
     tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     rating: Mapped[int | None] = mapped_column(Integer)  # 1 = 有用 / -1 = 没用
+    # AI 提出的改动 {kind, status: pending / applied / cancelled, ops, changes, day}，提问的人确认后才执行（ai_changes.py）
+    proposal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 

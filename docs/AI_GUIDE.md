@@ -64,6 +64,9 @@ backend/
     spare_issue_service.py 备件异常提醒和手动自检
     spare_duplicates.py / spare_merge.py  找重复备件；人工核对后合并（事务内，旧编码进 spare_merges）
     topology.py           网络拓扑台账的查询（纯函数）：两版差别、找设备、端口追线；规则和 topology-app 的 core.js / viz.js 一致，改一边要改另一边
+    topology_edit.py      AI 提出的拓扑改动：检查、算出改好的台账和给人看的清单（纯函数）
+    topology_store.py     台账保存（版本、历史、留痕），网页保存和 AI 改动共用
+    ai_changes.py         ★ AI 提出、人确认后才执行的改动（HANDLERS：每种数据一个）
     part_match.py         设备部件 ↔ 备件按「型号 + 厂家」匹配（只读，不建关联表）
     inspection_schedule.py 定期巡查周期计算（纯函数）
     inspection_service.py  巡查到点派发
@@ -168,7 +171,7 @@ deploy/Caddyfile, deploy/install/install.html
 - 存储与备份：备份目录写进 `data/*.txt` 给 `backup.ps1` 读；原图超过 N 个月归档到另一块盘（`attachments.archived_at`）。
 - 术语表 `glossary` 拼进翻译提示词。
 - AI 分析报告 `ai_reports`。
-- AI 问答 `ai_questions`（`app/assistant.py`：固定查询 `TOOLS` + DeepSeek function calling，按提问人权限过滤；`routers/assistant.py`）；设备资料 `equipment_docs` / `equipment_doc_chunks`（`app/knowledge.py` 抽文字、切块、关键词检索；`routers/equipment_docs.py`）；推荐人员 `app/dispatch.py`（纯统计）。权限 `ai.ask`（迁移 0039）。加新的问答查询：在 `assistant.py` 写 `tool_xxx(ctx, ...)`，结果只放提问人能看的，加进 `TOOLS` 和 `TOOL_SPECS`，在 `tests/test_assistant.py` 补测试。
+- AI 问答 `ai_questions`（`app/assistant.py`：固定查询 `TOOLS` + DeepSeek function calling，按提问人权限过滤；`routers/assistant.py`）；设备资料 `equipment_docs` / `equipment_doc_chunks`（`app/knowledge.py` 抽文字、切块、关键词检索；`routers/equipment_docs.py`）；推荐人员 `app/dispatch.py`（纯统计）。权限 `ai.ask`（迁移 0039）。加新的问答查询：在 `assistant.py` 写 `tool_xxx(ctx, ...)`，结果只放提问人能看的，加进 `TOOLS` 和 `TOOL_SPECS`，在 `tests/test_assistant.py` 补测试。**让 AI 改数据**：工具只能提出（`ctx.proposal = ai_changes.make(...)`），执行写在 `ai_changes.HANDLERS`，提问的人确认才跑。
 
 ### 3.7 备件、预留和确认出库（迁移0032、0033）
 
@@ -290,7 +293,7 @@ npm run build    # 输出到 backend/static
 | 项目 / 巡查 | `/projects`（`/subs`、`/subs/{id}/assign`、`/people`）、`/inspections`（`/preview`、`/{id}/run-now`、`/{id}/runs`） |
 | 设备 | `/equipment`、`/equipment/export/xlsx`、`/equipment/import/xlsx`（部件按录入语言合并，只新增）；`GET/POST /equipment/{id}/parts`、`PATCH/DELETE /equipment/{id}/parts/{part_id}`、`POST/DELETE/GET /equipment/{id}/parts/{part_id}/photo`（一张图片，压到长边 1600，GET 用签名 `part_photo_token`）、`PUT /equipment/{id}/parts/order`（完整部件 ID 顺序）、`POST /equipment/{id}/parts/copy`（`{equipment_id}` 为来源，复制在用部件，连同 `model`、`manufacturer`、`no_spare` 和图片路径）。部件 `PartOut.spares` = 型号 + 厂家一样的备件（`app/part_match.py`，只给能看备件的人），没图片时 `photo_url` 用备件的（`photo_from_spare`）。写权限同设备管理。 |
 | 导出 / 分析 | `GET /export/tasks`、`/analysis`（报告带 `kind` = manual / daily / weekly / monthly 和 `feishu_status`；`GET/PUT /schedule` 定期报表开关和「隐去人名」、`PUT /feishu` 机器人地址 / 密钥、`POST /feishu/test`、`POST /{id}/feishu` 重发，都只给系统管理员；`/{id}` 返回 `has_html`，`/{id}/retry`，`GET /{id}/html` 按原报告权限返回 HTML，可传逗号分隔的 `sections`，`?download=1` 下载并写导出日志；未完成或历史 Markdown 报告返回 409） |
-| AI 问答 | `POST /assistant/ask`（`{question, lang, history}`）、`GET /assistant/history?all_users&only_bad`、`POST /assistant/{id}/rating` |
+| AI 问答 | `POST /assistant/ask`（`{question, lang, history}`）、`GET /assistant/history?all_users&only_bad`、`POST /assistant/{id}/proposal`（`{accept}`：确认 / 取消 AI 提出的改动，只有提问的人能点）、`POST /assistant/{id}/rating` |
 | 网络拓扑 | `GET/PUT /topology`（PUT `{base_version, data, template?}`，不是最新版 409）、`GET /topology/template`、`GET /topology/versions[/{v}]` |
 | 设备资料 | `GET/POST /equipment/{id}/docs`（multipart：file、title、kind）、`GET /equipment/docs/{doc_id}/file`、`DELETE /equipment/docs/{doc_id}` |
 | 推荐人员 | `GET /dispatch/recommend?task_id|team_id&equipment_id&part_id&kind&text` |

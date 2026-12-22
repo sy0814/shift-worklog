@@ -7,6 +7,7 @@ import { useRouter } from 'vue-router'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import api, { download } from '../api'
+import AiProposal from '../components/AiProposal.vue'
 import DocumentPreview from '../components/DocumentPreview.vue'
 import DocumentReview from '../components/DocumentReview.vue'
 import { translateError } from '../apiErrors'
@@ -31,13 +32,14 @@ watch(() => auth.dept, () => {
   detailOpen.value = importOpen.value = false
   msgs.value = []
 })
+const openDevice = (name) => router.push({ name: 'topology', query: { device: name } })
 async function viewSource(source) {
   if (source.type === 'task') {
     detailId.value = source.id
     detailOpen.value = true
     return
   }
-  if (source.type === 'topology') return router.push({ name: 'topology', query: { device: source.id } })
+  if (source.type === 'topology') return openDevice(source.id)
   const path = '/equipment/docs/' + source.id + '/file'
   if (!/\.(pdf|png|jpe?g|webp)$/i.test(source.filename)) return download(path, {}, source.filename)
   return preview.value.show(source)
@@ -62,11 +64,13 @@ async function scroll() {
   await nextTick()
   if (box.value) box.value.scrollTop = box.value.scrollHeight
 }
+// 追问时让 AI 知道它提的改动后来确认了没有
+const proposalNote = (p) => (p ? `\n[proposed change: ${{ applied: 'confirmed and saved', cancelled: 'cancelled', pending: 'not confirmed yet' }[p.status]}]` : '')
 async function send(q) {
   const question = (q ?? input.value).trim()
   if (!question || busy.value) return
   const dept = auth.dept
-  const history = msgs.value.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })).slice(-12)
+  const history = msgs.value.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content + proposalNote(m.proposal) })).slice(-12)
   msgs.value.push({ role: 'user', content: question })
   input.value = ''
   busy.value = true
@@ -74,7 +78,7 @@ async function send(q) {
   try {
     const { data } = await api.post('/assistant/ask', { question, lang: locale.value, history }, { silent: true, timeout: 180000 })
     if (dept !== auth.dept) return
-    msgs.value.push({ role: 'assistant', content: data.answer, id: data.id, sources: data.sources, rating: null })
+    msgs.value.push({ role: 'assistant', content: data.answer, id: data.id, sources: data.sources, proposal: data.proposal, rating: null })
   } catch (e) {
     msgs.value.push({ role: 'assistant', content: errText(e), error: true })
   } finally {
@@ -106,7 +110,7 @@ onMounted(loadPast)
     </h2>
     <DocumentReview v-if="auth.can('ai.import') && auth.can('equipment.docs')" v-model="importOpen" />
     <DocumentPreview ref="preview" />
-    <div class="asst-hint">{{ t('asst.hint') }}</div>
+    <div class="asst-hint">{{ t('asst.hint') }}{{ auth.can('topology.edit') ? ' ' + t('prop.hint') : '' }}</div>
     <div ref="box" class="asst-chat" @click="onClick">
       <div v-if="!msgs.length" class="asst-empty">
         <div class="asst-try">{{ t('asst.try') }}</div>
@@ -116,6 +120,7 @@ onMounted(loadPast)
         <div v-if="m.role === 'user'" class="asst-bubble">{{ m.content }}</div>
         <div v-else class="asst-bubble">
           <div class="asst-md" v-html="render(m.content)" />
+          <AiProposal v-if="m.proposal" v-model="m.proposal" :question-id="m.id" @open="openDevice" />
           <details v-if="m.sources?.length" :open="m.sources.length <= 5" class="asst-sources">
             <summary>{{ t('review.sources') }} ({{ m.sources.length }})</summary>
             <div v-for="(s, ix) in m.sources" :key="ix" class="source-row">
@@ -156,6 +161,7 @@ onMounted(loadPast)
         {{ p.question }}
       </summary>
       <div class="asst-md" @click="onClick" v-html="render(p.status === 'ok' ? p.answer : p.error)" />
+      <AiProposal v-if="p.proposal" v-model="p.proposal" :question-id="p.id" @open="openDevice" />
     </details>
     <TaskDetail v-model="detailOpen" :task-id="detailId" />
   </div>

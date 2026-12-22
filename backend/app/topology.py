@@ -128,7 +128,9 @@ def port_config(text) -> list[str]:
 # ---------------- 查询 ----------------
 def _fold(v) -> str:
     """比较用：小写、去空格和斜杠；OFD / ODF 是同一种东西（现场标签写 OFD）。"""
-    return re.sub(r"[\s/·_]+", "", s(v).lower()).replace("ofd", "odf")
+    # 两个数字中间的斜杠要留个分隔：CC401/1#HUB 不能连成 cc4011#hub
+    v = re.sub(r"(?<=\d)[\s/·_]+(?=\d)", "|", s(v).lower())
+    return re.sub(r"[\s/·_]+", "", v).replace("ofd", "odf")
 
 
 class Network:
@@ -205,6 +207,9 @@ class Network:
 
     def find_routes(self, text: str) -> list[dict]:
         return self.match(text, rows(self.data, "routes"), lambda r: _fold("|".join(s(v) for k, v in r.items() if k[0] != "_")))
+
+    def find_checks(self, text: str) -> list[dict]:
+        return self.match(text, rows(self.data, "checks"), lambda r: _fold("|".join(s(v) for k, v in r.items() if k[0] != "_")))
 
     def ends(self, name: str, port: str | None = None) -> list[tuple[dict, str, str, str]]:
         """这台设备（的这个端口）上的线：[(线, 本端端口, 对端设备, 对端端口)]。"""
