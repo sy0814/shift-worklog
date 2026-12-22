@@ -24,8 +24,8 @@ export function windowTitle(lang = i18n.global.locale.value) {
 }
 
 // ---------------- 菜单名称（用户 2026-12-22：系统设置里能改） ----------------
-// 键 → 默认名称。以后的监控视频拓扑图在这里和后端 branding.MENUS 各加一行
-export const MENU_NAMES = { topo_menu: 'topo.menu', topology: 'topo.network' }
+// 键 → 默认名称，和后端 branding.MENUS 一致
+export const MENU_NAMES = { topo_menu: 'topo.menu', topology: 'topo.network', camera_topology: 'topo.camera' }
 export const menuNames = reactive(Object.fromEntries(Object.keys(MENU_NAMES).map((k) => [k, { zh: '', sr: '', en: '' }])))
 
 export function setMenuNames(data) {

@@ -34,9 +34,10 @@ onMounted(() => window.addEventListener('resize', onResize))
 onUnmounted(() => window.removeEventListener('resize', onResize))
 
 loadMenuNames()
-// 「拓扑图」下拉里的页面（名称在系统设置里能改）。以后的监控视频拓扑图加在这里（再加路由和权限）
+// 「拓扑图」下拉里的页面（名称在系统设置里能改）
 const topology = computed(() => [
   ...(auth.can('topology.view') ? [{ name: 'topology', label: menuName('topology') }] : []),
+  ...(auth.can('camera.view') ? [{ name: 'camera-topology', label: menuName('camera_topology') }] : []),
 ])
 const main = computed(() => [
   { name: 'home', label: t('nav.home'), icon: House },
