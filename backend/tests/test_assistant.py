@@ -396,8 +396,9 @@ def test_review_ai_is_advisory(client, admin_h, equip, llm, monkeypatch):
     payload = uuid.uuid4().hex + "a" * 4100
     draft = client.post(url + "/preview", headers=admin_h, data={"use_ai": True},
                         files={"file": ("review.txt", payload.encode())}).json()
-    assert draft["method"] == "fallback" and draft["targets"] == []
-    assert draft["reason"] == "unknownId"
+    assert draft["method"] == "partial" and draft["targets"] == []
+    assert draft["issues"] == {"targets": "unknownId"}
+    assert draft["title"] == "接线图" and draft["title_en"] == "Wiring" and draft["kind"] == "drawing"
     assert seen[0]["document"] == payload[:4000]
     path = url + "/" + draft["token"]
     result["targets"] = [equip["id"]]
@@ -552,7 +553,53 @@ def test_document_classification_recovers_without_repeating_ocr(client, admin_h,
 def test_document_response_errors(value, reason):
     from app.routers.document_reviews import ClassificationError, _parse_suggestion
     content = value if isinstance(value, str) else json.dumps(value)
-    with pytest.raises(ClassificationError, match=reason):
-        _parse_suggestion({"choices": [{"message": {"content": content}}]}, {1: None})
+    reply = {"choices": [{"message": {"content": content}}]}
+    current = {"title": "original", "kind": "other", "targets": []}
+    if isinstance(value, dict):
+        parsed = _parse_suggestion(reply, {1: None}, current, [])
+        assert reason in parsed["issues"].values()
+        assert parsed["targets"] == []
+        assert parsed["title"] == (value.get("title") or "original")
+    else:
+        with pytest.raises(ClassificationError, match=reason):
+            _parse_suggestion(reply, {1: None}, current, [])
     with pytest.raises(ClassificationError, match="cutAnswer"):
-        _parse_suggestion({"choices": [{"finish_reason": "length"}]}, {})
+        _parse_suggestion({"choices": [{"finish_reason": "length"}]}, {}, current, [])
+
+
+def test_industrial_cover_matching_and_partial_fields():
+    from types import SimpleNamespace
+    from app.routers.document_reviews import _catalog, _parse_suggestion
+
+    def device(i, code, model, name):
+        return SimpleNamespace(id=i, code=code, model=model, name_zh=name, name_en=None, name_sr=None)
+
+    devices = {1: device(1, "21", "C1200", "其他设备"),
+               2: device(2, "JC-02", "C120", "美卓矿机 Jaw Crusher 160kW")}
+    text = "封页 cover page\n10 76 8 93\n21\nDESIGN/DATE\nDRAWING NR.: DWGC-120160380XP-CE\n" \
+           "美卓矿机\nC120 破碎机 Jaw crusher\n160KW 星三角启动柜\nStar-triangle Start Panel"
+    ranked, candidates = _catalog("cover.pdf", text, devices)
+    assert candidates == [2] and ranked[0] == 2
+    current = {"title": "cover", "title_en": "Existing", "title_sr": "Stari", "kind": "other", "targets": []}
+    fields = {"title": "C120 破碎机 160kW 星三角启动柜", "title_en": "C120 Starter", "title_sr": "X" * 501,
+              "kind": "electrical_drawing", "targets": ["C120"]}
+
+    def parse():
+        reply = {"choices": [{"message": {"content": json.dumps(fields)}}]}
+        return _parse_suggestion(reply, devices, current, candidates)
+
+    row = parse()
+    assert row["kind"] == "drawing" and row["targets"] == [2]
+    assert row["issues"] == {"title_sr": "badTitle"} and row["title_sr"] == "Stari"
+    assert row["title"] == fields["title"] and row["title_en"] == fields["title_en"]
+    fields["targets"] = [1]
+    assert parse()["issues"]["targets"] == "conflict" and not parse()["targets"]
+    devices[3] = device(3, "JC-03", "C120", "备用破碎机")
+    ranked, candidates = _catalog("CrusherC120.pdf", text, devices)
+    assert set(candidates) == {2, 3} and ranked[0] == 2
+    fields["targets"] = [2]
+    row = parse()
+    assert row["targets"] == [] and row["issues"]["targets"] == "ambiguous"
+    assert row["kind"] == "drawing" and row["title_en"] == "C120 Starter"
+    fields["targets"] = [2, 999]
+    assert parse()["targets"] == [] and parse()["issues"]["targets"] == "unknownId"

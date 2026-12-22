@@ -26,6 +26,12 @@ const drafts = computed(() => rows.value.filter(r => r.state === 'draft'))
 const selected = computed(() => drafts.value.filter(r => r.checked))
 const ready = computed(() => selected.value.length && selected.value.every(r => r.targets.length && r.title.trim()))
 const label = e => e.code + ' · ' + (e[locale.value] || e.zh || e.en || e.sr || '')
+const candidateDevices = row => devices.value.filter(e => row.candidates?.includes(e.id))
+const hasIssues = row => Object.keys(row.issues || {}).length > 0
+function reviewed(row, field) {
+  if (row.issues) delete row.issues[field]
+  if (row.method === 'partial' && !hasIssues(row)) row.method = 'checked'
+}
 const kinds = ['manual', 'drawing', 'other']
 const duplicate = r => r.targets.length && r.targets.every(id => r.existing.includes(id))
 const accept = '.pdf,.docx,.doc,.xlsx,.xls,.txt,.png,.jpg,.jpeg,.webp,.dwg,.dxf,.zip'
@@ -85,9 +91,12 @@ async function each(items, action) {
             if (old) continue
           }
           if (old) Object.assign(old, data, { checked: false })
-          else rows.value.unshift({ ...data, checked: !!data.targets.length && !duplicate(data) })
+          else rows.value.unshift({ ...data, checked: !hasIssues(data) && !!data.targets.length && !duplicate(data) })
         } else if (data?.ok) rows.value = rows.value.filter(r => r.token !== item.token)
-        else if (data?.targets) Object.assign(item, data, { method: 'ai' })
+        else if (data?.targets) {
+          Object.assign(item, data, { method: hasIssues(data) ? 'partial' : 'ai', reason: null })
+          if (hasIssues(data)) item.checked = false
+        }
       } catch { failed++ }
     }
   } finally {
@@ -119,8 +128,14 @@ function pick(e) {
 }
 function apply() {
   for (const row of selected.value) {
-    if (bulkTargets.value.length) row.targets = [...bulkTargets.value]
-    if (bulkKind.value) row.kind = bulkKind.value
+    if (bulkTargets.value.length) {
+      row.targets = [...bulkTargets.value]
+      reviewed(row, 'targets')
+    }
+    if (bulkKind.value) {
+      row.kind = bulkKind.value
+      reviewed(row, 'kind')
+    }
   }
 }
 const choice = ({ title, title_en, title_sr, kind, targets }) => ({ title, title_en, title_sr, kind, targets })
@@ -200,7 +215,7 @@ async function remove(items) {
           <b>{{ r.filename }}</b>
           <el-tag v-if="r.state === 'done'" type="success">{{ t('review.done', { n: r.created.length, d: r.existing.length }) }}</el-tag>
           <template v-else>
-            <el-tag :type="r.method === 'ai' ? 'success' : 'info'">{{ t('review.' + (r.method === 'ai' ? 'classified' : r.reason || r.method)) }}</el-tag>
+            <el-tag :type="hasIssues(r) ? 'warning' : r.method === 'ai' ? 'success' : 'info'">{{ t('review.' + (r.method === 'ai' ? 'classified' : r.reason || r.method)) }}</el-tag>
             <el-button v-if="ai" size="small" :disabled="busy" @click="recognize([r])">{{ t('review.retry') }}</el-button>
             <el-tag v-if="!r.targets.length" type="warning">{{ t('review.unmatched') }}</el-tag>
             <el-tag v-else-if="duplicate(r)" type="info">{{ t('review.duplicate') }}</el-tag>
@@ -214,18 +229,28 @@ async function remove(items) {
           <span v-if="r.page_count"> · {{ t('docs.pages', { n: r.page_count }) }}</span>
           <details v-if="r.sample"><summary>{{ t('review.sample') }}</summary>{{ r.sample }}</details>
         </div>
+        <div v-if="r.state === 'draft' && hasIssues(r)" class="issues">
+          <div v-for="(issue, field) in r.issues" :key="field">
+            {{ { title: 'ZH', title_en: 'EN', title_sr: 'SR' }[field] || '' }} {{ t('review.' + issue) }}
+          </div>
+        </div>
+        <div v-if="r.state === 'draft' && !r.targets.length && r.candidates?.length" class="tools">
+          <span>{{ t('review.suggested') }}</span>
+          <el-button v-for="e in candidateDevices(r)" :key="e.id" plain size="small" :disabled="busy"
+            @click="r.targets = [e.id]; reviewed(r, 'targets')">{{ label(e) }} {{ e.model }}</el-button>
+        </div>
         <div class="fields">
           <div>
             <el-input v-for="(field, lang) in { ZH: 'title', EN: 'title_en', SR: 'title_sr' }" :key="field"
-              v-model="r[field]" :disabled="busy || r.state === 'done'" :maxlength="field === 'title' ? 200 : 500">
+              v-model="r[field]" @input="reviewed(r, field)" :disabled="busy || r.state === 'done'" :maxlength="field === 'title' ? 200 : 500">
               <template #prepend>{{ lang }}</template>
             </el-input>
           </div>
           <div>
-            <el-select v-model="r.targets" multiple filterable :multiple-limit="30" :disabled="busy || r.state === 'done'" :placeholder="t('review.device')">
+            <el-select v-model="r.targets" @change="reviewed(r, 'targets')" multiple filterable :multiple-limit="30" :disabled="busy || r.state === 'done'" :placeholder="t('review.device')">
               <el-option v-for="e in devices" :key="e.id" :label="label(e)" :value="e.id" />
             </el-select>
-            <el-select v-model="r.kind" :disabled="busy || r.state === 'done'">
+            <el-select v-model="r.kind" @change="reviewed(r, 'kind')" :disabled="busy || r.state === 'done'">
               <el-option v-for="k in kinds" :key="k" :label="t('docs.kind.' + k)" :value="k" />
             </el-select>
           </div>
@@ -244,6 +269,8 @@ async function remove(items) {
 
 <style scoped>
 .review { overflow-wrap:anywhere; }
+.issues { color:var(--el-color-warning-dark-2); font-size:13px; margin:8px 0; }
+.tools .el-button { white-space:normal; height:auto; max-width:100%; }
 .ocr,.reading { font-size:13px; margin:8px 0; padding:10px; background:var(--el-fill-color-light); border-radius:6px; }
 .reading summary { cursor:pointer; color:var(--el-color-primary); }
 .reading details { white-space:pre-line; }
