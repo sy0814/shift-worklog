@@ -83,7 +83,7 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 | „Projekti" | „Projekti" / „Periodični obilasci" / „Plan remonta" | Svi |
 | „Oprema" | Spisak opreme i zadatke po opremi | Svi |
 | „Rezervni delovi" | Delove, zahteve za potvrdu, promene zaliha, nepravilnosti i Excel | Osobe sa pravom pregleda, za trenutni pogon |
-| „Topologija" (padajući meni) | „Topologija mreže": mrežni uređaji, veze i trase optike cele fabrike | Svi mogu da gledaju; za izmene treba posebno pravo |
+| „Topologija" (padajući meni) | „Topologija mreže": mrežni uređaji, veze i trase optike cele fabrike; „Topologija video-nadzora": kamere, svičevi, IP adrese i fotografije | Svi mogu da gledaju; za izmene treba posebno pravo |
 | „Upravljanje" (padajući meni) | „Radnici", „Rečnik", „Uloge i prava", „Nalozi", „Evidencija izmena", „Podešavanja" | Administratori sistema (administratori pogona imaju pristup spisku radnika; šefovi smena mogu da otvore spisak radnika radi resetovanja lozinki članova) |
 
 > Kad ima više pogona, trenutni pogon piše u gornjoj traci pored naziva sistema. Početna strana, primopredaja, zadaci, prisustvo, raspored, projekti, obilasci i oprema prikazuju podatke samo za trenutni pogon (vidi odeljak 12).
@@ -499,6 +499,31 @@ Na računaru: pređite mišem preko „Topologija" i izaberite „Topologija mre
 
 Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Topologija mreže: izmena, uvoz" podrazumevano samo administrator sistema.
 
+### 10.4 Topologija video-nadzora
+„Topologija“ → „Topologija video-nadzora“ (na telefonu: „Još“). Postoji jedna za celu fabriku. Jezik prati sistem; nazivi kamera ostaju u originalu.
+
+- **Pregled**: točkić za zumiranje, prevlačenje za pomeranje, izbor oblasti ili pretraga po broju, delu IP adrese, nazivu ili oblasti. Klik na uređaj desno prikazuje IP adrese, nadređeni uređaj i fotografije.
+- **Izmene**: sve je u panelu desno i čuva se automatski kad napustite polje; izmenu možete opozvati. Uređaj se premešta dugmetom ili prevlačenjem na crtežu.
+- **Neraspoređeno**: IP adrese koje još nisu povezane sa uređajem. **Provera podataka**: podsetnici, npr. duple IP adrese; ništa se ne menja automatski.
+- **Excel i CAD**: uvoz i izvoz Excela, izvoz CAD crteža.
+- **„Istorija verzija“**: ko je, kada i koliko menjao; „Vrati ovu verziju“ vraća staro stanje.
+- **Neko je sačuvao pre vas**: pojavi se crvena traka. Izaberite „Preuzmi moje izmene“, pa „Učitaj najnoviju verziju“. Izmene bez mreže ostaju na računaru i čuvaju se kad se veza vrati.
+- **Prenos u drugi sistem**: „Izvezi podatke“ u traci na vrhu, pa „Uvezi podatke“ u drugom sistemu. Prenose se crtež, fotografije i nazivi na sva tri jezika. Ako tamo već ima podataka, sistem upozorava da će biti zamenjeni. Za prvi uvoz može i stari samostalni HTML.
+
+**Ko može da menja.** Podrazumevano svi mogu da gledaju, a samo administratori sistema mogu da menjaju i uvoze. Ko nema pravo, ne vidi dugmad za izmene, a server odbija njegove izmene. Da bi i drugi mogli da menjaju, administrator sistema otvara „Upravljanje" → „Uloge i prava":
+
+- **Rukovodioci**: u koloni „Upravnik pogona" postavite „Topologija video-nadzora: izmena, uvoz" na celu fabriku i sačuvajte tu kolonu. Šema je jedna za celu fabriku, pa svaki upravnik pogona tada može da menja celu šemu.
+- **Određene osobe**: napravite novu ulogu, postavite „Topologija video-nadzora: izmena, uvoz" na celu fabriku i sačuvajte, pa u spisku radnika dodelite tu ulogu osobi. Svako ima samo jednu ulogu, zato ostala prava i način prijave prepišite iz njene dosadašnje uloge.
+
+**Posle postavljanja sistema na novi server** šema je prazna. Podatke uvezite jednom:
+
+1. U starom sistemu kliknite „Izvezi podatke". Dobijate jednu `.json` datoteku (sa fotografijama, može imati desetine MB).
+2. U novom sistemu se prijavite nalogom koji ima pravo izmene, otvorite „Topologija video-nadzora", kliknite „Uvezi podatke" i izaberite datoteku.
+3. Poruka prikazuje broj uređaja, IP adresa i fotografija. Uporedite ih sa starim sistemom, pa potvrdite.
+4. Proverite nekoliko uređaja: IP adrese, fotografije i nazive na sva tri jezika. Prava uloga nisu u datoteci; podesite ih ponovo u novom sistemu.
+
+Izvezena datoteka sadrži stvarne IP adrese i fotografije sa terena. Ne objavljujte je javno.
+
 ## 11. Administratori
 
 Otvorite meni „Upravljanje".
@@ -536,7 +561,7 @@ Ovde su svi nalozi za prijavu. Ovde se prave nalozi **administratora sistema**. 
 
 ### 11.4 Podešavanja
 - **„Naziv sistema".** Prikazuje se u gornjoj traci, na strani za prijavu, na kartici pregledača i kao naziv aplikacije instalirane na radnu površinu računara ili početni ekran telefona. Kada je naziv MICA, kartica pregledača i naslov prozora aplikacije prikazuju puni naziv i slogan na jeziku interfejsa. Već instaliranu aplikaciju pregledač obično sam ažurira (novi naziv i ikona) u roku od nekoliko dana, ponekad uz potvrdu; ako se to ne desi, deinstalirajte je i instalirajte ponovo. Unesite naziv na jednom jeziku i sistem će ga automatski prevesti.
-- **„Nazivi u meniju".** Možete da promenite nazive „Topologija" i „Topologija mreže". Unesite naziv na jednom jeziku, ostali se prevode automatski; prazno polje znači podrazumevani naziv. Drugi vide izmenu kad osveže stranicu. U „Uloge i prava" ostaju prvobitni nazivi.
+- **„Nazivi u meniju".** Možete da promenite nazive „Topologija", „Topologija mreže" i „Topologija video-nadzora". Unesite naziv na jednom jeziku, ostali se prevode automatski; prazno polje znači podrazumevani naziv. Drugi vide izmenu kad osveže stranicu. U „Uloge i prava" ostaju prvobitni nazivi.
 - **„Podešavanje upozorenja".** Podesite „Nezavršeno duže od (sati)" i „Nezavršeno posle broja predaja".
 - **„Podrazumevana lozinka za nove radnike"** (najmanje 6 znakova). Pre puštanja u rad promenite `123456`. „Prikaži podrazumevanu lozinku na stranici za prijavu" olakšava prvu prijavu novim radnicima. Lozinku može videti svako na fabričkoj mreži. Isključite prikaz kad svi promene lozinku.
 - **„AI servis".** Podesite „Adresa servisa", „API ključ" (vide se samo poslednja 4 znaka) i „Model za prevod". Koristite „Testiraj vezu".

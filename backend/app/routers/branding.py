@@ -12,8 +12,8 @@ from ..security import get_current_user, require_admin
 router = APIRouter(prefix="/api/branding", tags=["settings"])
 KEY = "app_name"
 MENU_KEY = "menu_names"
-# 能改名的菜单（用户 2026-12-22）。以后的监控视频拓扑图在这里、branding.js 的 MENU_NAMES 各加一行就能改名
-MENUS = ("topo_menu", "topology")
+# 能改名的菜单（用户 2026-12-22），和 branding.js 的 MENU_NAMES 一致
+MENUS = ("topo_menu", "topology", "camera_topology")
 MENU_MAX = 40  # 太长会把顶部菜单挤乱
 
 
