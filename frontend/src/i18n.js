@@ -242,7 +242,7 @@ const messages = {
       avg: '平均修好(小时)', workHours: '处理用时(小时)', handovers: '移交', last: '最近一次', repeat: '反复故障', repeatMax: '{n} 次/30天', fixedIn: '{h} 小时修好',
     },
     review: {
-      "noConfig":"AI 未配置","providerError":"AI 接口请求失败，请检查连接或额度","invalidAnswer":"AI 返回格式异常，请重试","unknownId":"AI 提议的设备不在可用范围内，请手选",
+      "noConfig":"AI 未配置","providerError":"AI 接口请求失败，请检查连接或额度","emptyAnswer":"AI 分类回复为空","cutAnswer":"AI 分类回复被截断","invalidAnswer":"AI 分类结果无法解析","badTitle":"AI 返回的标题缺失或过长，请手填","badKind":"AI 返回的资料类别无效，请手选","badTargets":"AI 返回的设备编号格式不符，请手选","unknownId":"AI 提议的设备不在可用范围内，请手选",
       "reading":{"text":"已读取文字层","empty":"未提取到正文，仅参考文件名","parseError":"文件解析失败，仅参考文件名","ocr":"OCR 识别成功","partial":"OCR 文字不完整，请核对","blank":"OCR 未发现文字","limit":"超过 OCR 文件或页数限制","config":"检查 DeepSeek 官方接口、密钥和余额","locked":"PDF 有密码，请先解密","busy":"OCR 繁忙，请稍后重试","ocrError":"OCR 失败，请检查文件或稍后重试"},"enableOCR":"启用 DeepSeek OCR（图片、扫描 PDF）","ocrPrivacy":"首次导入时仅在文字过少或异常时启用。勾选后点重新识别会强制 OCR。将发送完整文件给 DeepSeek，按页计费，单份最多 100 MiB、1000 页。本预览已成功识别的结果会复用。","retry":"重新识别","retryHint":"重新识别所选 {n} 份文件？将替换预览中的手动修改，不会直接入账。","classified":"AI 已分类","chars":"分类摘录 {n} 字","sample":"查看识别文字节选",
       "undoBatch": "撤销整批",
       "open": "AI 智能导入",
@@ -610,7 +610,7 @@ const messages = {
       avg: 'Prosečno do popravke (h)', workHours: 'Sati rada', handovers: 'Predaje', last: 'Poslednji put', repeat: 'Ponavlja se', repeatMax: '{n} / 30 dana', fixedIn: 'popravljeno za {h} h',
     },
     review: {
-      "noConfig":"AI nije podešen","providerError":"AI zahtev nije uspeo","invalidAnswer":"Neispravan AI odgovor","unknownId":"Predložena oprema nije dostupna",
+      "noConfig":"AI nije podešen","providerError":"AI zahtev nije uspeo","emptyAnswer":"Prazan AI odgovor","cutAnswer":"AI odgovor je prekinut","invalidAnswer":"Nečitljiv AI odgovor","badTitle":"Proverite nedostajući ili predugačak naslov","badKind":"Izaberite vrstu dokumenta","badTargets":"Izaberite opremu ručno","unknownId":"Predložena oprema nije dostupna",
       "reading":{"text":"Tekst pročitan","empty":"Nema teksta, koristi se naziv fajla","parseError":"Neuspešno čitanje, koristi se naziv fajla","ocr":"OCR završen","partial":"OCR je nepotpun, proverite","blank":"OCR nije pronašao tekst","limit":"Prekoračeno OCR ograničenje","config":"Proverite DeepSeek API, ključ i stanje računa","locked":"PDF ima lozinku","busy":"OCR je zauzet","ocrError":"OCR nije uspeo, proverite fajl"},"enableOCR":"DeepSeek OCR za slike i skenirane PDF fajlove","ocrPrivacy":"Pri uvozu OCR se koristi kod oskudnog ili oštećenog teksta. Ponovni pokušaj zahteva OCR. Ceo fajl se šalje DeepSeek-u uz naplatu po strani. Limit je 100 MiB i 1000 strana. Sačuvani OCR se ponovo koristi.","retry":"Ponovi prepoznavanje","retryHint":"Ponovo obradi {n} fajlova? Ručne izmene će biti zamenjene bez uvoza.","classified":"AI klasifikacija završena","chars":"Odlomak od {n} znakova","sample":"Prikaži deo teksta",
       "undoBatch": "Poništi celu grupu",
       "open": "AI uvoz dokumenata",
@@ -978,7 +978,7 @@ const messages = {
       avg: 'Avg. hours to fix', workHours: 'Work hours', handovers: 'Handovers', last: 'Last', repeat: 'Recurring', repeatMax: '{n} / 30 days', fixedIn: 'fixed in {h} h',
     },
     review: {
-      "noConfig":"AI not configured","providerError":"AI request failed, check connection or quota","invalidAnswer":"Invalid AI response, retry","unknownId":"Suggested equipment unavailable, select manually",
+      "noConfig":"AI not configured","providerError":"AI request failed, check connection or quota","emptyAnswer":"Empty classification response","cutAnswer":"Classification response cut short","invalidAnswer":"Unreadable classification response","badTitle":"Missing or invalid title, edit manually","badKind":"Invalid document type, choose manually","badTargets":"Invalid equipment IDs, select manually","unknownId":"Suggested equipment unavailable, select manually",
       "reading":{"text":"Embedded text read","empty":"No text found, using filename","parseError":"Parse failed, using filename","ocr":"OCR complete","partial":"OCR incomplete, verify text","blank":"No text detected by OCR","limit":"OCR file or page limit exceeded","config":"Check official DeepSeek API, key and balance","locked":"Remove PDF password first","busy":"OCR busy, retry later","ocrError":"OCR failed, check file or retry"},"enableOCR":"Enable DeepSeek OCR for images and scanned PDFs","ocrPrivacy":"New imports use OCR for sparse or garbled text. Retry forces OCR when checked. The entire file goes to DeepSeek, billed per page. Limit 100 MiB and 1,000 pages. Successful OCR is reused within this draft.","retry":"Retry recognition","retryHint":"Reprocess {n} files? This replaces manual edits in preview without importing.","classified":"AI classified","chars":"{n} characters for classification","sample":"View text sample",
       "undoBatch": "Undo batch",
       "open": "AI document import",

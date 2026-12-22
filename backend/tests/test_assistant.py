@@ -513,3 +513,46 @@ def test_compact_model_filename():
     devices[2] = SimpleNamespace(id=2, code="EQ-02", model="C120")
     assert _filename_targets("CrusherC120.pdf", devices) == []
     assert _filename_targets("EQ-02_C120.pdf", devices) == [2]
+
+
+def test_document_classification_recovers_without_repeating_ocr(client, admin_h, equip, llm, monkeypatch):
+    from app.routers import document_reviews as reviews
+
+    calls, reads = [], []
+    def read(path, filename):
+        reads.append(filename)
+        return "ocr", ["C120 instruction manual"]
+
+    def classify(client, cfg, payload):
+        calls.append(payload)
+        value = {"title": "破碎机说明书", "title_sr": None, "kind": " Manual ", "targets": str(equip["id"])}
+        content = "   " if len(calls) == 1 else "```json\n" + json.dumps(value) + "\n```"
+        return {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}
+
+    monkeypatch.setattr(reviews.document_ocr, "read", read)
+    monkeypatch.setattr(assistant, "_post", classify)
+    url = "/api/assistant/imports"
+    result = client.post(url + "/preview", headers=admin_h, data={"use_ai": True, "use_ocr": True},
+                         files={"file": ("CrusherC120.pdf", _pdf(""), "application/pdf")}).json()
+    assert result["method"] == "ai" and result["reading"] == "ocr"
+    assert result["targets"] == [equip["id"]] and result["kind"] == "manual"
+    assert result["title_sr"] == "" and len(calls) == 2 and len(reads) == 1
+    assert calls[0]["messages"][0] != calls[1]["messages"][0]
+    assert client.delete(url + "/" + result["token"], headers=admin_h).status_code == 200
+
+
+@pytest.mark.parametrize("value, reason", [
+    ("  ", "emptyAnswer"), ("{", "invalidAnswer"), ("[]", "invalidAnswer"),
+    ({"title": "", "kind": "other"}, "badTitle"),
+    ({"title": "X", "kind": "pdf"}, "badKind"),
+    ({"title": "X", "kind": "manual", "targets": [True]}, "badTargets"),
+    ({"title": "X", "kind": "manual", "targets": ["C120"]}, "badTargets"),
+    ({"title": "X", "kind": "manual", "targets": [999]}, "unknownId"),
+])
+def test_document_response_errors(value, reason):
+    from app.routers.document_reviews import ClassificationError, _parse_suggestion
+    content = value if isinstance(value, str) else json.dumps(value)
+    with pytest.raises(ClassificationError, match=reason):
+        _parse_suggestion({"choices": [{"message": {"content": content}}]}, {1: None})
+    with pytest.raises(ClassificationError, match="cutAnswer"):
+        _parse_suggestion({"choices": [{"finish_reason": "length"}]}, {})
