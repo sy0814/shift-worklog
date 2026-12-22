@@ -302,13 +302,45 @@ def test_doc_reuse_and_translation(client, admin_h, equip, monkeypatch):
         a, b, c = [db.get(EquipmentDoc, d["id"]) for d in (first, second, changed)]
         assert a.path == b.path != c.path and a.sha256 == b.sha256 != c.sha256
         assert b.title == "manual"
-    monkeypatch.setattr(translation_service, "translate_text", lambda title: SimpleNamespace(en="Mill drawing"))
+    monkeypatch.setattr(translation_service, "translate_text", lambda title: SimpleNamespace(zh="磨机图纸", sr="Crtež mlina", en="Mill drawing"))
     translation_service.translate_doc(first["id"])
     rows = client.get(f"/api/equipment/{equip['id']}/docs", headers=admin_h).json()["items"]
     assert len(rows) == 2
-    assert next(r for r in rows if r["id"] == first["id"])["title_en"] == "Mill drawing"
+    row = next(r for r in rows if r["id"] == first["id"])
+    assert (row["title_zh"], row["title_sr"], row["title_en"]) == ("磨机图纸", "Crtež mlina", "Mill drawing")
+    with SessionLocal() as db:
+        old = db.get(EquipmentDoc, changed["id"])
+        old.title_en = "Approved title"
+        old.title_sr = ""
+        db.commit()
+    monkeypatch.setattr(translation_service, "translate_text", lambda _: pytest.fail("expected cached titles"))
+    translation_service.translate_doc(changed["id"])
+    with SessionLocal() as db:
+        old = db.get(EquipmentDoc, changed["id"])
+        assert (old.title_zh, old.title_sr, old.title_en) == ("磨机图纸", "Crtež mlina", "Approved title")
     assert client.delete(f"/api/equipment/docs/{first['id']}", headers=admin_h).status_code == 204
     assert client.get(f"/api/equipment/docs/{second['id']}/file", headers=admin_h).content == data
+
+
+def test_doc_title_retry_pages(client, admin_h, equip, monkeypatch):
+    with SessionLocal() as db:
+        rows = [EquipmentDoc(equipment_id=equip["id"], title="Motor", title_en="Motor", title_zh="电机",
+                             title_sr=None if i < 25 else " ", filename="Motor.pdf", path="drawing.pdf",
+                             content_type="application/pdf", size=12, created_by=1) for i in range(28)]
+        rows[-2].title_sr = "Motor"
+        rows[-1].is_active = False
+        db.add_all(rows)
+        db.flush()
+        ids = [row.id for row in rows]
+        db.commit()
+    queued = []
+    monkeypatch.setattr(translation_service, "_doc_cursor", ids[0] - 1)
+    monkeypatch.setattr(translation_service, "enqueue_doc", queued.append)
+    translation_service.retry_doc_titles()
+    assert queued == ids[:25]
+    translation_service.retry_doc_titles()
+    assert queued == ids[:26]
+    assert translation_service._doc_cursor == 0
 
 
 def test_large_doc_background_index(client, admin_h, equip):
@@ -472,8 +504,14 @@ def test_ocr_review_retry_and_search(client, admin_h, equip, monkeypatch):
         assert draft["reading"] == "ocr" and draft["sample"] == "C120 crusher"
     assert len(calls) == 1 and excerpts[-1] == "C120 crusher"
     assert not client.get(f"/api/equipment/{equip['id']}/docs", headers=admin_h).json()["items"]
+    from types import SimpleNamespace
+    monkeypatch.setattr(translation_service, "translate_text",
+                        lambda title: SimpleNamespace(zh="扫描件", en="Scan", sr="Sken"))
     assert client.post(path + "/confirm", headers=admin_h, json=dict(draft, confirm=True)).status_code == 200
     assert not reviews._ocr_file(draft["token"]).exists()
+    row = client.get(f"/api/equipment/{equip['id']}/docs", headers=admin_h).json()["items"][0]
+    assert (row["title_zh"], row["title_en"], row["title_sr"]) == ("扫描件", "Scan", "Sken")
+    assert len(calls) == 1
     with SessionLocal() as db:
         assert knowledge.search(db, "crusher", [equip["id"]])[0]["page"] == 2
     assert client.post(path + "/recognize", headers=admin_h, json={"ocr": True}).status_code == 409

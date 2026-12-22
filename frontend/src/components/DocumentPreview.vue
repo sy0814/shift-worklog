@@ -2,6 +2,7 @@
 import { onUnmounted, ref } from 'vue'
 import { ElButton, ElDialog } from 'element-plus'
 import { useI18n } from 'vue-i18n'
+import PdfReader from './PdfReader.vue'
 import api, { download } from '../api'
 
 const { t } = useI18n()
@@ -45,7 +46,7 @@ defineExpose({ show, close })
       <div class="preview-body" v-loading="!url && !failed">
         <el-button v-if="failed" @click="show(doc)">{{ t('docs.retryPreview') }}</el-button>
         <template v-else-if="url">
-          <iframe v-if="/\.pdf$/i.test(doc.filename)" :src="url" :title="doc.title" />
+          <PdfReader v-if="/\.pdf$/i.test(doc.filename)" :key="url" :src="url" @failed="failed = true" />
           <img v-else :src="url" :alt="doc.title" @error="failed = true">
         </template>
       </div>
@@ -58,6 +59,6 @@ defineExpose({ show, close })
 .preview-actions span { flex:1 1 160px; overflow-wrap:anywhere; }
 .preview-actions a { color:var(--el-color-primary); }
 .preview-body { display:grid; place-items:center; height:70vh; height:70dvh; background:var(--el-fill-color-light); }
-.preview-body iframe { width:100%; height:100%; border:0; }
-.preview-body img { max-width:100%; max-height:70vh; object-fit:contain; }
+.preview-body { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.preview-body img { max-width:100%; max-height:100%; object-fit:contain; }
 </style>

@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -5,13 +6,28 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   plugins: [
     vue(),
+    {
+      name: 'pdf-local-assets',
+      apply: 'build',
+      generateBundle() {
+        const root = 'node_modules/pdfjs-dist'
+        const copy = (src, dest = src) => this.emitFile({
+          type: 'asset', fileName: 'pdfjs/' + dest, source: readFileSync(root + '/' + src),
+        })
+        copy('LICENSE')
+        copy('legacy/build/pdf.worker.min.mjs', 'worker.js')
+        for (const dir of ['cmaps', 'standard_fonts', 'wasm']) {
+          for (const name of readdirSync(root + '/' + dir)) copy(dir + '/' + name)
+        }
+      },
+    },
     VitePWA({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.js',
       registerType: 'prompt',
       injectRegister: false, // 在 main.js 里自己注册，以便提示「有新版本」
-      injectManifest: { globPatterns: ['**/*.{js,css,html,png,svg,woff2}'], globIgnores: ['topology-app/**', 'camera-app/**'], // 拓扑图程序较大，打开那一页时才下载
+      injectManifest: { globPatterns: ['**/*.{js,css,html,png,svg,woff2}'], globIgnores: ['pdfjs/**', 'topology-app/**', 'camera-app/**'], // 拓扑图程序较大，打开那一页时才下载
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024 },
       includeAssets: ['favicon.png', 'icons/apple-touch-icon.png'],
       manifest: {

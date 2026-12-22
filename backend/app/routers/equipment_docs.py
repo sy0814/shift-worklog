@@ -19,6 +19,7 @@ class DocOut(BaseModel):
     id: int
     equipment_id: int
     title: str
+    title_zh: str | None = None
     title_en: str | None = None
     title_sr: str | None = None
     duplicate: bool = False
@@ -46,7 +47,7 @@ def _equipment(db: Session, eid: int) -> Equipment:
 
 
 def _out(d: EquipmentDoc, can: bool) -> DocOut:
-    return DocOut(id=d.id, equipment_id=d.equipment_id, title=d.title, title_en=d.title_en, title_sr=d.title_sr, kind=d.kind, filename=d.filename,
+    return DocOut(id=d.id, equipment_id=d.equipment_id, title=d.title, title_zh=d.title_zh, title_en=d.title_en, title_sr=d.title_sr, kind=d.kind, filename=d.filename,
                   content_type=d.content_type, size=d.size, pages=d.pages, text_status=d.text_status,
                   text_chars=d.text_chars, created_at=d.created_at, can_delete=can)
 
@@ -79,7 +80,7 @@ def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(..
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
     if doc.text_status == "pending":
         background.add_task(knowledge.index_pending, doc.id)
-    if not doc.title_en:
+    if translation_service.missing_doc_titles(doc):
         background.add_task(translation_service.enqueue_doc, doc.id)
     result = _out(doc, True)
     result.duplicate = duplicate

@@ -66,7 +66,7 @@ async function load(retries = 12, silent = false) {
     const { data } = await api.get(`/equipment/${props.equipment.id}/docs`)
     if (generation !== current) return
     rows.value = data.items
-    if (retries && rows.value.some(row => row.text_status === 'pending' || (locale.value === 'en' && !row.title_en))) {
+    if (retries && rows.value.some(row => row.text_status === 'pending' || !row['title_' + locale.value])) {
       timer = setTimeout(() => load(retries - 1, true).catch(() => {}), 5000)
     }
     canManage.value = data.can_upload
