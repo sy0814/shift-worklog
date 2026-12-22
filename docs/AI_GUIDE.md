@@ -66,6 +66,7 @@ backend/
     topology.py           网络拓扑台账的查询（纯函数）：两版差别、找设备、端口追线；规则和 topology-app 的 core.js / viz.js 一致，改一边要改另一边
     topology_edit.py      AI 提出的拓扑改动：检查、算出改好的台账和给人看的清单（纯函数）
     topology_store.py     台账保存（版本、历史、留痕），网页保存和 AI 改动共用
+    camera_topology.py    监控视频拓扑图的检查、两版差别、字段对应（页面 ↔ *_zh/_en/_sr）、找缺的译文（纯函数）
     ai_changes.py         ★ AI 提出、人确认后才执行的改动（HANDLERS：每种数据一个）
     part_match.py         设备部件 ↔ 备件按「型号 + 厂家」匹配（只读，不建关联表）
     inspection_schedule.py 定期巡查周期计算（纯函数）
@@ -104,6 +105,9 @@ frontend/public/topology-app/  网络拓扑图（ips.js = IP 地址表和它的 
   core / table / viz / io / cad / app.js  数据和撤销 / 表格 / 总图和区域图 / xlsx / CAD / 页面和保存
   i18n.js、i18n-sr.js     界面文字（中文原文 → 英 / 塞）、术语；带数字的句子用 L3(zh, en, sr)
   template.txt、cad/、empty.json、shell.json  空的 xlsx / CAD 模板、空台账、「下载 HTML」的外壳（都不含真实数据）
+frontend/public/camera-app/  监控视频拓扑图：原生 JS 静态程序，由 views/CameraTopology.vue 用 iframe 嵌入（地址 /camera-topology）
+  host.js                 和系统的连接（/api/camera-topology、照片、语言、冲突提示、历史、导入 JSON 或单机版 HTML）
+  app.js、app.css         图、编辑、移动、搜索、Excel、CAD（由单机版拆出，之后直接改这里）
   不进 PWA 预缓存；main.py 给 no-cache，更新后马上用新版
 deploy/windows/           install / update / backup / uninstall / set-address / common .ps1 + 三语部署指南
 deploy/Caddyfile, deploy/install/install.html
@@ -295,6 +299,7 @@ npm run build    # 输出到 backend/static
 | 导出 / 分析 | `GET /export/tasks`、`/analysis`（报告带 `kind` = manual / daily / weekly / monthly 和 `feishu_status`；`GET/PUT /schedule` 定期报表开关和「隐去人名」、`PUT /feishu` 机器人地址 / 密钥、`POST /feishu/test`、`POST /{id}/feishu` 重发，都只给系统管理员；`/{id}` 返回 `has_html`，`/{id}/retry`，`GET /{id}/html` 按原报告权限返回 HTML，可传逗号分隔的 `sections`，`?download=1` 下载并写导出日志；未完成或历史 Markdown 报告返回 409） |
 | AI 问答 | `POST /assistant/ask`（`{question, lang, history}`）、`GET /assistant/history?all_users&only_bad`、`POST /assistant/{id}/proposal`（`{accept}`：确认 / 取消 AI 提出的改动，只有提问的人能点）、`POST /assistant/{id}/rating` |
 | 网络拓扑 | `GET/PUT /topology`（PUT `{base_version, data, template?}`，不是最新版 409）、`GET /topology/template`、`GET /topology/versions[/{v}]` |
+| 监控视频拓扑 | `GET/PUT /camera-topology`（带版本号，不是最新版 409；`separate` = 导入 / 恢复单独留一条历史）、`GET /camera-topology/versions[/{v}]`、`POST /camera-topology/translate`、`PUT/GET /camera-topology/photos/{id}`（GET 用签名地址） |
 | 设备资料 | `GET/POST /equipment/{id}/docs`（multipart：file、title、kind）、`GET /equipment/docs/{doc_id}/file`、`DELETE /equipment/docs/{doc_id}` |
 | 推荐人员 | `GET /dispatch/recommend?task_id|team_id&equipment_id&part_id&kind&text` |
 | 班次日志 | `GET/POST /tasks/{id}/logs`、`DELETE /task-logs/{id}` |

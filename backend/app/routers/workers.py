@@ -61,8 +61,8 @@ def _role_ok(db: Session, who: "permissions.Who", role_id: int | None) -> None:
     if role_id is None or who.scope("worker.manage") == "all":
         return
     r = db.get(Role, role_id)
-    # 能改网络拓扑的角色也只有他们能设（看是人人都有的）；已经是这个角色的人，车间管理员照样能管
-    if r is not None and permissions.factory_wide(r.permissions, {"topology.view"}):
+    # 能改拓扑图的角色也只有他们能设（看是人人都有的）；已经是这个角色的人，车间管理员照样能管
+    if r is not None and permissions.factory_wide(r.permissions, {"topology.view", "camera.view"}):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "cannot assign a factory-wide role")
 
 

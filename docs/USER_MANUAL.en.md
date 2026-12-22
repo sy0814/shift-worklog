@@ -83,7 +83,7 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 | "Projects" | "Projects" / "Scheduled inspections" / "Shutdown planning" | Everyone |
 | "Equipment" | Equipment list and tasks for each piece of equipment | Everyone |
 | "Spare parts" | Parts catalog, pending material, stock records, issues and Excel | Users with spare viewing permission, in the current workshop |
-| "Topology" (drop-down) | "Network topology": network devices, connections and fibre routes of the whole plant | Everyone can view; editing needs a separate permission |
+| "Topology" (drop-down) | "Network topology": network devices, connections and fibre routes of the whole plant; "Camera topology": cameras, switches, IPs and photos | Everyone can view; editing needs a separate permission |
 | "Admin" (drop-down) | "Workers", "Glossary", "Roles & permissions", "Accounts", "Audit log", "Settings" | System administrators (workshop administrators have access to the roster; team leaders can open the roster to reset members' passwords) |
 
 > With multiple workshops, the current workshop appears beside the system name in the top bar. Home, handover, tasks, attendance, schedule, projects, inspections and equipment show only the current workshop (see section 12).
@@ -500,6 +500,31 @@ On a computer: hover over "Topology" and choose "Network topology". On a phone: 
 
 Permissions are in "Roles & permissions": everyone has "Network topology: view"; "Network topology: edit, import" is for system administrators only by default.
 
+### 10.4 Camera topology
+"Topology" → "Camera topology" (on a phone under "More"). There is one for the whole plant. The language follows the system; camera names stay as they are.
+
+- **View**: scroll to zoom, drag to pan, pick an area to jump to it, or search by number, part of an IP, name or area. Click a device to see its IPs, uplink and photos on the right.
+- **Edit**: everything is in the details panel on the right and is saved automatically when you leave the field; undo takes it back. Move a device with the move button or by dragging it on the map.
+- **Unassigned**: IPs not yet connected to a device. **Data check**: reminders such as duplicate IPs; nothing is changed automatically.
+- **Excel and CAD**: import and export Excel, export CAD drawings.
+- **"Version history"**: who changed how much and when; "Restore this version" goes back.
+- **Someone saved first**: a red bar appears. Choose "Download my changes", then "Load the latest version". Offline changes stay on this computer and are saved when the connection returns.
+- **Moving to another system**: "Export data" in the toolbar, then "Import data" on the other system. Map, photos and names in all three languages come along. If the other system already has data, you are warned that it will be replaced. For first use you can also pick the old stand-alone HTML.
+
+**Who can edit.** By default everyone can view and only system administrators can edit and import. People without the permission do not see the edit buttons, and the server refuses their changes. To let others edit, a system administrator opens "Admin" → "Roles & permissions":
+
+- **Managers**: in the "Workshop manager" column set "Camera topology: edit, import" to the whole plant and save that column. There is one map for the plant, so every workshop manager can then edit all of it.
+- **Selected people**: create a new role, set "Camera topology: edit, import" to the whole plant, save it, then give that role to the person in the worker roster. Each person has one role only, so copy the other permissions and the sign-in method from their present role.
+
+**After deploying the system to a new server** the map is empty. Import the data once:
+
+1. In the old system click "Export data". You get one `.json` file (it includes the photos and can be tens of MB).
+2. Sign in to the new system with an account that may edit, open "Camera topology", click "Import data" and pick the file.
+3. The message shows the number of devices, IPs and photos. Compare them with the old system, then confirm.
+4. Check a few devices: IPs, photos and names in all three languages. Role permissions are not in the file; set them again in the new system.
+
+The exported file contains real IP addresses and site photos. Do not share it publicly.
+
 ## 11. Administrators
 
 Open "Admin".
@@ -537,7 +562,7 @@ This page lists all sign-in accounts. Create **system administrator** accounts h
 
 ### 11.4 Settings
 - **"System name".** Shown in the top bar, on the sign-in page, in the browser tab and as the name of the app installed on the desktop or the phone home screen. When the name is MICA, the browser tab and the desktop app window title show the full name and slogan in the interface language. The browser usually updates an installed app (new name and icon) by itself within a few days, sometimes after asking you to confirm; if it doesn't, uninstall it and install it again. Enter it in any language and the system translates it automatically.
-- **"Menu names".** You can rename "Topology" and "Network topology". Enter one language and the others are translated automatically; empty means the default name. Others see the change after they refresh the page. "Roles & permissions" keeps the original names.
+- **"Menu names".** You can rename "Topology", "Network topology" and "Camera topology". Enter one language and the others are translated automatically; empty means the default name. Others see the change after they refresh the page. "Roles & permissions" keeps the original names.
 - **"Alert settings".** Set "Open longer than (hours)" and "Still open after N handovers".
 - **"Default password for new workers"** (at least 6 characters). Change `123456` before going live. "Show the default password on the sign-in page" helps new workers sign in for the first time. Anyone on the factory network can see it. Turn it off once everyone has changed their password.
 - **"AI API".** Set "Base URL", "API key" (only the last 4 characters are shown) and "Translation model". Use "Test connection".

@@ -41,7 +41,7 @@ async function load(append = false) {
 watch(() => [filters.user, filters.entity, filters.dates, locale.value], () => load())
 onMounted(() => { loadUsers(); load() })
 
-const ENTITIES = ['task', 'user', 'worker', 'attendance', 'overtime', 'inspection', 'glossary', 'holiday', 'shift_config', 'team', 'setting', 'ai_report', 'topology', 'export', 'system']
+const ENTITIES = ['task', 'user', 'worker', 'attendance', 'overtime', 'inspection', 'glossary', 'holiday', 'shift_config', 'team', 'setting', 'ai_report', 'topology', 'camera_topology', 'export', 'system']
 
 // ---- 把同一次操作（同一人、同一对象、同一动作、2 秒内）的多条字段改动合成一句 ----
 const entries = computed(() => {
@@ -66,7 +66,7 @@ function fieldLabel(f) {
   const m = /^(content|leftover|discard_reason)_(zh|sr|en)$/.exec(f)
   if (m) return `${t('tr.fields.' + m[1])} (${m[2]})`
   if (f?.startsWith('perm:')) return t('rp.perms.' + f.slice(5).replace('.', '_')) // 角色权限的某一项
-  return te(`log.field.${f}`) ? t(`log.field.${f}`) : f
+  return te(`log.field.${f}`) ? t(`log.field.${f}`) : te(`topo.cf.${f}`) ? t(`topo.cf.${f}`) : f
 }
 function fmtVal(f, v) {
   v = parse(v)

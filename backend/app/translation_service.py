@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from . import audit, equipment_parts, task_equipment, translator
 from .config import get_settings
 from .db import SessionLocal
-from .models import Equipment, EquipmentDoc, EquipmentPart, GlossaryTerm, Project, SparePart, Task, TaskEquipment, utcnow
+from .models import CameraText, Equipment, EquipmentDoc, EquipmentPart, GlossaryTerm, Project, SparePart, Task, TaskEquipment, utcnow
 
 log = logging.getLogger("translation")
 
@@ -593,6 +593,58 @@ def _translate_spare(spare_id: int) -> str:
         return "stale" if stale else "done" if not equipment_missing(part, ("name", "note")) else "pending"
 
 
+# ---------------- 监控视频拓扑图缺的译文 ----------------
+_camera_queued: set[int] = set()
+
+
+def enqueue_camera_text(text_id: int) -> None:
+    """只排队，不在保存请求里当场翻译（页面每改一处就保存）。没开后台线程时留着「待翻译」。"""
+    if not _threads or not translator.is_configured():
+        return
+    with _lock:
+        if text_id in _camera_queued:
+            return
+        _camera_queued.add(text_id)
+    _queue.put(("camera", text_id))
+
+
+def translate_camera_text(text_id: int) -> str:
+    """补上空着的语言（已有的不动）。"""
+    try:
+        with SessionLocal() as db:
+            x = db.get(CameraText, text_id)
+            if x is None or x.translation_status != "pending":
+                return "missing" if x is None else x.translation_status
+            source = x.source
+        result = error = None
+        try:
+            result = translate_text(source)
+        except translator.TranslationError as e:
+            error = e
+            log.warning("translate camera text %s failed: %s", text_id, e)
+            if not translator.is_configured():
+                return "pending"
+        with SessionLocal() as db:
+            x = db.get(CameraText, text_id, with_for_update=True)
+            if x is None:
+                return "missing"
+            if error:
+                x.translation_attempts += 1
+                if x.translation_attempts >= get_settings().translate_max_attempts:
+                    x.translation_status = "failed"
+            else:
+                for l in LANGS:
+                    if not getattr(x, f"text_{l}"):
+                        setattr(x, f"text_{l}", result.get(l) or source)
+                x.translation_status = "done"
+            x.updated_at = utcnow()
+            db.commit()
+            return x.translation_status
+    finally:
+        with _lock:
+            _camera_queued.discard(text_id)
+
+
 def _work() -> None:
     while True:
         tid = _queue.get()
@@ -600,7 +652,7 @@ def _work() -> None:
             return
         if isinstance(tid, tuple):  # ("project", id) / ("equipment", id) / ("log", id)
             try:
-                {"doc": translate_doc, "equipment": translate_equipment, "part": translate_part, "spare": translate_spare, "log": translate_log, "project": translate_project}[tid[0]](tid[1])
+                {"doc": translate_doc, "equipment": translate_equipment, "part": translate_part, "spare": translate_spare, "log": translate_log, "project": translate_project, "camera": translate_camera_text}[tid[0]](tid[1])
             except Exception:  # noqa: BLE001
                 log.exception("translate %s %s crashed", *tid)
             continue
@@ -662,6 +714,10 @@ def retry_pending() -> int:
         ).order_by(EquipmentDoc.id).limit(25)).all()
     for doc_id in doc_ids:
         enqueue_doc(doc_id)
+    with SessionLocal() as db:
+        camera_ids = db.scalars(select(CameraText.id).where(CameraText.translation_status == "pending").order_by(CameraText.id).limit(50)).all()
+    for cid in camera_ids:
+        enqueue_camera_text(cid)
     from .models import TaskLog
 
     with SessionLocal() as db:

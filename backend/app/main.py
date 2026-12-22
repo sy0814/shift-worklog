@@ -15,7 +15,7 @@ from .seed import seed, seed_glossary
 from .security import require_admin
 from .routers import team_preview
 from .routers import work_planning, spares, spares_excel, spare_issues
-from .routers import document_reviews, equipment_docs, assistant as assistant_router, topology as topology_router
+from .routers import document_reviews, equipment_docs, assistant as assistant_router, topology as topology_router, camera_topology
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"  # 前端构建产物
 
@@ -77,6 +77,7 @@ app.include_router(analysis_router.router)
 app.include_router(inspections.router)
 app.include_router(duty.router)
 app.include_router(topology_router.router)
+app.include_router(camera_topology.router)
 
 
 @app.get("/api/health")
@@ -197,6 +198,8 @@ if STATIC_DIR.exists():
     # 网络拓扑图程序（页面地址是 /topology，和这个目录不能同名，否则刷新页面会 404）
     app.mount("/topology-app", RevalidateStatic(directory=STATIC_DIR / "topology-app", html=True, check_dir=False),
               name="topology-app")
+    # 监控视频拓扑图程序（页面地址是 /camera-topology）
+    app.mount("/camera-app", RevalidateStatic(directory=STATIC_DIR / "camera-app", html=True, check_dir=False), name="camera-app")
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):

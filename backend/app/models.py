@@ -918,3 +918,60 @@ class TopologyVersion(Base):
     summary: Mapped[dict] = mapped_column(JSON)  # 改动摘要：{sheets: {devices: {added, changed, removed}}, settings: [...]}
     saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     saved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+
+class CameraTopology(Base):
+    """监控视频拓扑图（用户 2026-12-22）：全厂一份，{nodes, device_max} 存一行。字段名见 camera_topology.py。
+    读写见 routers/camera_topology.py。数据只在数据库里，仓库里没有真实的 IP 和照片。"""
+
+    __tablename__ = "camera_topology"
+
+    id: Mapped[int] = mapped_column(primary_key=True)  # 只有 1
+    version: Mapped[int] = mapped_column(Integer)
+    data: Mapped[dict] = mapped_column(JSON)
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    saved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+
+class CameraTopologyVersion(Base):
+    """监控视频拓扑图的历史版本。页面每改一处就保存，同一个人 10 分钟内的连续保存合成一条；只留最近 100 条。"""
+
+    __tablename__ = "camera_topology_versions"
+
+    version: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    data: Mapped[dict] = mapped_column(JSON)
+    summary: Mapped[dict] = mapped_column(JSON)  # {added, changed, removed}
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)  # 这一条里第一次保存的时间
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    saved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+
+class CameraPhoto(Base):
+    """监控视频拓扑图的照片：文件在 upload_dir/camera/，存进去就不再改（换照片 = 新编号），历史版本才能恢复。"""
+
+    __tablename__ = "camera_photos"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)  # D01 或 p-<uuid>，和节点里的 photo_refs 对应
+    path: Mapped[str] = mapped_column(String(300))  # 相对 upload_dir
+    sha256: Mapped[str] = mapped_column(String(64))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+
+class CameraText(Base):
+    """监控视频拓扑图里缺的译文（设备、区域、位置、备注），按原文存，后台翻译。
+    只补空着的语言：图里人工填的译名在 camera_topology.data 里，永远优先。"""
+
+    __tablename__ = "camera_texts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(500), unique=True)
+    source_lang: Mapped[str] = mapped_column(String(5))
+    text_zh: Mapped[str | None] = mapped_column(Text)
+    text_sr: Mapped[str | None] = mapped_column(Text)
+    text_en: Mapped[str | None] = mapped_column(Text)
+    translation_status: Mapped[str] = mapped_column(String(20), default="pending")
+    translation_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
