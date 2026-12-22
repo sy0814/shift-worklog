@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import assistant, dispatch, permissions, task_service
+from .. import ai_changes, assistant, dispatch, permissions, task_service
 from ..db import get_db
 from ..departments import get_dept
 from ..models import AiQuestion, User, Worker, utcnow
@@ -35,6 +35,7 @@ class AskOut(BaseModel):
     answer: str
     tools: list[str]
     sources: list[dict] = Field(default_factory=list)
+    proposal: dict | None = None  # AI 提出、等人确认的改动
 
 
 class QuestionOut(BaseModel):
@@ -46,6 +47,7 @@ class QuestionOut(BaseModel):
     error: str | None
     tools: list[str]
     rating: int | None
+    proposal: dict | None
     created_at: UTCDateTime
 
 
@@ -76,11 +78,13 @@ def ask(body: AskIn, db: Session = Depends(get_db), user: User = Depends(get_cur
     except assistant.AssistantError as e:
         row.status, row.error = "failed", str(e)[:500]
     row.tools = ctx.used[:20]
+    row.proposal = ctx.proposal if row.status != "failed" else None
     db.add(row)
     db.commit()
     if row.status != "ok":
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"assistant: {row.error}")
-    return AskOut(id=row.id, answer=row.answer, sources=list(ctx.sources.values())[:60], tools=[t["name"] for t in row.tools])
+    return AskOut(id=row.id, answer=row.answer, sources=list(ctx.sources.values())[:60], tools=[t["name"] for t in row.tools],
+                  proposal=_public(row.proposal))
 
 
 @router.get("/assistant/history", response_model=list[QuestionOut])
@@ -98,7 +102,8 @@ def history(all_users: bool = False, only_bad: bool = False, limit: int = Query(
         Worker.id.in_({u.worker_id for _, u in rows if u.worker_id} or {-1})))}
     return [QuestionOut(id=a.id, user=names.get(u.worker_id) or u.username, question=a.question, answer=a.answer,
                         status=a.status, error=a.error, tools=[t.get("name", "") for t in (a.tools or [])],
-                        rating=a.rating, created_at=a.created_at) for a, u in rows]
+                        rating=a.rating, proposal=_public(a.proposal) if a.user_id == user.id else None,
+                        created_at=a.created_at) for a, u in rows]
 
 
 @router.post("/assistant/{qid}/rating", status_code=204)
@@ -108,6 +113,24 @@ def rate(qid: int, body: RatingIn, db: Session = Depends(get_db), user: User = D
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     row.rating = body.rating or None
     db.commit()
+
+
+class DecideIn(BaseModel):
+    accept: bool  # true = 确认修改，false = 取消
+
+
+def _public(p: dict | None) -> dict | None:
+    return {k: v for k, v in p.items() if k not in ("ops", "day")} if p else None
+
+
+@router.post("/assistant/{qid}/proposal")
+def decide(qid: int, body: DecideIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """确认 / 取消 AI 提出的改动：只有提问的人能点，确认时再查一次权限。"""
+    w = _require_ask(db, user)
+    row = db.scalar(select(AiQuestion).where(AiQuestion.id == qid).with_for_update())
+    if row is None or row.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    return _public(ai_changes.decide(db, w, row, body.accept))
 
 
 # ---------------- 派工推荐 ----------------

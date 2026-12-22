@@ -2,11 +2,12 @@
 
 import copy
 import json
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import delete, select
 
-from app import assistant, permissions, topology
+from app import assistant, permissions, topology, topology_edit
 from app.db import SessionLocal
 from app.models import AuditLog, TopologyLedger, TopologyVersion, User
 
@@ -98,8 +99,8 @@ def test_save_conflict_versions_and_audit(client, admin_h, ledger, monkeypatch):
     assert len(client.get("/api/topology/versions/1", headers=admin_h).json()["data"]["sheets"]["devices"]["rows"]) == 7
     assert client.get("/api/topology/versions/77", headers=admin_h).status_code == 404
     # 历史只留最近几个；改得很多只记一条汇总
-    monkeypatch.setattr("app.routers.topology.KEEP", 2)
-    monkeypatch.setattr("app.routers.topology.AUDIT_ROWS", 3)
+    monkeypatch.setattr("app.topology_store.KEEP", 2)
+    monkeypatch.setattr("app.topology_store.AUDIT_ROWS", 3)
     assert client.put("/api/topology", headers=admin_h, json={"base_version": 2, "data": _data()}).status_code == 200
     assert [v["version"] for v in client.get("/api/topology/versions", headers=admin_h).json()] == [3, 2]
 
@@ -158,3 +159,122 @@ def test_topology_is_not_factory_wide(client, admin_h):
     assert not permissions.factory_wide(perms)
     assert permissions.factory_wide(perms, {"topology.view"})
     assert permissions.factory_wide(perms | {"task.view": "all"})
+
+
+# ---------------- AI 提出改动（用户 2026-12-22：AI 只提出，人确认才保存） ----------------
+def _full():
+    d = _data()
+    d["options"] = {"设备类型": ["交换机", "ODF", "光纤收发器", "PLC"], "区域": ["一车间-甲区", "一车间-乙区"],
+                    "线缆类型": ["网线", "光跳线", "室外光缆"], "状态": ["已核实", "待核实"], "去向状态": ["已记录", "待核实"],
+                    "光缆层级": ["配线架级（已核实）", "配线架级（推断）"]}
+    d["templates"] = [{"名称": "8口", "类型": "交换机", "端口配置": "01–08口"}]
+    d["areaPrefix"] = {"一车间-甲区": "甲区"}
+    return d
+
+
+def _plan(*changes):
+    return topology_edit.plan(_full(), list(changes), "2026-12-22")
+
+
+def _add(**v):
+    return {"action": "add", "item": "link", "values": v}
+
+
+def test_ai_plan_link():
+    data, items, errors = _plan(_add(a_device="甲区 1#柜 1#交换机", a_port="5", b_device="乙区/网络柜/3#FT", b_port="电口2", type="网线"))
+    row = data["sheets"]["links"]["rows"][-1]
+    assert not errors and items[0]["action"] == "create"
+    assert (row["线缆编号"], row["A端端口"], row["B端端口"], row["状态"], row["_id"]) == ("T-006", "05口", "电口2", "待核实", "r101")
+    # 改接：同一根线换口；原来的口空出来，可以在同一次里给别的线用
+    _, items, errors = _plan({"action": "update", "item": "link", "target": "T-001", "values": {"a_port": "4"}},
+                             _add(a_device="甲区/1#柜/1#交换机", a_port="3", b_device="乙区/网络柜/3#FT", b_port="电口2", type="网线"))
+    assert not errors and items[0]["fields"] == [{"field": "A端端口", "old": "03口", "new": "04口"}]
+    _, items, errors = _plan({"action": "delete", "item": "link", "target": "l0"})
+    assert not errors and items[0]["name"] == "T-001" and items[0]["line"].startswith("甲区/1#柜/1#交换机 [03口]")
+
+
+@pytest.mark.parametrize("change, why", [
+    (_add(a_device="甲区/1#柜/1#交换机", a_port="3", b_device="乙区/网络柜/3#FT", b_port="电口2", type="网线"), "already used by T-001"),
+    (_add(a_device="甲区/1#柜/1#OFD", a_port="5", b_device="乙区/网络柜/3#FT", b_port="电口2", type="光跳线"), "already used"),  # ODF 前后都占了
+    (_add(a_device="甲区/1#柜/1#交换机", a_port="9", b_device="乙区/网络柜/3#FT", b_port="电口2", type="网线"), "has no port '9'"),
+    (_add(a_device="OFD", a_port="1", b_device="乙区/网络柜/3#FT", b_port="电口2", type="网线"), "ambiguous"),
+    (_add(a_device="没有这台", a_port="1", b_device="乙区/网络柜/3#FT", b_port="电口2", type="网线"), "not in the register"),
+    (_add(a_device="甲区/1#柜/1#交换机", a_port="5", b_device="乙区/网络柜/3#FT", b_port="电口2", type="光纤线"), "use one of"),
+    ({"action": "delete", "item": "device", "target": "甲区/1#柜/1#FT"}, "by hand"),
+    ({"action": "update", "item": "device", "target": "甲区/1#柜/1#FT", "values": {"name": "x"}}, "by hand"),
+    ({"action": "update", "item": "link", "target": "T-404", "values": {"note": "x"}}, "not found"),
+    ({"action": "update", "item": "link", "target": "T-001", "values": {"status": "已核实"}}, "nothing to change"),
+    ({"action": "update", "item": "link", "target": "T-001", "values": {"_id": "x"}}, "unknown fields"),
+    ({"action": "add", "item": "device", "values": {"name": "甲区/1#柜/2#交换机", "type": "交换机", "area": "一车间-甲区", "ports": "01–07口"}}, "match a template"),
+    ("x", "must be an object"),
+])
+def test_ai_plan_refuses(change, why):
+    _, _, errors = _plan(change)
+    assert len(errors) == 1 and why in errors[0], errors
+
+
+def test_ai_plan_device_route_check():
+    data, items, errors = _plan(
+        {"action": "add", "item": "device", "values": {"name": "甲区/1#柜/2#交换机", "type": "交换机", "area": "一车间-甲区",
+                                                       "cabinet": "1#柜", "ports": "1-8口"}},
+        _add(a_device="甲区/1#柜/2#交换机", a_port="1", b_device="甲区/1#柜/1#交换机", b_port="8", type="网线"),  # 接到刚加的设备
+        {"action": "update", "item": "device", "target": "甲区/1#柜/1#FT", "values": {"note": "新标签"}},
+        {"action": "add", "item": "route", "values": {"from": "甲区/1#柜/11#OFD", "to": "水泵房", "status": "已记录"}},
+        {"action": "update", "item": "check", "target": "c1", "values": {"result": "已看过"}})
+    assert not errors, errors
+    assert [i["action"] for i in items] == ["create", "create", "update", "create", "update"]
+    assert data["sheets"]["devices"]["rows"][-1]["端口配置"] == "01–08口"
+    assert items[3]["warn"] == "place" and data["sheets"]["routes"]["rows"][-1]["层级"] == "配线架级（已核实）"
+    assert data["sheets"]["checks"]["rows"][0]["核对日期"] == "2026-12-22"
+
+
+def _ask(client, h, monkeypatch, changes):
+    """假的 AI：先调「提出改动」，再回答。"""
+    msgs = iter([{"tool_calls": [{"id": "1", "function": {"name": "propose_network_changes", "arguments": json.dumps({"changes": changes})}}]},
+                 {"content": "请核对"}])
+    seen = []
+    monkeypatch.setattr(assistant.llm_config, "current", lambda: SimpleNamespace(configured=True, translate_model="m", extra_body={}))
+    monkeypatch.setattr(assistant, "_post", lambda c, cfg, body: seen.append(body) or {"choices": [{"message": next(msgs)}]})
+    r = client.post("/api/assistant/ask", headers=h, json={"question": "改一下", "lang": "zh"})
+    assert r.status_code == 200, r.text
+    return r.json(), json.loads(seen[-1]["messages"][-1]["content"])
+
+
+def test_ai_change_needs_confirmation(client, admin_h, leader_h, ledger, monkeypatch):
+    assert client.put("/api/topology", headers=admin_h, json={"base_version": 1, "data": _full()}).status_code == 200
+    change = [{"action": "update", "item": "link", "target": "T-001", "values": {"a_port": "6"}}]
+    port = lambda: client.get("/api/topology", headers=admin_h).json()["data"]["sheets"]["links"]["rows"][0]["A端端口"]  # noqa: E731
+    # 只能看的人：AI 也提不出改动
+    r, told = _ask(client, leader_h, monkeypatch, change)
+    assert r["proposal"] is None and "only view" in told["note"]
+    # 取消
+    r, _ = _ask(client, admin_h, monkeypatch, change)
+    assert r["proposal"]["status"] == "pending" and "ops" not in r["proposal"] and port() == "03口"  # 还没保存
+    url = f"/api/assistant/{r['id']}/proposal"
+    assert client.post(url, headers=leader_h, json={"accept": True}).status_code == 404  # 别人不能替他确认
+    assert client.post(url, headers=admin_h, json={"accept": False}).json()["status"] == "cancelled"
+    assert client.post(url, headers=admin_h, json={"accept": True}).status_code == 409 and port() == "03口"
+    # 确认
+    r, _ = _ask(client, admin_h, monkeypatch, change)
+    url = f"/api/assistant/{r['id']}/proposal"
+    got = client.post(url, headers=admin_h, json={"accept": True}).json()
+    assert got["status"] == "applied" and got["version"] == 3 and port() == "06口"
+    assert client.post(url, headers=admin_h, json={"accept": True}).status_code == 409  # 连点两下
+    v = client.get("/api/topology/versions", headers=admin_h).json()[0]
+    assert v["version"] == 3 and v["summary"]["ai_question"] == r["id"]
+    with SessionLocal() as db:
+        a = db.scalar(select(AuditLog).where(AuditLog.entity == "topology").order_by(AuditLog.id.desc()))
+        assert (a.entity_id, a.new_value, a.extra["ai_question"]) == ("T-001", "06口", r["id"])
+    h = next(q for q in client.get("/api/assistant/history", headers=admin_h).json() if q["id"] == r["id"])
+    assert h["proposal"]["status"] == "applied"
+    # 提出以后别人改了同一处：不保存
+    r, _ = _ask(client, admin_h, monkeypatch, [{"action": "update", "item": "link", "target": "T-001", "values": {"a_port": "7"}}])
+    assert client.put("/api/topology", headers=admin_h, json={"base_version": 3, "data": _full()}).status_code == 200
+    assert client.post(f"/api/assistant/{r['id']}/proposal", headers=admin_h, json={"accept": True}).status_code == 409
+    assert port() == "03口"
+
+
+def test_find_device_after_cabinet_ending_in_digit():
+    d = _data()
+    d["sheets"]["devices"]["rows"].append({"_id": "z", "设备名": "甲区/CC401/1#HUB", "类型": "交换机"})
+    assert [x["设备名"] for x in topology.Network(d).find_devices("cc401 1#hub")] == ["甲区/CC401/1#HUB"]

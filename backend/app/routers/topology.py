@@ -5,19 +5,16 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, permissions, topology
+from .. import permissions, topology, topology_store
 from ..db import get_db
-from ..models import TopologyLedger, TopologyVersion, User, Worker, utcnow
+from ..models import TopologyLedger, TopologyVersion, User, Worker
 from ..schemas import UTCDateTime
 from ..security import get_current_user
 
 router = APIRouter(prefix="/api/topology", tags=["topology"])
-KEEP = 100  # 历史版本留多少个
-AUDIT_ROWS = 300  # 一次改得更多（例如整份导入）就只记一条汇总
 MAX_TEMPLATE = 8 * 1024 * 1024
 
 
@@ -76,42 +73,11 @@ def save(body: SaveIn, w: permissions.Who = Depends(editor), db: Session = Depen
     if not topology.valid(body.data):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "bad topology data")
     data = {k: v for k, v in body.data.items() if k != "saveHistory"}  # 历史由服务器记
-    row = db.scalar(select(TopologyLedger).where(TopologyLedger.id == 1).with_for_update())
+    row = topology_store.locked(db)
     if body.base_version != (row.version if row else 0):
         raise HTTPException(status.HTTP_409_CONFLICT, "topology was changed by someone else")
-    changes, summary = topology.diff(row.data if row else None, data)
-    now, uid = utcnow(), w.user.id
-    if row is None:
-        row = TopologyLedger(id=1, version=0)
-        db.add(row)
-    row.version, row.data, row.saved_at, row.saved_by = row.version + 1, data, now, uid
-    if body.template:
-        row.template = body.template
-    db.add(TopologyVersion(version=row.version, data=data, summary=summary, saved_at=now, saved_by=uid))
-    db.execute(delete(TopologyVersion).where(TopologyVersion.version <= row.version - KEEP))
-    _audit(db, uid, row.version, changes, summary, bool(body.template))
-    try:
-        db.commit()
-    except IntegrityError:  # 两个人同时存第一版
-        db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "topology was changed by someone else")
-    return SavedOut(version=row.version, saved_at=now)
-
-
-def _audit(db: Session, uid: int, version: int, changes: list[dict], summary: dict, new_template: bool) -> None:
-    extra = {"version": version}
-    if len(changes) > AUDIT_ROWS:
-        audit.log(db, user_id=uid, action="import", entity="topology", entity_id=version, new=summary["sheets"], extra=extra)
-    else:
-        for c in changes:
-            audit.log(db, user_id=uid, action=c["action"], entity="topology", entity_id=c["name"], field=c.get("field"),
-                      old=c["row"] if c["action"] == "delete" else c.get("old"),
-                      new=c["row"] if c["action"] == "create" else c.get("new"),
-                      extra=extra | {"sheet": topology.SHEETS[c["sheet"]]})
-    settings = summary["settings"] + (["template"] if new_template else [])
-    if settings or not changes:
-        audit.log(db, user_id=uid, action="update", entity="topology", entity_id=version,
-                  field="settings" if settings else None, new=", ".join(settings) or None, extra=extra)
+    row = topology_store.store(db, w.user.id, row, data, body.template)
+    return SavedOut(version=row.version, saved_at=row.saved_at)
 
 
 @router.get("/versions", response_model=list[VersionOut])
