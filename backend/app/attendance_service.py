@@ -59,7 +59,9 @@ def resolve(sched: Schedule, entry: Entry, a: Attendance | None, d: date,
         else:
             kind = base.shift_kind
     # 手工改过 / 导入的：班次没变的话保留自定义上班时间
-    hours = base.hours if a.status == "present" and kind == base.shift_kind else None
+    hours = None
+    if a.status == "present":
+        hours = getattr(a, "hours", None) or (base.hours if kind == base.shift_kind else None)
     if base.hours and a.status == "present" and hours is None:
         note(trace, "hours_dropped", hours=base.hours)
     return DayAttendance(a.status, kind if a.status == "present" else None,

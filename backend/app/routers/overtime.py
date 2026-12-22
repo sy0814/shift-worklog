@@ -50,8 +50,7 @@ class OvertimeOut(BaseModel):
     created_by_name: str
 
 
-def _until(sched, d: date, kind: str, hhmm: time) -> tuple[datetime, float]:
-    end = sched.shift_window(d, kind)[1]
+def _until(end: datetime, hhmm: time) -> tuple[datetime, float]:
     until = datetime.combine(end.date(), hhmm)
     if until <= end:
         until += timedelta(days=1)
@@ -68,7 +67,10 @@ def _out(db: Session, rows: list[Overtime]) -> list[OvertimeOut]:
     wnames = dict(db.execute(select(Worker.id, Worker.name)).all())
     start, end = min(r.day for r in rows), max(r.day for r in rows)
     counts: dict[int, int] = {}
+    personal = {}
     for x in expand(db, start, end):
+        if not x.whole_team:
+            personal[x.overtime_id] = x.hours
         counts[x.overtime_id] = counts.get(x.overtime_id, 0) + 1
     sched = load_schedule(db)
     out = []
@@ -77,7 +79,7 @@ def _out(db: Session, rows: list[Overtime]) -> list[OvertimeOut]:
         out.append(OvertimeOut(
             id=r.id, day=r.day, shift_kind=r.shift_kind, team_id=r.team_id, worker_id=r.worker_id,
             worker_name=wnames.get(r.worker_id), until=r.until,
-            hours=round(max(0.0, local_hours(shift_end, to_local(r.until))), 2),
+            hours=personal.get(r.id, round(max(0.0, local_hours(shift_end, to_local(r.until))), 2)),
             people=counts.get(r.id, 0) if r.team_id else 1, note=r.note,
             created_by_name=names.get(r.created_by, "")))
     return out
@@ -110,6 +112,7 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
     permissions.require(who.has("overtime.edit"))
     tz = get_settings().tz
     created = []
+    updated = []
     if body.team_id is not None:
         team = next((t for t in sched.teams if t.id == body.team_id), None)
         if team is None or db.get(Team, body.team_id) is None:
@@ -119,7 +122,7 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
         kind = body.shift_kind or sched.shift_of(team, body.day)
         if kind not in ("day", "middle", "night"):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "team is off that day; choose a shift")
-        until, _h = _until(sched, body.day, kind, body.until)
+        until, _h = _until(sched.shift_window(body.day, kind)[1], body.until)
         created.append(Overtime(day=body.day, shift_kind=kind, team_id=body.team_id,
                                 until=until.replace(tzinfo=tz).astimezone(timezone.utc), note=body.note.strip(), created_by=user.id))
     else:
@@ -127,6 +130,11 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
         if len(workers) != len(set(body.worker_ids)):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown worker")
         eff = att.effective(db, workers, body.day, body.day)
+        previous = {}
+        for row in db.scalars(select(Overtime).where(
+                Overtime.day == body.day, Overtime.worker_id.in_(body.worker_ids)
+        ).order_by(Overtime.id.desc())):
+            previous.setdefault((row.worker_id, row.shift_kind), []).append(row)
         for w in workers:
             a = eff[w.id][body.day]
             if not (who.team_ok("overtime.edit", w.team_id) or who.team_ok("overtime.edit", a.team_id)):
@@ -134,7 +142,25 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
             kind = body.shift_kind or (a.shift_kind if a.status == "present" else None)
             if kind is None:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{w.name} is not on duty that day; choose a shift")
-            until, _h = _until(sched, body.day, kind, body.until)
+            entry = a.hours if a.hours and a.shift_kind == kind else kind
+            end = sched.entry_hours(entry, body.day)[-1][1]
+            old = previous.get((w.id, kind), [])
+            cancel = bool(old) and body.until == end.time()
+            # 旧版本重复设置会留下多条记录，缩短或取消时一并清理。
+            for row in (old if cancel else old[1:]):
+                audit.log(db, user_id=user.id, action="delete", entity="overtime", entity_id=row.id,
+                          old={"worker_id": w.id, "day": str(body.day), "shift": kind,
+                               "until": row.until.isoformat(), "note": row.note})
+                db.delete(row)
+            if cancel:
+                continue
+            until, _h = _until(end, body.until)
+            if old:
+                audit.log_changes(db, old[0], {"until": until.replace(tzinfo=tz).astimezone(timezone.utc),
+                                               "note": body.note.strip()}, user_id=user.id,
+                                  entity="overtime", entity_id=old[0].id)
+                updated.append(old[0])
+                continue
             created.append(Overtime(day=body.day, shift_kind=kind, worker_id=w.id,
                                     until=until.replace(tzinfo=tz).astimezone(timezone.utc), note=body.note.strip(), created_by=user.id))
     for o in created:
@@ -145,7 +171,7 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
                   new={"day": str(o.day), "shift": o.shift_kind, "team_id": o.team_id, "worker_id": o.worker_id,
                        "until": o.until.isoformat(), "note": o.note})
     db.commit()
-    return _out(db, created)
+    return _out(db, created + updated)
 
 
 @router.delete("/{oid}", status_code=204)

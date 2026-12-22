@@ -1,4 +1,5 @@
 <script setup>
+import HoursTemplates from './HoursTemplates.vue'
 import { ElButton, ElDatePicker, ElDialog, ElInputNumber, ElOption, ElSelect, ElSwitch } from 'element-plus'
 // 循环排班编辑器（班组和个人排班共用）：几天一循环、每天上什么（点格子切换 白→中→夜→休）、循环第 1 天、节假日休息
 import { computed, reactive, ref } from 'vue'
@@ -31,6 +32,9 @@ function toggle(i) {
 const hoursOpen = ref(false)
 const hoursDay = ref(0)
 const ranges = ref([])
+function applyTemplate(hours) {
+  ranges.value = splitHours(hours).map(([a, b]) => ({ a, b }))
+}
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
 function openHours(i) {
   hoursDay.value = i
@@ -39,7 +43,7 @@ function openHours(i) {
     : [{ a: '07:00', b: '12:00' }, { a: '14:00', b: '17:00' }]
   hoursOpen.value = true
 }
-const hoursText = computed(() => ranges.value.filter((r) => r.a && r.b).map((r) => `${r.a}-${r.b}`).join(','))
+const hoursText = computed(() => ranges.value.every(r => r.a && r.b) ? ranges.value.map((r) => `${r.a}-${r.b}`).join(',') : '')
 function applyHours(all) {
   if (!hoursText.value) return
   const p = [...model.value.pattern]
@@ -98,8 +102,9 @@ const preview = computed(() => {
       <el-date-picker v-model="model.cycle_start" value-format="YYYY-MM-DD" :clearable="false" size="small" style="width: 150px" />
     </div>
     <div class="muted small">{{ t('cyc.clickHint') }}</div>
-    <el-dialog v-model="hoursOpen" :title="t('cyc.hoursTitle', { n: hoursDay + 1 })" width="min(420px, 94vw)" append-to-body>
+    <el-dialog destroy-on-close v-model="hoursOpen" :title="t('cyc.hoursTitle', { n: hoursDay + 1 })" width="min(420px, 94vw)" append-to-body>
       <p class="muted small">{{ t('cyc.hoursHint') }}</p>
+      <HoursTemplates :hours="hoursText" @apply="applyTemplate" />
       <div v-for="(r, j) in ranges" :key="j" class="rng">
         <el-select v-model="r.a" size="small" filterable style="width: 100px"><el-option v-for="x in TIMES" :key="x" :value="x" /></el-select>
         <span>–</span>

@@ -21,7 +21,8 @@ import TaskCard from '../components/TaskCard.vue'
 import TaskDetail from '../components/TaskDetail.vue'
 import ExportDialog from '../components/ExportDialog.vue'
 import OvertimeDialog from '../components/OvertimeDialog.vue'
-import { fullHours } from '../cycle'
+import AttendanceHours from '../components/AttendanceHours.vue'
+import { fullHours, splitHours } from '../cycle'
 import { fmtFull } from '../format'
 
 const { t, locale } = useI18n()
@@ -116,6 +117,16 @@ const counts = computed(() => {
 // ---- 点格子：当天任务 + 修改出勤 ----
 const dlg = ref(false)
 const cur = reactive({ worker: null, day: null, cell: null, tasks: [], loading: false })
+function ranges(hours) {
+  return hours ? splitHours(hours).map(([a, b]) => [a, b === '24:00' ? '00:00' : b]) : [['07:00', '15:00']]
+}
+function shiftFields(state, status) {
+  if (status !== 'present') return { shift_kind: null, hours: null }
+  if (state.shift_kind === 'hours') return { shift_kind: null, hours: state.ranges.map(pair => pair.join('-')).join(',') }
+  return { shift_kind: state.shift_kind, hours: null }
+}
+const dayOvertime = computed(() => otList.value.filter(o => o.day === cur.day && o.worker_id === cur.worker?.id))
+const personalOt = computed(() => dayOvertime.value.find(o => o.shift_kind === cur.cell?.shift_kind))
 const form = reactive({ status: 'present', shift_kind: null, team_id: null, note: '', until: null })
 const allWorkers = ref([])
 const swapWith = ref(null)
@@ -126,7 +137,8 @@ const isGuest = (w) => data.value?.guest_ids?.includes(w.id)
 const whyOpen = ref(false) // 「为什么？」展开（每次打开格子都收起，重新读）
 async function openCell(w, day) {
   Object.assign(cur, { worker: w, day, cell: data.value.cells[w.id][day], tasks: [], loading: true })
-  Object.assign(form, { status: cur.cell.status || 'present', shift_kind: cur.cell.shift_kind,
+  Object.assign(form, { status: cur.cell.status || 'present', shift_kind: cur.cell.hours ? 'hours' : cur.cell.shift_kind,
+    ranges: ranges(cur.cell.hours),
     team_id: cur.cell.team_id !== w.team_id ? cur.cell.team_id : null, note: cur.cell.note || '', until: null })
   swapWith.value = null
   whyOpen.value = false
@@ -141,7 +153,7 @@ async function openCell(w, day) {
 async function save(status) {
   const st = status || form.status
   const common = { status: st, note: form.note,
-    shift_kind: st === 'present' ? form.shift_kind : null, team_id: st === 'present' ? form.team_id : null }
+    ...shiftFields(form, st), team_id: st === 'present' ? form.team_id : null }
   if (form.until && form.until > cur.day) {
     // 连续多天：走批量接口
     await api.put('/attendance/batch', { worker_ids: [cur.worker.id], start: cur.day, end: form.until, ...common })
@@ -176,13 +188,13 @@ const batchOpen = ref(false)
 const batch = reactive({ worker_ids: [], range: null, status: 'present', shift_kind: null, team_id: null, note: '' })
 async function openBatch() {
   await ensureWorkers()
-  Object.assign(batch, { worker_ids: [], range: null, status: 'present', shift_kind: null, team_id: teamId.value, note: '' })
+  Object.assign(batch, { ranges: ranges(), worker_ids: [], range: null, status: 'present', shift_kind: null, team_id: teamId.value, note: '' })
   batchOpen.value = true
 }
 async function saveBatch() {
   const { data: r } = await api.put('/attendance/batch', {
     worker_ids: batch.worker_ids, start: batch.range[0], end: batch.range[1], status: batch.status, note: batch.note,
-    shift_kind: batch.status === 'present' ? batch.shift_kind : null, team_id: batch.status === 'present' ? batch.team_id : null,
+    ...shiftFields(batch, batch.status), team_id: batch.status === 'present' ? batch.team_id : null,
   })
   batchOpen.value = false
   ElMessage.success(t('att.batchDone', { n: r.updated }))
@@ -299,7 +311,7 @@ const exportOpen = ref(false)
     </template>
     <OvertimeDialog v-model="otOpen" :preset="otPreset" @saved="load" />
 
-    <el-dialog v-model="dlg" :title="cur.worker ? `${cur.worker.name} · ${cur.day}` : ''" width="min(640px, 96vw)" :fullscreen="isNarrow()" append-to-body>
+    <el-dialog v-model="dlg" destroy-on-close :title="cur.worker ? `${cur.worker.name} · ${cur.day}` : ''" width="min(640px, 96vw)" :fullscreen="isNarrow()" append-to-body>
       <template v-if="cur.worker">
         <div class="why-row">
           <span v-if="cur.cell.source !== 'default'" class="muted small">
@@ -318,7 +330,9 @@ const exportOpen = ref(false)
             <el-form-item :label="t('att.shiftActual')">
               <el-radio-group v-model="form.shift_kind">
                 <el-radio-button v-for="k in ['day', 'middle', 'night']" :key="k" :value="k">{{ t(`shift.${k}`) }}</el-radio-button>
+                <el-radio-button value="hours">{{ t('cyc.setHours') }}</el-radio-button>
               </el-radio-group>
+              <AttendanceHours v-if="form.shift_kind === 'hours'" v-model="form.ranges" />
             </el-form-item>
             <el-form-item :label="t('att.teamActual')">
               <el-select v-model="form.team_id" clearable :placeholder="localName(auth.teamById(cur.worker.team_id))" style="width: 160px">
@@ -332,8 +346,8 @@ const exportOpen = ref(false)
           </el-form-item>
         </el-form>
         <div v-if="canEdit(cur.worker)" class="btns">
-          <el-button v-if="cur.cell.status === 'present'" @click="dlg = false; openOvertime({ mode: 'people', day: cur.day, worker_ids: [cur.worker.id], team_id: cur.worker.team_id })">{{ t('ot.add') }}</el-button>
-          <el-button v-if="cur.cell.source !== 'default'" @click="save('default')">{{ t('att.reset') }}</el-button>
+          <el-button v-if="cur.cell.status === 'present'" @click="dlg = false; openOvertime({ mode: 'people', day: cur.day, worker_ids: [cur.worker.id], team_id: cur.worker.team_id, existing: personalOt })">{{ t(personalOt ? 'ot.edit' : 'ot.add') }}</el-button>
+          <el-button v-if="cur.cell.source !== 'default' || dayOvertime.length" @click="save('default')">{{ t(dayOvertime.length || form.until ? 'att.resetOvertime' : 'att.reset') }}</el-button>
           <el-button type="primary" @click="save()">{{ t('common.save') }}</el-button>
         </div>
 
@@ -358,7 +372,7 @@ const exportOpen = ref(false)
       </template>
     </el-dialog>
 
-    <el-dialog v-model="batchOpen" :title="t('att.batch')" width="min(640px, 96vw)" :fullscreen="isNarrow()" append-to-body>
+    <el-dialog v-model="batchOpen" destroy-on-close :title="t('att.batch')" width="min(640px, 96vw)" :fullscreen="isNarrow()" append-to-body>
       <el-form label-width="auto">
         <el-form-item :label="t('att.workers')">
           <el-select v-model="batch.worker_ids" multiple filterable style="width: 100%">
@@ -379,7 +393,9 @@ const exportOpen = ref(false)
           <el-form-item :label="t('att.shiftActual')">
             <el-radio-group v-model="batch.shift_kind">
               <el-radio-button v-for="k in ['day', 'middle', 'night']" :key="k" :value="k">{{ t(`shift.${k}`) }}</el-radio-button>
+              <el-radio-button value="hours">{{ t('cyc.setHours') }}</el-radio-button>
             </el-radio-group>
+            <AttendanceHours v-if="batch.shift_kind === 'hours'" v-model="batch.ranges" />
             <el-button v-if="batch.shift_kind" link size="small" @click="batch.shift_kind = null">✕</el-button>
             <div class="muted small" style="width: 100%">{{ t('att.shiftAuto') }}</div>
           </el-form-item>
