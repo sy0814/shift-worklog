@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import assistant, audit, knowledge, llm_config, permissions, translation_service
+from .. import assistant, audit, document_ocr, knowledge, llm_config, permissions, translation_service
 from ..db import SessionLocal, get_db
 from ..departments import get_dept
 from ..models import DocumentReview, Equipment, EquipmentDoc, User, utcnow
@@ -21,6 +21,11 @@ from ..security import get_current_user
 router = APIRouter(prefix="/api/assistant/imports", tags=["assistant"])
 TTL = timedelta(hours=24)
 _gate = threading.Lock()
+_recognizing = set()
+
+
+class Retry(BaseModel):
+    ocr: bool = False
 
 
 class Choice(BaseModel):
@@ -55,6 +60,15 @@ def _file(token):
     return knowledge.root().parent / "document-review" / token
 
 
+def _ocr_file(token):
+    return _file(token).with_suffix(".ocr.json")
+
+
+def _remove_files(token):
+    _file(token).unlink(missing_ok=True)
+    _ocr_file(token).unlink(missing_ok=True)
+
+
 def _mine(user, dept):
     return select(DocumentReview).where(DocumentReview.owner_id == user.id, DocumentReview.dept_id == dept,
                                         DocumentReview.created_at > utcnow() - TTL)
@@ -71,7 +85,7 @@ def _get(ctx, token):
 def cleanup():
     with _gate, SessionLocal() as db:
         for item in db.scalars(select(DocumentReview).where(DocumentReview.created_at <= utcnow() - TTL)):
-            _file(item.token).unlink(missing_ok=True)
+            _remove_files(item.token)
             db.delete(item)
         db.commit()
 
@@ -91,10 +105,26 @@ def listing(ctx=Depends(scope)):
             "rows": [_view(r, allowed) for r in db.scalars(_mine(user, dept).order_by(DocumentReview.created_at))]}
 
 
+def _filename_targets(filename, allowed):
+    # CrusherC120 → Crusher C120；不把 C1200 判为 C120，也不在同型号多台设备中猜选。
+    split = re.sub(r"(?<=[a-z])(?=[A-Z][0-9])", " ", filename)
+    def matches(value):
+        return value and re.search(r"(?<![a-z0-9])" + re.escape(value) + r"(?![a-z0-9])", split, re.I)
+    hits = [e.id for e in allowed.values() if matches(e.code) or
+            re.search(r"(?<![a-z0-9])" + re.escape(e.code) + r"(?![a-z0-9])", filename, re.I)]
+    if not hits:
+        hits = [e.id for e in allowed.values() if len(e.model or "") >= 3 and matches(e.model)]
+    return hits if len(hits) == 1 else []
+
+
+class ClassificationError(Exception):
+    """只向界面提供固定原因码，不能返回上游的原始响应。"""
+
+
 def _suggest(filename, excerpt, allowed, current, instruction):
     cfg = llm_config.current()
     if not cfg.configured:
-        return None
+        raise ClassificationError("noConfig")
     text = (filename + " " + instruction + " " + excerpt).casefold()
     def rank(e):
         return sum(len(s) for s in (e.code, e.name_zh, e.name_en, e.name_sr, e.model)
@@ -116,15 +146,20 @@ def _suggest(filename, excerpt, allowed, current, instruction):
                              {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
                 "response_format": {"type": "json_object"}, **cfg.extra_body})
         choice = Choice.model_validate_json(reply["choices"][0]["message"]["content"])
-        if not choice.title.strip() or not set(choice.targets).issubset(allowed):
-            return None
+        if not choice.title.strip():
+            raise ClassificationError("invalidAnswer")
+        if not set(choice.targets).issubset(allowed):
+            raise ClassificationError("unknownId")
         return choice.model_dump()
-    except (assistant.AssistantError, ValueError, KeyError, TypeError, IndexError):
-        return None
+    except assistant.AssistantError as exc:
+        raise ClassificationError("providerError") from exc
+    except (ValueError, KeyError, TypeError, IndexError) as exc:
+        raise ClassificationError("invalidAnswer") from exc
 
 
 @router.post("/preview")
-def preview(file: UploadFile = File(...), use_ai: bool = Form(False), ctx=Depends(scope)):
+def preview(file: UploadFile = File(...), use_ai: bool = Form(False), use_ocr: bool = Form(False),
+            ctx=Depends(scope)):
     db, user, dept, allowed = ctx
     filename = Path((file.filename or "").replace(chr(92), "/")).name
     ext = knowledge.ext_of(filename)
@@ -157,31 +192,90 @@ def preview(file: UploadFile = File(...), use_ai: bool = Form(False), ctx=Depend
                 (d.sha256 or knowledge.file_digest(knowledge.file_path(d))) == digest]
             drawing = ext in (".dwg", ".dxf") or re.search("图|drawing|schematic|crtež", filename, re.I)
             kind = "drawing" if drawing else "manual" if re.search("说明书|手册|manual|uputstvo", filename, re.I) else "other"
-            targets = [e.id for e in allowed.values() if re.search(
-                r"(?<![a-z0-9])" + re.escape(e.code) + r"(?![a-z0-9])", filename, re.I)]
+            targets = _filename_targets(filename, allowed)
             data = dict(filename=filename, size=file.size, sha256=digest, existing=existing, state="draft",
                         title=Path(filename).stem[:200], title_en="", title_sr="", kind=kind,
-                        targets=targets if len(targets) == 1 else [], method="local")
+                        targets=targets, method="local")
             item = DocumentReview(token=token, owner_id=user.id, dept_id=dept, data=data)
             db.add(item)
             db.commit()
         except BaseException:
             path.unlink(missing_ok=True)
             raise
-    if use_ai:
+    if not use_ai:
+        return _view(item, allowed)
+    return _recognize(ctx, token, use_ocr, force=False)
+
+
+@router.post("/{token}/recognize")
+def recognize(token: str, body: Retry, ctx=Depends(scope)):
+    return _recognize(ctx, token, body.ocr, force=body.ocr)
+
+
+def _recognize(ctx, token, use_ocr, force):
+    db, _, _, allowed = ctx
+    with _gate:
+        item = _get(ctx, token)
+        if item.data["state"] != "draft" or token in _recognizing:
+            raise HTTPException(409, "invalid review")
+        data = _view(item, allowed)
+        data.pop("token")
+        db.commit()
+        _recognizing.add(token)
+    try:
+        path = _file(token)
+        if not path.is_file() or knowledge.file_digest(path) != data["sha256"]:
+            raise HTTPException(409, "review file missing or changed")
+        filename = data["filename"]
+        ext = knowledge.ext_of(filename)
         try:
-            pages, _ = knowledge.extract(path, ext, max_pages=4)
+            pages, count = knowledge.extract(path, ext, max_pages=4)
             excerpt = "\n".join(t for _, t in pages[:4])[:4000]
+            status = "text" if excerpt else "empty"
         except Exception:
-            excerpt = ""
-        proposal = _suggest(filename, excerpt, allowed, Choice.model_validate(data).model_dump(), "")
+            count, excerpt, status = None, "", "parseError"
+        texts = []
+        cached = _ocr_file(token)
+        if cached.exists():
+            texts = json.loads(cached.read_text(encoding="utf-8"))
+            status = data.get("reading", "ocr")
+        elif use_ocr and ext in document_ocr.SUPPORTED and (
+                force or sum(ch.isalnum() for ch in excerpt) < 80 or "\ufffd" in excerpt):
+            if count and count > 1000:
+                status = "limit"
+            else:
+                status, texts = document_ocr.read(path, filename)
+        if texts:
+            count = len(texts)
+            excerpt = "\n".join(t for t in texts if t)[:4000]
+        if not data["targets"]:
+            data["targets"] = _filename_targets(filename, allowed)
+        data.pop("reason", None)
+        try:
+            proposal = _suggest(filename, excerpt, allowed, Choice.model_validate(data).model_dump(), "")
+        except ClassificationError as exc:
+            proposal = None
+            data["reason"] = str(exc)
         with _gate:
             db.expire_all()
             item = _get(ctx, token)
-            if item.data["state"] == "draft":
-                item.data = {**data, **(proposal or {}), "method": "ai" if proposal else "fallback"}
-                db.commit()
-    return _view(item, allowed)
+            if item.data["state"] != "draft":
+                raise HTTPException(409, "review already processed")
+            if texts and not cached.exists():
+                tmp = cached.with_suffix(".tmp")
+                try:
+                    tmp.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
+                    tmp.replace(cached)
+                finally:
+                    tmp.unlink(missing_ok=True)
+            item.data = {**data, **(proposal or {}), "method": "ai" if proposal else "fallback",
+                         "reading": status, "characters": len(excerpt), "sample": excerpt[:240],
+                         "page_count": count, "indexed_ocr": bool(texts)}
+            db.commit()
+            return _view(item, allowed)
+    finally:
+        with _gate:
+            _recognizing.discard(token)
 
 
 @router.post("/{token}/revise")
@@ -191,7 +285,10 @@ def revise(token: str, body: Revision, ctx=Depends(scope)):
         raise HTTPException(409, "invalid review")
     filename = item.data["filename"]
     ctx[0].commit()  # 调模型时不持有行锁
-    result = _suggest(filename, "", ctx[3], body.current.model_dump(), body.instruction)
+    try:
+        result = _suggest(filename, "", ctx[3], body.current.model_dump(), body.instruction)
+    except ClassificationError:
+        result = None
     if not result:
         raise HTTPException(502, "AI suggestion unavailable")
     return result
@@ -212,12 +309,19 @@ def confirm(token: str, body: Confirm, background: BackgroundTasks, ctx=Depends(
         path = _file(token)
         if not path.is_file() or knowledge.file_digest(path) != data["sha256"]:
             raise HTTPException(409, "review file missing or changed")
+        if token in _recognizing:
+            raise HTTPException(409, "invalid review")
+        ocr_pages = None
+        if data.get("indexed_ocr"):
+            if not _ocr_file(token).is_file():
+                raise HTTPException(409, "review file missing or changed")
+            ocr_pages = json.loads(_ocr_file(token).read_text(encoding="utf-8"))
         created, skipped = [], []
         with knowledge.upload_lock(data["size"]):
             for eid in targets:
                 with path.open("rb") as stream:
                     doc, duplicate = knowledge.save(db, allowed[eid], title=body.title.strip(), kind=body.kind,
-                                                    filename=data["filename"], stream=stream, user_id=user.id)
+                                                    filename=data["filename"], stream=stream, user_id=user.id, ocr_pages=ocr_pages)
                 if duplicate:
                     skipped.append(eid)
                     continue
@@ -230,10 +334,11 @@ def confirm(token: str, body: Confirm, background: BackgroundTasks, ctx=Depends(
                                  "batch": body.batch, "method": data["method"]})
                 if doc.text_status == "pending":
                     background.add_task(knowledge.index_pending, doc.id)
+            data.pop("sample", None)
             item.data = {**data, **body.model_dump(exclude={"confirm"}), "state": "done",
                          "created": created, "existing": skipped}
             db.commit()
-        path.unlink(missing_ok=True)
+        _remove_files(token)
         return _view(item, allowed)
 
 
@@ -242,6 +347,8 @@ def discard_or_undo(token: str, ctx=Depends(scope)):
     db, user, _, allowed = ctx
     with _gate:
         item = _get(ctx, token)
+        if token in _recognizing:
+            raise HTTPException(409, "invalid review")
         for did in item.data.get("created", []):
             doc = db.get(EquipmentDoc, did)
             if not doc or not doc.is_active:
@@ -252,5 +359,5 @@ def discard_or_undo(token: str, ctx=Depends(scope)):
                       extra={"undo_review": token, "equipment_id": doc.equipment_id})
         db.delete(item)
         db.commit()
-        _file(token).unlink(missing_ok=True)
+        _remove_files(token)
     return {"ok": True}

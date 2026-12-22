@@ -397,6 +397,7 @@ def test_review_ai_is_advisory(client, admin_h, equip, llm, monkeypatch):
     draft = client.post(url + "/preview", headers=admin_h, data={"use_ai": True},
                         files={"file": ("review.txt", payload.encode())}).json()
     assert draft["method"] == "fallback" and draft["targets"] == []
+    assert draft["reason"] == "unknownId"
     assert seen[0]["document"] == payload[:4000]
     path = url + "/" + draft["token"]
     result["targets"] = [equip["id"]]
@@ -432,3 +433,83 @@ def test_document_inline_preview(client, admin_h, equip):
     assert client.get(other_path, headers={"Cookie": cookie}).status_code == 401
     assert client.delete(f"/api/equipment/docs/{doc['id']}", headers=admin_h).status_code == 204
     assert client.get(path).status_code == 404
+
+
+def test_ocr_review_retry_and_search(client, admin_h, equip, monkeypatch):
+    from app.routers import document_reviews as reviews
+    from app import llm_config
+
+    calls, excerpts = [], []
+    monkeypatch.setattr(llm_config, "current", lambda: llm_config.LLMConfig(
+        provider="deepseek", base_url="https://api.deepseek.com", api_key="test",
+        translate_model="deepseek-flash", analysis_model="test"))
+
+    def mock(request):
+        calls.append(request)
+        assert str(request.url) == "https://api.deepseek.com/v1/tools/ocr"
+        assert b'text_recognition' in request.content and b'filename="scan.pdf"' in request.content
+        return httpx.Response(200, json={"page_count": 2, "pages": [
+            {"index": 0, "text": "", "finish_reason": "stop"},
+            {"index": 1, "text": "<｜ref｜>C120 crusher<｜/ref｜><｜box｜>[[1,2,3,4]]<｜/box｜>",
+             "finish_reason": "stop"}]})
+
+    def suggest(name, excerpt, allowed, current, instruction):
+        excerpts.append(excerpt)
+        return dict(current, targets=[equip["id"]])
+
+    monkeypatch.setattr(translation_service, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(mock)))
+    monkeypatch.setattr(reviews, "_suggest", suggest)
+    root = "/api/assistant/imports"
+    file = {"file": ("scan.pdf", _pdf(""), "application/pdf")}
+    draft = client.post(root + "/preview", headers=admin_h, files=file, data={"use_ai": True}).json()
+    assert draft["reading"] == "empty" and not calls
+    path = root + "/" + draft["token"]
+    for _ in range(2):
+        r = client.post(path + "/recognize", headers=admin_h, json={"ocr": True})
+        assert r.status_code == 200, r.text
+        draft = r.json()
+        assert draft["reading"] == "ocr" and draft["sample"] == "C120 crusher"
+    assert len(calls) == 1 and excerpts[-1] == "C120 crusher"
+    assert not client.get(f"/api/equipment/{equip['id']}/docs", headers=admin_h).json()["items"]
+    assert client.post(path + "/confirm", headers=admin_h, json=dict(draft, confirm=True)).status_code == 200
+    assert not reviews._ocr_file(draft["token"]).exists()
+    with SessionLocal() as db:
+        assert knowledge.search(db, "crusher", [equip["id"]])[0]["page"] == 2
+    assert client.post(path + "/recognize", headers=admin_h, json={"ocr": True}).status_code == 409
+    assert client.delete(path, headers=admin_h).status_code == 200
+
+
+def test_ocr_opt_in_and_error(client, admin_h, equip, monkeypatch):
+    from app.routers import document_reviews as reviews
+    from app import llm_config
+
+    requests = []
+    def mock(request):
+        requests.append(request)
+        return httpx.Response(200, json={"error": {"message": "OCR did not finish in time"}})
+
+    monkeypatch.setattr(llm_config, "current", lambda: llm_config.LLMConfig(
+        provider="deepseek", base_url="https://api.deepseek.com/v1", api_key="test",
+        translate_model="deepseek-flash", analysis_model="test"))
+    monkeypatch.setattr(reviews, "_suggest", lambda *args: None)
+    monkeypatch.setattr(translation_service, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(mock)))
+    root = "/api/assistant/imports"
+    for filename, content, expected in [
+        ("manual.pdf", _pdf("A" * 110), "text"), ("picture.png", b"image data", "ocrError")]:
+        reply = client.post(root + "/preview", headers=admin_h, files={"file": (filename, content)},
+                            data={"use_ai": True, "use_ocr": True}).json()
+        assert reply["reading"] == expected and reply["method"] == "fallback"
+        assert client.delete(root + "/" + reply["token"], headers=admin_h).status_code == 200
+    assert len(requests) == 1
+
+
+def test_compact_model_filename():
+    from types import SimpleNamespace
+    from app.routers.document_reviews import _filename_targets
+
+    devices = {1: SimpleNamespace(id=1, code="EQ-01", model="C120")}
+    assert _filename_targets("CrusherC120.pdf", devices) == [1]
+    assert _filename_targets("CrusherC1200.pdf", devices) == []
+    devices[2] = SimpleNamespace(id=2, code="EQ-02", model="C120")
+    assert _filename_targets("CrusherC120.pdf", devices) == []
+    assert _filename_targets("EQ-02_C120.pdf", devices) == [2]

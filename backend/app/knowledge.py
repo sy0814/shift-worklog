@@ -159,6 +159,10 @@ def _extract(db: Session, doc: EquipmentDoc) -> None:
     except Exception:  # 损坏或加密的文档也允许下载
         doc.text_status = "failed"
         return
+    _add_chunks(db, doc, parts)
+
+
+def _add_chunks(db, doc, parts):
     doc.text_status = "ok" if parts else "none"
     doc.text_chars = sum(len(t) for _, t in parts)
     for i, (page, text) in enumerate(parts):
@@ -178,7 +182,7 @@ def index_pending(doc_id: int | None = None) -> None:
 
 
 def save(db: Session, equipment: Equipment, *, title: str, kind: str, filename: str, stream: BinaryIO,
-         user_id: int) -> tuple[EquipmentDoc, bool]:
+         user_id: int, ocr_pages: list[str] | None = None) -> tuple[EquipmentDoc, bool]:
     """返回资料和是否重复。调用者持有 upload_lock 到事务完成。"""
     ext = ext_of(filename)
     if ext not in EXTS:
@@ -211,7 +215,10 @@ def save(db: Session, equipment: Equipment, *, title: str, kind: str, filename: 
                            size=size, sha256=digest, text_status="pending", created_by=user_id)
         db.add(doc)
         db.flush()
-        if size < 1024 * 1024 or ext not in {".pdf", ".docx", ".txt"}:
+        if ocr_pages:
+            doc.pages = len(ocr_pages)
+            _add_chunks(db, doc, chunks(list(enumerate(ocr_pages, 1))))
+        elif size < 1024 * 1024 or ext not in {".pdf", ".docx", ".txt"}:
             _extract(db, doc)
         return doc, False
     except BaseException:
