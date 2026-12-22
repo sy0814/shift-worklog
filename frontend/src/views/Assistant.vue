@@ -3,6 +3,7 @@ import { ElButton, ElCheckbox, ElInput, ElTag } from 'element-plus'
 // AI 智能问答：AI 只调用系统里固定的查询（按提问人的权限），数字来自系统
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import api, { download } from '../api'
@@ -15,6 +16,7 @@ import TaskDetail from '../components/TaskDetail.vue'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
+const router = useRouter()
 const errText = (e) => { const d = e.response?.data?.detail; return typeof d === 'string' ? translateError(d, locale.value, t) : t('common.requestFailed') }
 const msgs = ref([]) // {role, content, id?, rating?, error?}
 const input = ref('')
@@ -35,6 +37,7 @@ async function viewSource(source) {
     detailOpen.value = true
     return
   }
+  if (source.type === 'topology') return router.push({ name: 'topology', query: { device: source.id } })
   const path = '/equipment/docs/' + source.id + '/file'
   if (!/\.(pdf|png|jpe?g|webp)$/i.test(source.filename)) return download(path, {}, source.filename)
   return preview.value.show(source)
@@ -42,7 +45,7 @@ async function viewSource(source) {
 const past = ref([])
 const allUsers = ref(false)
 const onlyBad = ref(false)
-const examples = computed(() => [t('asst.ex1'), t('asst.ex2'), t('asst.ex3'), t('asst.ex4'), t('asst.ex5')])
+const examples = computed(() => [t('asst.ex1'), t('asst.ex2'), t('asst.ex3'), t('asst.ex4'), t('asst.ex5'), ...(auth.can('topology.view') ? [t('asst.ex6')] : [])])
 
 function render(text) {
   const html = DOMPurify.sanitize(marked.parse(text || ''))
@@ -117,7 +120,7 @@ onMounted(loadPast)
             <summary>{{ t('review.sources') }} ({{ m.sources.length }})</summary>
             <div v-for="(s, ix) in m.sources" :key="ix" class="source-row">
               <button type="button" class="asst-chip" @click="viewSource(s)">
-                {{ s.type === 'task' ? '#' + s.id : s.equipment }} · {{ s.title }}
+                {{ s.type === 'task' ? '#' + s.id : s.type === 'topology' ? t('topo.device') : s.equipment }} · {{ s.title }}
                 <span v-if="s.page"> · {{ t('review.page', { n: s.page }) }}</span>
               </button>
               <el-button v-if="s.type === 'doc'" link type="primary"

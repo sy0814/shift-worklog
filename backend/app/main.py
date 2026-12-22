@@ -15,7 +15,7 @@ from .seed import seed, seed_glossary
 from .security import require_admin
 from .routers import team_preview
 from .routers import work_planning, spares, spares_excel, spare_issues
-from .routers import document_reviews, equipment_docs, assistant as assistant_router
+from .routers import document_reviews, equipment_docs, assistant as assistant_router, topology as topology_router
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"  # 前端构建产物
 
@@ -76,6 +76,7 @@ app.include_router(llm_settings.router)
 app.include_router(analysis_router.router)
 app.include_router(inspections.router)
 app.include_router(duty.router)
+app.include_router(topology_router.router)
 
 
 @app.get("/api/health")
@@ -159,6 +160,15 @@ class ImmutableStatic(StaticFiles):
         return resp
 
 
+class RevalidateStatic(StaticFiles):
+    """文件名不带哈希的静态程序：每次都问服务器有没有新版（没变就是 304），更新系统后不会还用旧的。"""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 def manifest_with_name(base: dict, name: dict) -> dict:
     """装到桌面 / 主屏幕的应用名称跟着「系统设置 → 系统名称」走（没设 = 构建时写的默认名称）。"""
     zh, sr, en = (str(name.get(k) or "").strip() for k in ("zh", "sr", "en"))
@@ -184,6 +194,9 @@ if STATIC_DIR.exists():
         return JSONResponse(data, media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
 
     app.mount("/assets", ImmutableStatic(directory=STATIC_DIR / "assets"), name="assets")
+    # 网络拓扑图程序（页面地址是 /topology，和这个目录不能同名，否则刷新页面会 404）
+    app.mount("/topology-app", RevalidateStatic(directory=STATIC_DIR / "topology-app", html=True, check_dir=False),
+              name="topology-app")
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):

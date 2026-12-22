@@ -61,14 +61,15 @@ def _role_ok(db: Session, who: "permissions.Who", role_id: int | None) -> None:
     if role_id is None or who.scope("worker.manage") == "all":
         return
     r = db.get(Role, role_id)
-    if r is not None and "all" in (r.permissions or {}).values():
+    # 能改网络拓扑的角色也只有他们能设（看是人人都有的）；已经是这个角色的人，车间管理员照样能管
+    if r is not None and permissions.factory_wide(r.permissions, {"topology.view"}):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "cannot assign a factory-wide role")
 
 
 def _wide(db: Session, w: Worker) -> bool:
     """这个人的角色有没有「全厂」范围的权限（这种人只有全厂范围的管理者能管账号）。"""
     r = permissions.role_of(db, w)
-    return r is not None and "all" in (r.permissions or {}).values()
+    return r is not None and permissions.factory_wide(r.permissions)
 
 
 def _clean_extra(db: Session, extra: dict[str, str], current: dict | None = None) -> dict:

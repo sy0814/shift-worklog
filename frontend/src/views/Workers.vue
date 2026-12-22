@@ -60,7 +60,7 @@ const roleLabel = (w) => { const r = roleOf(w); return r ? r[`name_${locale.valu
 const canAccount = (w) => !readonly.value || (roleOf(w)?.login_mode === 'pin' && auth.teamOk('worker.pin', w.team_id))
 // 车间管理员不能给人设「全厂」范围的角色
 const assignableRoles = computed(() => roles.value.filter((r) => auth.isAdmin || auth.scope('worker.manage') === 'all'
-  || !Object.values(r.permissions || {}).includes('all')))
+  || !Object.entries(r.permissions || {}).some(([k, v]) => v === 'all' && k !== 'topology.view')))
 const accOpen = ref(false)
 const accWorker = ref(null)
 function openAccount(w) { accWorker.value = w; accOpen.value = true }
