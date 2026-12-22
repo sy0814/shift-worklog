@@ -1,11 +1,12 @@
 <script setup>
-import { ElDialog, ElButton, ElCheckbox, ElInput, ElTag } from 'element-plus'
+import { ElButton, ElCheckbox, ElInput, ElTag } from 'element-plus'
 // AI 智能问答：AI 只调用系统里固定的查询（按提问人的权限），数字来自系统
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import api, { download } from '../api'
+import DocumentPreview from '../components/DocumentPreview.vue'
 import DocumentReview from '../components/DocumentReview.vue'
 import { translateError } from '../apiErrors'
 import { fmtFull } from '../format'
@@ -22,18 +23,9 @@ const box = ref(null)
 const detailOpen = ref(false)
 const detailId = ref(null)
 const importOpen = ref(false)
-const preview = ref('')
-const viewing = ref(null)
-let serial = 0
-function closePreview() {
-  serial++
-  if (preview.value) URL.revokeObjectURL(preview.value.split('#')[0])
-  preview.value = ''
-  viewing.value = null
-}
-onUnmounted(closePreview)
+const preview = ref(null)
 watch(() => auth.dept, () => {
-  closePreview()
+  preview.value?.close()
   detailOpen.value = importOpen.value = false
   msgs.value = []
 })
@@ -45,12 +37,7 @@ async function viewSource(source) {
   }
   const path = '/equipment/docs/' + source.id + '/file'
   if (!/\.(pdf|png|jpe?g|webp)$/i.test(source.filename)) return download(path, {}, source.filename)
-  closePreview()
-  const current = serial
-  const { data } = await api.get(path, { responseType: 'blob', timeout: 120000 })
-  if (current !== serial || !['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(data.type)) return
-  viewing.value = source
-  preview.value = URL.createObjectURL(data) + (source.page ? '#page=' + source.page : '')
+  return preview.value.show(source)
 }
 const past = ref([])
 const allUsers = ref(false)
@@ -115,13 +102,7 @@ onMounted(loadPast)
         @click="importOpen = true">{{ t('review.open') }}</el-button>
     </h2>
     <DocumentReview v-if="auth.can('ai.import') && auth.can('equipment.docs')" v-model="importOpen" />
-    <el-dialog :model-value="!!preview" :title="viewing?.title" width="min(1050px, 96vw)" append-to-body @close="closePreview">
-      <template v-if="viewing">
-        <iframe v-if="/\.pdf$/i.test(viewing.filename)" :src="preview" :title="viewing.title" style="width:100%;height:70vh;border:0" />
-        <img v-else :src="preview" :alt="viewing.title" style="max-width:100%;max-height:70vh">
-        <el-button @click="download('/equipment/docs/' + viewing.id + '/file', {}, viewing.filename)">{{ t('docs.download') }}</el-button>
-      </template>
-    </el-dialog>
+    <DocumentPreview ref="preview" />
     <div class="asst-hint">{{ t('asst.hint') }}</div>
     <div ref="box" class="asst-chat" @click="onClick">
       <div v-if="!msgs.length" class="asst-empty">

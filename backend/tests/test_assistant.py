@@ -406,3 +406,29 @@ def test_review_ai_is_advisory(client, admin_h, equip, llm, monkeypatch):
     assert seen[-1]["document"] == "" and seen[-1]["operator"] == "按接线图分类"
     assert not client.get(f"/api/equipment/{equip['id']}/docs", headers=admin_h).json()["items"]
     assert client.delete(path, headers=admin_h).status_code == 200
+
+
+def test_document_inline_preview(client, admin_h, equip):
+    root = f"/api/equipment/{equip['id']}/docs"
+    content = _pdf("Preview " + uuid.uuid4().hex)
+    doc = client.post(root, headers=admin_h, files={"file": ("drawing.pdf", content)}).json()
+    path = f"/api/equipment/docs/{doc['id']}/preview"
+    assert client.get(path).status_code == 401
+    assert client.post(path).status_code == 401
+    response = client.post(path, headers=admin_h)
+    assert response.json() == {"url": path}
+    assert "HttpOnly" in response.headers["set-cookie"]
+    assert "Path=" + path in response.headers["set-cookie"]
+    part = client.get(path, headers={"Range": "bytes=0-4"})
+    assert part.status_code == 206 and part.content == content[:5]
+    assert part.headers["content-disposition"].startswith("inline")
+    assert part.headers["content-type"] == "application/pdf"
+    assert client.head(path).headers["content-length"] == str(len(content))
+    assert client.get(path.replace("preview", "file"), headers=admin_h).headers["content-disposition"].startswith("attachment")
+    other = client.post(root, headers=admin_h, files={"file": ("demo.txt", b"demo")}).json()
+    other_path = f"/api/equipment/docs/{other['id']}/preview"
+    assert client.post(other_path, headers=admin_h).status_code == 404
+    cookie = response.headers["set-cookie"].split(";")[0]
+    assert client.get(other_path, headers={"Cookie": cookie}).status_code == 401
+    assert client.delete(f"/api/equipment/docs/{doc['id']}", headers=admin_h).status_code == 204
+    assert client.get(path).status_code == 404

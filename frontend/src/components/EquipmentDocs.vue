@@ -7,6 +7,7 @@ import {
   ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElTag,
 } from 'element-plus'
 import api, { download } from '../api'
+import DocumentPreview from './DocumentPreview.vue'
 import { localText } from '../i18n'
 
 const props = defineProps({ equipment: { type: Object, default: null } })
@@ -14,6 +15,11 @@ const canManage = ref(false) // 角色权限「设备资料（上传、删除）
 const open = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
 const displayTitle = row => row['title_' + locale.value] || row.title
+const preview = ref(null)
+const canPreview = row => /\.(pdf|png|jpe?g|webp)$/i.test(row.filename)
+function showPreview(row) {
+  preview.value.show({ ...row, title: displayTitle(row) })
+}
 const progress = ref(0)
 const speed = ref(0)
 let timer
@@ -70,6 +76,7 @@ async function load(retries = 12, silent = false) {
 }
 watch([open, () => props.equipment?.id], ([v]) => {
   stopPolling()
+  preview.value?.close()
   canManage.value = false
   if (v) { rows.value = []; title.value = ''; load() }
 })
@@ -164,7 +171,9 @@ async function remove(row) {
         <div class="eqdocs-main">
           <div class="eqdocs-name">
             <el-tag size="small" :type="row.kind === 'drawing' ? 'warning' : row.kind === 'manual' ? 'primary' : 'info'">{{ t('docs.kind.' + row.kind) }}</el-tag>
-            <span :title="row.title">{{ displayTitle(row) }}</span>
+            <button v-if="canPreview(row)" type="button" class="eqdocs-link" :title="row.title"
+              @click="showPreview(row)">{{ displayTitle(row) }}</button>
+            <span v-else :title="row.title">{{ displayTitle(row) }}</span>
           </div>
           <div class="eqdocs-meta">
             {{ row.filename }} · {{ size(row.size) }}<template v-if="row.pages"> · {{ t('docs.pages', { n: row.pages }) }}</template>
@@ -172,12 +181,14 @@ async function remove(row) {
           </div>
         </div>
         <div class="eqdocs-act">
+          <el-button v-if="canPreview(row)" size="small" type="primary" plain @click="showPreview(row)">{{ t('docs.preview') }}</el-button>
           <el-button size="small" @click="download(`/equipment/docs/${row.id}/file`, {}, row.filename)">{{ t('docs.download') }}</el-button>
           <el-button v-if="row.can_delete" size="small" type="danger" plain @click="remove(row)">{{ t('common.delete') }}</el-button>
         </div>
       </div>
     </div>
   </el-drawer>
+  <DocumentPreview ref="preview" />
 </template>
 
 <style scoped>
@@ -195,6 +206,8 @@ async function remove(row) {
 .eqdocs-meta { color: #909399; font-size: 12px; margin-top: 4px; word-break: break-all; }
 .eqdocs-ok { color: #67c23a; }
 .eqdocs-no { color: #e6a23c; }
-.eqdocs-act { display: flex; gap: 6px; flex-shrink: 0; }
+.eqdocs-link { border:0; padding:0; font:inherit; background:none; color:var(--el-color-primary); cursor:pointer; text-align:left; overflow-wrap:anywhere; }
+.eqdocs-link:hover { text-decoration:underline; }
+.eqdocs-act { display: flex; flex-wrap:wrap; gap: 6px; flex-shrink: 0; }
 .eqdocs-act .el-button + .el-button { margin-left: 0; }
 </style>
