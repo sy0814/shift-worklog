@@ -467,3 +467,17 @@ html[lang=en] #bar h1{display:none}
 .readonly #btnUndo,.readonly #btnRedo,.readonly #btnSave,.readonly #btnImport,.readonly #btnImportHtml,.readonly [id^="add-"],.readonly #dEdit,.readonly #dLink,
 .readonly .device-batch-bar,.readonly #drApply,.readonly #alApply,.readonly .dict-t tr.add,.readonly #dText{display:none!important}
 .readonly .dict-t .act button:not([data-ver]){display:none}
+.readonly #ip-import,.readonly #ip-pick,.readonly #ip-tpl{display:none}
+.ip-import{display:flex;flex-direction:column;gap:10px}
+.ip-src{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.ip-src select{max-width:300px}
+.ip-import select{padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.ip-map{max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.ip-map table{border-collapse:collapse;width:100%;font-size:13px}
+.ip-map th,.ip-map td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line2);overflow-wrap:anywhere}
+.ip-map th{position:sticky;top:0;background:var(--panel);color:var(--muted);font-weight:600}
+.ip-map select{width:100%;max-width:220px}
+.ip-import .mut{color:var(--muted)}
+.ip-import .bad{color:var(--warn)}
+.ip-only{display:flex;gap:8px;align-items:center;margin-top:6px}
+.ip-badlist{max-height:16vh;overflow:auto;font-size:12px;color:var(--muted);padding:4px 0 4px 14px}

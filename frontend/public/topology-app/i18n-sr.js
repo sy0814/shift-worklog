@@ -183,4 +183,4 @@ const CAD_SR = {
   '线左端 = 本侧配线架，线右端 = 对端配线架；线上为用途 / 芯数；各芯的端口级接法见各区域图。': 'Levo = ODF na ovoj strani, desno = ODF na drugoj; na liniji namena / broj vlakana; veze po portovima su na šemama zona.', '“总图”指《光缆总图》里的区域级走向（芯数）；没有标“总图”的取自主表 / 二车间表的配线架记录。': '„Mapa optike” = trasa na nivou zone (broj vlakana); ostalo je iz zapisa o ODF-u.',
   '一车间磨矿 → 各区跨区光缆总览': 'Mlevenje Pogona 1 → pregled optike između zona', '一车间 6 区 + 二车间 4 配电室 + 外部站点': 'Pogon 1 (6 zona) + Pogon 2 (4 RP) + druga mesta', '按住 Ctrl 点箭头文字、括号或方框，可跳到对端设备或对应图纸；“视图管理器”里每台设备都有命名视图。': 'Ctrl+klik na oznaku, zagradu ili okvir vodi do uređaja ili crteža na drugom kraju; svaki uređaj ima imenovan pogled (View Manager).',
 };
-const SHEET_SR = { '设备清单': 'Uređaji', '连接表': 'Veze', '待核对清单': 'Stavke za proveru', '光缆去向': 'Trase optike', '下拉选项': 'Liste', '绘图要求': 'Zahtevi za crtež', '设备模板': 'Šabloni uređaja', '区域前缀': 'Prefiksi zona' };
+const SHEET_SR = { 'IP 地址表': 'IP adrese', '设备清单': 'Uređaji', '连接表': 'Veze', '待核对清单': 'Stavke za proveru', '光缆去向': 'Trase optike', '下拉选项': 'Liste', '绘图要求': 'Zahtevi za crtež', '设备模板': 'Šabloni uređaja', '区域前缀': 'Prefiksi zona' };

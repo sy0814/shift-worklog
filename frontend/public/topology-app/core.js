@@ -16,8 +16,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const str = v => (v === null || v === undefined) ? '' : String(v);
 const lc = v => str(v).toLowerCase();
 
-const SHEET_KEYS = ['devices', 'links', 'checks', 'routes'];
-const SHEET_TITLE = { devices: '设备清单', links: '连接表', checks: '待核对清单', routes: '光缆去向' };
+const SHEET_KEYS = ['devices', 'links', 'checks', 'routes', 'ips'];
+const SHEET_TITLE = { devices: '设备清单', links: '连接表', checks: '待核对清单', routes: '光缆去向', ips: 'IP 地址表' };
 // Column specs by header name (header order itself comes from the data / template)
 const COLSPEC = {
   devices: {
@@ -38,6 +38,10 @@ const COLSPEC = {
   routes: {
     '层级': { sel: '光缆层级', w: 140 }, '起点': { combo: 'devices', w: 210 }, '光缆 / 芯数': { w: 100 }, '终点': { w: 260, long: true },
     '终点对应本表区域': { sel: '区域', w: 140 }, '说明': { w: 300, long: true }, '状态': { sel: '去向状态', w: 72 }, '来源': { w: 200, long: true },
+  },
+  ips: {
+    'IP 地址': { w: 130, req: true, mono: true, help: '例如 192.168.1.5' }, '对应设备': { combo: 'devices', w: 230, dev: true }, '用途 / 名称': { w: 180 }, '区域': { sel: '区域', w: 130 },
+    '位置': { w: 140 }, '子网掩码': { w: 120, mono: true }, '网关': { w: 120, mono: true }, 'MAC 地址': { w: 140, mono: true }, '状态': { sel: 'IP状态', w: 76 }, '检查': { computed: true }, '备注': { w: 260, long: true },
   },
 };
 const spec = (sheet, col) => (COLSPEC[sheet] && COLSPEC[sheet][col]) || { w: 140 };
@@ -130,6 +134,7 @@ function rebuildIndex() {
   }
   const check = new Map();
   for (const l of L) check.set(l._id, checkLink(l, devByName, portUse, idCount));
+  for (const [id, v] of ipChecks(rows('ips'), devByName)) check.set(id, v);
   const connCount = new Map();
   for (const d of D) { const k = lc(d['设备名']); connCount.set(d._id, k ? (linksByDev.get(k) || []).reduce((n, l) => n + (lc(l['A端设备']) === k) + (lc(l['B端设备']) === k), 0) : ''); }
   const areas = [...new Set([...(st.options['区域'] || []), ...D.map(d => str(d['区域'])).filter(Boolean)])];
@@ -240,6 +245,7 @@ function setCellOps(sheet, row, col, val) {
     if (!others) {
       for (const l of rows('links')) for (const c of ['A端设备', 'B端设备']) if (lc(l[c]) === ko) ops.push({ t: 'set', sheet: 'links', id: l._id, col: c, old: l[c], val });
       for (const r of rows('routes')) for (const c of ['起点', '终点']) if (lc(r[c]) === ko) ops.push({ t: 'set', sheet: 'routes', id: r._id, col: c, old: r[c], val });
+      for (const r of ipsOf(old)) ops.push({ t: 'set', sheet: 'ips', id: r._id, col: '对应设备', old: r['对应设备'], val });
     }
   }
   return ops;

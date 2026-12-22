@@ -20,6 +20,9 @@ def locked(db: Session) -> TopologyLedger | None:
 def store(db: Session, uid: int, row: TopologyLedger | None, data: dict, template: str | None = None,
           extra: dict | None = None) -> TopologyLedger:
     """存成新版本并提交。row = locked() 拿到的当前版；extra 记进操作记录（例如 AI 提问的编号）。"""
+    for k in topology.LATER:  # 存上来的台账没有这张表（旧网页、旧文件）：保留现有的，不当成清空
+        if row and row.data and k not in data["sheets"] and k in row.data["sheets"]:
+            data["sheets"][k] = row.data["sheets"][k]
     changes, summary = topology.diff(row.data if row else None, data)
     if extra:
         summary |= extra

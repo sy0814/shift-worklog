@@ -492,6 +492,7 @@ On a computer: hover over "Topology" and choose "Network topology". On a phone: 
 - **"Area diagram"**: "Topology" shows where a line goes; "Cabinet panels" shows every port by cabinet. Click a device for its connections, click a port for the whole line.
 - **Search**: type a device name, IP, cable number or place and press Enter.
 - **The tables (devices, connections, fibre routes, site checks)**: the diagrams are drawn from them. Click a cell to edit it; "Undo" takes it back.
+- **"IP addresses"**: one row per address, filter by network; the "Check" column marks duplicate and invalid addresses. Click "Import IP table", pick your own Excel file (.xlsx, .xls, .csv), check where each column goes, click "Import", then "Save". Importing again only completes and updates the same addresses and deletes no other rows; password columns are never imported. "Pick up from device list" adds addresses written in device names; "Download empty template" gives an empty table.
 - **"Save"**: others see your changes only after you save. Leaving without saving asks first and keeps a draft. If someone saved a newer version before you, nothing is overwritten; you are asked to reload.
 - **"Version history"** (in the settings tab): what each save changed, and restoring an older version (click "Save" afterwards).
 - **Export**: "Export xlsx" and "Download HTML" (offline copy) in the file menu; CAD drawings in Chinese, English, Serbian or bilingual on the area diagram.

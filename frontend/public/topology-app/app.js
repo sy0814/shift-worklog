@@ -8,6 +8,7 @@ const VIEWS = [
   { id: 'links', label: '连接表', count: () => rows('links').length },
   { id: 'routes', label: '光缆去向', count: () => rows('routes').length },
   { id: 'checks', label: '待核对清单', count: () => rows('checks').filter(r => !str(r['现场核对结果'])).length },
+  { id: 'ips', label: 'IP 地址表', count: () => rows('ips').length },
   { id: 'dict', label: '词库', sep: true },
   { id: 'options', label: '设置' },
 ];
@@ -74,7 +75,7 @@ function checkDraft() {
   let d = null; try { d = JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch (_) {}
   if (!d || !d.state) return;
   d.state.lang=ledgerDefaultLanguage(d.state);
-  ensureDeviceLists(d.state);
+  ensureDeviceLists(d.state); ensureIpSheet(d.state); ensureOptionLists(d.state);
   const draftKeys = ['sheets', 'options', 'templates', 'areaPrefix', 'cabinets', 'glossary', 'glossarySr', 'aliases', 'lang', 'drawing', 'layout'];
   if (draftKeys.every(k => JSON.stringify(d.state[k]) === JSON.stringify(S.state[k])) && !d.tpl) { clearDraft(); return; }
   const same = d.base === S.loadedSavedAt;
@@ -110,6 +111,7 @@ function saveRowIdentity(sheet,row) {
   if(sheet==='devices')return lc(row['设备名']);
   if(sheet==='links')return lc(row['线缆编号']);
   if(sheet==='checks')return str(row['序号']);
+  if(sheet==='ips')return ipKey(row['IP 地址']);
   const a=lc(row['起点']),b=lc(row['终点']);
   return a||b ? JSON.stringify([lc(row['层级']),a,b]) : '';
 }
@@ -280,7 +282,7 @@ async function save() {
 }
 
 /* single-file HTML: the same page with data, template and libraries inlined */
-const JS_FILES = ['host.js', 'core.js', 'i18n.js', 'i18n-sr.js', 'table.js', 'viz.js', 'io.js', 'cad.js', 'app.js'];
+const JS_FILES = ['host.js', 'core.js', 'i18n.js', 'i18n-sr.js', 'ips.js', 'table.js', 'viz.js', 'io.js', 'cad.js', 'app.js'];
 const LIBS = [['lib-jszip', 'lib/jszip.min.js'], ['lib-xlsx', 'lib/xlsx.full.min.js']];
 async function standaloneParts() {
     if (S.mode === 'file') {
@@ -816,12 +818,15 @@ async function boot() {
     else { const r = await fetch('data.json', { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); S.state = await r.json(); }
   } catch (e) { $('#loading').textContent = L3('台账数据读取失败（' + e.message + '），请刷新页面。', 'The register could not be loaded (' + e.message + '). Refresh the page.', 'Evidencija nije učitana (' + e.message + '). Osvežite stranicu.'); return; }
   S.state.meta = S.state.meta || {}; S.loadedSavedAt = S.state.meta.savedAt;
+  ensureIpSheet(S.state);
   ensureOptionLists(S.state);
   ensureDeviceLists(S.state);
   S.state.lang=ledgerDefaultLanguage(S.state);
   initializeSaveHistory();
   LANG=effectiveViewLanguage();
   if (!$('#v-dict')) { const sec = document.createElement('section'); sec.className = 'view'; sec.id = 'v-dict'; $('#v-settings').before(sec); }
+  if (!$('#v-ips')) { const sec = document.createElement('section'); sec.className = 'view'; sec.id = 'v-ips'; $('#v-dict').before(sec); } // offline copies keep their old shell
+  if (!$('#fileImportIp')) { const f = document.createElement('input'); f.type = 'file'; f.id = 'fileImportIp'; f.accept = '.xlsx,.xls,.xlsm,.csv'; f.hidden = true; document.body.append(f); }
   rebuildIndex();
   $('#loading').remove();
   $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo; $('#btnSave').onclick = save;
@@ -899,6 +904,9 @@ async function saveServer() {
 }
 // put another complete register in place of the current one (undo brings it back)
 function replaceLedger(next, label) {
+  // a register from before the IP table existed says nothing about it: keep the current one
+  if (!next.sheets.ips) next.sheets.ips = { cols: cols('ips').slice(), rows: rows('ips').map(({ _id, ...r }) => r) };
+  ensureIpSheet(next);
   for (const k of SHEET_KEYS) for (const r of next.sheets[k].rows) if (!r._id) r._id = 'r' + (next.nid = (next.nid || 0) + 1);
   ensureOptionLists(next); ensureDeviceLists(next);
   commit([{ t: 'replace', old: JSON.stringify(S.state), val: JSON.stringify(next) }], label);
@@ -907,8 +915,8 @@ function replaceLedger(next, label) {
 async function importLedgerHtml(file) {
   const doc = new DOMParser().parseFromString(await file.text(), 'text/html');
   let next = null; try { next = JSON.parse(doc.getElementById('embedded-data').textContent); } catch (_) {}
-  if (!next || !next.sheets || !SHEET_KEYS.every(k => next.sheets[k] && Array.isArray(next.sheets[k].rows))) { toast(T('这个文件里没有台账数据，不能导入。请选择网络连线台账的 HTML 文件。'), true); return; }
-  const lines = SHEET_KEYS.map(k => `${esc(T(SHEET_TITLE[k]))}: ${rows(k).length} → <b>${next.sheets[k].rows.length}</b>`).join('<br>');
+  if (!next || !next.sheets || !SHEET_KEYS.every(k => k === 'ips' && !next.sheets[k] || next.sheets[k] && Array.isArray(next.sheets[k].rows))) { toast(T('这个文件里没有台账数据，不能导入。请选择网络连线台账的 HTML 文件。'), true); return; }
+  const lines = SHEET_KEYS.map(k => `${esc(T(SHEET_TITLE[k]))}: ${rows(k).length} → <b>${(next.sheets[k] || S.state.sheets[k]).rows.length}</b>`).join('<br>');
   if (!await confirmBox(T('用导入的文件替换当前数据'), `<div data-raw="1">${esc(file.name)}<br><br>${lines}<br><br>${esc(T('可以用“撤销”退回。'))}</div>`, T('替换'))) return;
   const tpl = (doc.getElementById('embedded-template') || {}).textContent;
   if (tpl && tpl.trim()) { S.templateB64 = tpl.trim(); S.templateDirty = true; }

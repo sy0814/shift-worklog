@@ -8,7 +8,8 @@
 import re
 from collections import Counter
 
-SHEETS = {"devices": "设备清单", "links": "连接表", "checks": "待核对清单", "routes": "光缆去向"}
+SHEETS = {"devices": "设备清单", "links": "连接表", "checks": "待核对清单", "routes": "光缆去向", "ips": "IP 地址表"}
+LATER = {"ips"}  # 后来加的表：以前存的台账、还开着旧网页的人存上来的都没有它
 MAX_ROWS = 20000
 UNKNOWN = "未记录"
 
@@ -27,17 +28,17 @@ def s(v) -> str:
 
 
 def valid(data) -> bool:
-    """能不能存：四张表都在，每行都是「列 → 值」。"""
+    """能不能存：各张表都在（后来加的可以没有），每行都是「列 → 值」。"""
     try:
         sheets = data["sheets"]
         return all(isinstance(sheets[k]["rows"], list) and len(sheets[k]["rows"]) <= MAX_ROWS
-                   and all(isinstance(r, dict) for r in sheets[k]["rows"]) for k in SHEETS)
+                   and all(isinstance(r, dict) for r in sheets[k]["rows"]) for k in SHEETS if k in sheets or k not in LATER)
     except (KeyError, TypeError):
         return False
 
 
 def rows(data: dict, sheet: str) -> list[dict]:
-    return data["sheets"][sheet]["rows"] if data else []
+    return data["sheets"].get(sheet, {}).get("rows", []) if data else []
 
 
 def row_name(sheet: str, r: dict) -> str:
@@ -48,6 +49,8 @@ def row_name(sheet: str, r: dict) -> str:
         return s(r.get("线缆编号")) or f"{s(r.get('A端设备'))} → {s(r.get('B端设备'))}"
     if sheet == "routes":
         return f"{s(r.get('起点'))} → {s(r.get('终点'))}"
+    if sheet == "ips":
+        return s(r.get("IP 地址")) or "?"
     return f"{SHEETS[sheet]} {s(r.get('序号'))}"
 
 
@@ -210,6 +213,16 @@ class Network:
 
     def find_checks(self, text: str) -> list[dict]:
         return self.match(text, rows(self.data, "checks"), lambda r: _fold("|".join(s(v) for k, v in r.items() if k[0] != "_")))
+
+    def find_ips(self, text: str) -> list[dict]:
+        """IP 地址表。IP 要整个对上：192.168.1.1 不能对上 192.168.1.10；只写前几段算找网段。"""
+        if m := re.fullmatch(r"\s*(\d{1,3}(?:\.\d{1,3}){1,3})(?:\.(?:x|\*))?\.?\s*", s(text).lower()):
+            want = m[1].split(".")
+            return [r for r in rows(self.data, "ips") if s(r.get("IP 地址")).split(".")[:len(want)] == want]
+        return self.match(text, rows(self.data, "ips"), lambda r: _fold("|".join(s(v) for k, v in r.items() if k[0] != "_")))
+
+    def ips_of(self, name: str) -> list[dict]:
+        return [r for r in rows(self.data, "ips") if s(r.get("对应设备")).lower() == s(name).lower()]
 
     def ends(self, name: str, port: str | None = None) -> list[tuple[dict, str, str, str]]:
         """这台设备（的这个端口）上的线：[(线, 本端端口, 对端设备, 对端端口)]。"""

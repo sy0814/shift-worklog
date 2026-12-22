@@ -99,7 +99,7 @@ frontend/src/
   dept.js                 本机记住的当前车间（api.js 每个请求带 X-Department）
   views/                  页面
   components/             组件
-frontend/public/topology-app/  网络拓扑图：原生 JS 静态程序，由 views/Topology.vue 用 iframe 嵌入（地址 /topology，目录不能同名）
+frontend/public/topology-app/  网络拓扑图（ips.js = IP 地址表和它的 Excel 导入）：原生 JS 静态程序，由 views/Topology.vue 用 iframe 嵌入（地址 /topology，目录不能同名）
   host.js                 和系统的连接（/api/topology、语言、草稿）；没有 topo-host 标记时 HOST = null = 离线 HTML
   core / table / viz / io / cad / app.js  数据和撤销 / 表格 / 总图和区域图 / xlsx / CAD / 页面和保存
   i18n.js、i18n-sr.js     界面文字（中文原文 → 英 / 塞）、术语；带数字的句子用 L3(zh, en, sr)
