@@ -536,6 +536,7 @@ This page lists all sign-in accounts. Create **system administrator** accounts h
 
 ### 11.4 Settings
 - **"System name".** Shown in the top bar, on the sign-in page, in the browser tab and as the name of the app installed on the desktop or the phone home screen. When the name is MICA, the browser tab and the desktop app window title show the full name and slogan in the interface language. The browser usually updates an installed app (new name and icon) by itself within a few days, sometimes after asking you to confirm; if it doesn't, uninstall it and install it again. Enter it in any language and the system translates it automatically.
+- **"Menu names".** You can rename "Topology" and "Network topology". Enter one language and the others are translated automatically; empty means the default name. Others see the change after they refresh the page. "Roles & permissions" keeps the original names.
 - **"Alert settings".** Set "Open longer than (hours)" and "Still open after N handovers".
 - **"Default password for new workers"** (at least 6 characters). Change `123456` before going live. "Show the default password on the sign-in page" helps new workers sign in for the first time. Anyone on the factory network can see it. Turn it off once everyone has changed their password.
 - **"AI API".** Set "Base URL", "API key" (only the last 4 characters are shown) and "Translation model". Use "Test connection".

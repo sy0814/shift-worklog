@@ -94,7 +94,7 @@ frontend/src/
   components/SegmentDialog.vue  任务详情「各段」里修改一段：起止时间、人员、每人单独的时间（PUT /tasks/{id}/segment）
   dtParse.js              数字快速输入的识别（11300810 → 11-30 08:10，年份、月日 / 日月规则见文件开头）
   cycle.js                排班写法显示（「7-12 14-17」、休息时间）
-  branding.js             系统名称
+  branding.js             系统名称、能改的菜单名称（menuName）
   stores/auth.js          当前用户、权限、班组列表（allTeams = 全厂，teams = 当前车间）、车间（dept / departments）
   dept.js                 本机记住的当前车间（api.js 每个请求带 X-Department）
   views/                  页面

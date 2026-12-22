@@ -13,7 +13,7 @@ import StorageCard from '../components/StorageCard.vue'
 import ServerAddressCard from '../components/ServerAddressCard.vue'
 import DepartmentsCard from '../components/DepartmentsCard.vue'
 import { LANGS, i18n } from '../i18n'
-import { branding, loadBranding } from '../branding'
+import { MENU_NAMES, branding, defaultMenuName, loadBranding, loadMenuNames, menuNames, setMenuNames } from '../branding'
 
 const { t } = useI18n()
 
@@ -108,6 +108,22 @@ async function saveName() {
   ElMessage.success(t('common.saved'))
 }
 
+// ---------------- 菜单名称 ----------------
+const menuForm = reactive(Object.fromEntries(Object.keys(MENU_NAMES).map((k) => [k, { zh: '', sr: '', en: '' }])))
+const menuBusy = ref(false)
+const fillMenuForm = () => { for (const k in menuForm) Object.assign(menuForm[k], menuNames[k]) }
+const menuDefaults = (k) => Object.fromEntries(LANGS.map((l) => [l.code, defaultMenuName(k, l.code)]))
+async function saveMenus() {
+  menuBusy.value = true
+  try {
+    setMenuNames((await api.put('/branding/menu', menuForm, { timeout: 60000 })).data)
+    fillMenuForm()
+    ElMessage.success(t('common.saved'))
+  } finally {
+    menuBusy.value = false
+  }
+}
+
 // ---------------- 未闭环警示 ----------------
 const alertCfg = reactive({ overdue_hours: 24, overdue_handovers: 3 })
 async function saveAlert() {
@@ -119,6 +135,7 @@ onMounted(async () => {
   loadDp()
   await loadBranding()
   Object.assign(nameForm, branding)
+  loadMenuNames().then(fillMenuForm)
   await loadLLM()
   Object.assign(alertCfg, (await api.get('/settings')).data)
 })
@@ -135,6 +152,17 @@ onMounted(async () => {
         </el-form-item>
         <el-form-item><span class="muted">{{ t('sys.appNameHint', { def: defaultName($i18n.locale) }) }}</span></el-form-item>
         <el-form-item><el-button type="primary" @click="saveName">{{ t('common.save') }}</el-button></el-form-item>
+      </el-form>
+    </el-card>
+
+    <el-card shadow="never" class="mb">
+      <template #header><b>{{ t('sys.menuNames') }}</b></template>
+      <el-form label-width="auto" style="max-width: 520px" @submit.prevent>
+        <el-form-item v-for="(def, k) in MENU_NAMES" :key="k" :label="t(def)">
+          <TriNames v-model="menuForm[k]" prefix="" :maxlength="40" :placeholders="menuDefaults(k)" />
+        </el-form-item>
+        <el-form-item><span class="muted">{{ t('sys.menuNamesHint') }}</span></el-form-item>
+        <el-form-item><el-button type="primary" :loading="menuBusy" @click="saveMenus">{{ t('common.save') }}</el-button></el-form-item>
       </el-form>
     </el-card>
 

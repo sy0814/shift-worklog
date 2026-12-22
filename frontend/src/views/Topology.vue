@@ -6,6 +6,7 @@ import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessageBox } from 'element-plus'
 import api from '../api'
+import { menuName } from '../branding'
 import { useAuth } from '../stores/auth'
 
 const { t, locale } = useI18n()
@@ -33,7 +34,7 @@ onBeforeRouteLeave(async () => {
   if (!auth.user || !app()?.dirty()) return true
   app().keepDraft()
   try {
-    await ElMessageBox.confirm(t('topo.leave'), t('topo.network'), {
+    await ElMessageBox.confirm(t('topo.leave'), menuName('topology'), {
       type: 'warning', confirmButtonText: t('topo.leaveOk'), cancelButtonText: t('topo.stay'), lockScroll: false,
     })
     return true
@@ -61,7 +62,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="box" class="topology-page" :style="{ height: height + 'px' }">
-    <iframe ref="frame" :src="src" :title="t('topo.network')" @load="app()?.setLang(locale)" />
+    <iframe ref="frame" :src="src" :title="menuName('topology')" @load="app()?.setLang(locale)" />
   </div>
 </template>
 

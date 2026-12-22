@@ -22,3 +22,22 @@ export function windowTitle(lang = i18n.global.locale.value) {
   const name = appTitle(lang)
   return /\bMICA\b/i.test(name) ? i18n.global.t('app.tagline', {}, { locale: lang }) : name
 }
+
+// ---------------- 菜单名称（用户 2026-12-22：系统设置里能改） ----------------
+// 键 → 默认名称。以后的监控视频拓扑图在这里和后端 branding.MENUS 各加一行
+export const MENU_NAMES = { topo_menu: 'topo.menu', topology: 'topo.network' }
+export const menuNames = reactive(Object.fromEntries(Object.keys(MENU_NAMES).map((k) => [k, { zh: '', sr: '', en: '' }])))
+
+export function setMenuNames(data) {
+  for (const k of Object.keys(MENU_NAMES)) Object.assign(menuNames[k], data[k])
+}
+export async function loadMenuNames() {
+  try {
+    setMenuNames((await api.get('/branding/menu', { silent: true })).data)
+  } catch { /* 断网时用默认名称 */ }
+}
+export const defaultMenuName = (key, lang) => i18n.global.t(MENU_NAMES[key], {}, { locale: lang })
+/** 菜单在当前语言下的名称：改过用改的，没改用默认 */
+export function menuName(key, lang = i18n.global.locale.value) {
+  return menuNames[key][lang] || defaultMenuName(key, lang)
+}
