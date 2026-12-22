@@ -1,4 +1,5 @@
 <script setup>
+import HoursTemplates from '../components/HoursTemplates.vue'
 import TeamShiftPreview from '../components/TeamShiftPreview.vue'
 import RowActions from '../components/RowActions.vue'
 import { useActionsWidth } from '../rowActions'
@@ -100,8 +101,11 @@ function openWhy(teamId, day) {
   Object.assign(why, { open: true, team: teamId, day, title: `${localName(auth.teamById(teamId))} · ${day}` })
 }
 // 自定义上班时间（shift_kind = 'hours' 时）
+function applyTemplate(hours) {
+  ts.ranges = splitHours(hours).map(([a, b]) => ({ a, b }))
+}
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
-const tsHours = computed(() => ts.ranges.filter((r) => r.a && r.b).map((r) => `${r.a}-${r.b}`).join(','))
+const tsHours = computed(() => ts.ranges.every(r => r.a && r.b) ? ts.ranges.map((r) => `${r.a}-${r.b}`).join(',') : '')
 function openTeamShift(teamId, day) {
   if (teamId != null && !canShift(teamId)) return auth.whyOk(teamId) ? openWhy(teamId, day) : undefined
   if (!canShiftAny.value) return
@@ -285,7 +289,7 @@ onMounted(async () => {
           </el-table>
         </template>
 
-        <el-dialog v-model="tsOpen" :title="t('schedule.teamShift')" width="min(640px, 94vw)" append-to-body>
+        <el-dialog v-model="tsOpen" destroy-on-close :title="t('schedule.teamShift')" width="min(640px, 94vw)" append-to-body>
           <TeamShiftPreview v-if="impact" :days="impact.days" />
           <template v-else>
           <p class="muted">{{ t('schedule.teamShiftHint') }}</p>
@@ -317,6 +321,7 @@ onMounted(async () => {
             </el-form-item>
             <el-form-item v-if="ts.mode === 'set' && ts.shift_kind === 'hours'" :label="t('cyc.setHours')">
               <div class="tsr">
+                <HoursTemplates :hours="tsHours" @apply="applyTemplate" />
                 <div v-for="(r, j) in ts.ranges" :key="j" class="rng">
                   <el-select v-model="r.a" size="small" filterable style="width: 100px"><el-option v-for="x in TIMES" :key="x" :value="x" /></el-select>
                   <span>–</span>

@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session, selectinload
 from .. import attendance_service as att, permissions, task_service, worker_history
 from .. import audit
 from ..db import get_db
-from ..models import Attendance, Task, Team, User, Worker, utcnow
+from ..schedule_service import load_schedule
+from ..shifts import check_hours, parse_hours
+from ..models import Attendance, Overtime, Task, Team, User, Worker, utcnow
 from ..schemas import TaskOut, WorkerOut
 from ..security import get_current_user, require_admin
 from ..departments import get_dept
@@ -48,6 +50,7 @@ class AttendanceBatch(BaseModel):
     end: date
     status: str
     shift_kind: str | None = None
+    hours: str | None = Field(default=None, max_length=64)
     team_id: int | None = None
     note: str = Field(default="", max_length=200)
 
@@ -64,6 +67,7 @@ class AttendanceSet(BaseModel):
     day: date
     status: str  # present / leave / sick / absent / off / default（恢复默认，删掉例外记录）
     shift_kind: str | None = None
+    hours: str | None = Field(default=None, max_length=64)
     team_id: int | None = None
     note: str = Field(default="", max_length=200)
 
@@ -127,7 +131,7 @@ def grid(start: date, end: date, team_id: int | None = None, db: Session = Depen
 
 
 def _apply(db: Session, worker: Worker, day: date, status_: str, shift_kind: str | None, team_id: int | None,
-           note: str, source: str, user_id: int, code: str | None = None) -> bool:
+           note: str, source: str, user_id: int, code: str | None = None, hours: str | None = None) -> bool:
     """写一条例外（status_ = default：删掉例外，恢复按排班）。返回有没有改动。"""
     existing = db.scalar(select(Attendance).where(Attendance.worker_id == worker.id, Attendance.day == day))
     eid = f"{worker.id}:{day}"
@@ -138,7 +142,7 @@ def _apply(db: Session, worker: Worker, day: date, status_: str, shift_kind: str
             db.delete(existing)
             return True
         return False
-    new = {"status": status_, "shift_kind": shift_kind if status_ == "present" else None,
+    new = {"hours": hours if status_ == "present" else None, "status": status_, "shift_kind": shift_kind if status_ == "present" else None,
            "team_id": team_id if status_ == "present" else None, "note": note.strip(), "code": code}
     if existing is None:
         db.add(Attendance(worker_id=worker.id, day=day, source=source, updated_by=user_id,
@@ -154,6 +158,23 @@ def _apply(db: Session, worker: Worker, day: date, status_: str, shift_kind: str
     return False
 
 
+def _reset_personal_overtime(db: Session, workers: list[Worker], start: date, end: date, user: User):
+    # 仅手工还原时清除个人加班。导入出勤表也会移除例外，但不应影响加班。
+    teams = {w.id: w.team_id for w in workers}
+    who = permissions.who(db, user)
+    rows = db.scalars(select(Overtime).where(
+        Overtime.worker_id.in_(list(teams)), Overtime.day.between(start, end),
+        Overtime.team_id.is_(None),
+    )).all()
+    for row in rows:
+        if not who.team_ok("overtime.edit", teams[row.worker_id]) and row.created_by != user.id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team")
+        audit.log(db, user_id=user.id, action="delete", entity="overtime", entity_id=row.id,
+                  old={"day": str(row.day), "worker_id": row.worker_id, "shift": row.shift_kind,
+                       "until": row.until.isoformat(), "note": row.note})
+        db.delete(row)
+
+
 @router.put("/attendance", response_model=Cell)
 def set_attendance(body: AttendanceSet, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     w = db.get(Worker, body.worker_id)
@@ -162,7 +183,10 @@ def set_attendance(body: AttendanceSet, db: Session = Depends(get_db), user: Use
     if not permissions.who(db, user).team_ok("attendance.edit", w.team_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's worker")
     _validate(db, body.status, body.shift_kind, body.team_id)
-    _apply(db, w, body.day, body.status, body.shift_kind, body.team_id, body.note, "manual", user.id)
+    _custom_hours(db, body)
+    if body.status == "default":
+        _reset_personal_overtime(db, [w], body.day, body.day, user)
+    _apply(db, w, body.day, body.status, body.shift_kind, body.team_id, body.note, "manual", user.id, hours=body.hours)
     _require_shift(db, [w], body.day, body.day)
     db.commit()
     c = att.effective(db, [w], body.day, body.day)[w.id][body.day]
@@ -180,6 +204,57 @@ def _require_shift(db: Session, workers: list[Worker], start: date, end: date) -
                 db.rollback()
                 who = w.name if start == end else f"{w.name} ({d})"
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{who} is not on duty that day; choose a shift")
+
+
+def _custom_hours(db: Session, body: AttendanceSet | AttendanceBatch) -> None:
+    if body.status != "present" or body.hours is None:
+        return
+    sched = load_schedule(db)
+    body.hours = _checked_hours(body.hours, sched.night_start)
+    body.shift_kind = sched.entry_kind(body.hours)
+
+
+def _checked_hours(hours, night_start):
+    try:
+        if not parse_hours(hours):
+            raise ValueError
+        return check_hours(hours, night_start)
+    except ValueError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"bad hours {hours!r}")
+
+
+class HoursTemplate(BaseModel):
+    name: str = Field(min_length=1, max_length=40, pattern=r"\S")
+    hours: str = Field(min_length=1, max_length=64)
+
+
+@router.get("/hours-templates", response_model=list[HoursTemplate])
+def hours_templates(user: User = Depends(get_current_user)):
+    return user.hours_templates or []
+
+
+@router.put("/hours-templates", response_model=list[HoursTemplate])
+def save_hours_template(body: HoursTemplate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    body.name = body.name.strip()
+    body.hours = _checked_hours(body.hours, load_schedule(db).night_start)
+    return _change_template(db, user, body.name, body.model_dump())
+
+
+@router.delete("/hours-templates", response_model=list[HoursTemplate])
+def delete_hours_template(name: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return _change_template(db, user, name, None)
+
+
+def _change_template(db: Session, user: User, name: str, item: dict | None):
+    db.refresh(user, attribute_names=["hours_templates"], with_for_update=True)
+    items = [x for x in user.hours_templates or [] if x["name"] != name]
+    if item:
+        if len(items) >= 50:
+            raise HTTPException(400, "hours template limit")
+        items.insert(0, item)
+    user.hours_templates = items
+    db.commit()
+    return items
 
 
 def _validate(db: Session, status_: str, shift_kind: str | None, team_id: int | None) -> None:
@@ -200,6 +275,7 @@ def set_batch(body: AttendanceBatch, db: Session = Depends(get_db), user: User =
     if body.end < body.start or (body.end - body.start).days >= 31:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "range must be 1..31 days")
     _validate(db, body.status, body.shift_kind, body.team_id)
+    _custom_hours(db, body)
     workers = [db.get(Worker, i) for i in dict.fromkeys(body.worker_ids)]
     if any(w is None for w in workers):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown worker")
@@ -208,11 +284,13 @@ def set_batch(body: AttendanceBatch, db: Session = Depends(get_db), user: User =
     helping_me = body.status == "present" and body.team_id is not None and who.team_ok("attendance.edit", body.team_id)
     if not all(who.team_ok("attendance.edit", w.team_id) or helping_me for w in workers):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's worker")
+    if body.status == "default":
+        _reset_personal_overtime(db, workers, body.start, body.end, user)
     n = 0
     d = body.start
     while d <= body.end:
         for w in workers:
-            _apply(db, w, d, body.status, body.shift_kind, body.team_id, body.note, "manual", user.id)
+            _apply(db, w, d, body.status, body.shift_kind, body.team_id, body.note, "manual", user.id, hours=body.hours)
             n += 1
         d += timedelta(days=1)
     _require_shift(db, workers, body.start, body.end)
@@ -236,7 +314,7 @@ def swap(body: AttendanceSwap, db: Session = Depends(get_db), user: User = Depen
     # 个人请假、病假、缺勤不是可转移的班次；在任何写入之前检查双方。
     if any(x.status in ("leave", "sick", "absent") for x in (ea, eb)):
         raise HTTPException(400, "swap protected absence")
-    if (ea.status, ea.shift_kind, ea.team_id) == (eb.status, eb.shift_kind, eb.team_id):
+    if (ea.status, ea.shift_kind, ea.team_id, ea.hours) == (eb.status, eb.shift_kind, eb.team_id, eb.hours):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "both have the same shift that day")
     note = body.note.strip() or f"swap {a.name} ⇄ {b.name}"
     tl = worker_history.Timelines(db, [a, b])
@@ -245,7 +323,7 @@ def swap(body: AttendanceSwap, db: Session = Depends(get_db), user: User = Depen
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "worker without team cannot be swapped")
         mine = tl.on(w.id, body.day).team_id  # 这个人当天所属的班组
         team = other.team_id if other.status == "present" and other.team_id != mine else None
-        _apply(db, w, body.day, other.status, other.shift_kind, team, note, "manual", user.id)
+        _apply(db, w, body.day, other.status, other.shift_kind, team, note, "manual", user.id, hours=other.hours)
     audit.log(db, user_id=user.id, action="swap", entity="attendance", entity_id=f"{a.id}:{b.id}:{body.day}",
               new={"day": body.day, "a": a.name, "b": b.name, "note": note})
     db.commit()
@@ -458,7 +536,6 @@ def _import_sheet(db: Session, ws, sap: tuple[int, int], month: str | None, by_n
     """导入出勤月表（工厂的格式：Year / Month、日期行、星期行，一行一个人：姓名、Sap No.、每天一格）。
     人按 Sap No. 对名册工号，没填工号的按姓名（不能重名）。每一格和排班比：一样的不记（以前有例外的清掉），
     不一样的记成例外；空格子不改。"""
-    from ..schedule_service import load_schedule
     from ..worker_history import Timelines
 
     hr, sc = sap
