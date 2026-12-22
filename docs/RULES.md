@@ -169,3 +169,5 @@
 - 在 PostgreSQL 上跑测试：容器里有 PG 16（`pg_ctlcluster 16 main start`），空库 `wrtest` / `wrmig`（账号 wrtest/wrtest，没有就先建），设 `TEST_DATABASE_URL` / `TEST_PG_URL`；库要先清空。
 - **初始数据**（`seed.py`，只在第一次启动建）：默认车间、班次时间、内置角色、系统管理员。**正式安装没有班组和班长账号**，用户自己加（2026-11-27 用户要求）。示例数据（1～4 班、常白班，`t1_leader1`…`t4_leader1`、`day_leader1`…`day_leader3`，密码同用户名）只在 `.env` 的 `SEED_DEMO=true` 时建；测试（conftest）打开，开发 / 试用自己打开。管理员：`admin` / `.env` 的 `ADMIN_PASSWORD`。
 
+
+- **AI 智能导入**（0049）：需同时有当前车间 ai.ask、ai.import、equipment.docs。全厂共用设备还需全厂导入和资料权限。预览在 uploads 同级 document-review 私有暂存，按用户和车间隔离，24 小时后失效。开启 AI 才提供文件名、有限摘录和候选设备；模型仅建议，不决定写入。按文件确认、跳过重复，撤销只软删该次新建的记录。问答中的资料来源来自实际查询结果。

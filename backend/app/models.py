@@ -820,6 +820,17 @@ class SpareIssue(Base):
     ack_signature: Mapped[str | None] = mapped_column(String(64))
 
 
+class DocumentReview(Base):
+    """待确认的资料。原件暂存在私有目录，确认后仅保留本次新增关联供撤销。"""
+    __tablename__ = "document_reviews"
+
+    token: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    dept_id: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
 class EquipmentDoc(Base):
     """设备资料：图纸、说明书等文件（用户 2026-12-15）。PDF / Word / 文本抽出文字分段存在 equipment_doc_chunks，
     给 AI 问答查；图片、CAD 图纸只存文件。文件在 upload_dir/docs/ 下。"""
@@ -830,6 +841,7 @@ class EquipmentDoc(Base):
     equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), index=True)
     title: Mapped[str] = mapped_column(String(200))
     title_en: Mapped[str | None] = mapped_column(String(500))
+    title_sr: Mapped[str | None] = mapped_column(String(500))
     sha256: Mapped[str | None] = mapped_column(String(64), index=True)
     kind: Mapped[str] = mapped_column(String(12), default="manual", server_default="manual")  # manual / drawing / other
     filename: Mapped[str] = mapped_column(String(255))

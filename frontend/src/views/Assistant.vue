@@ -1,11 +1,13 @@
 <script setup>
 import { ElButton, ElCheckbox, ElInput, ElTag } from 'element-plus'
 // AI 智能问答：AI 只调用系统里固定的查询（按提问人的权限），数字来自系统
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import api from '../api'
+import api, { download } from '../api'
+import DocumentPreview from '../components/DocumentPreview.vue'
+import DocumentReview from '../components/DocumentReview.vue'
 import { translateError } from '../apiErrors'
 import { fmtFull } from '../format'
 import { useAuth } from '../stores/auth'
@@ -20,6 +22,23 @@ const busy = ref(false)
 const box = ref(null)
 const detailOpen = ref(false)
 const detailId = ref(null)
+const importOpen = ref(false)
+const preview = ref(null)
+watch(() => auth.dept, () => {
+  preview.value?.close()
+  detailOpen.value = importOpen.value = false
+  msgs.value = []
+})
+async function viewSource(source) {
+  if (source.type === 'task') {
+    detailId.value = source.id
+    detailOpen.value = true
+    return
+  }
+  const path = '/equipment/docs/' + source.id + '/file'
+  if (!/\.(pdf|png|jpe?g|webp)$/i.test(source.filename)) return download(path, {}, source.filename)
+  return preview.value.show(source)
+}
 const past = ref([])
 const allUsers = ref(false)
 const onlyBad = ref(false)
@@ -43,6 +62,7 @@ async function scroll() {
 async function send(q) {
   const question = (q ?? input.value).trim()
   if (!question || busy.value) return
+  const dept = auth.dept
   const history = msgs.value.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })).slice(-12)
   msgs.value.push({ role: 'user', content: question })
   input.value = ''
@@ -50,7 +70,8 @@ async function send(q) {
   scroll()
   try {
     const { data } = await api.post('/assistant/ask', { question, lang: locale.value, history }, { silent: true, timeout: 180000 })
-    msgs.value.push({ role: 'assistant', content: data.answer, id: data.id, rating: null })
+    if (dept !== auth.dept) return
+    msgs.value.push({ role: 'assistant', content: data.answer, id: data.id, sources: data.sources, rating: null })
   } catch (e) {
     msgs.value.push({ role: 'assistant', content: errText(e), error: true })
   } finally {
@@ -76,7 +97,12 @@ onMounted(loadPast)
 
 <template>
   <div class="page asst-page">
-    <h2 class="asst-h">{{ t('asst.title') }}</h2>
+    <h2 class="asst-h">{{ t('asst.title') }}
+      <el-button v-if="auth.can('ai.import') && auth.can('equipment.docs')" type="primary" plain
+        @click="importOpen = true">{{ t('review.open') }}</el-button>
+    </h2>
+    <DocumentReview v-if="auth.can('ai.import') && auth.can('equipment.docs')" v-model="importOpen" />
+    <DocumentPreview ref="preview" />
     <div class="asst-hint">{{ t('asst.hint') }}</div>
     <div ref="box" class="asst-chat" @click="onClick">
       <div v-if="!msgs.length" class="asst-empty">
@@ -87,6 +113,17 @@ onMounted(loadPast)
         <div v-if="m.role === 'user'" class="asst-bubble">{{ m.content }}</div>
         <div v-else class="asst-bubble">
           <div class="asst-md" v-html="render(m.content)" />
+          <details v-if="m.sources?.length" :open="m.sources.length <= 5" class="asst-sources">
+            <summary>{{ t('review.sources') }} ({{ m.sources.length }})</summary>
+            <div v-for="(s, ix) in m.sources" :key="ix" class="source-row">
+              <button type="button" class="asst-chip" @click="viewSource(s)">
+                {{ s.type === 'task' ? '#' + s.id : s.equipment }} · {{ s.title }}
+                <span v-if="s.page"> · {{ t('review.page', { n: s.page }) }}</span>
+              </button>
+              <el-button v-if="s.type === 'doc'" link type="primary"
+                @click="download('/equipment/docs/' + s.id + '/file', {}, s.filename)">{{ t('docs.download') }}</el-button>
+            </div>
+          </details>
           <div v-if="m.id" class="asst-rate">
             <button type="button" :class="{ on: m.rating === 1 }" :title="t('asst.good')" @click="rate(m, 1)">👍</button>
             <button type="button" :class="{ on: m.rating === -1 }" :title="t('asst.bad')" @click="rate(m, -1)">👎</button>
@@ -122,6 +159,10 @@ onMounted(loadPast)
 </template>
 
 <style scoped>
+.asst-sources { margin-top:12px; border-top:1px solid var(--el-border-color); padding-top:8px; }
+.asst-sources summary { cursor:pointer; }
+.source-row { display:flex; gap:8px; align-items:center; margin-top:6px; }
+.source-row .asst-chip { text-align:left; white-space:normal; overflow-wrap:anywhere; }
 /* 居中，左右留白（用户 2026-12-15）；.page 给 16px 内边距和 margin auto */
 .asst-page { max-width: 960px; }
 .asst-h { margin: 0 0 4px; }

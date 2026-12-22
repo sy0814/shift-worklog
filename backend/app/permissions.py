@@ -51,6 +51,7 @@ PERMS: dict[str, tuple[str, ...]] = {
     "worker.manage": ("none", "dept", "all"),  # 员工名册：加人、改信息 / 班组 / 角色、开账号、个人排班
     "team.manage": ("none", "dept", "all"),  # 班组管理：新增 / 修改 / 删除班组
     "analysis": ("none", "dept", "all"),  # AI 工作量分析
+    "ai.import": ("none", "dept", "all"),
     "ai.ask": ("none", "dept", "all"),  # AI 问答（查到的数据仍按「看任务」等权限过滤）
 }
 
@@ -62,7 +63,7 @@ LEADER_PERMS = {
     "attendance.edit": "team", "overtime.edit": "team", "schedule.team_shift": "team", "schedule.why": "dept",
     "inspection.manage": "team", "export": "team", "worker.avatar": "team", "worker.pin": "team",
     "project.manage": "team", "equipment.manage": "dept", "equipment.docs": "dept", "worker.manage": "none", "team.manage": "none",
-    "analysis": "none", "ai.ask": "dept",
+    "analysis": "none", "ai.ask": "dept", "ai.import": "none",
 }
 MEMBER_PERMS = {k: ("team" if k == "task.view" else "self" if k in ("task.status", "photo.upload", "photo.delete")
                     else "none") for k in PERMS}
@@ -71,6 +72,8 @@ MEMBER_PERMS.update({"spare.view": "dept", "spare.request": "self"})
 
 # 车间管理员：本车间里什么都能做（相当于本车间的管理员）
 DEPT_ADMIN_PERMS = {k: ("dept" if "dept" in v else [s for s in v if s != "all"][-1]) for k, v in PERMS.items()}
+
+DEPT_ADMIN_PERMS["ai.import"] = "none"  # 允许外部识别须单独授权
 
 # 内置角色：班长、副班长、成员、车间管理员、其他电工（初始设置同成员，之后独立调整）
 BUILTIN_ROLES = [

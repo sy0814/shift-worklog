@@ -19,7 +19,8 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { deny
 
 // 不缓存的接口：登录、导出、模板下载、HTML 分析报告
 // 登录页的班组 / 人员名单不用缓存：离线也登录不了，旧名单只会让人以为「还没有班组」
-const NO_CACHE = [/^\/api\/analysis\/\d+\/html$/, /^\/api\/auth\/login/, /^\/api\/auth\/teams/, /^\/api\/export\//, /^\/api\/attendance\/template/, /^\/api\/glossary\/export/]
+// 资料预览由浏览器处理 Range 和临时凭据，不能从离线缓存返回旧文件。
+const NO_CACHE = [/^\/api\/equipment\/docs\/\d+\/(?:preview|file)$/, /^\/api\/assistant\/imports(?:\/|$)/, /^\/api\/analysis\/\d+\/html$/, /^\/api\/auth\/login/, /^\/api\/auth\/teams/, /^\/api\/export\//, /^\/api\/attendance\/template/, /^\/api\/glossary\/export/]
 
 // img 请求没有登录头，只能沿用该页面最近一次带登录头的读取上下文。
 const photoScopes = new Map()

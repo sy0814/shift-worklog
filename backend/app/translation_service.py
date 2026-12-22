@@ -710,6 +710,9 @@ def start_scheduler() -> None:
                        max_instances=1, coalesce=True, next_run_time=utcnow())
     from . import knowledge, storage_service
 
+    from .routers import document_reviews
+    _scheduler.add_job(document_reviews.cleanup, "interval", minutes=30, id="expire_reviews",
+                       max_instances=1, coalesce=True, next_run_time=utcnow())
     _scheduler.add_job(knowledge.index_pending, "interval", seconds=60, id="document_index",
                        max_instances=1, coalesce=True, next_run_time=utcnow())
 

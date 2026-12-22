@@ -130,3 +130,25 @@ def part_photo_url(equipment_id: int, part_id: int, path: str) -> str:
 def spare_photo_url(spare_id: int, path: str) -> str:
     version = path.rsplit("/", 1)[-1].split(".")[0][:12]
     return f"/api/spares/{spare_id}/photo?v={version}&t={spare_photo_token(spare_id)}"
+
+
+# 浏览器内置阅读器无法加 Authorization。只签发指定文档的短期预览凭据。
+PREVIEW_SECONDS = 1800
+
+
+def preview_token(user_id: int, doc_id: int) -> str:
+    exp = datetime.now(timezone.utc) + timedelta(seconds=PREVIEW_SECONDS)
+    return jwt.encode({"uid": user_id, "doc": doc_id, "exp": exp},
+                      get_settings().secret_key + ":equipment-preview", algorithm=ALGORITHM)
+
+
+def preview_user(token: str, doc_id: int, db: Session) -> User:
+    try:
+        data = jwt.decode(token, get_settings().secret_key + ":equipment-preview",
+                          algorithms=[ALGORITHM], options={"require": ["exp", "uid", "doc"]})
+    except jwt.PyJWTError:
+        raise HTTPException(401, "invalid token") from None
+    user = db.get(User, data["uid"]) if data["doc"] == doc_id else None
+    if not user or not user.is_active or user.must_change_password:
+        raise HTTPException(401, "invalid token")
+    return user

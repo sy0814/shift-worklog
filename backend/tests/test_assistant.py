@@ -199,6 +199,7 @@ def test_ask_uses_tools_and_permissions(client, admin_h, leader_h, equip, llm):
         db.commit()
     r = client.post("/api/assistant/ask", headers=leader_h, json={"question": f"{equip['code']} 最近的故障？", "lang": "zh"})
     assert r.status_code == 200, r.text
+    assert any(s["type"] == "task" for s in r.json()["sources"])
     assert r.json()["answer"] == "Faults: 2 [#1]" and r.json()["tools"] == ["equipment_history"]
     # 发给 AI 的：系统提示有今天日期、工具定义；没有把数据库直接给它
     first = llm.bodies[0]
@@ -317,3 +318,117 @@ def test_large_doc_background_index(client, admin_h, equip):
     # TestClient 等待后台任务完成，响应体是提交时的快照。
     row = client.get(url, headers=admin_h).json()["items"][0]
     assert row["text_status"] == "ok" and row["text_chars"] == 1048576
+
+
+def test_review_scope_confirm_and_undo(client, admin_h, leader_h, equip, monkeypatch):
+    from app.routers import document_reviews as reviews
+
+    url = "/api/assistant/imports"
+    file = {"file": ("Mill manual.txt", uuid.uuid4().hex.encode(), "text/plain")}
+    assert client.post(url + "/preview", headers=leader_h, files=file).status_code == 403
+    monkeypatch.setattr(reviews, "_suggest", lambda *args: {
+        "title": "磨机手册", "title_en": "Mill manual", "title_sr": "Uputstvo",
+        "kind": "manual", "targets": [equip["id"]]})
+    res = client.post(url + "/preview", headers=admin_h, files=file, data={"use_ai": "true"})
+    assert res.status_code == 200, res.text
+    draft = res.json()
+    assert draft["method"] == "ai" and draft["targets"] == [equip["id"]]
+    assert client.post(url + "/preview", headers=admin_h, files=file).json()["repeated"]
+    path = url + "/" + draft["token"]
+    docs = f"/api/equipment/{equip['id']}/docs"
+    assert not client.get(docs, headers=admin_h).json()["items"]
+    assert client.post(path + "/confirm", headers=admin_h, json=draft).status_code == 422
+    body = dict(draft, confirm=True)
+    assert client.post(path + "/confirm", headers=admin_h, json=dict(body, targets=[-1])).status_code == 403
+    _set_perm(client, admin_h, "leader", "ai.import", "dept")
+    try:
+        assert client.get(url, headers=leader_h).status_code == 200
+        assert client.post(path + "/confirm", headers=leader_h, json=body).status_code == 404
+        assert client.delete(path, headers=leader_h).status_code == 404
+    finally:
+        _set_perm(client, admin_h, "leader", "ai.import", "none")
+    done = client.post(path + "/confirm", headers=admin_h, json=body)
+    assert done.status_code == 200, done.text
+    assert len(done.json()["created"]) == 1
+    assert client.post(path + "/confirm", headers=admin_h, json=body).status_code == 409
+    assert client.get(docs, headers=admin_h).json()["items"][0]["title_sr"] == "Uputstvo"
+    other = client.post(url + "/preview", headers=admin_h, files=file).json()
+    assert other["existing"] == [equip["id"]]
+    again = url + "/" + other["token"]
+    assert client.post(again + "/confirm", headers=admin_h, json=body).json()["created"] == []
+    assert client.delete(again, headers=admin_h).status_code == 200
+    assert len(client.get(docs, headers=admin_h).json()["items"]) == 1
+    assert client.delete(path, headers=admin_h).status_code == 200
+    assert not client.get(docs, headers=admin_h).json()["items"]
+
+
+def test_review_local_and_drawing_source(client, admin_h, equip, monkeypatch):
+    from app.routers import document_reviews as reviews
+    monkeypatch.setattr(reviews, "_suggest", lambda *args: pytest.fail("unexpected AI call"))
+    url = "/api/assistant/imports"
+    filename = equip["code"] + "_wiring.dwg"
+    draft = client.post(url + "/preview", headers=admin_h, files={
+        "file": (filename, uuid.uuid4().hex.encode(), "application/acad")}).json()
+    assert draft["kind"] == "drawing" and draft["targets"] == [equip["id"]]
+    path = url + "/" + draft["token"]
+    assert client.post(path + "/confirm", headers=admin_h, json=dict(draft, confirm=True)).status_code == 200
+
+    def ask(ctx, q, history):
+        assistant.tool_search_documents(ctx, q, equip["code"])
+        return "Drawing", 0
+
+    monkeypatch.setattr(assistant, "ask", ask)
+    result = client.post("/api/assistant/ask", headers=admin_h, json={"question": "wiring"}).json()
+    assert result["sources"][0]["filename"] == filename
+    assert client.delete(path, headers=admin_h).status_code == 200
+
+
+def test_review_ai_is_advisory(client, admin_h, equip, llm, monkeypatch):
+    url = "/api/assistant/imports"
+    seen = []
+    result = {"title": "接线图", "title_en": "Wiring", "kind": "drawing", "targets": [-1]}
+
+    def reply(client, cfg, payload):
+        seen.append(json.loads(payload["messages"][1]["content"]))
+        return {"choices": [{"message": {"content": json.dumps(result)}}]}
+
+    monkeypatch.setattr(assistant, "_post", reply)
+    payload = uuid.uuid4().hex + "a" * 4100
+    draft = client.post(url + "/preview", headers=admin_h, data={"use_ai": True},
+                        files={"file": ("review.txt", payload.encode())}).json()
+    assert draft["method"] == "fallback" and draft["targets"] == []
+    assert seen[0]["document"] == payload[:4000]
+    path = url + "/" + draft["token"]
+    result["targets"] = [equip["id"]]
+    changed = client.post(path + "/revise", headers=admin_h, json={
+        "current": draft, "instruction": "按接线图分类"})
+    assert changed.status_code == 200 and changed.json()["kind"] == "drawing"
+    assert seen[-1]["document"] == "" and seen[-1]["operator"] == "按接线图分类"
+    assert not client.get(f"/api/equipment/{equip['id']}/docs", headers=admin_h).json()["items"]
+    assert client.delete(path, headers=admin_h).status_code == 200
+
+
+def test_document_inline_preview(client, admin_h, equip):
+    root = f"/api/equipment/{equip['id']}/docs"
+    content = _pdf("Preview " + uuid.uuid4().hex)
+    doc = client.post(root, headers=admin_h, files={"file": ("drawing.pdf", content)}).json()
+    path = f"/api/equipment/docs/{doc['id']}/preview"
+    assert client.get(path).status_code == 401
+    assert client.post(path).status_code == 401
+    response = client.post(path, headers=admin_h)
+    assert response.json() == {"url": path}
+    assert "HttpOnly" in response.headers["set-cookie"]
+    assert "Path=" + path in response.headers["set-cookie"]
+    part = client.get(path, headers={"Range": "bytes=0-4"})
+    assert part.status_code == 206 and part.content == content[:5]
+    assert part.headers["content-disposition"].startswith("inline")
+    assert part.headers["content-type"] == "application/pdf"
+    assert client.head(path).headers["content-length"] == str(len(content))
+    assert client.get(path.replace("preview", "file"), headers=admin_h).headers["content-disposition"].startswith("attachment")
+    other = client.post(root, headers=admin_h, files={"file": ("demo.txt", b"demo")}).json()
+    other_path = f"/api/equipment/docs/{other['id']}/preview"
+    assert client.post(other_path, headers=admin_h).status_code == 404
+    cookie = response.headers["set-cookie"].split(";")[0]
+    assert client.get(other_path, headers={"Cookie": cookie}).status_code == 401
+    assert client.delete(f"/api/equipment/docs/{doc['id']}", headers=admin_h).status_code == 204
+    assert client.get(path).status_code == 404

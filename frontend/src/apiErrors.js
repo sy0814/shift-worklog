@@ -1,5 +1,14 @@
 // 把服务器返回的英文错误说明翻译成界面语言（只翻用户操作会碰到的；其他的原样显示）
 const T = {
+  review_0: ["预览已过期或不存在","Pregled je istekao ili ne postoji","review not found"],
+  review_1: ["本车间没有可导入的设备","Nema dostupne opreme u pogonu","no equipment available"],
+  review_2: ["文件为空或超过 200 MB","Fajl je prazan ili veći od 200 MB","invalid file size"],
+  review_3: ["暂存上限为 200 份或 2 GB，请先处理已有预览","Ograničenje je 200 fajlova ili 2 GB. Prvo obradite postojeće preglede","review storage full"],
+  review_4: ["预览已变化，请刷新","Pregled je izmenjen. Osvežite stranicu","invalid review"],
+  review_5: ["AI 暂时无法识别，请手动修改或重试","AI predlog nije dostupan. Izmenite ručno ili pokušajte ponovo","AI suggestion unavailable"],
+  review_6: ["请填写标题并选择设备","Unesite naslov i izaberite opremu","missing title or equipment"],
+  review_7: ["这份资料已经处理，请刷新","Dokument je već obrađen. Osvežite stranicu","review already processed"],
+  review_8: ["暂存文件缺失或已变化，请重新上传","Privremeni fajl nedostaje ili je izmenjen. Otpremite ga ponovo","review file missing or changed"],
   spare_issue_changed: ['异常记录已变化，请刷新后重新核对', 'Zapis nepravilnosti je promenjen. Osvežite i proverite ponovo', 'The issue record changed. Refresh and check again'],
   spare_issue_link: ['请选择本车间的备件或设备', 'Izaberite deo ili opremu ovog pogona', 'Choose a part or equipment from this workshop'],
   spare_issue_raw: ['原始数据过长，请缩短后再保存', 'Izvorni podaci su predugački. Skratite ih pre čuvanja', 'The original data is too long. Shorten it before saving'],
@@ -227,6 +236,15 @@ const T = {
   self: ['不能降级或停用自己', 'Ne možete sebi oduzeti prava', 'You cannot demote or disable yourself'],
 }
 const RULES = [
+  [/^review not found$/, 'review_0'],
+  [/^no equipment available$/, 'review_1'],
+  [/^invalid file size$/, 'review_2'],
+  [/^review storage full$/, 'review_3'],
+  [/^invalid review$/, 'review_4'],
+  [/^AI suggestion unavailable$/, 'review_5'],
+  [/^missing title or equipment$/, 'review_6'],
+  [/^review already processed$/, 'review_7'],
+  [/^review file missing or changed$/, 'review_8'],
   [/^spare issue changed$/, 'spare_issue_changed'],
   [/^spare issue link invalid$/, 'spare_issue_link'],
   [/^spare issue raw data too large$/, 'spare_issue_raw'],

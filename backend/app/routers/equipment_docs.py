@@ -1,6 +1,6 @@
 """设备资料（图纸、说明书）：看 = 能看设备的人都能看；上传 / 删除 = 角色权限「设备资料（上传、删除）」equipment.docs。"""
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -10,7 +10,7 @@ from .. import audit, knowledge, permissions, translation_service
 from ..db import get_db
 from ..models import Equipment, EquipmentDoc, User, utcnow
 from ..schemas import UTCDateTime
-from ..security import get_current_user
+from ..security import PREVIEW_SECONDS, get_current_user, preview_token, preview_user
 
 router = APIRouter(prefix="/api/equipment", tags=["equipment"])
 
@@ -20,6 +20,7 @@ class DocOut(BaseModel):
     equipment_id: int
     title: str
     title_en: str | None = None
+    title_sr: str | None = None
     duplicate: bool = False
     kind: str
     filename: str
@@ -45,7 +46,7 @@ def _equipment(db: Session, eid: int) -> Equipment:
 
 
 def _out(d: EquipmentDoc, can: bool) -> DocOut:
-    return DocOut(id=d.id, equipment_id=d.equipment_id, title=d.title, title_en=d.title_en, kind=d.kind, filename=d.filename,
+    return DocOut(id=d.id, equipment_id=d.equipment_id, title=d.title, title_en=d.title_en, title_sr=d.title_sr, kind=d.kind, filename=d.filename,
                   content_type=d.content_type, size=d.size, pages=d.pages, text_status=d.text_status,
                   text_chars=d.text_chars, created_at=d.created_at, can_delete=can)
 
@@ -83,6 +84,37 @@ def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(..
     result = _out(doc, True)
     result.duplicate = duplicate
     return result
+
+
+def _previewable(db, doc_id):
+    doc = db.get(EquipmentDoc, doc_id)
+    if not doc or not doc.is_active or doc.content_type not in {
+        "application/pdf", "image/png", "image/jpeg", "image/webp"
+    } or not knowledge.file_path(doc).is_file():
+        raise HTTPException(404)
+    return doc
+
+
+@router.post("/docs/{doc_id}/preview")
+def start_preview(doc_id: int, request: Request, response: Response, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    _previewable(db, doc_id)
+    path = f"/api/equipment/docs/{doc_id}/preview"
+    response.set_cookie("doc_preview", preview_token(user.id, doc_id), path=path, httponly=True,
+                        secure=request.url.scheme == "https", samesite="strict", max_age=PREVIEW_SECONDS)
+    response.headers["Cache-Control"] = "no-store"
+    return {"url": path}
+
+
+@router.api_route("/docs/{doc_id}/preview", methods=["GET", "HEAD"], include_in_schema=False)
+def preview_doc(doc_id: int, request: Request, db: Session = Depends(get_db)):
+    preview_user(request.cookies.get("doc_preview", ""), doc_id, db)
+    doc = _previewable(db, doc_id)
+    return FileResponse(knowledge.file_path(doc), filename=doc.filename, media_type=doc.content_type,
+                        content_disposition_type="inline", headers={
+                            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+                            "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer",
+                        })
 
 
 @router.get("/docs/{doc_id}/file", include_in_schema=False)
