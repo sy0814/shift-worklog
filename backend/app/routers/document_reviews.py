@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import assistant, audit, knowledge, llm_config, permissions, translation_service
+from .. import assistant, audit, document_ocr, knowledge, llm_config, permissions, translation_service
 from ..db import SessionLocal, get_db
 from ..departments import get_dept
 from ..models import DocumentReview, Equipment, EquipmentDoc, User, utcnow
@@ -21,6 +21,11 @@ from ..security import get_current_user
 router = APIRouter(prefix="/api/assistant/imports", tags=["assistant"])
 TTL = timedelta(hours=24)
 _gate = threading.Lock()
+_recognizing = set()
+
+
+class Retry(BaseModel):
+    ocr: bool = False
 
 
 class Choice(BaseModel):
@@ -55,6 +60,15 @@ def _file(token):
     return knowledge.root().parent / "document-review" / token
 
 
+def _ocr_file(token):
+    return _file(token).with_suffix(".ocr.json")
+
+
+def _remove_files(token):
+    _file(token).unlink(missing_ok=True)
+    _ocr_file(token).unlink(missing_ok=True)
+
+
 def _mine(user, dept):
     return select(DocumentReview).where(DocumentReview.owner_id == user.id, DocumentReview.dept_id == dept,
                                         DocumentReview.created_at > utcnow() - TTL)
@@ -71,7 +85,7 @@ def _get(ctx, token):
 def cleanup():
     with _gate, SessionLocal() as db:
         for item in db.scalars(select(DocumentReview).where(DocumentReview.created_at <= utcnow() - TTL)):
-            _file(item.token).unlink(missing_ok=True)
+            _remove_files(item.token)
             db.delete(item)
         db.commit()
 
@@ -124,7 +138,8 @@ def _suggest(filename, excerpt, allowed, current, instruction):
 
 
 @router.post("/preview")
-def preview(file: UploadFile = File(...), use_ai: bool = Form(False), ctx=Depends(scope)):
+def preview(file: UploadFile = File(...), use_ai: bool = Form(False), use_ocr: bool = Form(False),
+            ctx=Depends(scope)):
     db, user, dept, allowed = ctx
     filename = Path((file.filename or "").replace(chr(92), "/")).name
     ext = knowledge.ext_of(filename)
@@ -168,20 +183,73 @@ def preview(file: UploadFile = File(...), use_ai: bool = Form(False), ctx=Depend
         except BaseException:
             path.unlink(missing_ok=True)
             raise
-    if use_ai:
+    if not use_ai:
+        return _view(item, allowed)
+    return _recognize(ctx, token, use_ocr, force=False)
+
+
+@router.post("/{token}/recognize")
+def recognize(token: str, body: Retry, ctx=Depends(scope)):
+    return _recognize(ctx, token, body.ocr, force=body.ocr)
+
+
+def _recognize(ctx, token, use_ocr, force):
+    db, _, _, allowed = ctx
+    with _gate:
+        item = _get(ctx, token)
+        if item.data["state"] != "draft" or token in _recognizing:
+            raise HTTPException(409, "invalid review")
+        data = _view(item, allowed)
+        data.pop("token")
+        db.commit()
+        _recognizing.add(token)
+    try:
+        path = _file(token)
+        if not path.is_file() or knowledge.file_digest(path) != data["sha256"]:
+            raise HTTPException(409, "review file missing or changed")
+        filename = data["filename"]
+        ext = knowledge.ext_of(filename)
         try:
-            pages, _ = knowledge.extract(path, ext, max_pages=4)
+            pages, count = knowledge.extract(path, ext, max_pages=4)
             excerpt = "\n".join(t for _, t in pages[:4])[:4000]
+            status = "text" if excerpt else "empty"
         except Exception:
-            excerpt = ""
+            count, excerpt, status = None, "", "parseError"
+        texts = []
+        cached = _ocr_file(token)
+        if cached.exists():
+            texts = json.loads(cached.read_text(encoding="utf-8"))
+            status = data.get("reading", "ocr")
+        elif use_ocr and ext in document_ocr.SUPPORTED and (
+                force or sum(ch.isalnum() for ch in excerpt) < 80 or "\ufffd" in excerpt):
+            if count and count > 1000:
+                status = "limit"
+            else:
+                status, texts = document_ocr.read(path, filename)
+        if texts:
+            count = len(texts)
+            excerpt = "\n".join(t for t in texts if t)[:4000]
         proposal = _suggest(filename, excerpt, allowed, Choice.model_validate(data).model_dump(), "")
         with _gate:
             db.expire_all()
             item = _get(ctx, token)
-            if item.data["state"] == "draft":
-                item.data = {**data, **(proposal or {}), "method": "ai" if proposal else "fallback"}
-                db.commit()
-    return _view(item, allowed)
+            if item.data["state"] != "draft":
+                raise HTTPException(409, "review already processed")
+            if texts and not cached.exists():
+                tmp = cached.with_suffix(".tmp")
+                try:
+                    tmp.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
+                    tmp.replace(cached)
+                finally:
+                    tmp.unlink(missing_ok=True)
+            item.data = {**data, **(proposal or {}), "method": "ai" if proposal else "fallback",
+                         "reading": status, "characters": len(excerpt), "sample": excerpt[:240],
+                         "page_count": count, "indexed_ocr": bool(texts)}
+            db.commit()
+            return _view(item, allowed)
+    finally:
+        with _gate:
+            _recognizing.discard(token)
 
 
 @router.post("/{token}/revise")
@@ -212,12 +280,19 @@ def confirm(token: str, body: Confirm, background: BackgroundTasks, ctx=Depends(
         path = _file(token)
         if not path.is_file() or knowledge.file_digest(path) != data["sha256"]:
             raise HTTPException(409, "review file missing or changed")
+        if token in _recognizing:
+            raise HTTPException(409, "invalid review")
+        ocr_pages = None
+        if data.get("indexed_ocr"):
+            if not _ocr_file(token).is_file():
+                raise HTTPException(409, "review file missing or changed")
+            ocr_pages = json.loads(_ocr_file(token).read_text(encoding="utf-8"))
         created, skipped = [], []
         with knowledge.upload_lock(data["size"]):
             for eid in targets:
                 with path.open("rb") as stream:
                     doc, duplicate = knowledge.save(db, allowed[eid], title=body.title.strip(), kind=body.kind,
-                                                    filename=data["filename"], stream=stream, user_id=user.id)
+                                                    filename=data["filename"], stream=stream, user_id=user.id, ocr_pages=ocr_pages)
                 if duplicate:
                     skipped.append(eid)
                     continue
@@ -230,10 +305,11 @@ def confirm(token: str, body: Confirm, background: BackgroundTasks, ctx=Depends(
                                  "batch": body.batch, "method": data["method"]})
                 if doc.text_status == "pending":
                     background.add_task(knowledge.index_pending, doc.id)
+            data.pop("sample", None)
             item.data = {**data, **body.model_dump(exclude={"confirm"}), "state": "done",
                          "created": created, "existing": skipped}
             db.commit()
-        path.unlink(missing_ok=True)
+        _remove_files(token)
         return _view(item, allowed)
 
 
@@ -242,6 +318,8 @@ def discard_or_undo(token: str, ctx=Depends(scope)):
     db, user, _, allowed = ctx
     with _gate:
         item = _get(ctx, token)
+        if token in _recognizing:
+            raise HTTPException(409, "invalid review")
         for did in item.data.get("created", []):
             doc = db.get(EquipmentDoc, did)
             if not doc or not doc.is_active:
@@ -252,5 +330,5 @@ def discard_or_undo(token: str, ctx=Depends(scope)):
                       extra={"undo_review": token, "equipment_id": doc.equipment_id})
         db.delete(item)
         db.commit()
-        _file(token).unlink(missing_ok=True)
+        _remove_files(token)
     return {"ok": True}

@@ -12,6 +12,9 @@ const base = '/assistant/imports'
 const rows = ref([])
 const devices = ref([])
 const ai = ref(false)
+const ocr = ref(false)
+watch(ai, enabled => { if (!enabled) ocr.value = false })
+const supportsOCR = row => /\.(pdf|png|jpe?g|webp)$/i.test(row.filename)
 const instruction = ref('')
 const bulkTargets = ref([])
 const bulkKind = ref('')
@@ -99,12 +102,14 @@ function upload(input) {
   if (busy.value || !devices.value.length) return
   const list = Array.from(input)
   const useAI = ai.value
+  const useOCR = useAI && ocr.value
   const supported = list.filter(f => accept.split(',').some(ext => f.name.toLowerCase().endsWith(ext)))
   if (supported.length !== list.length) ElMessage.warning(t('docs.unsupported'))
   each(supported, async f => {
     const fd = new FormData()
     fd.append('file', f)
     fd.append('use_ai', String(useAI))
+    fd.append('use_ocr', String(useOCR))
     return (await api.post(base + '/preview', fd, { timeout: 1800000 })).data
   })
 }
@@ -119,6 +124,15 @@ function apply() {
   }
 }
 const choice = ({ title, title_en, title_sr, kind, targets }) => ({ title, title_en, title_sr, kind, targets })
+async function recognize(items) {
+  const current = generation
+  const useOCR = ocr.value
+  const message = t('review.retryHint', { n: items.length }) + (useOCR ? ' ' + t('review.ocrPrivacy') : '')
+  if (!await ElMessageBox.confirm(message, t('review.retry')).catch(() => false)) return
+  if (current !== generation || !ai.value) return
+  await each(items, async row => (await api.post(base + '/' + row.token + '/recognize',
+    { ocr: useOCR && supportsOCR(row) }, { timeout: 420000 })).data)
+}
 function revise() {
   const prompt = instruction.value.trim()
   each([...selected.value], async r => (await api.post(base + '/' + r.token + '/revise',
@@ -157,6 +171,12 @@ async function remove(items) {
       </div>
       <el-checkbox v-model="ai" :disabled="busy">{{ t('review.ai') }}</el-checkbox>
       <p class="note">{{ t('review.privacy') }}</p>
+      <div v-if="ai" class="ocr">
+        <el-checkbox v-model="ocr" :disabled="busy">{{ t('review.enableOCR') }}</el-checkbox>
+        <p class="note">{{ t('review.ocrPrivacy') }}</p>
+        <el-button v-if="drafts.length" :disabled="busy || !selected.length"
+          @click="recognize([...selected])">{{ t('review.retry') }} ({{ selected.length }})</el-button>
+      </div>
       <p v-if="!busy && !devices.length">{{ t('review.noEquipment') }}</p>
       <p v-if="progress" role="status">{{ progress }}</p>
       <div v-if="drafts.length" class="tools">
@@ -180,13 +200,19 @@ async function remove(items) {
           <b>{{ r.filename }}</b>
           <el-tag v-if="r.state === 'done'" type="success">{{ t('review.done', { n: r.created.length, d: r.existing.length }) }}</el-tag>
           <template v-else>
-            <el-tag :type="r.method === 'ai' ? 'success' : 'info'">{{ t('review.' + r.method) }}</el-tag>
+            <el-tag :type="r.method === 'ai' ? 'success' : 'info'">{{ t('review.' + (r.method === 'ai' ? 'classified' : r.method)) }}</el-tag>
+            <el-button v-if="ai" size="small" :disabled="busy" @click="recognize([r])">{{ t('review.retry') }}</el-button>
             <el-tag v-if="!r.targets.length" type="warning">{{ t('review.unmatched') }}</el-tag>
             <el-tag v-else-if="duplicate(r)" type="info">{{ t('review.duplicate') }}</el-tag>
           </template>
           <el-button v-if="r.state === 'done' && batchRows(r).length > 1 && batchRows(r)[0] === r"
             link type="danger" :disabled="busy" @click="remove(batchRows(r))">{{ t('review.undoBatch') }} ({{ batchRows(r).length }})</el-button>
           <el-button link type="danger" :disabled="busy" @click="remove([r])">{{ t(r.state === 'done' ? 'review.undo' : 'common.delete') }}</el-button>
+        </div>
+        <div v-if="r.reading && r.state === 'draft'" class="reading">
+          <span>{{ t('review.reading.' + r.reading) }} · {{ t('review.chars', { n: r.characters }) }}</span>
+          <span v-if="r.page_count"> · {{ t('docs.pages', { n: r.page_count }) }}</span>
+          <details v-if="r.sample"><summary>{{ t('review.sample') }}</summary>{{ r.sample }}</details>
         </div>
         <div class="fields">
           <div>
@@ -218,6 +244,9 @@ async function remove(items) {
 
 <style scoped>
 .review { overflow-wrap:anywhere; }
+.ocr,.reading { font-size:13px; margin:8px 0; padding:10px; background:var(--el-fill-color-light); border-radius:6px; }
+.reading summary { cursor:pointer; color:var(--el-color-primary); }
+.reading details { white-space:pre-line; }
 .drop { text-align:center; border:1px dashed var(--el-color-primary); background:var(--el-color-primary-light-9); padding:16px; border-radius:9px; }
 .note,.drop p { font-size:13px; color:var(--el-text-color-regular); line-height:1.5; margin:4px 0 12px; }
 .tools,.filename,.footer { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
