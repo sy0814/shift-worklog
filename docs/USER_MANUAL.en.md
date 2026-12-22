@@ -83,6 +83,7 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 | "Projects" | "Projects" / "Scheduled inspections" / "Shutdown planning" | Everyone |
 | "Equipment" | Equipment list and tasks for each piece of equipment | Everyone |
 | "Spare parts" | Parts catalog, pending material, stock records, issues and Excel | Users with spare viewing permission, in the current workshop |
+| "Topology" (drop-down) | "Network topology": network devices, connections and fibre routes of the whole plant | Everyone can view; editing needs a separate permission |
 | "Admin" (drop-down) | "Workers", "Glossary", "Roles & permissions", "Accounts", "Audit log", "Settings" | System administrators (workshop administrators have access to the roster; team leaders can open the roster to reset members' passwords) |
 
 > With multiple workshops, the current workshop appears beside the system name in the top bar. Home, handover, tasks, attendance, schedule, projects, inspections and equipment show only the current workshop (see section 12).
@@ -483,6 +484,20 @@ Repeated checks reuse an existing finding. A self-check finding resolves when a 
 **Upgrade compatibility:** technical information held in older notes using the compatibility format is placed into the new fields during upgrade, retaining its source. The drawer and edit form show only the user-written note; saving them preserves the internal source record. An upgrade does not convert installed equipment quantities into stock or overwrite receipt, issue or count records.
 
 Stock changes need online confirmation. Offline values may be cached; saved input is not a successful issue. Reconnect, refresh availability and confirm.
+
+### 10.3 Network topology
+On a computer: hover over "Topology" and choose "Network topology". On a phone: "More" → "Network topology". There is one register for the whole plant. The language follows the system; remarks stay in the original language.
+
+- **"Site map"**: fibre cables between areas and to other places. Click an area for details, double-click to open its diagram.
+- **"Area diagram"**: "Topology" shows where a line goes; "Cabinet panels" shows every port by cabinet. Click a device for its connections, click a port for the whole line.
+- **Search**: type a device name, IP, cable number or place and press Enter.
+- **The tables (devices, connections, fibre routes, site checks)**: the diagrams are drawn from them. Click a cell to edit it; "Undo" takes it back.
+- **"Save"**: others see your changes only after you save. Leaving without saving asks first and keeps a draft. If someone saved a newer version before you, nothing is overwritten; you are asked to reload.
+- **"Version history"** (in the settings tab): what each save changed, and restoring an older version (click "Save" afterwards).
+- **Export**: "Export xlsx" and "Download HTML" (offline copy) in the file menu; CAD drawings in Chinese, English, Serbian or bilingual on the area diagram.
+- **First use**: someone with edit permission chooses "Import register HTML" in the file menu, picks the old file, confirms and clicks "Save".
+
+Permissions are in "Roles & permissions": everyone has "Network topology: view"; "Network topology: edit, import" is for system administrators only by default.
 
 ## 11. Administrators
 

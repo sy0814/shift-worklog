@@ -63,6 +63,7 @@ backend/
     spare_excel.py / spare_matching.py  备件 Excel 预检和确认；无编码行先在本车间匹配再建档
     spare_issue_service.py 备件异常提醒和手动自检
     spare_duplicates.py / spare_merge.py  找重复备件；人工核对后合并（事务内，旧编码进 spare_merges）
+    topology.py           网络拓扑台账的查询（纯函数）：两版差别、找设备、端口追线；规则和 topology-app 的 core.js / viz.js 一致，改一边要改另一边
     part_match.py         设备部件 ↔ 备件按「型号 + 厂家」匹配（只读，不建关联表）
     inspection_schedule.py 定期巡查周期计算（纯函数）
     inspection_service.py  巡查到点派发
@@ -95,6 +96,12 @@ frontend/src/
   dept.js                 本机记住的当前车间（api.js 每个请求带 X-Department）
   views/                  页面
   components/             组件
+frontend/public/topology-app/  网络拓扑图：原生 JS 静态程序，由 views/Topology.vue 用 iframe 嵌入（地址 /topology，目录不能同名）
+  host.js                 和系统的连接（/api/topology、语言、草稿）；没有 topo-host 标记时 HOST = null = 离线 HTML
+  core / table / viz / io / cad / app.js  数据和撤销 / 表格 / 总图和区域图 / xlsx / CAD / 页面和保存
+  i18n.js、i18n-sr.js     界面文字（中文原文 → 英 / 塞）、术语；带数字的句子用 L3(zh, en, sr)
+  template.txt、cad/、empty.json、shell.json  空的 xlsx / CAD 模板、空台账、「下载 HTML」的外壳（都不含真实数据）
+  不进 PWA 预缓存；main.py 给 no-cache，更新后马上用新版
 deploy/windows/           install / update / backup / uninstall / set-address / common .ps1 + 三语部署指南
 deploy/Caddyfile, deploy/install/install.html
 ```
@@ -284,6 +291,7 @@ npm run build    # 输出到 backend/static
 | 设备 | `/equipment`、`/equipment/export/xlsx`、`/equipment/import/xlsx`（部件按录入语言合并，只新增）；`GET/POST /equipment/{id}/parts`、`PATCH/DELETE /equipment/{id}/parts/{part_id}`、`POST/DELETE/GET /equipment/{id}/parts/{part_id}/photo`（一张图片，压到长边 1600，GET 用签名 `part_photo_token`）、`PUT /equipment/{id}/parts/order`（完整部件 ID 顺序）、`POST /equipment/{id}/parts/copy`（`{equipment_id}` 为来源，复制在用部件，连同 `model`、`manufacturer`、`no_spare` 和图片路径）。部件 `PartOut.spares` = 型号 + 厂家一样的备件（`app/part_match.py`，只给能看备件的人），没图片时 `photo_url` 用备件的（`photo_from_spare`）。写权限同设备管理。 |
 | 导出 / 分析 | `GET /export/tasks`、`/analysis`（报告带 `kind` = manual / daily / weekly / monthly 和 `feishu_status`；`GET/PUT /schedule` 定期报表开关和「隐去人名」、`PUT /feishu` 机器人地址 / 密钥、`POST /feishu/test`、`POST /{id}/feishu` 重发，都只给系统管理员；`/{id}` 返回 `has_html`，`/{id}/retry`，`GET /{id}/html` 按原报告权限返回 HTML，可传逗号分隔的 `sections`，`?download=1` 下载并写导出日志；未完成或历史 Markdown 报告返回 409） |
 | AI 问答 | `POST /assistant/ask`（`{question, lang, history}`）、`GET /assistant/history?all_users&only_bad`、`POST /assistant/{id}/rating` |
+| 网络拓扑 | `GET/PUT /topology`（PUT `{base_version, data, template?}`，不是最新版 409）、`GET /topology/template`、`GET /topology/versions[/{v}]` |
 | 设备资料 | `GET/POST /equipment/{id}/docs`（multipart：file、title、kind）、`GET /equipment/docs/{doc_id}/file`、`DELETE /equipment/docs/{doc_id}` |
 | 推荐人员 | `GET /dispatch/recommend?task_id|team_id&equipment_id&part_id&kind&text` |
 | 班次日志 | `GET/POST /tasks/{id}/logs`、`DELETE /task-logs/{id}` |

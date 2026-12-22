@@ -83,6 +83,7 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 | „Projekti" | „Projekti" / „Periodični obilasci" / „Plan remonta" | Svi |
 | „Oprema" | Spisak opreme i zadatke po opremi | Svi |
 | „Rezervni delovi" | Delove, zahteve za potvrdu, promene zaliha, nepravilnosti i Excel | Osobe sa pravom pregleda, za trenutni pogon |
+| „Topologija" (padajući meni) | „Topologija mreže": mrežni uređaji, veze i trase optike cele fabrike | Svi mogu da gledaju; za izmene treba posebno pravo |
 | „Upravljanje" (padajući meni) | „Radnici", „Rečnik", „Uloge i prava", „Nalozi", „Evidencija izmena", „Podešavanja" | Administratori sistema (administratori pogona imaju pristup spisku radnika; šefovi smena mogu da otvore spisak radnika radi resetovanja lozinki članova) |
 
 > Kad ima više pogona, trenutni pogon piše u gornjoj traci pored naziva sistema. Početna strana, primopredaja, zadaci, prisustvo, raspored, projekti, obilasci i oprema prikazuju podatke samo za trenutni pogon (vidi odeljak 12).
@@ -483,6 +484,20 @@ Ponovljena provera koristi isti zapis problema. Nalaz automatske provere prelazi
 **Kompatibilnost nadogradnje:** tehnički podaci sačuvani u ranijim napomenama u kompatibilnom formatu pri nadogradnji prelaze u nova polja, uz sačuvan izvor. Detalji i obrazac prikazuju samo napomenu koju je korisnik uneo; njeno čuvanje ne briše interne izvorne podatke. Ugrađene količine se ne pretvaraju u skladišne zalihe i ne prepisuju se prijemi, izdavanja ili popisi.
 
 Promene zaliha potvrđuju se uz mrežu. Bez mreže podaci mogu biti keširani; sačuvan unos nije uspešno izdavanje. Po povratku veze osvežite raspoloživu količinu i potvrdite.
+
+### 10.3 Topologija mreže
+Na računaru: pređite mišem preko „Topologija" i izaberite „Topologija mreže". Na telefonu: „Još" → „Topologija mreže". Evidencija je jedna za celu fabriku. Jezik prati jezik sistema, a napomene ostaju na izvornom jeziku.
+
+- **„Mapa"**: optički kablovi između zona i ka drugim mestima. Klik na zonu prikazuje detalje, dvoklik otvara šemu.
+- **„Šema zone"**: „Topologija" pokazuje odakle dokle ide linija, „Paneli u ormaru" pokazuje portove po ormarima. Klik na uređaj pokazuje njegove veze, klik na port celu liniju.
+- **Pretraga**: upišite naziv uređaja, IP, broj kabla ili mesto i pritisnite Enter.
+- **„Uređaji", „Veze", „Trase optike", „Stavke za proveru"**: šeme se crtaju iz ovih tabela. Kliknite ćeliju da je izmenite; „Poništi" vraća izmenu.
+- **„Sačuvaj"**: tek tada izmene vide svi. Ako napustite stranu bez čuvanja, sistem pita, a izmene ostaju kao nacrt. Ako je neko pre vas sačuvao novu verziju, ništa se ne prepisuje, već se traži ponovno učitavanje.
+- **„Istorija verzija"** (u „Podešavanja"): šta je menjano i vraćanje starije verzije (posle vraćanja kliknite „Sačuvaj").
+- **Izvoz**: „Fajl" → „Izvezi xlsx" ili „Preuzmi HTML" (rad bez mreže); „Šema zone" → „Izvoz" za CAD na kineskom, engleskom, srpskom ili dvojezično.
+- **Prvo korišćenje**: osoba sa pravom izmene bira „Fajl" → „Uvezi HTML evidenciju", bira stari fajl, potvrđuje i klikne „Sačuvaj".
+
+Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Topologija mreže: izmena, uvoz" podrazumevano samo administrator sistema.
 
 ## 11. Administratori
 

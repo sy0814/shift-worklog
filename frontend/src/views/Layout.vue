@@ -9,7 +9,7 @@ import {
   ElDropdownMenu, ElForm, ElFormItem, ElIcon, ElInput,
   ElLoading, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup,
 } from 'element-plus'
-import { ArrowDown, Calendar, ChatDotRound, Clock, Document, Folder, House, Menu, Setting } from '@element-plus/icons-vue'
+import { ArrowDown, Calendar, ChatDotRound, Connection, Clock, Document, Folder, House, Menu, Setting } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import api from '../api'
 import { LANGS, localName } from '../i18n'
@@ -33,6 +33,10 @@ const onResize = () => { narrow.value = window.innerWidth < 768 }
 onMounted(() => window.addEventListener('resize', onResize))
 onUnmounted(() => window.removeEventListener('resize', onResize))
 
+// 「拓扑图」下拉里的页面。以后的监控视频拓扑图加在这里（再加路由和权限）
+const topology = computed(() => [
+  ...(auth.can('topology.view') ? [{ name: 'topology', label: t('topo.network') }] : []),
+])
 const main = computed(() => [
   { name: 'home', label: t('nav.home'), icon: House },
   { name: 'tasks', label: t('nav2.tasks'), icon: Document },
@@ -41,6 +45,7 @@ const main = computed(() => [
   { name: 'equipment', label: t('eq.title'), icon: Setting },
   ...(auth.can('spare.view') ? [{ name: 'spares', label: t('spare.title'), icon: Setting }] : []),
   ...(auth.can('ai.ask') ? [{ name: 'assistant', label: t('asst.title'), icon: ChatDotRound }] : []),
+  ...(topology.value.length ? [{ name: 'topology', label: t('topo.menu'), icon: Connection, children: topology.value }] : []), // 下拉（用户 2026-12-22：放在出勤前面）
   { name: 'attendance', label: t('att.title'), icon: Calendar },
   { name: 'schedule', label: t('nav.schedule'), icon: Clock },
   ...(!auth.isAdmin && !auth.can('worker.manage') && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers') }] : []), // 班长：给成员重设个人密码
@@ -54,6 +59,8 @@ const admin = computed(() => auth.isAdmin ? [
 ])
 const tabs = computed(() => main.value.slice(0, 4)) // 手机底部标签栏
 const adminActive = computed(() => admin.value.some((m) => m.name === route.name))
+
+const drawerLinks = computed(() => [...main.value.flatMap((m) => m.children || [m]), ...admin.value]) // 手机没有悬停：下拉里的直接列出来
 
 const drawer = ref(false)
 watch(() => route.fullPath, () => { drawer.value = false })
@@ -152,7 +159,17 @@ async function changePassword() {
         </template>
       </el-dropdown>
       <nav v-if="!narrow" class="nav">
-        <router-link v-for="m in main" :key="m.name" :to="{ name: m.name }" class="nav-link">{{ m.label }}</router-link>
+        <template v-for="m in main" :key="m.name">
+          <el-dropdown v-if="m.children" @command="go">
+            <span :class="['nav-link', 'dd', { active: m.children.some((c) => c.name === route.name) }]">{{ m.label }} <el-icon><ArrowDown /></el-icon></span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="c in m.children" :key="c.name" :command="c.name" :class="{ on: c.name === route.name }">{{ c.label }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <router-link v-else :to="{ name: m.name }" class="nav-link">{{ m.label }}</router-link>
+        </template>
         <el-dropdown v-if="admin.length" trigger="click" @command="go">
           <span :class="['nav-link', 'dd', { active: adminActive }]">{{ t('menu.admin') }} <el-icon><ArrowDown /></el-icon></span>
           <template #dropdown>
@@ -216,7 +233,7 @@ async function changePassword() {
           </el-radio-group>
         </div>
         <div class="links">
-          <router-link v-for="m in [...main, ...admin]" :key="m.name" :to="{ name: m.name }" class="dlink">{{ m.label }}</router-link>
+          <router-link v-for="m in drawerLinks" :key="m.name" :to="{ name: m.name }" class="dlink">{{ m.label }}</router-link>
         </div>
         <div class="links">
           <a class="dlink" @click="pwDialog = true; drawer = false">{{ t('nav.password') }}</a>

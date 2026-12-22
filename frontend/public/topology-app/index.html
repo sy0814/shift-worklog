@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 有这个 meta = 在工作记录系统里打开：数据从 /api/topology 读写（host.js） -->
+<meta name="topo-host" content="shift-worklog">
+<title>网络拓扑图</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="loading">正在载入台账数据…</div>
+<div id="bar">
+  <h1>全厂网络连线台账</h1>
+  <nav id="tabs" role="tablist"></nav>
+  <span class="spacer"></span>
+  <div class="search"><input type="search" id="q" autocomplete="off" placeholder="搜索设备、IP、线缆编号、地点" title="搜索（按 / 或 Ctrl+K）"><div id="qRes" data-raw="1"></div></div>
+  <div class="btngroup" style="flex-wrap:nowrap">
+    <button class="btn sm" id="btnUndo" title="撤销 (Ctrl+Z)" disabled>撤销</button>
+    <button class="btn sm" id="btnRedo" title="重做 (Ctrl+Y)" disabled>重做</button>
+    <span id="saveState">已保存</span>
+    <button class="btn primary" id="btnSave" disabled title="保存到服务器 (Ctrl+S)">保存</button>
+    <div class="filewrap"><button class="btn" type="button" id="btnFile">文件 ▾</button><div id="fileMenu">
+      <button class="btn" id="btnImport">导入 xlsx</button>
+      <button class="btn" id="btnImportHtml" title="导入以前单独使用的 HTML 台账文件，替换当前数据">导入台账 HTML</button>
+      <button class="btn" id="btnExport">导出 xlsx</button>
+      <button class="btn" id="btnHtml" title="下载一个带全部数据的 HTML 文件，可离线打开和编辑">下载 HTML</button>
+      <span class="meta" id="metaInfo"></span>
+    </div></div>
+    <button class="btn sm" id="btnLang" title="Switch to English">EN</button>
+    <input type="file" id="fileImport" accept=".xlsx" hidden>
+    <input type="file" id="fileImportHtml" accept=".html,.htm" hidden>
+  </div>
+</div>
+<div id="banner"></div>
+<main id="main">
+  <section class="view" id="v-overview"><div class="scroll pad"><div class="ov-wrap" id="ovBody"></div></div></section>
+  <section class="view" id="v-devices"></section>
+  <section class="view" id="v-links"></section>
+  <section class="view" id="v-checks"></section>
+  <section class="view" id="v-routes"></section>
+  <section class="view" id="v-area"></section>
+  <section class="view" id="v-map"></section>
+  <section class="view" id="v-settings"><div class="scroll pad" id="setBody"></div></section>
+  <aside id="drawer" aria-hidden="true"><header><div style="flex:1;min-width:0" id="drTitle"></div><button class="btn sm" id="drClose">关闭</button></header><div class="body" id="drBody"></div></aside>
+</main>
+<div id="cellEditor"></div>
+<div id="modal"><div class="box"><header id="mTitle"></header><div class="content" id="mBody"></div><footer id="mFoot"></footer></div></div>
+<div id="toasts"></div>
+
+<script src="host.js"></script>
+<script src="core.js"></script>
+<script src="i18n.js"></script>
+<script src="i18n-sr.js"></script>
+<script src="table.js"></script>
+<script src="viz.js"></script>
+<script src="io.js"></script>
+<script src="cad.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

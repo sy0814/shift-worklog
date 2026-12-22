@@ -53,7 +53,18 @@ PERMS: dict[str, tuple[str, ...]] = {
     "analysis": ("none", "dept", "all"),  # AI 工作量分析
     "ai.import": ("none", "dept", "all"),
     "ai.ask": ("none", "dept", "all"),  # AI 问答（查到的数据仍按「看任务」等权限过滤）
+    "topology.view": ("none", "all"),  # 网络拓扑图：看（台账全厂一份，不分车间）
+    "topology.edit": ("none", "all"),  # 网络拓扑图：修改、导入
 }
+
+# 网络拓扑全厂一份、和车间无关：有它不算「全厂范围的角色」，否则车间管理员管不了本车间的人
+NO_DEPT = {"topology.view", "topology.edit"}
+
+
+def factory_wide(perms: dict | None, ignore: set[str] = NO_DEPT) -> bool:
+    """这张权限表有没有「全厂」范围的权限。"""
+    return any(v == "all" and k not in ignore for k, v in (perms or {}).items())
+
 
 LEADER_PERMS = {
     "spare.view": "dept", "spare.request": "team", "spare.manage": "none", "spare.stock": "none", "spare.adjust": "none", "spare.import_export": "none",
@@ -64,16 +75,18 @@ LEADER_PERMS = {
     "inspection.manage": "team", "export": "team", "worker.avatar": "team", "worker.pin": "team",
     "project.manage": "team", "equipment.manage": "dept", "equipment.docs": "dept", "worker.manage": "none", "team.manage": "none",
     "analysis": "none", "ai.ask": "dept", "ai.import": "none",
+    "topology.view": "all", "topology.edit": "none",
 }
 MEMBER_PERMS = {k: ("team" if k == "task.view" else "self" if k in ("task.status", "photo.upload", "photo.delete")
                     else "none") for k in PERMS}
 
-MEMBER_PERMS.update({"spare.view": "dept", "spare.request": "self"})
+MEMBER_PERMS.update({"spare.view": "dept", "spare.request": "self", "topology.view": "all"})
 
 # 车间管理员：本车间里什么都能做（相当于本车间的管理员）
 DEPT_ADMIN_PERMS = {k: ("dept" if "dept" in v else [s for s in v if s != "all"][-1]) for k, v in PERMS.items()}
 
 DEPT_ADMIN_PERMS["ai.import"] = "none"  # 允许外部识别须单独授权
+DEPT_ADMIN_PERMS["topology.view"] = "all"  # 修改网络拓扑须单独授权（全厂一份）
 
 # 内置角色：班长、副班长、成员、车间管理员、其他电工（初始设置同成员，之后独立调整）
 BUILTIN_ROLES = [

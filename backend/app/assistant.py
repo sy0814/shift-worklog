@@ -22,8 +22,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from . import app_settings, departments, dispatch, knowledge, llm_config, permissions, planning_service
-from . import roster, task_equipment, translation_service, work_periods
-from .models import (Department, Equipment, EquipmentDoc, EquipmentPart, SpareBalance, SparePart, Task, Team,
+from . import roster, task_equipment, topology, translation_service, work_periods
+from .models import (Department, Equipment, EquipmentDoc, EquipmentPart, SpareBalance, SparePart, Task, Team, TopologyLedger,
                      User, Worker, utcnow)
 from .schedule_service import load_schedule, local_now
 from .task_service import OPEN, to_utc
@@ -358,7 +358,96 @@ def tool_search_spares(ctx: Ctx, keyword: str) -> dict:
                       for s in spares]}
 
 
+def _network(ctx: Ctx) -> "topology.Network | dict":
+    """网络拓扑台账；没权限 / 还没有数据时返回要告诉 AI 的说明。"""
+    if not ctx.who.has("topology.view"):
+        return {"note": "this user has no permission to see the network topology"}
+    data = ctx.db.scalar(select(TopologyLedger.data).where(TopologyLedger.id == 1))
+    return topology.Network(data) if data else {"note": "the network cabling register is still empty"}
+
+
+def _net_source(ctx: Ctx, d: dict) -> str:
+    name = d["设备名"]
+    ctx.sources[("topology", name)] = {"type": "topology", "id": name, "title": name}
+    return name
+
+
+def _net_device(ctx: Ctx, d: dict) -> dict:
+    row = {"device": _net_source(ctx, d), "type": d.get("类型"), "area": d.get("区域"), "cabinet": d.get("柜号"),
+           "also_called": d.get("别名"), "ports": d.get("端口配置"), "note": d.get("备注")}
+    return {k: v for k, v in row.items() if v}
+
+
+def _net_link(net, x: dict) -> dict:
+    row = {"cable": x.get("线缆编号"), "from": f"{x.get('A端设备')} [{x.get('A端端口')}]",
+           "to": f"{x.get('B端设备')} [{x.get('B端端口')}]", "type": x.get("线缆类型"), "status": x.get("状态"),
+           "note": x.get("备注"), "problem": net.problem(x)}
+    return {k: v for k, v in row.items() if v}
+
+
+def _net_route(r: dict) -> dict:
+    row = {"from": r.get("起点"), "to": r.get("终点"), "cores": r.get("光缆 / 芯数"), "status": r.get("状态"), "note": r.get("说明")}
+    return {k: v for k, v in row.items() if v}
+
+
+def tool_search_network(ctx: Ctx, keyword: str) -> dict:
+    net = _network(ctx)
+    if isinstance(net, dict):
+        return net
+    devices, links, routes = net.find_devices(keyword), net.find_links(keyword), net.find_routes(keyword)
+    if not (devices or links or routes):
+        return {"note": "nothing found; try fewer or other words, names are in Chinese",
+                "areas": [{"area": a["area"], "cabinets": a["cabinets"]} for a in net.areas()]}
+    return {"devices_total": len(devices), "devices": [_net_device(ctx, d) for d in devices[:20]],
+            "links_total": len(links), "links": [_net_link(net, x) for x in links[:25]],
+            "fibre_routes_total": len(routes), "fibre_routes": [_net_route(r) for r in routes[:15]]}
+
+
+def tool_network_device(ctx: Ctx, device: str, port: str = "") -> dict:
+    net = _network(ctx)
+    if isinstance(net, dict):
+        return net
+    found = net.find_devices(device)
+    if len(found) != 1:
+        return {"note": "several devices match, ask which one or use the full name" if found else "no such device",
+                "candidates": [_net_device(ctx, d) for d in found[:15]],
+                **({} if found else {"areas": [a["area"] for a in net.areas()]})}
+    d = found[0]
+    ends, ports = net.ends(d["设备名"]), net.ports(d)
+    used = {a for _, p, _, _ in ends for a in topology.port_atoms(p)}
+    out = _net_device(ctx, d) | {"ports_used": len(used), "ports_free": [p for p in ports if p not in used][:60]}
+    if port:
+        p = net.find_port(d, port)
+        if p is None:
+            return out | {"note": f"port {port} is not registered on this device", "all_ports": ports[:80]}
+        return out | {"port": p, "in_use": p in used,
+                      "links": [_net_link(net, x) for x, *_ in net.ends(d["设备名"], p)],
+                      "traced_paths": net.trace(d["设备名"], p)}
+    name = d["设备名"].lower()
+    return out | {"links_total": len(ends), "links": [
+        {"port": p, "to": to, "to_port": tp, "cable": x.get("线缆编号"), "type": x.get("线缆类型"), "status": x.get("状态")}
+        for x, p, to, tp in ends[:60]],
+        "fibre_routes": [_net_route(r) for r in topology.rows(net.data, "routes")
+                         if any(topology.s(r.get(k)).lower().startswith(name) for k in ("起点", "终点"))][:10]}
+
+
+def tool_network_overview(ctx: Ctx) -> dict:
+    net = _network(ctx)
+    if isinstance(net, dict):
+        return net
+    bad = [(x, p) for x in net.links if (p := net.problem(x))]
+    pending = [x for x in net.links if x.get("状态") == "待核实"]
+    todo = [c for c in topology.rows(net.data, "checks") if not topology.s(c.get("现场核对结果"))]
+    return {"devices": len(net.devices), "links": len(net.links), "areas": net.areas(),
+            "links_to_verify_total": len(pending), "links_to_verify": [_net_link(net, x) for x in pending[:20]],
+            "links_with_problems_total": len(bad), "links_with_problems": [_net_link(net, x) for x, _ in bad[:20]],
+            "open_site_checks_total": len(todo),
+            "open_site_checks": [{"no": c.get("序号"), "place": c.get("位置"), "category": c.get("类别"),
+                                  "problem": topology.s(c.get("现在的记录 / 问题"))[:120]} for c in todo[:20]]}
+
+
 TOOLS = {
+    "search_network": tool_search_network, "network_device": tool_network_device, "network_overview": tool_network_overview,
     "search_tasks": tool_search_tasks, "equipment_history": tool_equipment_history,
     "worker_work": tool_worker_work, "on_duty": tool_on_duty, "search_documents": tool_search_documents,
     "recommend_workers": tool_recommend_workers, "search_spares": tool_search_spares,
@@ -401,6 +490,19 @@ TOOL_SPECS = [
          "description": S | {"description": "the job / fault description"}}),
     _fn("search_spares", "Spare parts in stock: code, model, quantity by location.",
         {"keyword": S | {"description": "name, code or model"}}, ["keyword"]),
+    _fn("search_network", "Search the plant's network cabling register (switches, ODF patch panels, fibre converters (FT), "
+        "HUBs, PLCs, cameras, cabinets, cables, fibre routes, IP addresses). Use to find a device, a cable, an IP, or the "
+        "connections between two areas (give both area words). Names in the register are Chinese: area/cabinet/device, e.g. "
+        "甲区/1#柜/2#OFD. All words must match.",
+        {"keyword": S | {"description": "Chinese area / cabinet / device words, cable number or IP, e.g. '压滤 网络柜 2#OFD', '磨矿 浮选'"}},
+        ["keyword"]),
+    _fn("network_device", "One network device: where it is, which ports are used and free, what each port connects to. "
+        "With port: follows the line through patch panels and converters to the far end. Use for 'where does port X go', "
+        "'which ports are free', 'what is connected to X'.",
+        {"device": S | {"description": "full device name if known (area/cabinet/device), otherwise words that identify it"},
+         "port": S | {"description": "optional port, e.g. '9' or '09口' or '光口'"}}, ["device"]),
+    _fn("network_overview", "Network register summary: devices per area, cabinets, links still to verify, links with recording "
+        "problems, open on-site checks.", {}),
 ]
 
 SYSTEM = """You are the assistant of a work-record system in a mineral processing plant (maintenance electricians working in shifts). You answer questions from {user_desc}.
@@ -418,7 +520,8 @@ Rules:
 5. When you mention a specific task, add its reference like [#123] (the task id) so the user can open it.
 6. For "who should do it" questions, use recommend_workers and explain the reason in plain words (how many times they fixed it, average time, busy or not). This is only a suggestion; the team leader decides.
 7. For technical questions, search the documents first; quote the page if given. If documents have nothing, you may give general engineering advice but say clearly that it is general advice, not from the plant's documents.
-8. Relative dates ("this week", "last month") are calendar periods; weeks start on Monday."""
+8. For network questions (switches, patch panels, ports, cables, IPs) use the network tools. Keep device names, port names and cable numbers exactly as in the register (they match the labels on site); for Serbian / English answers add a short translation of the Chinese area name in brackets. OFD and ODF mean the same (patch panel). Say when a link is marked 待核实 (not verified on site).
+9. Relative dates ("this week", "last month") are calendar periods; weeks start on Monday."""
 
 
 def _system(ctx: Ctx) -> str:

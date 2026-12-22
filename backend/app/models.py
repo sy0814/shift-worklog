@@ -890,3 +890,29 @@ class AiQuestion(Base):
     tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     rating: Mapped[int | None] = mapped_column(Integer)  # 1 = 有用 / -1 = 没用
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class TopologyLedger(Base):
+    """网络拓扑台账（用户 2026-12-22）：全厂一份，整份 JSON 存一行（设备、连接、待核对、光缆去向、词库……）。
+    读写见 routers/topology.py；查询（AI 问答用）见 topology.py。数据只在数据库里，仓库里没有真实台账。"""
+
+    __tablename__ = "topology_ledger"
+
+    id: Mapped[int] = mapped_column(primary_key=True)  # 只有 1
+    version: Mapped[int] = mapped_column(Integer)
+    data: Mapped[dict] = mapped_column(JSON)
+    template: Mapped[str | None] = mapped_column(Text)  # 导出 xlsx 用的模板（base64）；空 = 用自带的空模板
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    saved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+
+class TopologyVersion(Base):
+    """网络拓扑台账的历史版本（每次保存一条，只留最近 100 个）。"""
+
+    __tablename__ = "topology_versions"
+
+    version: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    data: Mapped[dict] = mapped_column(JSON)
+    summary: Mapped[dict] = mapped_column(JSON)  # 改动摘要：{sheets: {devices: {added, changed, removed}}, settings: [...]}
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    saved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
