@@ -108,6 +108,7 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    hours_templates: Mapped[list | None] = mapped_column(JSON, nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # 用的是默认密码或别人重设的密码：登录后必须先改密码才能用系统
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
@@ -573,6 +574,7 @@ class Attendance(Base):
     # present 出勤 / leave 请假 / sick 病假 / absent 缺勤 / off 休息
     status: Mapped[str] = mapped_column(String(10))
     # 实际上的班次（调班、加班时与本班组排班不同）；为空表示按本班组排班
+    hours: Mapped[str | None] = mapped_column(String(64), nullable=True)
     shift_kind: Mapped[str | None] = mapped_column(String(10), nullable=True)
     team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)  # 顶哪个班组的班
     note: Mapped[str] = mapped_column(String(200), default="")

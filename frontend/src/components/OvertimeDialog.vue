@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElDatePicker, ElDialog, ElForm, ElFormItem,
   ElInput, ElMessage, ElOption, ElOptionGroup, ElRadioButton,
-  ElRadioGroup, ElSelect, ElTimeSelect,
+  ElRadioGroup, ElSelect, ElTimePicker,
 } from 'element-plus'
 import dayjs from 'dayjs'
 import api from '../api'
@@ -28,7 +28,7 @@ watch(visible, async (v) => {
   Object.assign(form, {
     mode: p.mode || (p.worker_ids?.length ? 'people' : 'team'), day: p.day || dayjs().format('YYYY-MM-DD'),
     worker_ids: [...(p.worker_ids || [])], team_id: p.team_id ?? auth.user?.team_id ?? auth.teams[0]?.id,
-    shift_kind: p.shift_kind || null, until: form.until, note: '',
+    shift_kind: p.existing?.shift_kind || p.shift_kind || null, until: p.existing ? dayjs(p.existing.until).format('HH:mm') : '18:00', note: p.existing?.note || '',
   })
   if (!workers.value.length) workers.value = (await api.get('/workers')).data
 })
@@ -61,10 +61,10 @@ async function save() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="t('ot.add')" width="min(620px, 96vw)" append-to-body>
+  <el-dialog v-model="visible" :title="t(preset?.existing ? 'ot.edit' : 'ot.add')" width="min(620px, 96vw)" append-to-body>
     <el-form label-width="auto">
       <el-form-item :label="t('ot.target')">
-        <el-radio-group v-model="form.mode">
+        <el-radio-group v-model="form.mode" :disabled="!!preset?.existing">
           <el-radio-button value="people">{{ t('ot.people') }}</el-radio-button>
           <el-radio-button value="team">{{ t('ot.team') }}</el-radio-button>
         </el-radio-group>
@@ -76,24 +76,25 @@ async function save() {
         <div class="muted">{{ t('ot.teamHint') }}</div>
       </el-form-item>
       <el-form-item v-else :label="t('att.workers')">
-        <el-select v-model="form.worker_ids" multiple filterable style="width: 100%">
+        <el-select v-model="form.worker_ids" :disabled="!!preset?.existing" multiple filterable style="width: 100%">
           <el-option-group v-for="g in groups" :key="g.label" :label="g.label">
             <el-option v-for="w in g.list" :key="w.id" :label="w.name" :value="w.id" />
           </el-option-group>
         </el-select>
       </el-form-item>
       <el-form-item :label="t('ot.day')">
-        <el-date-picker v-model="form.day" value-format="YYYY-MM-DD" :clearable="false" style="width: 160px" />
+        <el-date-picker v-model="form.day" :disabled="!!preset?.existing" value-format="YYYY-MM-DD" :clearable="false" style="width: 160px" />
       </el-form-item>
       <el-form-item :label="t('ot.shift')">
-        <el-radio-group v-model="form.shift_kind">
+        <el-radio-group v-model="form.shift_kind" :disabled="!!preset?.existing">
           <el-radio-button v-for="k in ['day', 'middle', 'night']" :key="k" :value="k">{{ t('shift.' + k) }}</el-radio-button>
         </el-radio-group>
-        <el-button v-if="form.shift_kind" link size="small" @click="form.shift_kind = null">✕</el-button>
+        <el-button v-if="form.shift_kind && !preset?.existing" link size="small" @click="form.shift_kind = null">✕</el-button>
         <div class="muted">{{ t('ot.shiftAuto') }}</div>
       </el-form-item>
       <el-form-item :label="t('ot.until')">
-        <el-time-select v-model="form.until" start="00:00" step="00:15" end="23:45" :clearable="false" style="width: 130px" />
+        <div v-if="preset?.existing" class="muted" style="width: 100%">{{ t('ot.editHint') }}</div>
+        <el-time-picker v-model="form.until" format="HH:mm" value-format="HH:mm" :clearable="false" style="width: 130px" />
       </el-form-item>
       <el-form-item :label="t('ot.note')"><el-input v-model="form.note" maxlength="200" /></el-form-item>
     </el-form>
