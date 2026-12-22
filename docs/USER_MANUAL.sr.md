@@ -343,6 +343,8 @@ Prikazuje koju smenu svaka ekipa radi svakog dana. Gore su upozorenja za mesec, 
 
 ### 9.2 Promena smene ekipe (privremeno)
 - **Prebacite celu ekipu u drugu smenu određenih dana.** Izaberite prvu / drugu / treću smenu / slobodno ili „⏱ Tačno vreme" (na primer, 07:00–12:00, 14:00–17:00).
+  - Radno vreme se svuda unosi isto (prisustvo, promena smene ekipe, ciklus smena), u minut. Na računaru izaberite pun sat ili pola sata sa liste, ili upišite `0715` ili `7:15`. Na telefonu koristite njegov birač vremena. Crveno polje znači da vreme nije prepoznato: ispravite ga pre čuvanja.
+  - Vreme koje često koristite sačuvajte pomoću „Sačuvaj kao obrazac", pa ga birajte u „Moji obrasci radnog vremena". Za izmenu izaberite obrazac, promenite vreme, sačuvajte ga pod istim nazivom i potvrdite. Obrasce vidite samo vi. Izmena ne utiče na već podešene smene.
 - **Zamenite dve ekipe** za određene dane. Ponovite zamenu da ih vratite.
 - Izaberite „Vrati po rasporedu" da poništite promenu.
 - Kliknite na „Pregled izmene” da uporedite ekipe, broj radnika, ispomoć drugih pogona i vidljive automatske rezervacije. Otvorite „Lični izuzeci i razlozi” za lične cikluse i prisustvo. Upozorenja su nova, postojeća ili rešena. Manji broj radnika je upozorenje bez fiksnog minimuma.

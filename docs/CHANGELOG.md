@@ -757,3 +757,5 @@
 
 - 2026-12-22 **网络拓扑图**（用户：把网络连线台账重做后放进系统，三语，AI 能查；入口放在「出勤」前面，做成鼠标悬停的下拉，以后再加监控视频拓扑图）。原来是单文件 HTML，拆成 `frontend/public/topology-app/`，用 iframe 嵌入；数据改存服务器（迁移 0052：`topology_ledger`、`topology_versions`，权限 `topology.view` / `topology.edit`），`app/topology.py`、`routers/topology.py`、`views/Topology.vue`。界面、xlsx、CAD 加塞语；AI 问答加 3 个查询，来源按钮点开直接定位设备。
   - 坑：仓库是公开的，原来的 xlsx / CAD 模板里夹着真实数据，清空后才进仓库。塞语「待核实」和「待核对清单」译成同一个词，xlsx 导回时状态变错，改成不同译名。iframe 里的操作要转发给外层，否则班组账号 30 分钟会被自动退出。
+
+- 2026-12-22 **自定义上班时间的输入统一，精确到分钟**（用户要求）：原来出勤用浏览器时间框，循环排班和班组调班各写了一份只有整点 / 半点的下拉。现在三处共用 `components/HoursRanges.vue`（原 `AttendanceHours.vue`）+ `TimeField.vue`，识别在 `dtParse.parseTime`，拼接在 `cycle.js` 的 `toRanges` / `joinRanges`（结束 00:00 统一写成 24:00）。有一格没填或认不出时「保存」不能点。只改前端，无迁移。坑：先试过 `el-time-picker`，乱打的字它会自己猜一个时间（77777 存成 06:17），改用 `el-autocomplete` 自己识别。

@@ -7,6 +7,15 @@ export function splitHours(k) {
   return isHours(k) ? k.split(',').map((p) => p.trim().split('-')) : []
 }
 
+/** 时间段 → HoursRanges.vue 编辑用的数组；没有自定义时间时用 fallback */
+export const toRanges = (k, fallback = '') => splitHours(isHours(k) ? k : fallback)
+
+/** 反过来拼成字符串；有一格没填返回 ''。结束在半夜一律写 24:00（和后端 check_hours 一样） */
+export function joinRanges(ranges) {
+  if (!ranges.length || !ranges.every(([a, b]) => a && b)) return ''
+  return ranges.map(([a, b]) => `${a}-${b === '00:00' ? '24:00' : b}`).join(',')
+}
+
 /** 简短显示：班次用「白 / 中 / 夜 / 休」；时间段用「7-12 14-17」（整点省略分钟） */
 export function shortEntry(k, t) {
   if (!isHours(k)) return t('cyc.short.' + k)
