@@ -363,10 +363,10 @@ def commit(db: Session, user: User, dept: int, token: str):
         SpareImportBatch.department_id == dept, SpareImportBatch.user_id == user.id).with_for_update())
     if batch is None:
         raise HTTPException(404, "spare import batch not found")
-    permissions.require(who.dept_ok("spare.import_export", dept))
+    permissions.require(who.dept_ok("spare.import", dept))
     permissions.require(who.dept_ok("spare.manage" if batch.mode == "catalog" else "spare.adjust", dept))
     if batch.mode == "initial":
-        permissions.require(who.dept_ok("spare.stock", dept))
+        permissions.require(who.dept_ok("spare.receive", dept))
     if batch.status == "committed":
         return batch.result
     if _aware(batch.created_at) + timedelta(hours=24) < utcnow():

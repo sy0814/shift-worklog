@@ -76,6 +76,7 @@ class Role(Base):
     """角色（班长、副班长、成员……）：能做什么（权限表）、怎么登录、首页是否单独显示。管理员在「角色权限」页维护。"""
 
     __tablename__ = "roles"
+    revision: Mapped[int] = mapped_column(server_default="1")
 
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(20), unique=True)  # leader / deputy / member / r<n>

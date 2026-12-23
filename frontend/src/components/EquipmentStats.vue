@@ -12,10 +12,11 @@ import { useAuth } from '../stores/auth'
 import TransText from './TransText.vue'
 import TaskDetail from './TaskDetail.vue'
 import ShiftTag from './ShiftTag.vue'
-import { colWidth } from '../rowActions'
+import { colWidth, useNarrow } from '../rowActions'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
+const narrow = useNarrow()
 const range = ref([dayjs().subtract(89, 'day').format('YYYY-MM-DD'), dayjs().format('YYYY-MM-DD')])
 const data = ref(null)
 const loading = ref(false)
@@ -124,7 +125,7 @@ const KIND_TYPE = { fault: 'danger', maintenance: 'warning', inspection: 'succes
 
         <h4>{{ t('eqs.tableTitle') }}</h4>
         <el-table :data="items" size="small" border :default-sort="{ prop: 'faults', order: 'descending' }" class="tbl" @row-click="openTimeline">
-          <el-table-column :label="t('eq.one')" min-width="170" fixed>
+          <el-table-column :label="t('eq.one')" :min-width="narrow ? 120 : 170" fixed>
             <template #default="{ row }">
               <b>{{ row.equipment.code }}</b> {{ name(row.equipment) }}
               <div class="muted small">{{ area(row.equipment) }}</div>
@@ -152,7 +153,7 @@ const KIND_TYPE = { fault: 'danger', maintenance: 'warning', inspection: 'succes
           <el-table-column prop="last_at" :label="t('eqs.last')" width="132" sortable>
             <template #default="{ row }">{{ fmtTime(row.last_at) }}</template>
           </el-table-column>
-          <el-table-column :label="t('eqs.repeat')" width="110" align="center" fixed="right">
+          <el-table-column :label="t('eqs.repeat')" width="110" align="center" :fixed="narrow ? false : 'right'">
             <template #default="{ row }"><el-tag v-if="row.repeat" size="small" type="warning" effect="plain">⚠ {{ t('eqs.repeatMax', { n: row.repeat_max }) }}</el-tag></template>
           </el-table-column>
         </el-table>

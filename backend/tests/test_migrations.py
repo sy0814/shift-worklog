@@ -513,7 +513,7 @@ def test_0032_inherits_engineer_request_scope_without_granting_stock_authority(e
         value = json.loads(value) if isinstance(value, str) else value
         assert value["spare.view"] == "dept" and value["spare.request"] == "dept"
         assert value["task.edit"] == "dept"
-        for field in ("stock", "manage", "adjust", "import_export"):
+        for field in ("receive", "issue", "manage", "adjust", "import", "export"):
             assert value["spare." + field] == "none"
 
 

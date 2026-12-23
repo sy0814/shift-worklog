@@ -11,7 +11,7 @@ export default {
     factoryTimeHint: '按工厂当地时间填写，可选择日期、小时和分钟。', timeRangeError: '结束时间必须晚于开始时间。',
     windows: '已安排的检修时间', noWindows: '还没有确定检修时间，可以先保存待检修任务。', waitingList: '待检修清单', noWaiting: '没有等待检修的任务。',
     waitingHint: '时间未定或尚未到检修时间的任务放在这里；点开任务可查看或修改。', windowHint: '本车间待检修任务会自动关联此时间范围。无需逐条重新创建。',
-    deleteWindow: '删除这个检修时间？尚未开始的关联任务会回到等待安排；已有工作开始的检修时间不能删除。', managerHint: '由车间管理员或具有全车间项目管理权限的人设置检修时间。',
+    deleteWindow: '删除这个检修时间？尚未开始的关联任务会回到等待安排；已有工作开始的检修时间不能删除。', managerHint: '由车间管理员或有「检修安排」权限的人设置检修时间。',
     editPlan: '修改完成安排', savePlan: '保存安排',
   },
   sr: {
@@ -26,7 +26,7 @@ export default {
     factoryTimeHint: 'Unesite lokalno vreme pogona: datum, sat i minut.', timeRangeError: 'Završetak mora biti posle početka.',
     windows: 'Dogovoreni termini', noWindows: 'Termin još nije određen. Zadatke za remont možete sačuvati unapred.', waitingList: 'Zadaci koji čekaju remont', noWaiting: 'Nema zadataka koji čekaju remont.',
     waitingHint: 'Ovde su zadaci bez termina ili pre početka remonta. Dodirnite zadatak da ga pregledate ili izmenite.', windowHint: 'Zadaci ovog pogona koji čekaju remont automatski dobijaju ovaj termin. Ne unosite ih ponovo.',
-    deleteWindow: 'Obrisati termin? Nezapočeti zadaci ponovo čekaju termin. Termin sa započetim radovima ne može da se obriše.', managerHint: 'Termin određuje administrator pogona ili korisnik koji upravlja projektima celog pogona.',
+    deleteWindow: 'Obrisati termin? Nezapočeti zadaci ponovo čekaju termin. Termin sa započetim radovima ne može da se obriše.', managerHint: 'Termin određuje upravnik pogona ili osoba sa pravom „Plan remonta (termini)”.',
     editPlan: 'Izmeni plan završetka', savePlan: 'Sačuvaj plan',
   },
   en: {
@@ -41,7 +41,7 @@ export default {
     factoryTimeHint: 'Use the workshop’s local date, hour and minute.', timeRangeError: 'The finish must be after the start.',
     windows: 'Confirmed shutdown times', noWindows: 'No shutdown times are confirmed yet. You can save waiting tasks in advance.', waitingList: 'Shutdown waiting list', noWaiting: 'No tasks are waiting for shutdown.',
     waitingHint: 'Tasks without confirmed times or whose shutdown has not started are kept here. Open a task to view or edit it.', windowHint: 'Waiting tasks in this workshop are linked to this period automatically. You do not need to create them again.',
-    deleteWindow: 'Delete this shutdown period? Tasks that have not started will wait for times again. A period with work already started cannot be deleted.', managerHint: 'Shutdown times are set by the workshop administrator or someone with workshop-wide project management permission.',
+    deleteWindow: 'Delete this shutdown period? Tasks that have not started will wait for times again. A period with work already started cannot be deleted.', managerHint: 'Shutdown times are set by the workshop administrator or someone with the “Shutdown planning” permission.',
     editPlan: 'Edit completion plan', savePlan: 'Save plan',
   },
 }

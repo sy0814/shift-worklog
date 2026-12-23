@@ -90,7 +90,7 @@ function link(s) {
   const go = (path, query, label) => ({ to: { path, query }, label })
   switch (s.code) {
     case 'membership': // 个人循环也在这里改（personal_cycle 那一步不重复给链接）
-      return wid && auth.deptOk('worker.manage') ? go('/workers', { schedule: wid }, 'person') : null
+      return wid && auth.deptOk('worker.schedule') ? go('/workers', { schedule: wid }, 'person') : null
     case 'team_cycle': case 'inactive':
       return auth.deptOk('team.manage') ? go('/schedule', { tab: 'teams', team: s.team_id }, 'team') : null
     case 'holiday': case 'workday':

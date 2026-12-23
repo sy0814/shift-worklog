@@ -2,7 +2,7 @@
 // 账号（管理员）：列出所有登录账号；这里只新建系统管理员账号。
 // 名册里的人（班长、成员……）的账号在「员工名册 → 账号」里开，姓名、班组、角色以名册为准。
 import RowActions from '../components/RowActions.vue'
-import { colWidth, tagsWidth, useActionsWidth } from '../rowActions'
+import { colWidth, tagsWidth, useActionsWidth, useNarrow } from '../rowActions'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -17,6 +17,7 @@ import { useAuth } from '../stores/auth'
 
 const { t } = useI18n()
 const auth = useAuth()
+const narrow = useNarrow()
 const users = ref([])
 const workers = ref([])
 
@@ -52,6 +53,14 @@ const W = computed(() => ({
   worker: colWidth(t('users.worker'), staff.value.map((u) => workerName(u.worker_id) || u.full_name), 8),
   username: colWidth(t('users.username'), [...staff.value.map((u) => u.username), t('acc.teamLogin')]),
 }))
+// 两张表（电脑）和卡片（手机）用同一份操作
+const adminActions = (row) => [{ label: t('users.resetPassword'), type: 'primary', onClick: () => resetPassword(row) },
+  ...(row.id !== auth.user?.id ? [{ label: toggleLabel(row), type: row.is_active ? 'danger' : 'success', onClick: () => toggleActive(row) },
+    { label: t('common.delete'), type: 'danger', onClick: () => removeUser(row) }] : [])]
+const staffActions = (row) => [{ label: t('users.resetPassword'), type: 'primary', onClick: () => resetPassword(row) },
+  ...(isLocked(row) ? [{ label: t('acc.unlock'), type: 'warning', onClick: () => unlock(row) }] : []),
+  { label: t('users.relink'), onClick: () => openRelink(row) },
+  { label: toggleLabel(row), type: row.is_active ? 'danger' : 'success', onClick: () => toggleActive(row) }]
 // 系统管理员表：重置密码、停用
 const adminActW = useActionsWidth(() => [t('users.resetPassword'), longer(t('acc.disable'), t('acc.enable')), t('common.delete')])
 // 名册账号表：重置密码、（解锁）、改关联、停用；放不下就把最后的「停用」收进「⋯」
@@ -128,7 +137,13 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
     <p class="muted small hint" :title="t('users.hint')">{{ t('users.hint') }}</p>
 
     <h3>{{ t('users.admins') }}</h3>
-    <el-table :data="admins" size="small" border>
+    <template v-if="narrow">
+      <article v-for="row in admins" :key="row.id" class="u-card">
+        <div class="u-top"><b>{{ $pn(row.full_name) }}</b><RowActions :items="adminActions(row)" :keep="1" /></div>
+        <div class="muted small">{{ row.username }} · {{ t('users.lastLogin') }} {{ loginText(row) }}</div>
+      </article>
+    </template>
+    <el-table v-else :data="admins" size="small" border>
       <el-table-column prop="username" :label="t('users.username')" min-width="120" />
       <el-table-column prop="full_name" :label="t('users.fullName')" min-width="120">
         <template #default="{ row }">{{ $pn(row.full_name) }}</template>
@@ -136,15 +151,24 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
       <el-table-column :label="t('users.lastLogin')" :width="W.lastLogin"><template #default="{ row }">{{ loginText(row) }}</template></el-table-column>
       <el-table-column :label="t('common.actions')" :width="adminActW" fixed="right">
         <template #default="{ row }">
-          <RowActions :items="[{ label: t('users.resetPassword'), type: 'primary', onClick: () => resetPassword(row) },
-                               ...(row.id !== auth.user?.id ? [{ label: row.is_active ? t('acc.disable') : t('acc.enable'), type: row.is_active ? 'danger' : 'success', onClick: () => toggleActive(row) },
-                                                               { label: t('common.delete'), type: 'danger', onClick: () => removeUser(row) }] : [])]" />
+          <RowActions :items="adminActions(row)" />
         </template>
       </el-table-column>
     </el-table>
 
     <h3>{{ t('users.staff') }}</h3>
-    <el-table :data="staff" size="small" border>
+    <template v-if="narrow">
+      <article v-for="row in staff" :key="row.id" class="u-card">
+        <div class="u-top"><b>{{ workerName(row.worker_id) || row.full_name }}</b><RowActions :items="staffActions(row)" :keep="1" /></div>
+        <div class="muted small">{{ [/^w\d+$/.test(row.username) ? t('acc.teamLogin') : row.username, localName(auth.teamById(row.team_id))].filter(Boolean).join(' · ') }}</div>
+        <div class="u-foot">
+          <el-tag :type="isLocked(row) ? 'danger' : row.is_active ? 'success' : 'info'" size="small">{{ statusLabel(row) }}</el-tag>
+          <el-tag v-if="row.must_change_password" type="warning" size="small" effect="plain">{{ t('dp.mustChange') }}</el-tag>
+          <span class="muted small">{{ t('users.lastLogin') }} {{ loginText(row) }}</span>
+        </div>
+      </article>
+    </template>
+    <el-table v-else :data="staff" size="small" border>
       <el-table-column :label="t('users.worker')" :min-width="W.worker">
         <template #default="{ row }"><b>{{ workerName(row.worker_id) || row.full_name }}</b></template>
       </el-table-column>
@@ -165,10 +189,7 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
       <el-table-column :label="t('users.lastLogin')" :width="W.lastLogin"><template #default="{ row }">{{ loginText(row) }}</template></el-table-column>
       <el-table-column :label="t('common.actions')" :width="staffActW" fixed="right">
         <template #default="{ row }">
-          <RowActions :max="staffMax" :items="[{ label: t('users.resetPassword'), type: 'primary', onClick: () => resetPassword(row) },
-                               ...(isLocked(row) ? [{ label: t('acc.unlock'), type: 'warning', onClick: () => unlock(row) }] : []),
-                               { label: t('users.relink'), onClick: () => openRelink(row) },
-                               { label: row.is_active ? t('acc.disable') : t('acc.enable'), type: row.is_active ? 'danger' : 'success', onClick: () => toggleActive(row) }]" />
+          <RowActions :max="staffMax" :items="staffActions(row)" />
         </template>
       </el-table-column>
     </el-table>
@@ -209,4 +230,8 @@ h3 { margin: 16px 0 8px; font-size: 15px; }
 .tags { display: flex; gap: 4px; flex-wrap: nowrap; }
 /* 说明文字：电脑上一行，放不下显示省略号（鼠标放上去看全文） */
 @media (min-width: 768px) { .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
+.u-card { background: #fff; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; line-height: 1.6; }
+.u-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.u-top b { min-width: 0; overflow-wrap: anywhere; }
+.u-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 </style>

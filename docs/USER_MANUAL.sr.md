@@ -278,7 +278,7 @@ Pri dodavanju ili izmeni zadatka ili projekta izaberite „Plan završetka":
 - **Predviđeno trajanje:** unesite broj kalendarskih dana, na primer 30 ili 60. Dan postavljanja plana je prvi dan; kod budućeg zadatka ili projekta računa se od planiranog početka. Do kraja roka nema upozorenja zbog broja sati ili predaja. Posao ostaje među redovnim obavezama svoje ekipe, bez posebnog plana rada na početnoj strani. Obična izmena, predaja i nastavak ne pokreću rok iznova. Promena broja dana zadržava prvobitni početak.
 - **Čeka mesečni remont:** posao možete upisati pre nego što je termin poznat. Ostaje na listi zadataka i listi čekanja za remont, ali se još ne pojavljuje među tekućim obavezama, ne računa ljude kao zauzete i nema upozorenja o prekoračenju.
 
-Kada se termin potvrdi, administrator pogona ili osoba sa pravom upravljanja projektima celog pogona otvara „Projekti" → „Plan remonta" → „Dodaj termin remonta" i unosi početak i završetak, sa satima i minutima. Koristi se lokalno vreme fabrike. Na primer, od 10. januara u 08:30 do 11. januara u 18:00. Od početnog trenutka posao ulazi u redovne obaveze odgovarajuće ekipe. Ako nije završen do krajnjeg trenutka, tada prekoračuje rok. Postojeći poslovi automatski se povezuju sa terminom, bez dupliranja; možete prvo uneti posao ili termin.
+Kada se termin potvrdi, administrator pogona ili osoba sa pravom „Plan remonta (termini)” otvara „Projekti" → „Plan remonta" → „Dodaj termin remonta" i unosi početak i završetak, sa satima i minutima. Koristi se lokalno vreme fabrike. Na primer, od 10. januara u 08:30 do 11. januara u 18:00. Od početnog trenutka posao ulazi u redovne obaveze odgovarajuće ekipe. Ako nije završen do krajnjeg trenutka, tada prekoračuje rok. Postojeći poslovi automatski se povezuju sa terminom, bez dupliranja; možete prvo uneti posao ili termin.
 
 Ostaje samo mesečni remont. Postojeći godišnji remonti i poslovi prelaze u mesečne, uz očuvane zapise i veze. Raniji termini uneti samo datumom zadržavaju svoje vremenske granice i mogu se izmeniti do minuta.
 
@@ -394,9 +394,11 @@ Na strani „Oprema" su „Šifra opreme", „Naziv", „Lokacija", „Model / t
 - **„Nova oprema".** Šifra opreme mora biti jedinstvena. Naziv, oblast i napomenu unesite na jednom jeziku. Posle čuvanja sistem prevodi na druga dva. Ako promenite prevod, vaša izmena se čuva. Ako promenite original, sistem ponovo prevodi.
 - Pri kreiranju ili izmeni zadatka možete izabrati opremu (i više komada). Na kartici piše prva oprema „⚙ Šifra Naziv", a kada ih ima više, iza stoji broj, na primer „+2"; u detaljima zadatka vidi se sva oprema. Zadatak se računa kod svake opreme sa kojom je povezan.
 - U koloni „Radnje” otvorite **„Delovi opreme” → „Dodaj deo”**. Unesite naziv na jednom jeziku. Sistem posle čuvanja prevodi prazna polja. Možete upisati i „Model / tip” (čuva se kako je upisan, bez prevoda), „Proizvođač” (zajedno sa modelom služi da se nađe odgovarajući rezervni deo, vidi „Rezervni delovi → Upozorenja”), označiti „Nije potreban rezervni deo” i dodati jednu „Sliku” (na telefonu možete odmah fotografisati); kliknite malu sliku u tabeli da je uvećate, a model se prikazuje i kada birate deo u zadatku. „Izmeni deo” menja naziv, model i sliku. Ispraznite polja koja treba ponovo prevesti. U meniju „⋯” koristite „Pomeri gore” i „Pomeri dole”. Za deo sa zadacima izaberite „Deaktiviraj”, a za nekorišćeni deo „Obriši”.
-- **Dokumentacija (crteži, uputstva).** U koloni „Radnje” kliknite **„Dokumentacija”**. Svi mogu da gledaju i preuzimaju; za otpremanje i brisanje potrebna je dozvola uloge „Dokumentacija opreme (otpremanje, brisanje)” (administrator je dodeljuje u „Upravljanje → Uloge i prava”). Izaberite vrstu (Uputstvo / Crtež / Ostalo), po želji naslov, pa „Otpremi” i fajl (PDF, Word, Excel, tekst, slika, DWG / DXF, ZIP, najviše 200 MB). Tekst iz PDF, Word i tekstualnih fajlova sistem čita („Pretraživo”); slike i skenirani PDF se samo čuvaju („Nije pretraživo”).
+- **Dokumentacija (crteži, uputstva).** U koloni „Radnje” kliknite **„Dokumentacija”**. Svi mogu da gledaju i preuzimaju; za otpremanje je potrebno pravo „Otpremanje dokumentacije opreme”, a za brisanje „Brisanje dokumentacije opreme” (administrator ih dodeljuje u „Upravljanje → Uloge i prava”). Izaberite vrstu (Uputstvo / Crtež / Ostalo), po želji naslov, pa „Otpremi” i fajl (PDF, Word, Excel, tekst, slika, DWG / DXF, ZIP, najviše 200 MB). Tekst iz PDF, Word i tekstualnih fajlova sistem čita („Pretraživo”); slike i skenirani PDF se samo čuvaju („Nije pretraživo”).
   Na telefonu otvorite PDF preko dugmeta „Pregled“. Strelicama menjate stranu, a unosom broja prelazite na željenu stranu. Koristite + i − za zumiranje. Dodirnite procenat da prilagodite prikaz širini ekrana. Kada je prevod uključen, sistem postepeno dopunjava naslove novih i postojećih dokumenata na kineskom, engleskom i srpskom. Naziv i sadržaj datoteke ostaju isti.
 - Izaberite **„Kopiraj delove sa druge opreme”**, odaberite izvornu opremu i kliknite „Potvrdi”. Sistem dodaje njene aktivne delove koji nedostaju (zajedno sa modelom i slikom).
+- **Više dokumenata odjednom.** Pri vrhu strane kliknite **„AI uvoz dokumenata”** i izaberite datoteke ili fasciklu. Sistem predlaže naslov, vrstu i opremu; ništa se ne čuva dok ne proverite i potvrdite. Potrebna su oba prava: „AI uvoz dokumentacije opreme” i „Otpremanje dokumentacije opreme”.
+- Na telefonu je svaka oprema na posebnoj kartici, sa dugmadima ispod; izvoz i uvoz su pod „Excel ▾”.
 - **„Rezultat provere"** u detaljima zadatka prikazuje svu opremu ovog zadatka. Ko može da pokrene / završi ili izmeni zadatak, može odmah da klikne „Ispravno", „Problem otklonjen" ili „Problem nije otklonjen" i izabere „Deo" i „Kategorija kvara"; čuva se odmah (potrebna je veza sa serverom). Na kartici zadatka stoji upozorenje „⚠ Neotklonjen problem: N".
 - **„AI procena"** uz deo ili kategoriju znači da je sistem pogodio na osnovu opisa posla (posebno za svaku opremu). Kad ih promenite, sistem čuva ručni izbor i više ga ne menja; pri predaji rezultat svake opreme prelazi na sledeći segment.
 - Dodirnite **broj zadataka** da vidite zadatke te opreme (otvoreni / svi).
@@ -514,8 +516,8 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 
 **Ko može da menja.** Podrazumevano svi mogu da gledaju, a samo administratori sistema mogu da menjaju i uvoze. Ko nema pravo, ne vidi dugmad za izmene, a server odbija njegove izmene. Da bi i drugi mogli da menjaju, administrator sistema otvara „Upravljanje" → „Uloge i prava":
 
-- **Rukovodioci**: u koloni „Upravnik pogona" postavite „Topologija video-nadzora: izmena, uvoz" na celu fabriku i sačuvajte tu kolonu. Šema je jedna za celu fabriku, pa svaki upravnik pogona tada može da menja celu šemu.
-- **Određene osobe**: napravite novu ulogu, postavite „Topologija video-nadzora: izmena, uvoz" na celu fabriku i sačuvajte, pa u spisku radnika dodelite tu ulogu osobi. Svako ima samo jednu ulogu, zato ostala prava i način prijave prepišite iz njene dosadašnje uloge.
+- **Rukovodioci**: izaberite „Upravnik pogona", otvorite „Topologija", postavite „Topologija video-nadzora: izmena, uvoz" na „cela fabrika" i kliknite „Pregledaj i sačuvaj". Šema je jedna za celu fabriku, pa svaki upravnik pogona tada može da menja celu šemu.
+- **Određene osobe**: napravite novu ulogu, postavite „Topologija video-nadzora: izmena, uvoz" na celu fabriku i sačuvajte, pa u spisku radnika dodelite tu ulogu osobi. Svako ima samo jednu ulogu, zato pri pravljenju nove pod „Početna prava" izaberite dosadašnju ulogu te osobe, pa podesite isti način prijave.
 
 **Posle postavljanja sistema na novi server** šema je prazna. Podatke uvezite jednom:
 
@@ -546,17 +548,30 @@ Otvorite meni „Upravljanje".
 - U koloni „Uloga" izaberite „Šef smene", „Zamenik šefa", „Član ekipe" ili prilagođenu ulogu.
 
 ### 11.2 Uloge i prava
-Nova ugrađena uloga „Ostali električari” pri nadogradnji preuzima postojeća prava i podešavanja prijave uloge „Član ekipe”, a zatim se menja nezavisno. Izaberite je za odgovarajuće osobe u spisku radnika, pa izmenite i sačuvajte njenu kolonu u „Uloge i prava”. Postojeći radnici zadržavaju svoje uloge; izmene nove uloge ne menjaju prava uloge „Član ekipe”.
+Podešava se jedna po jedna uloga, isto na telefonu i na računaru.
 
-- Svaka kolona je jedna uloga. „Šef smene", „Zamenik šefa" i „Član ekipe" su ugrađeni, a možete da dodate nove. Za svako pravo izaberite obim:
+1. Izaberite ulogu: na računaru levo, na telefonu u listi pri vrhu.
+2. Prava su u 8 grupa (Zadaci, Projekti i obilasci, Oprema, Rezervni delovi, Prisustvo i raspored, Ljudi i ekipe, AI, Topologija). Kliknite na grupu da je otvorite. Broj desno pokazuje koliko je prava dozvoljeno.
+3. Prava možete da podesite na tri načina:
+   - **„Brzo"**: uobičajeni nivoi za grupu, na primer „Samo pregled", „Održavanje" i „Sve" za opremu.
+   - **Izbor obima** za svako pravo.
+   - **„Kopiraj iz druge uloge"**: preuzmite sva prava druge uloge, pa ih prilagodite.
+4. Dole kliknite **„Pregledaj i sačuvaj"**, proverite spisak izmena i kliknite „Sačuvaj". Do tada ništa ne važi; „Poništi" vraća sve izmene. Ako nedostaje povezano pravo, na primer potvrda izdavanja bez pregleda zaliha, ovde se pojavljuje upozorenje.
+
+Obimi:
   - **„ne"**.
   - **„samo svoje"**: zadaci koje osoba vodi ili u kojima učestvuje i slike koje je poslala.
   - **„svoja ekipa"**: obuhvata i ekipe koje se tog dana prikazuju zajedno.
   - **„svoj pogon"**: sve ekipe u pogonu osobe.
   - **„cela fabrika"**: svi pogoni. Osoba sa pravom „Pregled zadataka" u tom obimu, na primer direktor fabrike, može da menja pogone u gornjoj traci.
-- Podesite i **način prijave** („Nalog za rukovodstvo (korisničko ime + lozinka)" / „Lični nalog (slika + lična lozinka)") i **„Posebno na početnoj"**, za prikaz uloge odvojeno na vrhu pregleda radnika u smeni.
-- Po izmeni izaberite „Sačuvaj" u toj koloni. Administrator sistema nema ograničenja.
-- Ugrađena uloga „Upravnik pogona" može da upravlja celim svojim pogonom, uključujući spisak radnika i ekipe. Vidi [12.3](#123-administratori-pogona).
+
+- Koristite „Pretraga prava" ili označite „Samo dozvoljeno" da skratite spisak.
+- **„Naziv i način prijave"**: naziv uloge, način prijave („Nalog za rukovodstvo (korisničko ime + lozinka)" / „Lični nalog (slika + lična lozinka)") i „Posebno na početnoj", za prikaz uloge odvojeno na vrhu pregleda radnika u smeni. Uloge koje ste sami napravili ovde se i brišu.
+- **„Nova uloga"**: unesite naziv i izaberite početna prava (najmanja ili kopija postojeće uloge). Zatim ulogu dodelite ljudima u „Radnici".
+- Na računaru **„Poređenje uloga"** prikazuje sve uloge u jednoj tabeli; označite „Samo razlike" da vidite po čemu se razlikuju. Tabela je samo za pregled.
+- Ako piše da je neko upravo izmenio ulogu, strana već prikazuje najnovije podatke; unesite izmene ponovo. Ako piše da je strana zastarela, osvežite je.
+- Administrator sistema nema ograničenja. Ugrađena uloga „Upravnik pogona" može da upravlja gotovo svim u svom pogonu, uključujući spisak radnika i ekipe. Vidi [12.3](#123-administratori-pogona).
+- Spisak radnika ima četiri odvojena prava: podaci, dodela uloga, nalozi i lični stalni raspored. Mogu se dati različitim ljudima.
 
 ### 11.3 Nalozi
 Ovde su svi nalozi za prijavu. Ovde se prave nalozi **administratora sistema**. Ostali se otvaraju u spisku radnika. Možete da resetujete lozinku, otključate ili isključite nalog. Pomoću „Poveži drugačije" povežite nalog sa pravom osobom iz spiska. Na primer, povežite stari nalog šefa smene kao što je t1_leader1 sa stvarnom osobom. Korisničko ime, lozinka i prethodni zapisi ostaju isti. Ako nalog, koji je toj osobi automatski otvoren kada je postala šef smene, nikada nije korišćen za prijavu, automatski se briše. Zatim u spisku obrišite ili isključite stari unos (osobu istog imena kao nalog). Administratorski nalog bez prethodnih prijava možete da **obrišete**. Nalog osobe iz spiska briše se zajedno sa osobom u spisku.

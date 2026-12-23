@@ -55,8 +55,9 @@ def _member_h(client, admin_h):
 def _set_perm(client, admin_h, code, key, scope):
     role = next(r for r in client.get("/api/roles", headers=admin_h).json() if r["code"] == code)
     body = {k: role[k] for k in ("name_zh", "name_sr", "name_en", "login_mode", "show_on_top")}
+    body["revision"] = role["revision"]
     body["permissions"] = role["permissions"] | {key: scope}
-    assert client.put(f"/api/roles/{role['id']}", headers=admin_h, json=body).status_code == 200
+    assert client.patch(f"/api/roles/{role['id']}", headers=admin_h, json=body).status_code == 200
 
 
 # ---------------- 资料库 ----------------
@@ -251,18 +252,18 @@ def test_tools_respect_visibility(client, admin_h, equip):
 
 
 def test_docs_permission_is_separate_and_size_limit(client, admin_h, leader_h, equip, monkeypatch):
-    """上传 / 删除资料是单独的权限 equipment.docs（角色权限里分配），和「设备台账」分开；超过大小不留文件。"""
+    """上传资料是单独的权限 equipment.docs_upload（角色权限里分配），和「设备台账」分开；超过大小不留文件。"""
     eid = equip["id"]
     pdf = ("m.pdf", _pdf("Manual"), "application/pdf")
-    _set_perm(client, admin_h, "leader", "equipment.docs", "none")  # 班长能管设备，但不给资料权限
+    _set_perm(client, admin_h, "leader", "equipment.docs_upload", "none")  # 班长能管设备，但不给资料权限
     try:
         r = client.get(f"/api/equipment/{eid}/docs", headers=leader_h).json()
         assert r["can_upload"] is False
         assert client.post(f"/api/equipment/{eid}/docs", headers=leader_h, files={"file": pdf}).status_code == 403
     finally:
-        _set_perm(client, admin_h, "leader", "equipment.docs", "dept")
+        _set_perm(client, admin_h, "leader", "equipment.docs_upload", "dept")
     mh = _member_h(client, admin_h)
-    _set_perm(client, admin_h, "member", "equipment.docs", "dept")  # 成员只给资料权限
+    _set_perm(client, admin_h, "member", "equipment.docs_upload", "dept")  # 成员只给资料权限
     try:
         assert client.get(f"/api/equipment/{eid}/docs", headers=mh).json()["can_upload"] is True
         r = client.post(f"/api/equipment/{eid}/docs", headers=mh, files={"file": pdf})
@@ -274,7 +275,7 @@ def test_docs_permission_is_separate_and_size_limit(client, admin_h, leader_h, e
         assert r.status_code == 400 and r.json()["detail"] == "file too large"
         assert set((knowledge.root() / "docs" / str(eid)).iterdir()) == before  # 半截文件删掉了
     finally:
-        _set_perm(client, admin_h, "member", "equipment.docs", "none")
+        _set_perm(client, admin_h, "member", "equipment.docs_upload", "none")
 
 
 def test_doc_reuse_and_translation(client, admin_h, equip, monkeypatch):

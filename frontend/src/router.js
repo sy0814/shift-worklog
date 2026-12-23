@@ -22,7 +22,7 @@ const routes = [
       { path: 'attendance', name: 'attendance', component: () => import('./views/Attendance.vue') },
       { path: 'schedule', name: 'schedule', component: () => import('./views/Schedule.vue') },
       { path: 'users', name: 'users', component: () => import('./views/Users.vue'), meta: { admin: true } },
-      { path: 'workers', name: 'workers', component: () => import('./views/Workers.vue'), meta: { perms: ['worker.pin', 'worker.manage'] } },
+      { path: 'workers', name: 'workers', component: () => import('./views/Workers.vue'), meta: { perms: ['worker.pin', 'worker.manage', 'worker.assign_role', 'worker.account', 'worker.schedule'] } },
       { path: 'roles', name: 'roles', component: () => import('./views/Roles.vue'), meta: { admin: true } },
       { path: 'glossary', name: 'glossary', component: () => import('./views/Glossary.vue'), meta: { admin: true } },
       { path: 'inspections', redirect: { name: 'projects', query: { tab: 'inspections' } } }, // 定期巡查已并入「项目」页

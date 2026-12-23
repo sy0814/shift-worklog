@@ -4,11 +4,15 @@ import { useI18n } from 'vue-i18n'
 import { ElAlert, ElButton, ElDialog, ElOption, ElPagination, ElSelect, ElTable, ElTableColumn } from 'element-plus'
 import api, { download } from '../api'
 import { requireStockOnline } from '../spareUi'
+import { useAuth } from '../stores/auth'
 
 const visible = defineModel({type:Boolean})
 const emit = defineEmits(['saved'])
 const props = defineProps({filters:{type:Object,default:()=>({})}})
 const {t,locale} = useI18n()
+const auth = useAuth()
+const canImport = computed(() => auth.can('spare.import'))
+const canExport = computed(() => auth.can('spare.export'))
 const mode = ref('catalog'), file = ref(null), fileInput = ref(), preview = ref(null), busy = ref(false), page = ref(1)
 const equipmentMode = ref('append'), choices = ref({}), dirty = ref(false)
 const catalog = computed(() => mode.value === 'catalog')
@@ -76,18 +80,19 @@ function close() {
 </script>
 <template>
  <el-dialog v-model="visible" :title="t('spare.excel')" width="min(1060px,96vw)" append-to-body :close-on-click-modal="false" :show-close="!busy" :close-on-press-escape="!busy" @closed="close">
-  <p class="sex-hint">{{t('spare.excelHint')}} {{catalog ? t('spare.matchHelp') : ''}}</p>
+  <p v-if="canImport" class="sex-hint">{{t('spare.excelHint')}} {{catalog ? t('spare.matchHelp') : ''}}</p>
   <div class="sex-tools">
-   <el-select v-model="mode" :disabled="busy" @change="reset"><el-option v-for="m in ['catalog','initial','count']" :key="m" :value="m" :label="t('spare.'+({catalog:'catalogImport',initial:'initialImport',count:'countImport'}[m]))" /></el-select>
-   <el-select v-if="catalog" v-model="equipmentMode" :disabled="busy" @change="reset">
+   <el-select v-if="canImport" v-model="mode" :disabled="busy" @change="reset"><el-option v-for="m in ['catalog','initial','count']" :key="m" :value="m" :label="t('spare.'+({catalog:'catalogImport',initial:'initialImport',count:'countImport'}[m]))" /></el-select>
+   <el-select v-if="canImport && catalog" v-model="equipmentMode" :disabled="busy" @change="reset">
     <el-option v-for="key in ['append','replace']" :key="key" :value="key" :label="t('spare.'+key+'Equipment')" />
    </el-select>
-   <el-button @click="download(mode==='count'?'/spares/count-sheet':'/spares/template',{mode,lang:locale},'spares-template.xlsx')">{{t(mode==='count'?'spare.countSheet':'spare.template')}}</el-button>
-   <el-button @click="download('/spares/export',{...props.filters,lang:locale},'spares.xlsx')">{{t('spare.exportStock')}}</el-button>
-   <el-button @click="download('/spares/movements/export',{lang:locale},'stock-records.xlsx')">{{t('spare.exportRecords')}}</el-button>
+   <el-button v-if="canImport" @click="download(mode==='count'?'/spares/count-sheet':'/spares/template',{mode,lang:locale},'spares-template.xlsx')">{{t(mode==='count'?'spare.countSheet':'spare.template')}}</el-button>
+   <el-button v-else @click="download('/spares/count-sheet',{mode:'count',lang:locale},'spares-template.xlsx')">{{t('spare.countSheet')}}</el-button>
+   <el-button v-if="canExport" @click="download('/spares/export',{...props.filters,lang:locale},'spares.xlsx')">{{t('spare.exportStock')}}</el-button>
+   <el-button v-if="canExport" @click="download('/spares/movements/export',{lang:locale},'stock-records.xlsx')">{{t('spare.exportRecords')}}</el-button>
   </div>
   <el-alert v-if="catalog && equipmentMode==='replace'" type="warning" :closable="false" :title="t('spare.replaceHint')" />
-  <div class="sex-tools">
+  <div v-if="canImport" class="sex-tools">
    <el-button :disabled="busy" @click="fileInput.click()">{{t('spare.chooseExcel')}}</el-button>
    <span class="sex-file">{{file?.name||''}}</span>
    <el-button :disabled="!file" :loading="busy" @click="inspect">{{t('spare.preview')}}</el-button>

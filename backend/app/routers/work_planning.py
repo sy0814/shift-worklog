@@ -63,7 +63,7 @@ def _out(window: MaintenanceWindow, who) -> WindowOut:
                      starts_local=start.astimezone(tz).strftime("%Y-%m-%dT%H:%M"),
                      ends_local=end.astimezone(tz).strftime("%Y-%m-%dT%H:%M"),
                      created_at=window.created_at, updated_at=window.updated_at,
-                     can_manage=who.dept_ok("project.manage", window.department_id))
+                     can_manage=who.dept_ok("planning.manage", window.department_id))
 
 
 def _get(db: Session, window_id: int, dept: int | None) -> MaintenanceWindow:
@@ -127,7 +127,7 @@ def windows(db: Session = Depends(get_db), user: User = Depends(get_current_user
 def create_window(body: WindowIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                   dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
-    permissions.require(who.dept_ok("project.manage", dept))
+    permissions.require(who.dept_ok("planning.manage", dept))
     if dept is None:
         raise HTTPException(400, "department required")
     period = _period(body, creating=True)
@@ -148,7 +148,7 @@ def update_window(window_id: int, body: WindowIn, db: Session = Depends(get_db),
                   user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     window = _get(db, window_id, dept)
     who = permissions.who(db, user)
-    permissions.require(who.dept_ok("project.manage", window.department_id))
+    permissions.require(who.dept_ok("planning.manage", window.department_id))
     period = _period(body)
     plans = list(db.scalars(select(WorkPlan).where(WorkPlan.maintenance_window_id == window.id).with_for_update()))
     new_start = period["starts_at"]
@@ -171,7 +171,7 @@ def update_window(window_id: int, body: WindowIn, db: Session = Depends(get_db),
 def delete_window(window_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                   dept: int | None = Depends(get_dept)):
     window = _get(db, window_id, dept)
-    permissions.require(permissions.who(db, user).dept_ok("project.manage", window.department_id))
+    permissions.require(permissions.who(db, user).dept_ok("planning.manage", window.department_id))
     plans = list(db.scalars(select(WorkPlan).where(WorkPlan.maintenance_window_id == window.id).with_for_update()))
     if any(planning_service.has_started(db, plan.id) for plan in plans):
         raise HTTPException(400, "maintenance window already has started work")

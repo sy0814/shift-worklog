@@ -38,7 +38,7 @@ async function load() {
 onMounted(async () => {
   await load()
   const id = Number(route.query.schedule)
-  const w = id && !readonly.value && rows.value.find((x) => x.id === id)
+  const w = id && canSchedule.value && rows.value.find((x) => x.id === id)
   if (w) openSchedule(w)
   if (route.query.schedule) router.replace({ query: {} })
 })
@@ -47,19 +47,23 @@ const timer = setInterval(() => { if (!editing.key && !draft.value) load() }, 30
 onUnmounted(() => clearInterval(timer))
 
 // 班长（有「重设成员个人密码」权限）也能进来：只读，只看本班组，只能给班组账号的成员重设个人密码
-const readonly = computed(() => !auth.deptOk('worker.manage'))
+const readonly = computed(() => !auth.deptOk('worker.manage')) // 不能改资料
+const canRole = computed(() => auth.deptOk('worker.assign_role'))
+const canAccounts = computed(() => auth.deptOk('worker.account'))
+const canSchedule = computed(() => auth.deptOk('worker.schedule'))
+const wide = computed(() => !readonly.value || canRole.value || canAccounts.value || canSchedule.value) // 有一项就看本车间全部的人
 const shown = computed(() => rows.value.filter((w) => (!teamFilter.value || w.team_id === teamFilter.value)
   && (!auth.multiDept || w.department_id === auth.dept) // 多个车间时只列当前车间的人
-  && (!readonly.value || auth.inGroup(w.team_id))))
+  && (wide.value || auth.inGroup(w.team_id))))
 // 角色
 const roles = ref([])
 api.get('/roles').then((r) => { roles.value = r.data }).catch(() => {})
 const memberRole = computed(() => roles.value.find((r) => r.code === 'member'))
 const roleOf = (w) => roles.value.find((r) => r.id === (w.role_id ?? memberRole.value?.id))
 const roleLabel = (w) => { const r = roleOf(w); return r ? r[`name_${locale.value}`] : '' }
-const canAccount = (w) => !readonly.value || (roleOf(w)?.login_mode === 'pin' && auth.teamOk('worker.pin', w.team_id))
+const canAccount = (w) => canAccounts.value || (roleOf(w)?.login_mode === 'pin' && auth.teamOk('worker.pin', w.team_id))
 // 车间管理员不能给人设「全厂」范围的角色
-const assignableRoles = computed(() => roles.value.filter((r) => auth.isAdmin || auth.scope('worker.manage') === 'all'
+const assignableRoles = computed(() => roles.value.filter((r) => auth.isAdmin || auth.scope('worker.assign_role') === 'all'
   || !Object.entries(r.permissions || {}).some(([k, v]) => v === 'all' && !['topology.view', 'camera.view'].includes(k))))
 const accOpen = ref(false)
 const accWorker = ref(null)
@@ -252,11 +256,11 @@ async function saveBulk() {
         </el-tooltip>
         <input ref="fileInput" type="file" accept=".xlsx" hidden @change="importFile" />
         <el-button @click="bulk.team_id = teamFilter; bulkOpen = true">{{ t('workers.bulk') }}</el-button>
-        <el-button @click="openAll">{{ t('dp.openAll') }}</el-button>
-        <el-button v-if="auth.isAdmin" :icon="Plus" @click="addCol">{{ t('workers.addCol') }}</el-button>
       </template>
+      <el-button v-if="canAccounts" @click="openAll">{{ t('dp.openAll') }}</el-button>
+      <el-button v-if="auth.isAdmin" :icon="Plus" @click="addCol">{{ t('workers.addCol') }}</el-button>
     </div>
-    <div class="muted small">{{ readonly ? t('workers.leaderHint') : t('workers.editHint') }}</div>
+    <div class="muted small">{{ !readonly ? t('workers.editHint') : wide ? '' : t('workers.leaderHint') }}</div>
 
     <div class="sheet-wrap">
       <table class="sheet">
@@ -299,7 +303,7 @@ async function saveBulk() {
             </td>
             <!-- 文字格：姓名、工号、自定义列 -->
             <template v-for="key in ['name', 'employee_no']" :key="key">
-              <td :class="['cell', { on: isEditing(w, key), ok: flashed === `${w.id}|${key}` }]" @click="startEdit(w, key)">
+              <td :class="['cell', { 'c-name': key === 'name', on: isEditing(w, key), ok: flashed === `${w.id}|${key}` }]" @click="startEdit(w, key)">
                 <el-input v-if="isEditing(w, key)" v-model="editing.value" size="small" class="cell-editor" :maxlength="key === 'name' ? 100 : 50"
                           @blur="commit" @keydown="onKey" />
                 <span :class="{ ghost: isEditing(w, key) }">{{ w[key] }}</span>
@@ -313,7 +317,7 @@ async function saveBulk() {
               <span :class="{ muted: !w.team_id, ghost: isEditing(w, 'team_id') }">{{ teamName(w.team_id) }}</span>
             </td>
             <td :class="['c-role', { ok: flashed === `${w.id}|role_id` }]">
-              <span v-if="readonly">{{ roleLabel(w) }}</span>
+              <span v-if="!canRole">{{ roleLabel(w) }}</span>
               <el-select v-else :model-value="w.role_id ?? memberRole?.id" size="small" class="rolesel" @change="(v) => setRole(w, v)">
                 <el-option v-for="r in assignableRoles" :key="r.id" :value="r.id" :label="r[`name_${locale}`]" />
               </el-select>
@@ -324,8 +328,8 @@ async function saveBulk() {
             <!-- 账号、排班放在同一格 -->
             <td class="c-ops">
               <RowActions :items="[...(canAccount(w) ? [{ label: t('acc.btn'), type: 'primary', onClick: () => openAccount(w) }] : []),
-                                   ...(!readonly ? [{ label: t('ws.btn'), type: 'primary', onClick: () => openSchedule(w) },
-                                                    { label: t('common.delete'), type: 'danger', onClick: () => removeWorker(w) }] : [])]" />
+                                   ...(canSchedule ? [{ label: t('ws.btn'), type: 'primary', onClick: () => openSchedule(w) }] : []),
+                                   ...(!readonly ? [{ label: t('common.delete'), type: 'danger', onClick: () => removeWorker(w) }] : [])]" />
             </td>
             <td v-for="f in fields" :key="f.id" :class="['cell', { on: isEditing(w, 'x' + f.id), ok: flashed === `${w.id}|x${f.id}` }]" @click="startEdit(w, 'x' + f.id)">
               <el-input v-if="isEditing(w, 'x' + f.id)" v-model="editing.value" size="small" class="cell-editor" maxlength="500"
@@ -336,7 +340,7 @@ async function saveBulk() {
           <!-- 新增的一行 -->
           <tr v-if="draft" class="draft">
             <td class="av" />
-            <td class="cell on"><el-input v-model="draft.name" size="small" :placeholder="t('workers.newName')" @keydown.enter="saveDraft" @keydown.esc="draft = null" /></td>
+            <td class="cell c-name on"><el-input v-model="draft.name" size="small" :placeholder="t('workers.newName')" @keydown.enter="saveDraft" @keydown.esc="draft = null" /></td>
             <td class="cell on"><el-input v-model="draft.employee_no" size="small" @keydown.enter="saveDraft" /></td>
             <td class="cell on">
               <el-select v-model="draft.team_id" size="small" clearable :placeholder="t('workers.noTeam')">
@@ -386,7 +390,6 @@ async function saveBulk() {
 .sheet th, .sheet td { border: 1px solid #ebeef5; padding: 0 8px; height: 38px; text-align: left; white-space: nowrap; }
 .sheet th { background: #f5f7fa; font-weight: 500; position: sticky; top: 0; z-index: 1; }
 .sheet .av { width: 40px; text-align: center; padding: 0 4px; }
-.c-name { min-width: 130px; }
 .c-act { width: 60px; text-align: center !important; }
 .c-ops { width: 1%; white-space: nowrap; }
 .c-role { width: 120px; transition: background .4s; }
@@ -408,5 +411,11 @@ async function saveBulk() {
 .avbtn { cursor: pointer; display: inline-flex; }
 tr.inactive td { color: #a8abb2; }
 tr.draft td { background: #fdf6ec; }
+/* 左右滑时姓名一直看得见（用户 2026-12-23）；放在各种背景色后面，但不盖掉编辑 / 保存成功的颜色 */
+.sheet .c-name { position: sticky; left: 0; z-index: 1; min-width: 130px; }
+.sheet th.c-name { z-index: 2; }
+.sheet td.c-name:not(.on, .ok, :hover) { background: #fff; }
+tr.draft td.c-name.on { background: #fdf6ec; }
+@media (max-width: 767px) { .sheet .c-name { min-width: 96px; max-width: 120px; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; } }
 .addrow { margin-top: 8px; }
 </style>

@@ -36,10 +36,10 @@ def _check(db: Session, team_id: int | None, employee_no: str | None, exclude_id
             raise HTTPException(status.HTTP_409_CONFLICT, "employee_no exists")
 
 
-def _manager(db: Session, user: User, dept_id: int | None) -> "permissions.Who":
+def _manager(db: Session, user: User, dept_id: int | None, perm="worker.manage") -> "permissions.Who":
     """能不能维护这个车间的名册（系统管理员：任何车间；车间管理员：本车间）。"""
     w = permissions.who(db, user)
-    if not w.dept_ok("worker.manage", dept_id):
+    if not w.dept_ok(perm, dept_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your department")
     return w
 
@@ -58,7 +58,7 @@ def _team_dept(db: Session, team_id: int | None, fallback: int | None) -> int | 
 
 def _role_ok(db: Session, who: "permissions.Who", role_id: int | None) -> None:
     """车间管理员不能给人设「全厂」范围的角色（只有系统管理员 / 全厂范围的人能设）。"""
-    if role_id is None or who.scope("worker.manage") == "all":
+    if role_id is None or who.scope("worker.assign_role") == "all":
         return
     r = db.get(Role, role_id)
     # 能改拓扑图的角色也只有他们能设（看是人人都有的）；已经是这个角色的人，车间管理员照样能管
@@ -263,13 +263,23 @@ def update_worker(worker_id: int, body: WorkerUpdate, db: Session = Depends(get_
     w = db.get(Worker, worker_id)
     if w is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    who = _manager(db, admin, w.department_id)
-    if _wide(db, w) and who.scope("worker.manage") != "all":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "cannot edit a factory-wide account")
     changes = body.model_dump(exclude_unset=True)
+    role_changed = "role_id" in changes and changes["role_id"] != w.role_id
+    who = permissions.who(db, admin)
+    required = []
+    if not role_changed or changes.keys() - {"role_id"}:
+        required.append("worker.manage")
+    if role_changed:
+        required.append("worker.assign_role")
+    wide = _wide(db, w)
+    for perm in required:
+        permissions.require(who.dept_ok(perm, w.department_id), "not your department")
+        if wide and who.scope(perm) != "all":
+            raise HTTPException(403, "cannot edit a factory-wide account")
     if "team_id" in changes or "department_id" in changes:  # 换到别的车间：那个车间也要能管
         new_dept = _team_dept(db, changes.get("team_id", w.team_id), changes.get("department_id") or w.department_id)
-        _manager(db, admin, new_dept)
+        for perm in required:
+            permissions.require(who.dept_ok(perm, new_dept), "not your department")
         changes["department_id"] = new_dept
         if new_dept == w.department_id:
             changes.pop("department_id")
@@ -278,9 +288,9 @@ def update_worker(worker_id: int, body: WorkerUpdate, db: Session = Depends(get_
     if "name" in changes:
         changes["name"] = changes["name"].strip()
     extra = changes.pop("extra", None)
-    if "role_id" in changes and changes["role_id"] is not None and db.get(Role, changes["role_id"]) is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "role not found")
-    if "role_id" in changes:
+    if role_changed:
+        if changes["role_id"] is not None and db.get(Role, changes["role_id"]) is None:
+            raise HTTPException(400, "role not found")
         _role_ok(db, who, changes["role_id"])
     _check(db, changes.get("team_id", w.team_id), changes.get("employee_no"), exclude_id=w.id)
     new_team = changes.pop("team_id", w.team_id)
@@ -367,14 +377,14 @@ def _can_manage_account(db: Session, user: User, w: Worker) -> bool:
     if user.role == "admin":
         return True
     who = permissions.who(db, user)
-    if who.dept_ok("worker.manage", w.department_id) and (who.scope("worker.manage") == "all" or not _wide(db, w)):
+    if who.dept_ok("worker.account", w.department_id) and (who.scope("worker.account") == "all" or not _wide(db, w)):
         return True
     role = permissions.role_of(db, w)
     return (role is not None and role.login_mode == "pin" and who.team_ok("worker.pin", w.team_id))
 
 
 def _can_rename_account(db: Session, user: User, w: Worker) -> bool:
-    return user.role == "admin" or permissions.who(db, user).dept_ok("worker.manage", w.department_id)
+    return user.role == "admin" or permissions.who(db, user).dept_ok("worker.account", w.department_id)
 
 
 @router.get("/{worker_id}/account", response_model=AccountOut)
@@ -745,8 +755,8 @@ def put_schedule(worker_id: int, body: ScheduleEntryIn, db: Session = Depends(ge
     w = db.get(Worker, worker_id)
     if w is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    _manager(db, admin, w.department_id)
-    _manager(db, admin, _team_dept(db, body.team_id, w.department_id))
+    _manager(db, admin, w.department_id, "worker.schedule")
+    _manager(db, admin, _team_dept(db, body.team_id, w.department_id), "worker.schedule")
     cycle = None
     if body.personal:
         cycle = Cycle(tuple(check_cycle(body.pattern, body.cycle_start, night_start(db))), body.cycle_start, body.holiday_off)
@@ -765,7 +775,7 @@ def delete_schedule(worker_id: int, effective_from: date, db: Session = Depends(
     w = db.get(Worker, worker_id)
     if w is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    _manager(db, admin, w.department_id)
+    _manager(db, admin, w.department_id, "worker.schedule")
     if not worker_history.remove(db, w, effective_from, admin.id, local_now().date()):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "cannot delete this entry")
     db.commit()
@@ -781,7 +791,7 @@ class OpenAllOut(BaseModel):
 def open_all_accounts(db: Session = Depends(get_db), admin: User = Depends(get_current_user),
                       dept: int | None = Depends(get_dept)):
     """给当前车间名册里还没有账号的在职员工都开账号（默认密码，第一次登录必须改）。"""
-    _manager(db, admin, dept)
+    _manager(db, admin, dept, "worker.account")
     n = 0
     for w in db.scalars(select(Worker).where(Worker.is_active.is_(True), Worker.department_id == dept)):
         if ensure_account(db, w, admin.id) is not None:

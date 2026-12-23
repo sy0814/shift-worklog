@@ -130,7 +130,7 @@ def request_usage(body: UsageIn, db: Session = Depends(get_db), user: User = Dep
 def confirm(usage_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
             dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
-    svc.require(who, "spare.stock", dept)
+    svc.require(who, "spare.issue", dept)
     usage = svc.get_usage(db, usage_id, dept, lock=True)
     svc.confirm_usage(db, user, usage)
     commit(db)
@@ -143,7 +143,7 @@ def cancel(usage_id: int, db: Session = Depends(get_db), user: User = Depends(ge
     who = permissions.who(db, user)
     svc.require(who, "spare.view", dept)
     usage = svc.get_usage(db, usage_id, dept, lock=True)
-    permissions.require(usage.requested_by == user.id or who.dept_ok("spare.stock", dept))
+    permissions.require(usage.requested_by == user.id or who.dept_ok("spare.issue", dept))
     svc.cancel_usage(db, user, usage)
     commit(db)
     return svc.usage_out(db, usage, who)
@@ -153,7 +153,7 @@ def cancel(usage_id: int, db: Session = Depends(get_db), user: User = Depends(ge
 def return_stock(usage_id: int, body: ReturnIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                  dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
-    svc.require(who, "spare.stock", dept)
+    svc.require(who, "spare.issue", dept)
     usage = svc.get_usage(db, usage_id, dept, lock=True)
     svc.return_usage(db, user, usage, **body.model_dump())
     commit(db)
@@ -250,7 +250,7 @@ def delete(spare_id: int, db: Session = Depends(get_db), user: User = Depends(ge
 def receive(spare_id: int, body: ReceiveIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
             dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
-    svc.require(who, "spare.stock", dept)
+    svc.require(who, "spare.receive", dept)
     part = svc.get_part(db, spare_id, dept, lock=True)
     if not part.is_active:
         raise HTTPException(400, "spare inactive")
@@ -274,7 +274,7 @@ def count(spare_id: int, body: CountIn, db: Session = Depends(get_db), user: Use
 def transfer(spare_id: int, body: TransferIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
              dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
-    svc.require(who, "spare.stock", dept)
+    svc.require(who, "spare.receive", dept)
     part = svc.get_part(db, spare_id, dept, lock=True)
     result = svc.transfer(db, user, part, **body.model_dump())
     commit(db)

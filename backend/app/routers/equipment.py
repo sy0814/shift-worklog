@@ -59,6 +59,7 @@ class EquipmentOut(BaseModel):
     last_task_date: str | None = None
     updated_at: UTCDateTime
     can_manage: bool = False
+    can_retire: bool = False
     department_id: int | None = None  # 空 = 全厂共用
 
 
@@ -66,15 +67,14 @@ def _tri(e: Equipment, f: str) -> Trilingual:
     return Trilingual(**{l: getattr(e, f"{f}_{l}") for l in LANGS})
 
 
-def _out(e: Equipment, stats: dict, can) -> EquipmentOut:
-    """can：True / False，或 Who（按这台设备的车间判断）。"""
-    if not isinstance(can, bool):
-        can = can.dept_ok("equipment.manage", e.department_id)
+def _out(e: Equipment, stats: dict, who: permissions.Who) -> EquipmentOut:
+    retire = who.dept_ok("equipment.retire", e.department_id)
+    can = who.dept_ok("equipment.manage", e.department_id)
     total, open_, last = stats.get(e.id, (0, 0, None))
     return EquipmentOut(id=e.id, code=e.code, name=_tri(e, "name"), area=_tri(e, "area"), note=_tri(e, "note"),
                         model=e.model or "", source_lang=e.source_lang, translation_status=e.translation_status,
                         is_active=e.is_active, tasks_total=total, tasks_open=open_,
-                        last_task_date=str(last) if last else None, updated_at=e.updated_at, can_manage=can,
+                        last_task_date=str(last) if last else None, updated_at=e.updated_at, can_manage=can, can_retire=retire,
                         department_id=e.department_id)
 
 
@@ -189,7 +189,7 @@ def create_equipment(body: EquipmentIn, db: Session = Depends(get_db), user: Use
     db.commit()
     translation_service.enqueue_equipment(e.id)
     db.refresh(e)
-    return _out(e, {}, True)
+    return _out(e, {}, permissions.who(db, user))
 
 
 def _create(db: Session, user: User, code: str, body: EquipmentIn, dept: int | None) -> Equipment:
@@ -216,8 +216,14 @@ def update_equipment(eid: int, body: EquipmentIn, db: Session = Depends(get_db),
     e = db.get(Equipment, eid)
     if e is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    _require(db, user, e.department_id)
+    who = permissions.who(db, user)
+    manage = who.dept_ok("equipment.manage", e.department_id)
+    retire = who.dept_ok("equipment.retire", e.department_id)
+    permissions.require(manage or retire)
     changes = _update(db, e, body)
+    for field, value in changes.items():
+        if getattr(e, field) != value:
+            permissions.require(retire if field == "is_active" else manage)
     if audit.log_changes(db, e, changes, user_id=user.id, entity="equipment", entity_id=e.id):
         e.updated_by, e.updated_at = user.id, utcnow()
     if translation_service.equipment_missing(e):
@@ -228,7 +234,7 @@ def update_equipment(eid: int, body: EquipmentIn, db: Session = Depends(get_db),
     if e.translation_status == "pending":
         translation_service.enqueue_equipment(e.id)
     db.refresh(e)
-    return _out(e, _stats(db, [e.id]), True)
+    return _out(e, _stats(db, [e.id]), who)
 
 
 def _update(db: Session, e: Equipment, body: EquipmentIn) -> dict:
@@ -249,7 +255,7 @@ def _update(db: Session, e: Equipment, body: EquipmentIn) -> dict:
 @router.delete("/{eid}", status_code=204)
 def delete_equipment(eid: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """只能删没关联过任务的设备；关联过的请停用。"""
-    e = _part_owner(db, eid, user)
+    e = _part_owner(db, eid, user, "equipment.retire")
     from .. import task_equipment
 
     if db.scalar(select(Task.id).where(task_equipment.matches([eid])).limit(1)):
@@ -299,12 +305,12 @@ def _parts(db, eid):
     return list(db.scalars(equipment_parts.parts_query().where(EquipmentPart.equipment_id == eid)))
 
 
-def _part_owner(db, eid, user=None):
+def _part_owner(db, eid, user=None, perm="equipment.manage"):
     equipment = db.get(Equipment, eid, with_for_update=True) if user else db.get(Equipment, eid)
     if equipment is None:
         raise HTTPException(404, "equipment not found")
     if user:
-        _require(db, user, equipment.department_id)
+        permissions.require(permissions.who(db, user).dept_ok(perm, equipment.department_id), "no permission to manage equipment")
     return equipment
 
 
@@ -598,6 +604,7 @@ async def import_equipment(file: UploadFile = File(...), lang: Lang = Form("zh")
     编号是别的车间（或全厂共用）、自己管不了的设备 → 这一行报错。"""
     _require(db, user, dept)
     who = permissions.who(db, user)
+    permissions.require(who.dept_ok("equipment.import", dept))
     data = await file.read()
     if not data:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "empty file")
@@ -660,6 +667,10 @@ async def import_equipment(file: UploadFile = File(...), lang: Lang = Form("zh")
         e = existing.get(code)
         if e is not None and not who.dept_ok("equipment.manage", e.department_id):
             errors.append(ImportRowError(row=n, error=f"{code} belongs to another department"))
+            continue
+        if e is not None and (not who.dept_ok("equipment.import", e.department_id) or
+                (active is not None and active != e.is_active and not who.dept_ok("equipment.retire", e.department_id))):
+            errors.append(ImportRowError(row=n, error="no permission to manage equipment"))
             continue
         if e is None and not vals["name"]:
             errors.append(ImportRowError(row=n, error="equipment name required"))

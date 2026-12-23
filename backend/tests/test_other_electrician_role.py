@@ -19,7 +19,7 @@ def _roles(db):
 
 
 def _snapshot(role):
-    return {column.name: getattr(role, column.name) for column in Role.__table__.columns}
+    return {column.name: getattr(role, column.name) for column in role.__table__.columns}
 
 
 def test_fresh_builtin_roles_are_separate_and_reruns_preserve_customizations(engine):
@@ -65,11 +65,19 @@ def test_startup_fallback_copies_existing_member_settings_without_resetting_role
 
 
 @pytest.mark.parametrize("already_present", [False, True])
-def test_0034_preserves_existing_roles_workers_and_independent_settings(engine, already_present):
+def test_0034_preserves_existing_roles_workers_and_independent_settings(engine, already_present, monkeypatch):
     cfg = migrate.alembic_config()
     with engine.begin() as connection:
         cfg.attributes["connection"] = connection
         command.upgrade(cfg, "0033")
+    # Map the historical schema, before roles.revision was introduced.
+    class HistoricalRole(sa.orm.DeclarativeBase):
+        pass
+
+    class Role0033(HistoricalRole):
+        __table__ = sa.Table("roles", HistoricalRole.metadata, autoload_with=engine)
+
+    monkeypatch.setitem(globals(), "Role", Role0033)
     with Session(engine) as db:
         member = _roles(db)["member"]
         member.permissions = MEMBER_PERMS | {"task.create": "team", "spare.manage": "dept"}
@@ -143,7 +151,7 @@ def test_other_electrician_is_available_to_roster_login_and_role_editor(client, 
     assert response.json()["user"]["role_info"]["code"] == "other_electrician"
     assert response.json()["user"]["perms"] == other["permissions"]
     try:
-        changed = client.put(f"/api/roles/{other['id']}", headers=admin_h, json=other | {
+        changed = client.patch(f"/api/roles/{other['id']}", headers=admin_h, json=other | {
             "permissions": other["permissions"] | {"task.create": "team"},
             "login_mode": "password", "show_on_top": True,
         })
@@ -157,5 +165,5 @@ def test_other_electrician_is_available_to_roster_login_and_role_editor(client, 
         assert all(workers[ident] == role_id for ident, role_id in before_workers.items())
         assert workers[worker["id"]] == other["id"]
     finally:
-        restored = client.put(f"/api/roles/{other['id']}", headers=admin_h, json=other)
+        restored = client.patch(f"/api/roles/{other['id']}", headers=admin_h, json=other | {"revision": changed.json()["revision"]})
         assert restored.status_code == 200

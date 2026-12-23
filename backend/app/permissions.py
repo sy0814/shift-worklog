@@ -19,45 +19,71 @@ from .models import Role, Task, User, Worker
 SCOPES = ("none", "self", "team", "dept", "all")
 RANK = {s: i for i, s in enumerate(SCOPES)}
 
-# 权限 → 可选的范围（顺序 = 页面上的列顺序）
-PERMS: dict[str, tuple[str, ...]] = {
-    "spare.view": ("none", "dept", "all"),
-    "spare.request": ("none", "self", "team", "dept", "all"),
-    "spare.manage": ("none", "dept", "all"),
-    "spare.stock": ("none", "dept", "all"),
-    "spare.adjust": ("none", "dept", "all"),
-    "spare.import_export": ("none", "dept", "all"),
-    "task.view": ("team", "dept", "all"),  # 看任务（任务列表、交接班、警示）
-    "task.create": ("none", "team", "dept", "all"),  # 新建任务
-    "task.edit": ("none", "self", "team", "dept", "all"),  # 改内容、带队人、参与人员、时间
-    "task.status": ("none", "self", "team", "dept", "all"),  # 开始 / 完成
-    "task.handover": ("none", "team", "dept", "all"),  # 移交
-    "task.discard": ("none", "team", "dept", "all"),  # 废弃
-    "task.edit_done": ("none", "team", "dept", "all"),  # 改已完成的任务（含重新打开）
-    "photo.upload": ("none", "self", "team", "dept", "all"),  # 传照片
-    "photo.delete": ("none", "self", "team", "dept", "all"),  # 删照片（self = 只删自己传的）
-    "translation.correct": ("none", "team", "dept", "all"),  # 校对译文
-    "attendance.edit": ("none", "team", "dept", "all"),  # 改出勤、两人换班、批量安排
-    "overtime.edit": ("none", "team", "dept", "all"),  # 设置加班
-    "schedule.team_shift": ("none", "team", "dept", "all"),  # 班组调班（整个班组改班 / 两个班组互换）
-    "schedule.why": ("none", "team", "dept", "all"),  # 看排班原因（「为什么？」：某人 / 某班组某天的班是怎么来的）
-    "inspection.manage": ("none", "team", "dept", "all"),  # 定期巡查项（team = 固定派给本班组的）
-    "export": ("none", "team", "dept", "all"),  # 导出 Excel
-    "worker.avatar": ("none", "team", "dept", "all"),  # 改员工头像
-    "worker.pin": ("none", "team", "dept", "all"),  # 重设成员的个人密码
-    "equipment.manage": ("none", "dept", "all"),  # 设备台账：新增、修改、导入、停用（看设备所有人都可以）
-    "equipment.docs": ("none", "dept", "all"),  # 设备资料（图纸、说明书）：上传、删除（看、下载所有人都可以）
-    "project.manage": ("none", "team", "dept", "all"),  # 建项目、加子项目、改派（team = 子项目只能分给本班组和合并的班组）
-    "worker.manage": ("none", "dept", "all"),  # 员工名册：加人、改信息 / 班组 / 角色、开账号、个人排班
-    "team.manage": ("none", "dept", "all"),  # 班组管理：新增 / 修改 / 删除班组
-    "analysis": ("none", "dept", "all"),  # AI 工作量分析
-    "ai.import": ("none", "dept", "all"),
-    "ai.ask": ("none", "dept", "all"),  # AI 问答（查到的数据仍按「看任务」等权限过滤）
-    "topology.view": ("none", "all"),  # 网络拓扑图：看（台账全厂一份，不分车间）
-    "topology.edit": ("none", "all"),  # 网络拓扑图：修改、导入
-    "camera.view": ("none", "all"),  # 监控视频拓扑图：看（全厂一份）
-    "camera.edit": ("none", "all"),  # 监控视频拓扑图：修改、导入
+# 页面分组、顺序和合法范围共用同一份定义。
+GROUPS = {
+    "task": {
+        "task.view": ("team", "dept", "all"),  # 看任务（任务列表、交接班、警示）
+        "task.create": ("none", "team", "dept", "all"),  # 新建任务
+        "task.edit": ("none", "self", "team", "dept", "all"),  # 改内容、带队人、参与人员、时间
+        "task.status": ("none", "self", "team", "dept", "all"),  # 开始 / 完成
+        "task.handover": ("none", "team", "dept", "all"),  # 移交
+        "task.discard": ("none", "team", "dept", "all"),  # 废弃
+        "task.edit_done": ("none", "team", "dept", "all"),  # 改已完成的任务（含重新打开）
+        "photo.upload": ("none", "self", "team", "dept", "all"),  # 传照片
+        "photo.delete": ("none", "self", "team", "dept", "all"),  # 删照片（self = 只删自己传的）
+        "translation.correct": ("none", "team", "dept", "all"),  # 校对译文
+        "export": ("none", "team", "dept", "all"),  # 导出 Excel
+    },
+    "project": {
+        "project.manage": ("none", "team", "dept", "all"),  # 建项目、加子项目、改派（team = 子项目只能分给本班组和合并的班组）
+        "planning.manage": ("none", "dept", "all"),  # 管理检修安排
+        "inspection.manage": ("none", "team", "dept", "all"),  # 定期巡查项（team = 固定派给本班组的）
+    },
+    "equipment": {
+        "equipment.manage": ("none", "dept", "all"),  # 新增、修改设备及部件
+        "equipment.import": ("none", "dept", "all"),  # Excel 导入设备
+        "equipment.retire": ("none", "dept", "all"),  # 启用、停用、删除设备
+        "equipment.docs_upload": ("none", "dept", "all"),  # 上传设备资料
+        "equipment.docs_delete": ("none", "dept", "all"),  # 删除设备资料
+        "ai.import": ("none", "dept", "all"),  # AI 识别导入设备资料（含 OCR）
+    },
+    "spare": {
+        "spare.view": ("none", "dept", "all"),  # 查看备件和库存
+        "spare.request": ("none", "self", "team", "dept", "all"),  # 申请领用备件
+        "spare.manage": ("none", "dept", "all"),  # 管理备件资料和异常
+        "spare.receive": ("none", "dept", "all"),  # 入库、期初、调拨
+        "spare.issue": ("none", "dept", "all"),  # 确认领用、退回、取消他人申请
+        "spare.adjust": ("none", "dept", "all"),  # 盘点、冲销库存流水
+        "spare.import": ("none", "dept", "all"),  # 导入备件 Excel
+        "spare.export": ("none", "dept", "all"),  # 导出备件 Excel
+    },
+    "attendance": {
+        "attendance.edit": ("none", "team", "dept", "all"),  # 改出勤、两人换班、批量安排
+        "overtime.edit": ("none", "team", "dept", "all"),  # 设置加班
+        "schedule.team_shift": ("none", "team", "dept", "all"),  # 班组调班（整个班组改班 / 两个班组互换）
+        "schedule.why": ("none", "team", "dept", "all"),  # 看排班原因（「为什么？」：某人 / 某班组某天的班是怎么来的）
+    },
+    "people": {
+        "worker.manage": ("none", "dept", "all"),  # 名册资料、导入导出
+        "worker.assign_role": ("none", "dept", "all"),  # 分配员工角色
+        "worker.account": ("none", "dept", "all"),  # 管理员工个人账号
+        "worker.schedule": ("none", "dept", "all"),  # 维护员工个人长期排班
+        "worker.avatar": ("none", "team", "dept", "all"),  # 改员工头像
+        "worker.pin": ("none", "team", "dept", "all"),  # 重设成员的个人密码
+        "team.manage": ("none", "dept", "all"),  # 班组管理：新增 / 修改 / 删除班组
+    },
+    "ai": {
+        "ai.ask": ("none", "dept", "all"),  # AI 问答（查到的数据仍按「看任务」等权限过滤）
+        "analysis": ("none", "dept", "all"),  # AI 工作量分析
+    },
+    "topology": {
+        "topology.view": ("none", "all"),  # 网络拓扑图：看（台账全厂一份，不分车间）
+        "topology.edit": ("none", "all"),  # 网络拓扑图：修改、导入
+        "camera.view": ("none", "all"),  # 监控视频拓扑图：看（全厂一份）
+        "camera.edit": ("none", "all"),  # 监控视频拓扑图：修改、导入
+    },
 }
+PERMS = {key: scopes for group in GROUPS.values() for key, scopes in group.items()}
 
 # 两张拓扑图全厂一份、和车间无关：有它不算「全厂范围的角色」，否则车间管理员管不了本车间的人
 NO_DEPT = {"topology.view", "topology.edit", "camera.view", "camera.edit"}
@@ -69,13 +95,15 @@ def factory_wide(perms: dict | None, ignore: set[str] = NO_DEPT) -> bool:
 
 
 LEADER_PERMS = {
-    "spare.view": "dept", "spare.request": "team", "spare.manage": "none", "spare.stock": "none", "spare.adjust": "none", "spare.import_export": "none",
+    "spare.view": "dept", "spare.request": "team", "spare.manage": "none", "spare.receive": "none", "spare.issue": "none", "spare.adjust": "none", "spare.import": "none", "spare.export": "none",
     "task.view": "dept", "task.create": "team", "task.edit": "team", "task.status": "team",
     "task.handover": "team", "task.discard": "team", "task.edit_done": "none",
     "photo.upload": "team", "photo.delete": "team", "translation.correct": "team",
     "attendance.edit": "team", "overtime.edit": "team", "schedule.team_shift": "team", "schedule.why": "dept",
     "inspection.manage": "team", "export": "team", "worker.avatar": "team", "worker.pin": "team",
-    "project.manage": "team", "equipment.manage": "dept", "equipment.docs": "dept", "worker.manage": "none", "team.manage": "none",
+    "project.manage": "team", "equipment.manage": "dept", "equipment.docs_upload": "dept",
+    "equipment.docs_delete": "dept", "equipment.import": "dept", "equipment.retire": "dept",
+    "planning.manage": "none", "worker.assign_role": "none", "worker.account": "none", "worker.schedule": "none", "worker.manage": "none", "team.manage": "none",
     "analysis": "none", "ai.ask": "dept", "ai.import": "none",
     "topology.view": "all", "topology.edit": "none", "camera.view": "all", "camera.edit": "none",
 }
