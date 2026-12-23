@@ -3,11 +3,12 @@ from collections import Counter
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, StrictBool, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import defer
 
-from .. import exam_bank as bank, exam_comments as comments, exam_excel, exam_grading as grading, exam_papers as papers
+from .. import (exam_bank as bank, exam_comments as comments, exam_excel, exam_grading as grading,
+                exam_papers as papers, exam_suggest)
 from ..models import Exam, ExamAssignment, ExamComment, ExamItem, ExamQuestionVersion, ExamRuling, Team, User, Worker
 from ..translator import to_latin
 from .exam_papers import Revision, finish, image_url, readable, team_name
@@ -109,15 +110,47 @@ def export(ident: int, lang: Literal["zh", "sr", "en"] = "zh", ctx: Context = De
                     headers={"Content-Disposition": 'attachment; filename="results.xlsx"'})
 
 
-def review(ctx, exam, body=None):
+class Rule(BaseModel):
+    item_id: int
+    value: object
+    correct: StrictBool
+
+
+class BatchRules(BaseModel):
+    rulings: list[Rule] = Field(min_length=1, max_length=500)
+
+
+def apply_rules(ctx, questions, values, rulings, now):
+    # 校验原文确实有人交过，按归一化写法裁定。同一组可能有多种原文。
+    by_id = {q.id: q for q in questions}
+    submitted = {(item, tuple(v)) for sheet in values for item, v in sheet.items()}
+    for body in rulings:
+        q, value = by_id.get(body.item_id), body.value
+        if (not q or not isinstance(value, list) or not all(isinstance(s, str) for s in value)
+                or (q.id, tuple(value)) not in submitted or q.state(value, auto_only=True) != "pending"):
+            raise HTTPException(400, "exam value invalid")
+    for body in rulings:
+        q, key = by_id[body.item_id], grading.answer_key(body.value)
+        rule = q.rulings.get(key)
+        if rule is None:
+            rule = q.rulings[key] = ExamRuling(item_id=q.id, answer_key=key)
+            ctx.db.add(rule)
+        rule.value, rule.correct, rule.ruled_by, rule.ruled_at = body.value, body.correct, ctx.user.id, now
+
+
+def review(ctx, exam, rulings=(), generated=None):
     db, now = ctx.db, papers.utcnow()
     ids = select(ExamAssignment.id).where(ExamAssignment.exam_id == exam.id, grading.submitted(now))
     batch = grading.Batch(db, [exam.id], ids, blanks_only=True)
+    questions = batch.questions[exam.id]
+    if rulings:
+        apply_rules(ctx, questions, batch.values.values(), rulings, now)
+    suggestions = exam_suggest.for_review(db, questions, generated)
     names = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(
         select(ExamRuling.ruled_by).join(ExamItem).where(ExamItem.exam_id == exam.id)))).all())
     names[ctx.user.id] = ctx.user.full_name
-    result, found = [], False
-    for q in batch.questions[exam.id]:
+    result, left = [], 0
+    for q in questions:
         groups = {}
         for values in batch.values.values():
             value = values.get(q.id)
@@ -126,25 +159,20 @@ def review(ctx, exam, body=None):
             key = grading.answer_key(value)
             group = groups.setdefault(key, dict(value=value, count=0))
             group["count"] += 1
-            if body and not found and body.item_id == q.id and body.value == value:
-                rule = q.rulings.get(key)
-                if rule is None:
-                    rule = q.rulings[key] = ExamRuling(item_id=q.id, answer_key=key)
-                    db.add(rule)
-                rule.value, rule.correct, rule.ruled_by, rule.ruled_at = value, body.correct, ctx.user.id, now
-                found = True
         if not groups:
             continue
         for key, group in groups.items():
             rule = q.rulings.get(key)
+            suggestion = suggestions.get((q.id, key))
+            if not rule and not suggestion:
+                left += 1
             group.update(state=q.state(group["value"]), ruled_by=names[rule.ruled_by] if rule else None,
-                         ruled_at=papers.utc(rule.ruled_at) if rule else None)
+                         ruled_at=papers.utc(rule.ruled_at) if rule else None, suggestion=suggestion)
         answers = sorted(groups.values(), key=lambda g: (g["state"] != "pending", g["value"]))
         result.append(dict(item_id=q.id, no=q.no, code=q.data["code"], stem=q.data["stem"], answer=q.answer,
                            explanation=q.data["explanation"], image_url=image_url(ctx, q.version), answers=answers))
-    if body and not found:
-        raise HTTPException(400, "exam value invalid")
-    return sorted(result, key=lambda r: r["answers"][0]["state"] != "pending")
+    result.sort(key=lambda r: r["answers"][0]["state"] != "pending")
+    return dict(items=result, ai=dict(available=comments.available(db), left=left))
 
 
 @router.get("/{ident}/review")
@@ -152,16 +180,38 @@ def read_review(ident: int, ctx: Context = Depends(grader)):
     return review(ctx, paper(ctx, ident))
 
 
-class Rule(BaseModel):
-    item_id: int
-    value: object
-    correct: StrictBool
+def rule_and_log(ctx, ident, rulings, **extra):
+    result = review(ctx, paper(ctx, ident, True), rulings)
+    papers.log(ctx.db, ident, ctx.user.id, "rule", **extra)
+    ctx.db.commit()
+    return result
 
 
 @router.post("/{ident}/review")
 def rule(ident: int, body: Rule, ctx: Context = Depends(grader)):
-    result = review(ctx, paper(ctx, ident, True), body)
-    papers.log(ctx.db, ident, ctx.user.id, "rule", item_id=body.item_id)
+    return rule_and_log(ctx, ident, [body], item_id=body.item_id)
+
+
+@router.post("/{ident}/review/batch")
+def rule_batch(ident: int, body: BatchRules, ctx: Context = Depends(grader)):
+    ids = sorted({r.item_id for r in body.rulings})
+    return rule_and_log(ctx, ident, body.rulings, item_ids=ids, count=len(body.rulings))
+
+
+@router.post("/{ident}/review/suggest")
+def suggest(ident: int, ctx: Context = Depends(grader)):
+    result = review(ctx, paper(ctx, ident))
+    if not result["ai"]["available"]:
+        raise HTTPException(409, "exam comments off")
+    if not result["ai"]["left"]:
+        return result
+    messages, targets = exam_suggest.prepare(ctx.db, ctx.dept, result["items"])
+    ctx.db.rollback()  # 结束只读事务，调模型期间不持有连接或锁。
+    try:
+        generated = exam_suggest.generate(messages, targets)
+    except Exception:
+        raise HTTPException(502, "exam suggest failed") from None
+    result = review(ctx, paper(ctx, ident, True), generated=generated)
     ctx.db.commit()
     return result
 

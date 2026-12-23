@@ -1138,6 +1138,22 @@ class ExamRuling(Base):
     ruled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class ExamSuggestion(Base):
+    __tablename__ = "exam_suggestions"
+    __table_args__ = (
+        UniqueConstraint("item_id", "answer_key"),
+        CheckConstraint("verdict IN ('right','wrong','unsure')", name="verdict"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("exam_items.id"))
+    answer_key: Mapped[str] = mapped_column(String(64))
+    verdict: Mapped[str] = mapped_column(String(6))
+    reason: Mapped[dict] = mapped_column(JSON)
+    basis: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ExamComment(Base):
     __tablename__ = "exam_comments"
     __table_args__ = (
