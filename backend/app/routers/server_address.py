@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api/server-address", tags=["server-address"])
 class AddressOut(BaseModel):
     hosts: str  # 现在的地址，例如 "192.168.1.50, worklog"
     pending: str  # 已提交、还没生效的新地址
+    stuck: bool  # 提交了 30 秒还没开始处理：计划任务没有启动
     candidates: list[str]  # 这台服务器自己的 IP 和电脑名
     status: dict | None  # 上一次在网页上改的结果
     windows: bool  # 只有 Windows 服务器上能在网页里改
@@ -27,7 +28,7 @@ class AddressIn(BaseModel):
 
 
 def _out() -> AddressOut:
-    return AddressOut(hosts=sa.current(), pending=sa.pending(), candidates=sa.candidates(), status=sa.status(),
+    return AddressOut(hosts=sa.current(), pending=sa.pending(), stuck=sa.stuck(), candidates=sa.candidates(), status=sa.status(),
                       windows=os.name == "nt")
 
 

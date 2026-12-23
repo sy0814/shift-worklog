@@ -66,6 +66,7 @@ if (Get-Service -Name $SvcApp -ErrorAction SilentlyContinue) {
 }
 Start-AppServices
 Wait-Health
+Repair-BackupTask      # 以前装的备份任务用电池时不启动，改掉
 Register-Watchdog
 Register-AddressTask   # 网页「系统设置 → 访问地址」用（以前的版本没有这个任务）
 Register-RestoreTask   # 网页「系统设置 → 存储与备份 → 从备份恢复」用（以前的版本没有这个任务）

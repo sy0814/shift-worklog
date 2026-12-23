@@ -227,7 +227,7 @@ Write-Utf8NoBom $BackupCfg $BackupTarget
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $AppDir 'deploy\windows\backup.ps1')`""
 $trigger = New-ScheduledTaskTrigger -Daily -At '03:40'
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 Register-ScheduledTask -TaskName $TaskBackup -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Write-Ok "每天 03:40 备份到 $BackupTarget（数据库、图片、证书、配置），数据库备份保留 30 天"
 Register-Watchdog
