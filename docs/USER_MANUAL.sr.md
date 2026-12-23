@@ -524,8 +524,8 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 ### 10.4 Topologija video-nadzora
 „Topologija“ → „Topologija video-nadzora“ (na telefonu: „Još“). Postoji jedna za celu fabriku. Jezik prati sistem; nazivi kamera ostaju u originalu.
 
-- **Pregled**: točkić za zumiranje, prevlačenje za pomeranje, izbor oblasti ili pretraga po broju, delu IP adrese, nazivu ili oblasti. Klik na uređaj desno prikazuje IP adrese, nadređeni uređaj i fotografije.
-- **Izmene**: sve je u panelu desno i čuva se automatski kad napustite polje; izmenu možete opozvati. Uređaj se premešta dugmetom ili prevlačenjem na crtežu.
+- **Pregled**: točkić za zumiranje, prevlačenje za pomeranje (telefon: pomeranje jednim prstom, zumiranje sa dva prsta), izbor oblasti ili pretraga po broju, delu IP adrese, nazivu ili oblasti. Klik na uređaj desno prikazuje IP adrese, nadređeni uređaj i fotografije.
+- **Izmene**: sve je u panelu desno i čuva se automatski kad napustite polje; izmenu možete opozvati. Uređaj se premešta dugmetom ili prevlačenjem na crtežu (na telefonu prvo zadržite prst na uređaju oko pola sekunde).
 - **Neraspoređeno**: IP adrese koje još nisu povezane sa uređajem. **Provera podataka**: podsetnici, npr. duple IP adrese; ništa se ne menja automatski.
 - **Excel i CAD**: uvoz i izvoz Excela, izvoz CAD crteža.
 - **„Istorija verzija“**: ko je, kada i koliko menjao; „Vrati ovu verziju“ vraća staro stanje.

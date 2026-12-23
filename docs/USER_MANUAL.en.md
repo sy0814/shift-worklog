@@ -524,8 +524,8 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 ### 10.4 Camera topology
 "Topology" → "Camera topology" (on a phone under "More"). There is one for the whole plant. The language follows the system; camera names stay as they are.
 
-- **View**: scroll to zoom, drag to pan, pick an area to jump to it, or search by number, part of an IP, name or area. Click a device to see its IPs, uplink and photos on the right.
-- **Edit**: everything is in the details panel on the right and is saved automatically when you leave the field; undo takes it back. Move a device with the move button or by dragging it on the map.
+- **View**: scroll to zoom, drag to pan (phone: swipe with one finger to pan, pinch with two to zoom), pick an area to jump to it, or search by number, part of an IP, name or area. Click a device to see its IPs, uplink and photos on the right.
+- **Edit**: everything is in the details panel on the right and is saved automatically when you leave the field; undo takes it back. Move a device with the move button or by dragging it on the map (on a phone, hold your finger on the device for about half a second first).
 - **Unassigned**: IPs not yet connected to a device. **Data check**: reminders such as duplicate IPs; nothing is changed automatically.
 - **Excel and CAD**: import and export Excel, export CAD drawings.
 - **"Version history"**: who changed how much and when; "Restore this version" goes back.
