@@ -10,7 +10,7 @@ import threading
 from collections.abc import Callable
 
 import httpx
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from . import audit, equipment_parts, task_equipment, translator
@@ -435,22 +435,33 @@ def enqueue_doc(doc_id: int) -> None:
     _queue.put(("doc", doc_id))
 
 
+def missing_doc_titles(doc: EquipmentDoc) -> list[str]:
+    return [lang for lang in LANGS if not (getattr(doc, f"title_{lang}") or "").strip()]
+
+
 def translate_doc(doc_id: int) -> None:
     try:
         with SessionLocal() as db:
             doc = db.get(EquipmentDoc, doc_id)
-            if not doc or not doc.is_active or doc.title_en:
+            if not doc or not doc.is_active or not (missing := missing_doc_titles(doc)):
                 return
             title = doc.title
-            cached = db.scalar(select(EquipmentDoc.title_en).where(
-                EquipmentDoc.title == title, EquipmentDoc.title_en.is_not(None)).limit(1))
-        english = cached or translate_text(title).en.strip()
-        if english:
-            with SessionLocal() as db:
-                doc = db.get(EquipmentDoc, doc_id)
-                if doc and doc.is_active and doc.title == title and not doc.title_en:
-                    doc.title_en = fit(english, 500)
-                    db.commit()
+            cols = [getattr(EquipmentDoc, f"title_{lang}") for lang in missing]
+            cached = db.execute(select(*cols).where(
+                EquipmentDoc.title == title, EquipmentDoc.is_active.is_(True),
+                EquipmentDoc.id != doc_id, *(func.trim(col) != "" for col in cols)).limit(1)).first()
+        values = dict(zip(missing, cached)) if cached else {}
+        if not values:
+            tr = translate_text(title)
+            values = {lang: getattr(tr, lang) for lang in missing}
+        with SessionLocal() as db:
+            doc = db.get(EquipmentDoc, doc_id)
+            if not doc or not doc.is_active or doc.title != title:
+                return
+            for lang in missing_doc_titles(doc):
+                if value := values.get(lang):
+                    setattr(doc, f"title_{lang}", fit(value, 500))
+            db.commit()
     except translator.TranslationError:
         log.warning("equipment document %s translation pending", doc_id)
     finally:
@@ -679,6 +690,23 @@ def stop_workers() -> None:
     _threads.clear()
 
 
+_doc_cursor = 0
+
+
+def retry_doc_titles() -> None:
+    """按 ID 循环补译，避免前 25 条反复失败时挡住后面的资料。"""
+    global _doc_cursor
+    missing = or_(*(func.trim(func.coalesce(getattr(EquipmentDoc, f"title_{lang}"), "")) == ""
+                    for lang in LANGS))
+    with SessionLocal() as db:
+        ids = db.scalars(select(EquipmentDoc.id).where(
+            EquipmentDoc.is_active.is_(True), EquipmentDoc.id > _doc_cursor, missing
+        ).order_by(EquipmentDoc.id).limit(25)).all()
+    _doc_cursor = ids[-1] if len(ids) == 25 else 0
+    for doc_id in ids:
+        enqueue_doc(doc_id)
+
+
 def retry_pending() -> int:
     """定时任务：把所有待翻译的任务放进队列。返回条数。"""
     if not translator.is_configured():
@@ -708,12 +736,7 @@ def retry_pending() -> int:
             SparePart.is_active.is_(True), _spare_missing_clause()).order_by(SparePart.id).limit(50)).all()
     for sid in spare_ids:
         enqueue_spare(sid)
-    with SessionLocal() as db:
-        doc_ids = db.scalars(select(EquipmentDoc.id).where(
-            EquipmentDoc.is_active.is_(True), EquipmentDoc.title_en.is_(None)
-        ).order_by(EquipmentDoc.id).limit(25)).all()
-    for doc_id in doc_ids:
-        enqueue_doc(doc_id)
+    retry_doc_titles()
     with SessionLocal() as db:
         camera_ids = db.scalars(select(CameraText.id).where(CameraText.translation_status == "pending").order_by(CameraText.id).limit(50)).all()
     for cid in camera_ids:

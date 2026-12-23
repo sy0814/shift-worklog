@@ -478,6 +478,8 @@ def confirm(token: str, body: Confirm, background: BackgroundTasks, ctx=Depends(
                     continue
                 doc.title_en = body.title_en.strip() or None
                 doc.title_sr = body.title_sr.strip() or None
+                if translation_service.missing_doc_titles(doc):
+                    background.add_task(translation_service.enqueue_doc, doc.id)
                 created.append(doc.id)
                 audit.log(db, user_id=user.id, action="create", entity="equipment_doc", entity_id=doc.id,
                           extra={"review": token, "equipment_id": eid, "title": doc.title,

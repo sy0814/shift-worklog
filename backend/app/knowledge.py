@@ -274,7 +274,7 @@ def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int 
     # 图纸、扫描件可能没有正文。只补充未命中的文件，避免丢失已有的页码引用。
     meta = select(EquipmentDoc).where(EquipmentDoc.is_active.is_(True), or_(*[
         col.icontains(term, autoescape=True)
-        for col in (EquipmentDoc.title, EquipmentDoc.title_en, EquipmentDoc.title_sr, EquipmentDoc.filename)
+        for col in (EquipmentDoc.title, EquipmentDoc.title_zh, EquipmentDoc.title_en, EquipmentDoc.title_sr, EquipmentDoc.filename)
         for term in terms]))
     if equipment_ids is not None:
         meta = meta.where(EquipmentDoc.equipment_id.in_(equipment_ids))
@@ -283,7 +283,7 @@ def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int 
     for doc in db.scalars(meta.order_by(EquipmentDoc.id.desc()).limit(200)):
         if doc.id in seen:
             continue
-        name = f"{doc.title} {doc.title_en or ''} {doc.title_sr or ''} {doc.filename}".lower()
+        name = f"{doc.title} {doc.title_zh or ''} {doc.title_en or ''} {doc.title_sr or ''} {doc.filename}".lower()
         matches.append((sum(len(t) for t in terms if t.lower() in name), doc))
     matches.sort(key=lambda pair: -pair[0])
     extra = [{"doc_id": d.id, "doc": getattr(d, f"title_{lang}", None) or d.title,
