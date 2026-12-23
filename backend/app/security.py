@@ -169,3 +169,21 @@ def preview_user(token: str, doc_id: int, db: Session) -> User:
     if not user or not user.is_active or user.must_change_password:
         raise HTTPException(401, "invalid token")
     return user
+
+
+def exam_image_url(path: str, digest: str, user_id: int, dept: int | None = None) -> str:
+    exp = datetime.now(timezone.utc) + timedelta(hours=FILE_TOKEN_HOURS)
+    token = jwt.encode({"path": path, "image": digest, "uid": user_id, "dept": dept, "exp": exp},
+                       get_settings().secret_key + ":exam-image", algorithm=ALGORITHM)
+    return f"/api/exams/{path}/image?t={token}"
+
+
+def exam_image_claims(token: str, path: str) -> dict:
+    try:
+        claims = jwt.decode(token, get_settings().secret_key + ":exam-image", algorithms=[ALGORITHM],
+                            options={"require": ["path", "image", "uid", "exp"]})
+        if claims["path"] == path:
+            return claims
+    except jwt.PyJWTError:
+        pass
+    raise HTTPException(404, "exam not found")

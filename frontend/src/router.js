@@ -7,6 +7,7 @@ const routes = [
   { path: '/login', name: 'login', component: () => import('./views/Login.vue'), meta: { public: true } },
   { path: '/portal', name: 'portal', component: () => import('./views/Portal.vue'), meta: { public: true } }, // 全厂导航（多个车间时）
   { path: '/change-password', name: 'change-password', component: () => import('./views/ChangePassword.vue') },
+  { path: '/exams/take/:id', name: 'exam-take', component: () => import('./views/ExamTake.vue') }, // 答题：全屏，不带菜单
   {
     path: '/',
     component: () => import('./views/Layout.vue'),
@@ -19,6 +20,7 @@ const routes = [
       { path: 'spares', name: 'spares', component: () => import('./views/SpareParts.vue'), meta: { perm: 'spare.view' } },
       { path: 'topology', name: 'topology', component: () => import('./views/Topology.vue'), meta: { perm: 'topology.view' } },
       { path: 'camera-topology', name: 'camera-topology', component: () => import('./views/CameraTopology.vue'), meta: { perm: 'camera.view' } },
+      { path: 'exams', name: 'exams', component: () => import('./views/Exams.vue') },
       { path: 'attendance', name: 'attendance', component: () => import('./views/Attendance.vue') },
       { path: 'schedule', name: 'schedule', component: () => import('./views/Schedule.vue') },
       { path: 'users', name: 'users', component: () => import('./views/Users.vue'), meta: { admin: true } },

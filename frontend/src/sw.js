@@ -21,7 +21,8 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { deny
 // 登录页的班组 / 人员名单不用缓存：离线也登录不了，旧名单只会让人以为「还没有班组」
 // 资料预览由浏览器处理 Range 和临时凭据，不能从离线缓存返回旧文件。
 // 两张拓扑图：保存要对版本号，离线时拿旧数据来改会冲突，页面自己提示连不上
-const NO_CACHE = [/^\/api\/(?:camera-)?topology(?:\/|$)/, /^\/api\/equipment\/docs\/\d+\/(?:preview|file)$/, /^\/api\/assistant\/imports(?:\/|$)/, /^\/api\/analysis\/\d+\/html$/, /^\/api\/auth\/login/, /^\/api\/auth\/teams/, /^\/api\/export\//, /^\/api\/attendance\/template/, /^\/api\/glossary\/export/]
+// 题库和考试：答案不能留在共用手机的离线缓存里
+const NO_CACHE = [/^\/api\/exams(?:\/|$)/, /^\/api\/(?:camera-)?topology(?:\/|$)/, /^\/api\/equipment\/docs\/\d+\/(?:preview|file)$/, /^\/api\/assistant\/imports(?:\/|$)/, /^\/api\/analysis\/\d+\/html$/, /^\/api\/auth\/login/, /^\/api\/auth\/teams/, /^\/api\/export\//, /^\/api\/attendance\/template/, /^\/api\/glossary\/export/]
 
 // img 请求没有登录头，只能沿用该页面最近一次带登录头的读取上下文。
 const photoScopes = new Map()

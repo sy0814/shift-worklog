@@ -787,12 +787,29 @@
   - 页面：任务 30 秒没启动报「没有改成」（`stuck`，刷新后也显示）；旧地址失效、等不到结果时提示打开新地址，不再一直转；提交时删掉上一次的结果文件；写明不会改 Windows 的 IP。
   - PowerShell 改动在容器里跑不了，要在服务器上运行 update.ps1 后试一次。
 
+- 2026-12-23 **培训考核第一步：题库**（用户：把一份电工试题 Excel 导入系统，管理人员挑题发给电工，答完自动批改、写评语。先由 Claude 和 GPT 讨论方案，用户同意后分工：GPT 写后端、Claude 写前端并核对）。
+  - 迁移 0058（`exam_questions`、`exam_question_versions`、`exam_reviews`、`exam_images`、`exam_import_batches`，权限 `exam.manage`）；`app/exam_bank.py`、`app/exam_excel.py`、`routers/exams.py`；`views/Exams.vue`、`ExamImportDialog.vue`、`ExamQuestionDialog.vue`、`examMessages.js`。
+  - 导入原表和标准格式、图片、逐题核对、导出再导入。规则和后两步已定的内容写在 `RULES.md`「培训考核」。
+  - 用户的 534 题没有答案：Claude 和 GPT 各自独立作答，533 题一致，做成核对表交给电气负责人核对（题目和答案不进仓库，仓库公开）。
+  - 负担：每 30 分钟清一次过期的检查结果；题库几 MB。不调用 AI。
+  - 坑：只填「Checked」、内容没变的行，一开始被算成「没有变化」，永远成不了已核对。Excel 下拉列表里的逗号是分隔符，所以 Checked 同时认 `;` 和 `,`。原表选项有三种分隔符、判断题有两种写法。
+
+- 2026-12-23 **培训考核第二步：组卷、发卷、答题**（用户：做第二步。题库由用户自己导入，不放 GitHub——仓库是公开的，放上去等于公开答案。GPT 写后端、Claude 写前端并核对）。
+  - 迁移 0059（考试、卷题、分配、作答，权限 `exam.assign`）；`app/exam_papers.py`、`routers/exam_papers.py`；`views/Exams.vue` 改成标签页（原题库页挪到 `ExamBank.vue`），新增 `ExamPapers.vue`、`ExamPaperEditor.vue`、`ExamPicker.vue`、`ExamPeople.vue`、`ExamMine.vue`、`views/ExamTake.vue`；首页有考试提醒。规则见 `RULES.md`「培训考核」。
+  - 负担：每分钟一次按索引查到期的考试（没有到期就不写库）；每人打开系统多一个很轻的请求；答题时每题存一次（100 人 × 30 题约 3000 次，分散在考试时间里）；看进度时每 30 秒刷新一次。不调用 AI。
+
+- 2026-12-23 **培训考核第三步：判分、复核、评语、成绩**（GPT 写后端、Claude 写前端并核对，三步都做完）。
+  - 迁移 0060（改正答案、填空裁定、评语，权限 `exam.grade`）；`exam_grading.py`、`exam_comments.py`、`routers/exam_results.py`；前端 `ExamResult.vue`、`ExamReview.vue`、`ExamKeyDialog.vue`、`ExamPersonResult.vue`。`analysis.call_model` 加了 `parse`、`attempts` 参数，评语共用它。规则见 `RULES.md`「培训考核」。
+  - 坑：操作记录的动词全系统共用一张表，考试原来用的 `close` 会显示成「全部子项目完成」，改用 `end` / `people`。人工只改一种语言的评语时，另外两种不能留旧的 AI 评语，保存时自动翻译。
+  - 负担：AI 评语每人每场调用 1 次 DeepSeek（实测两人约一分半），只在考试结束后；每分钟多一次查询找要写评语的人；分数现算，不占硬盘。
 - 2026-12-23 **新建任务：选哪个班组就归哪个班组，表单显示归属班次**（用户：06:45 开早班会时选了常白班，任务却归到夜班；方案由 Claude 和 GPT 讨论、用户定，GPT 写后端、Claude 写前端和评审）。
   - 原因：`roster.entry_slot` 只要录的人此刻在上班（自定义时间 06:30 开始）就归当前班，07:00 前当前班还是夜班，选的班组不起作用。
   - 现在：班组下拉第一项「自动」，按本人出勤（新增提前到岗 → 自己的班、顶班 → 顶的班组）；选了具体班组就归它；班组没在上班时可选「补录」（12 小时内）/「下一个班」。原来「06:00-18:00 的人 06:30 录的归夜班」取消；16:00 自动归中班不变。
   - 接口：`TaskCreate` 加 `team_chosen`、`shift_date`、`shift_kind`；`/assignable` 返回 `options`；「推荐人员」跟着选的班组走。没有迁移、没有新的定时任务，服务器负担可以忽略。
   - 关键文件：`app/roster.py`、`routers/tasks.py`、`TaskForm.vue`、`DutyDrawer.vue`。
   - 坑：表单改选后要等服务器算完新的归属才能保存（最多等 4 秒），否则会带着上一次的班次提交；旧客户端、旧离线草稿不带新字段，按「自动」算。
+
+- 2026-12-23 **填空复核加 AI 建议**（用户：同意按「AI 给意见、人确认」来做，手写答案不带姓名发给 DeepSeek）。迁移 0061（`exam_suggestions`）、`app/exam_suggest.py`、`ExamReview.vue`。AI 的意见不参与判分，人点「采纳」或「算对 / 算错」后才算。负担：只在管理人员点按钮时调用，每 30 种写法 1 次，同样的写法不重复问。
 
 - 2026-12-23 **修：手机上监控视频拓扑图划不动；网络拓扑图搜索结果一划就选中**（用户报告）。
   - 监控视频拓扑图：有修改权限的人从设备上划，被当成「拖设备改上联」，图不动；放大后满屏都是设备，基本划不动。也没有两指缩放（只认第一个手指）。现在手机上直接划 = 平移，按住约 0.5 秒再拖才是改上联 / 区域；加了两指捏合缩放（`camera-app/app.js`，dnd 的 pointerdown/move 和新的 `touchPts` / `pinch`）。顶部工具栏在 ≤820px 时不再 sticky（四行按钮挡住约三分之一屏幕的图纸，那块区域摸上去是在划页面）。电脑上鼠标操作不变。
