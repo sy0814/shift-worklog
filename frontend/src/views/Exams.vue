@@ -1,5 +1,5 @@
 <script setup>
-// 培训考核：我的考试（被安排考试的人）/ 考试管理（exam.assign）/ 题库（exam.manage）
+// 培训考核：我的考试（被安排考试的人）/ 考试管理（exam.assign / exam.grade）/ 题库（exam.manage）
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -10,7 +10,7 @@ import ExamMine from '../components/ExamMine.vue'
 import ExamPapers from '../components/ExamPapers.vue'
 
 const { t } = useI18n(), auth = useAuth(), route = useRoute(), router = useRouter()
-const tabs = computed(() => [...(auth.can('exam.assign') ? ['papers'] : []), ...(auth.can('exam.manage') ? ['bank'] : []), ...(auth.isAdmin ? [] : ['mine'])])
+const tabs = computed(() => [...(auth.can('exam.assign') || auth.can('exam.grade') ? ['papers'] : []), ...(auth.can('exam.manage') ? ['bank'] : []), ...(auth.isAdmin ? [] : ['mine'])])
 const pick = (v) => (tabs.value.includes(v) ? v : tabs.value[0])
 const tab = ref(pick(route.query.tab))
 watch(() => route.query.tab, (v) => { tab.value = pick(v) })

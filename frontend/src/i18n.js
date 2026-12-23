@@ -1187,7 +1187,7 @@ for (const lang of ['zh', 'sr', 'en']) {
   Object.assign(messages[lang].rp.groups, { exam: examMessages[lang].title })
   Object.assign(messages[lang].rp.presets, { exam: examMessages[lang].presets })
   Object.assign(messages[lang].log.verb, examMessages[lang].verbs)
-  Object.assign(messages[lang].log.ent, { exam_question: examMessages[lang].entQuestion, exam_import: examMessages[lang].entImport, exam_paper: examMessages[lang].entPaper })
+  Object.assign(messages[lang].log.ent, { exam_question: examMessages[lang].entQuestion, exam_import: examMessages[lang].entImport, exam_paper: examMessages[lang].entPaper, exam_settings: examMessages[lang].entSettings })
   Object.assign(messages[lang].log.ent, { spare: spareMessages[lang].title, spare_part: spareMessages[lang].title, spare_issue: spareMessages[lang].issues, spare_usage: spareMessages[lang].usageTitle, spare_movement: spareMessages[lang].records, spare_import: spareMessages[lang].excel })
   Object.assign(messages[lang].log.verb, { self_check: { zh: '检查了', sr: 'proverio', en: 'checked' }[lang] })
   Object.assign(messages[lang].log.field, { technical_parameters: spareMessages[lang].technicalParameters, manufacturer: spareMessages[lang].manufacturer })

@@ -9,3 +9,5 @@ export const clock = (s) => {
   const n = Math.max(0, Math.ceil(s)), h = Math.floor(n / 3600), p = (x) => String(x).padStart(2, '0')
   return (h ? h + ':' : '') + p(Math.floor((n % 3600) / 60)) + ':' + p(n % 60)
 }
+export const SCORE_TAG = { pass: 'success', fail: 'danger', pending: 'warning' }
+export const scoreKey = (s) => (s.passed == null ? 'pending' : s.passed ? 'pass' : 'fail')

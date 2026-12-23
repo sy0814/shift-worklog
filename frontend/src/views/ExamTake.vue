@@ -3,11 +3,11 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { ElButton, ElDialog, ElImage, ElInput, ElRadioButton, ElRadioGroup } from 'element-plus'
+import { ElButton, ElDialog, ElImage, ElInput, ElRadioButton, ElRadioGroup, ElTag } from 'element-plus'
 import api from '../api'
 import { translateError } from '../apiErrors'
 import { useAuth } from '../stores/auth'
-import { clock, triText } from '../examTime'
+import { clock, triText, SCORE_TAG, scoreKey } from '../examTime'
 
 const { t, locale } = useI18n(), route = useRoute(), router = useRouter(), auth = useAuth()
 const id = route.params.id
@@ -106,7 +106,7 @@ async function finish() { // 服务器说已经结束：用列表里的结果
   drop()
   confirming.value = false
   const r = await api.get('/exams/mine', { silent: true }).then((x) => x.data.find((y) => String(y.id) === String(id))).catch(() => null)
-  done.value = { answered: r?.answered ?? answered.value, total: paper.value?.items.length || r?.item_count || 0, auto: r?.submit_kind === 'auto' }
+  done.value = { answered: r?.answered ?? answered.value, total: paper.value?.items.length || r?.item_count || 0, auto: r?.submit_kind === 'auto', score: r?.score }
 }
 async function timeUp() { stop(); await new Promise((r) => setTimeout(r, 1200)); finish() }
 async function submit() {
@@ -116,7 +116,8 @@ async function submit() {
     if (!(await flush())) return // 没存完不能交：提示行会显示「还有没保存的」
     const r = (await api.post(`/exams/mine/${id}/submit`, { session: paper.value.session }, { silent: true })).data
     stop(); drop(); confirming.value = false
-    done.value = { answered: r.answered, total: r.total, auto: false }
+    done.value = { answered: r.answered, total: r.total, auto: false, score: null }
+    api.get(`/exams/mine/${id}/result`, { silent: true }).then((x) => { done.value.score = x.data.score }).catch(() => { /* 回到列表也能看 */ })
   } catch (e) {
     if (e.response?.status === 409 && /time over|finished/.test(String(e.response.data?.detail))) finish()
     else if (e.response) { confirming.value = false; fail(e) } else offline.value = true
@@ -134,7 +135,7 @@ onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); document.r
 <template>
   <div class="exam-take">
     <div v-if="failed || done" class="xt-end">
-      <template v-if="done"><h1>{{ t(done.auto ? 'exam.doneAuto' : 'exam.doneOk') }}</h1><p>{{ t('exam.answeredOf', { a: done.answered, n: done.total }) }}</p><p>{{ t('exam.resultLater') }}</p></template>
+      <template v-if="done"><h1>{{ t(done.auto ? 'exam.doneAuto' : 'exam.doneOk') }}</h1><p>{{ t('exam.answeredOf', { a: done.answered, n: done.total }) }}</p><div class="xt-score"><template v-if="done.score"><b>{{ done.score.percent }}%</b><el-tag :type="SCORE_TAG[scoreKey(done.score)]">{{ t('exam.scoreState.' + scoreKey(done.score)) }}</el-tag></template></div><p>{{ t('exam.answersLater') }}</p></template>
       <h1 v-else>{{ failed }}</h1>
       <el-button v-if="failed && !paper" size="large" @click="open">{{ t('exam.retry') }}</el-button>
       <el-button type="primary" size="large" @click="back">{{ t('exam.backMine') }}</el-button>
@@ -211,6 +212,7 @@ onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); document.r
 @media (min-width: 760px) { .xt-foot { justify-content: center; } .xt-foot .el-button { flex: 0 1 220px; } }
 .xt-end { margin: auto; padding: 24px; text-align: center; display: grid; gap: 12px; max-width: 460px; }
 .xt-end h1 { font-size: 22px; margin: 0; }
+.xt-score { display: flex; justify-content: center; align-items: center; gap: 12px; height: 48px; } .xt-score b { font-size: 38px; }
 .xt-end p { margin: 0; color: var(--el-text-color-regular); }
 .xt-end .el-button { margin: 0; }
 .xt-warn { min-height: 1.5em; color: var(--el-color-warning-dark-2); }

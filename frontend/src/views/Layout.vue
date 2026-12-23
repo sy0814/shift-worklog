@@ -39,7 +39,7 @@ const topology = computed(() => [
   ...(auth.can('topology.view') ? [{ name: 'topology', label: menuName('topology') }] : []),
   ...(auth.can('camera.view') ? [{ name: 'camera-topology', label: menuName('camera_topology') }] : []),
 ])
-const examAdmin = computed(() => auth.can('exam.manage') || auth.can('exam.assign'))
+const examAdmin = computed(() => ['exam.manage', 'exam.assign', 'exam.grade'].some((p) => auth.can(p)))
 const examTotal = ref(0)
 onMounted(async () => { if (!auth.isAdmin) try { examTotal.value = (await api.get('/exams/mine/summary', { silent: true })).data.total } catch { /* 离线时不显示 */ } })
 const main = computed(() => [
