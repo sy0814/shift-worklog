@@ -148,6 +148,8 @@ Veliki tekst zadatka je na jeziku koji trenutno koristite u sistemu. Ispod je si
 
 Ako se telefon pokvari, prijavite se na drugom i kliknite „Nastavi test”; na prvom tada više ne može da se odgovara.
 
+**Rezultat**: bodovi se vide odmah posle predaje. „Čeka proveru” znači da neku dopunu još treba da oceni čovek. U „Obuka i testovi” kliknite „Rezultat” za bodove po oblastima i komentar; **greške, tačni odgovori i objašnjenja vide se tek kad se test završi za sve**.
+
 ## 6. Šefovi smena i zamenici: raspodela posla i primopredaja
 
 Šefovi smena i zamenici po podrazumevanim pravima vode posao **svoje ekipe** i ekipa koje se tog dana prikazuju zajedno sa njom, na primer dnevne ekipe u prvoj smeni.
@@ -622,7 +624,7 @@ Na listi zadataka ili strani za prisustvo izaberite „Izvoz u Excel". Izaberite
 Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvovao: bez posebnog vremena cela etapa, sa posebnim vremenom samo njegovi periodi (vidi „Vreme po osobi” kod predaje).
 
 ### 11.8 Obuka i testovi: baza pitanja
-„Upravljanje” → „Obuka i testovi” (na telefonu pod „Još”). Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Baza pitanja i odgovori”. Svaki pogon ima svoju bazu. U njoj su i odgovori, pa **to pravo nemojte davati ljudima koji polažu test**. Sastavljanje testova je opisano u 11.9, a polaganje u 5.6. Rezultati i ocene još nisu urađeni.
+„Upravljanje” → „Obuka i testovi” (na telefonu pod „Još”). Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Baza pitanja i odgovori”. Svaki pogon ima svoju bazu. U njoj su i odgovori, pa **to pravo nemojte davati ljudima koji polažu test**. Sastavljanje testova i rezultati su opisani u 11.9, a polaganje u 5.6.
 
 **Uvoz pitanja**
 1. Kliknite „Uvoz” → „Izaberi Excel” → „Proveri”. Slike se učitavaju zajedno.
@@ -637,7 +639,7 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 - Nepotrebno pitanje isključite dugmetom „Isključi”; ne briše se.
 
 ### 11.9 Obuka i testovi: sastavljanje i dodela testova
-„Upravljanje” → „Obuka i testovi” → „Testovi”. Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Sastavljanje i dodela testova, praćenje”. Ko nema pravo na bazu pitanja, ne vidi odgovore.
+„Upravljanje” → „Obuka i testovi” → „Testovi”. Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Sastavljanje i dodela testova, rezultati”. Ko nema pravo na bazu pitanja, ne vidi odgovore.
 
 1. Kliknite „Novi test” i unesite naziv, početak (prazno = odmah po objavljivanju), rok, vreme i prolaz.
 2. Pitanja: „Nasumičan izbor” dodaje po oblasti, vrsti, težini i broju, i može više puta; „Izaberi pitanja” je za ručni izbor. Mogu se izabrati samo proverena pitanja. Nepotrebno pitanje sklonite sa „Ukloni”.
@@ -648,6 +650,13 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 - Jezici testa su oni na kojima su proverena sva pitanja; vide se pri izmeni.
 - Svi imaju ista pitanja, ali je redosled opcija kod svakoga drugačiji, pa se slova A, B, C, D ne poklapaju.
 - Ko ne preda na vreme, test se predaje automatski; ko ne počne do roka, vodi se da nije polagao.
+
+**Rezultati, provera i komentari** (posle objavljivanja kliknite „Otvori”)
+- „Tok” prikazuje bodove i da li je test položen; „Pregled” otvara odgovore i komentar. „Izvoz u Excel” daje rezultate, bodove po oblastima i tačnost po pitanju.
+- „Provera”: dopune koje program nije mogao da oceni, bez imena. Kliknite „Tačno” ili „Netačno”; ocena važi za sve koji su isto napisali i može da se promeni.
+- „Pitanja”: tačnost po pitanju. Ako je tačan odgovor pogrešno unet, kliknite „Ispravi odgovor”, ispravite ga ili poništite pitanje i upišite razlog; bodovi se odmah preračunaju za sve. Odgovor u bazi pitanja menja se posebno.
+- Komentar prvo piše program, a nekoliko minuta posle završetka testa zameni ga AI komentar. „Izmeni komentar” služi za ispravku; dovoljno je izmeniti jedan jezik. Kad se rezultat promeni, AI komentar zastareva; kliknite „Ponovi AI komentare”.
+- Za ovo je potrebno pravo „Provera, ispravka odgovora i komentara”, koje na početku imaju samo administrator sistema i upravnik pogona. Administrator sistema može da isključi „AI komentari” iznad spiska testova.
 
 ## 12. Više pogona (za celu fabriku)
 

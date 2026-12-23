@@ -17,12 +17,31 @@ const url = computed(() => `/exams/papers/${props.paper?.id}/results/${props.wor
 const text = computed(() => r.value?.comment?.manual || (r.value?.comment?.outdated ? null : r.value?.comment?.ai))
 const source = computed(() => (r.value?.comment?.manual ? 'manual' : text.value ? 'ai' : 'auto'))
 watch(visible, async (v) => { if (v) { r.value = null; editing.value = false; r.value = (await api.get(url.value)).data } })
-function edit() { for (const l of LANGS) form[l] = (r.value.comment?.manual || r.value.comment?.ai)?.[l] || ''; editing.value = true }
+let before = {}
+function edit() { for (const l of LANGS) form[l] = (r.value.comment?.manual || r.value.comment?.ai)?.[l] || ''; before = { ...form }; editing.value = true }
 async function run(fn, ok) {
   busy.value = true
   try { await fn(); editing.value = false; emit('changed'); if (ok) ElMessage.success(ok) } catch { /* 已提示 */ } finally { busy.value = false }
 }
 const save = (v) => run(async () => { r.value = (await api.put(url.value + '/comment', { text: v })).data }, t('common.saved'))
+// 只改了一种语言：另外两种跟着翻译，不能留着旧评语（考生看的是自己的语言）。/translate 每次最多 500 字，按句子分段
+async function translated() {
+  const changed = LANGS.filter((l) => form[l].trim() !== before[l].trim())
+  if (changed.length !== 1 || !form[changed[0]].trim()) return { ...form }
+  const [from] = changed, out = { zh: '', sr: '', en: '', [from]: form[from] }, others = LANGS.filter((l) => l !== from)
+  try {
+    const lines = []
+    for (const line of form[from].split('\n')) {
+      const parts = []
+      for (const s of line.match(/[^.!?。！？]+[.!?。！？]*\s*/g) || []) parts.length && (parts.at(-1) + s).length <= 500 ? (parts[parts.length - 1] += s) : parts.push(s)
+      const done = await Promise.all(parts.map((p) => api.post('/translate', { text: p.trim() }, { timeout: 60000, silent: true }).then((x) => x.data)))
+      lines.push(done)
+    }
+    for (const l of others) out[l] = lines.map((d) => d.map((x) => x[l]).join(l === 'zh' ? '' : ' ')).join('\n')
+  } catch { ElMessage.warning(t('exam.cmtNoTrans')) }
+  return out
+}
+const saveEdit = () => run(async () => { r.value = (await api.put(url.value + '/comment', { text: await translated() })).data }, t('common.saved'))
 const again = () => run(async () => { await api.post(`/exams/papers/${props.paper.id}/comments/retry`, { worker_ids: [props.workerId] }); r.value = (await api.get(url.value)).data }, t('exam.cmtQueued'))
 </script>
 
@@ -31,8 +50,9 @@ const again = () => run(async () => { await api.post(`/exams/papers/${props.pape
     <div v-loading="!r" class="xs-body">
       <exam-result v-if="r" :result="r" :comment="text">
         <template v-if="editing" #comment>
+          <p class="xs-hint">{{ t('exam.cmtHint') }}</p>
           <label v-for="l in LANGS" :key="l" class="xs-lang">{{ t('exam.langs.' + l) }}<el-input v-model="form[l]" type="textarea" :rows="5" maxlength="4000" /></label>
-          <div class="xs-row"><el-button type="primary" :loading="busy" @click="save({ ...form })">{{ t('common.save') }}</el-button><el-button @click="editing = false">{{ t('common.cancel') }}</el-button></div>
+          <div class="xs-row"><el-button type="primary" :loading="busy" @click="saveEdit">{{ t('common.save') }}</el-button><el-button @click="editing = false">{{ t('common.cancel') }}</el-button></div>
         </template>
       </exam-result>
     </div>
@@ -51,6 +71,7 @@ const again = () => run(async () => { await api.post(`/exams/papers/${props.pape
 
 <style scoped>
 .xs-body { height: min(680px, calc(100dvh - 210px)); overflow-y: auto; scrollbar-gutter: stable; padding-right: 6px; }
+.xs-hint { margin: 0 0 8px; color: var(--el-text-color-regular); font-size: 14px; }
 .xs-lang { display: grid; gap: 4px; margin-bottom: 10px; }
 .xs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .xs-row .el-button { margin: 0; }

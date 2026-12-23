@@ -368,8 +368,8 @@ class AnalysisError(Exception):
     pass
 
 
-def call_model(messages: list[dict]) -> tuple[dict, dict, str]:
-    """调用分析模型，返回 (报告内容, token 用量, 模型名)。网络错误、5xx、429、无效 JSON 重试 1 次。"""
+def call_model(messages: list[dict], parse=parse_report, *, attempts=2) -> tuple[dict, dict, str]:
+    """调用分析模型，返回 (报告内容, token 用量, 模型名)。网络错误、5xx、429、无效 JSON 默认重试 1 次。"""
     cfg = llm_config.current()
     if not cfg.configured:
         raise AnalysisError("AI API not configured")
@@ -380,7 +380,7 @@ def call_model(messages: list[dict]) -> tuple[dict, dict, str]:
     url = cfg.base_url.rstrip("/") + "/chat/completions"
     last = None
     with translation_service.client_factory() as client:
-        for attempt in range(2):
+        for attempt in range(attempts):
             if attempt:
                 time.sleep(3)
             try:
@@ -395,13 +395,13 @@ def call_model(messages: list[dict]) -> tuple[dict, dict, str]:
                 raise AnalysisError(f"HTTP {r.status_code}: {r.text[:300]}")
             try:
                 j = r.json()
-                report = parse_report(j["choices"][0]["message"]["content"])
+                report = parse(j["choices"][0]["message"]["content"])
             except (ValueError, KeyError, IndexError, TypeError, RecursionError):
                 last = "invalid JSON report or missing summary"
                 continue
             usage = {k: v for k, v in (j.get("usage") or {}).items() if isinstance(v, (int, float))}
             return report, usage, model
-    raise AnalysisError(f"failed after 2 tries: {last}")
+    raise AnalysisError(f"failed after {attempts} tries: {last}")
 
 
 def run_report(report_id: int) -> None:

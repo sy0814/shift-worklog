@@ -53,7 +53,7 @@ def blocked(dept, worker, user, perms):
     if not user or not user.is_active:
         return "no_account"
     who = permissions.Who(user, perms or {}, worker.id, None, worker.department_id)
-    if who.dept_ok("exam.manage", dept) or who.dept_ok("exam.assign", dept):
+    if any(who.dept_ok(k, dept) for k in permissions.GROUPS["exam"]):
         return "answers"
     return None
 
@@ -86,7 +86,7 @@ def close(db, exam, uid=None):
         else:
             submit(db, row, min(at, utc(row.deadline_at)))
     exam.status, exam.closed_at = "closed", at
-    log(db, exam.id, uid, "close")
+    log(db, exam.id, uid, "end")
 
 
 def run_due(now=None):

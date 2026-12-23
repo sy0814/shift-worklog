@@ -1,6 +1,6 @@
 """组卷、发卷和进度。所有题目只投影展示字段，不能直接返回题库快照。"""
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from random import SystemRandom
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, defer
 
-from .. import exam_bank as bank, exam_papers as papers, security
+from .. import exam_bank as bank, exam_grading as grading, exam_papers as papers, security
 from ..db import get_db
 from ..departments import get_dept
 from ..models import (Exam, ExamAssignment, ExamImage, ExamItem, ExamQuestion, ExamQuestionVersion,
@@ -24,19 +24,28 @@ def scope(request: Request, db: Session = Depends(get_db), user: User = Depends(
     return allowed(request, db, user, dept, "exam.assign")
 
 
+def readable(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+             dept: int | None = Depends(get_dept)):
+    return allowed(request, db, user, dept, "exam.assign", "exam.grade")
+
+
+def image_url(ctx, version):
+    path = f"papers/questions/{version.id}"
+    return security.exam_image_url(path, version.image, ctx.user.id, ctx.dept) if version.image else None
+
+
 def question(ctx, version, review):
     data = version.content
-    path = f"papers/questions/{version.id}"
     return dict(question_id=version.question_id, code=data["code"], type=data["type"], difficulty=data["difficulty"],
                 category=data["category"], stem=data["stem"], options=data["options"],
-                image_url=security.exam_image_url(path, version.image, ctx.user.id, ctx.dept) if version.image else None,
+                image_url=image_url(ctx, version),
                 langs=review.approved_langs if review else [], usable=bool(review))
 
 
 @router.get("/questions/{version_id}/image")
 def image(version_id: int, request: Request, t: str = "", db: Session = Depends(get_db)):
     user, claims = image_user(request, db, t, f"papers/questions/{version_id}")
-    allowed(request, db, user, claims["dept"], "exam.assign")
+    allowed(request, db, user, claims["dept"], "exam.assign", "exam.grade")
     v = db.get(ExamQuestionVersion, version_id)
     if not v or not v.image or v.image != claims["image"]:
         raise HTTPException(404, "exam not found")
@@ -118,7 +127,7 @@ def people(ctx: Context = Depends(scope)):
     return dict(teams=list(teams.values()))
 
 
-def summary(exam, creator, count, counts, now):
+def summary(ctx, exam, creator, count, counts, now, pending):
     status = papers.status(exam, now)
     people = {k: counts[k] for k in ("assigned", "in_progress", "submitted", "absent")}
     if status == "closed":
@@ -126,11 +135,11 @@ def summary(exam, creator, count, counts, now):
         people["assigned"] = 0
     people["total"] = sum(people.values())
     return dict(id=exam.id, status=status, created_by=creator, revision=exam.revision,
-                people=people, **papers.info(exam, count))
+                can=ctx.can, pending=pending, people=people, **papers.info(exam, count))
 
 
 @router.get("")
-def listing(ctx: Context = Depends(scope)):
+def listing(ctx: Context = Depends(readable)):
     now = papers.utcnow()
     rows = ctx.db.execute(select(Exam, User.full_name, papers.item_count(Exam.id))
                           .join(User).where(Exam.department_id == ctx.dept).order_by(Exam.id.desc())).all()
@@ -142,7 +151,11 @@ def listing(ctx: Context = Depends(scope)):
     for ident, state, total, expired in ctx.db.execute(stmt):
         counts[ident][state] += total - expired
         counts[ident]["submitted"] += expired
-    return [summary(e, name, count, counts[e.id], now) for e, name, count in rows]
+    cutoff = now - timedelta(days=60)
+    recent = [e.id for e, _, _ in rows if papers.status(e, now) == "open" or
+              (papers.status(e, now) == "closed" and papers.utc(e.closed_at or e.closes_at) >= cutoff)]
+    pending = grading.pending_counts(ctx.db, recent, now)
+    return [summary(ctx, e, name, count, counts[e.id], now, pending[e.id]) for e, name, count in rows]
 
 
 def current_items(ctx, exam, lock=False):
@@ -157,13 +170,23 @@ def current_items(ctx, exam, lock=False):
 def detail(ctx, exam):
     db, now = ctx.db, papers.utcnow()
     if exam.status == "draft":
-        items = [question(ctx, v, r) for _, v, r, _, _ in current_items(ctx, exam)]
+        rows = [(item, v, r) for _, v, r, _, item in current_items(ctx, exam)]
+        pending = 0
     else:
-        stmt = (select(ExamQuestionVersion, ExamReview).select_from(ExamItem)
+        stmt = (select(ExamItem, ExamQuestionVersion, ExamReview).select_from(ExamItem)
                 .join(ExamQuestionVersion, ExamItem.version_id == ExamQuestionVersion.id)
                 .join(ExamReview, ExamItem.review_id == ExamReview.id)
                 .where(ExamItem.exam_id == exam.id).order_by(ExamItem.position))
-        items = [question(ctx, v, r) for v, r in db.execute(stmt)]
+        rows = db.execute(stmt).all()
+        pending = grading.pending_counts(db, [exam.id], now, ((i, v) for i, v, _ in rows))[exam.id]
+    items = []
+    for item, v, review in rows:
+        out = question(ctx, v, review)
+        out.update(id=item.id, override=next(iter(item.override or {}), None))
+        if ctx.can["answers"]:
+            out.update(answer=grading.effective(item, v.content), original_answer=v.content["answer"],
+                       explanation=v.content["explanation"], override_reason=item.override_reason)
+        items.append(out)
     a = ExamAssignment
     stmt = (select(a, Worker, Team, papers.answered(a.id)).select_from(a).join(Worker).outerjoin(Team)
             .where(a.exam_id == exam.id).options(defer(a.option_order)).order_by(a.id))
@@ -171,7 +194,7 @@ def detail(ctx, exam):
                         started_at=papers.utc(row.started_at), withdraw_reason=row.withdraw_reason,
                         **papers.progress(row, exam, now)) for row, w, t, n in db.execute(stmt)]
     counts = Counter(p["status"] for p in people_list)
-    info = summary(exam, db.get(User, exam.created_by).full_name, len(items), counts, now)
+    info = summary(ctx, exam, db.get(User, exam.created_by).full_name, len(items), counts, now, pending)
     return dict(info, items=items, team_ids=exam.team_ids, worker_ids=exam.worker_ids, people_list=people_list)
 
 
@@ -189,7 +212,7 @@ def get(ctx, ident, *, draft=False, revision=None):
 
 
 @router.get("/{ident}")
-def read(ident: int, ctx: Context = Depends(scope)):
+def read(ident: int, ctx: Context = Depends(readable)):
     exam = ctx.db.scalar(select(Exam).where(Exam.id == ident, Exam.department_id == ctx.dept))
     if not exam:
         raise HTTPException(404, "exam not found")
@@ -334,7 +357,7 @@ def add_people(ident: int, body: People, ctx: Context = Depends(scope)):
     exam = get(ctx, ident)
     check_ids(ctx, Worker, body.worker_ids)
     added, skipped = assign(ctx, exam, body.worker_ids)
-    return finish(ctx, exam, "assign", worker_ids=added) | dict(skipped=skipped)
+    return finish(ctx, exam, "people", worker_ids=added) | dict(skipped=skipped)
 
 
 @router.delete("/{ident}/people/{worker_id}")

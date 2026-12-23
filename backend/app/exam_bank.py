@@ -76,9 +76,11 @@ def valid_choice(kind, answer, keys):
 def valid_answer(data):
     answer = data["answer"]
     if data["type"] == "blank":
+        def valid(s):
+            return isinstance(s, str) and s.strip() and not any(x in s for x in ("\x00", "\n", "\r", "||"))
+
         return (isinstance(answer, list) and bool(answer)
-                and all(isinstance(g, list) and g and all(s.strip() and "\n" not in s
-                        and "\r" not in s and "||" not in s for s in g) for g in answer))
+                and all(isinstance(g, list) and g and all(map(valid, g)) for g in answer))
     return valid_choice(data["type"], answer, {o["key"] for o in data["options"]})
 
 

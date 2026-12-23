@@ -3,7 +3,7 @@ const zh = {
   seeResult: '查看结果', scoreState: { pass: '及格', fail: '不及格', pending: '待复核' }, scoreOf: '答对 {c} / {n} 题', pendingN: '{n} 题待复核', byCategory: '分类得分', noCategory: '未分类', comment: '评语', answersTitle: '答题情况', onlyWrong: '只看错题', allItems: '全部', noWrong: '没有错题。',
   itemState: { correct: '对', wrong: '错', blank: '没答', pending: '待复核', void: '作废' }, chosen: '作答', rightAnswer: '正确答案', answersLater: '错题、解析和详细评语等考试结束后才能看。',
   cmtGood: '掌握较好：{l}。', cmtWeak: '需要加强：{l}。建议先复习这部分。', cmtMid: '各部分成绩比较平均，建议把错题再看一遍。', cmtSource: { manual: '人工修改', ai: 'AI 评语', auto: '程序评语' }, cmtStatus: { queued: 'AI 评语排队中', running: 'AI 正在写', failed: 'AI 评语没写成', outdated: '成绩改过，AI 评语已过期' },
-  cmtEdit: '改评语', cmtRestore: '恢复自动评语', cmtAgain: '让 AI 写', cmtRetryAll: '重写 AI 评语', cmtQueued: '已排队，几分钟内写好', aiSwitch: 'AI 评语', aiMissing: 'AI 评语（还没设置 AI 接口）',
+  cmtEdit: '改评语', cmtHint: '只改一种语言就行，保存时自动翻译另外两种。', cmtNoTrans: '自动翻译没成功，先只存了改过的语言', cmtRestore: '恢复自动评语', cmtAgain: '让 AI 写', cmtRetryAll: '重写 AI 评语', cmtQueued: '已排队，几分钟内写好', aiSwitch: 'AI 评语', aiMissing: 'AI 评语（还没设置 AI 接口）',
   review: '复核', reviewHint: '下面是没有自动判出来的填空答案，不显示姓名。同样的写法只判一次，对所有人生效，判错了可以再改。', reviewNone: '没有需要复核的答案。', writtenBy: '{n} 人这样写', ruleRight: '算对', ruleWrong: '算错',
   fixKey: '改答案', keyAnswer: '改正标准答案', keyVoid: '作废这道题（不计分）', keyRestore: '恢复原来的答案', keyReason: '原因（必填）', needReason: '请填写原因', keyNote: '保存后全场马上重新算分。只改这场考试，题库里的答案要另外改。', regrade: '保存并重新算分', override: { answer: '答案改过', void: '已作废' }, rateOf: '正确率 {r}',
   sumLine: '平均 {a}% · 及格 {p} · 不及格 {f} · 待定 {u}',
@@ -44,14 +44,14 @@ const zh = {
   sum: { total: '共 {n} 题', create: '新增 {n}', update: '更新 {n}', unchanged: '没变 {n}', images: '图片 {n}', approve: '直接算已核对 {n}', no_answer: '没有答案 {n}', errors: '错误 {n}' },
   approveNote: '{n} 题在 Excel 里标了已核对，导入后直接可用，核对人记为你。', done: '导入完成：新增 {c}，更新 {u}，没变 {s}',
   langs: { zh: '中文', sr: '塞尔维亚语', en: '英语' },
-  verbs: { import_preview: '检查了', import: '确认了', approve: '核对了', disable: '停用了', enable: '恢复了', publish: '发布了', withdraw: '撤回了', start: '开始了', submit: '交了', rule: '复核了', key: '改了答案：', comment: '改了评语：' },
+  verbs: { import_preview: '检查了', import: '确认了', approve: '核对了', disable: '停用了', enable: '恢复了', publish: '发布了', withdraw: '撤回了', start: '开始了', submit: '交了', end: '结束了', people: '加人到', rule: '复核了', key: '改了答案：', comment: '改了评语：' },
   perms: { exam_manage: '管理题库和答案', exam_assign: '出卷、发卷、看成绩', exam_grade: '复核、改答案、改评语' }, presets: { off: '不能', assign: '只出卷发卷', full: '本车间全部' },
 }
 const sr = {
   seeResult: 'Rezultat', scoreState: { pass: 'Položeno', fail: 'Nije položeno', pending: 'Čeka proveru' }, scoreOf: 'Tačno: {c} / {n}', pendingN: 'Čeka proveru: {n}', byCategory: 'Po oblastima', noCategory: 'Bez oblasti', comment: 'Komentar', answersTitle: 'Odgovori', onlyWrong: 'Samo greške', allItems: 'Sva pitanja', noWrong: 'Nema grešaka.',
   itemState: { correct: 'Tačno', wrong: 'Netačno', blank: 'Bez odgovora', pending: 'Čeka proveru', void: 'Poništeno' }, chosen: 'Dat odgovor', rightAnswer: 'Tačan odgovor', answersLater: 'Greške, objašnjenja i detaljan komentar vide se kad se test završi za sve.',
   cmtGood: 'Dobro savladano: {l}.', cmtWeak: 'Treba poboljšati: {l}. Preporučuje se da prvo ponovite ovaj deo.', cmtMid: 'Rezultati su ujednačeni po oblastima. Preporučuje se da još jednom pogledate greške.', cmtSource: { manual: 'Ručno izmenjeno', ai: 'AI komentar', auto: 'Automatski komentar' }, cmtStatus: { queued: 'AI komentar čeka na red', running: 'AI piše komentar', failed: 'AI komentar nije uspeo', outdated: 'Rezultat je izmenjen, AI komentar je zastareo' },
-  cmtEdit: 'Izmeni komentar', cmtRestore: 'Vrati automatski', cmtAgain: 'Neka napiše AI', cmtRetryAll: 'Ponovi AI komentare', cmtQueued: 'Dodato u red, gotovo za nekoliko minuta', aiSwitch: 'AI komentari', aiMissing: 'AI komentari (AI nije podešen)',
+  cmtEdit: 'Izmeni komentar', cmtHint: 'Dovoljno je izmeniti jedan jezik; ostala dva se prevode pri čuvanju.', cmtNoTrans: 'Prevod nije uspeo, sačuvan je samo izmenjeni jezik', cmtRestore: 'Vrati automatski', cmtAgain: 'Neka napiše AI', cmtRetryAll: 'Ponovi AI komentare', cmtQueued: 'Dodato u red, gotovo za nekoliko minuta', aiSwitch: 'AI komentari', aiMissing: 'AI komentari (AI nije podešen)',
   review: 'Provera', reviewHint: 'Dopune koje nisu automatski ocenjene, bez imena. Isti odgovor se ocenjuje jednom i važi za sve; ocena može da se promeni.', reviewNone: 'Nema odgovora za proveru.', writtenBy: 'Ovako napisalo: {n}', ruleRight: 'Tačno', ruleWrong: 'Netačno',
   fixKey: 'Ispravi odgovor', keyAnswer: 'Ispravi tačan odgovor', keyVoid: 'Poništi pitanje (ne boduje se)', keyRestore: 'Vrati prvobitni odgovor', keyReason: 'Razlog (obavezno)', needReason: 'Unesite razlog', keyNote: 'Bodovi se odmah ponovo računaju za sve. Menja se samo ovaj test; odgovor u bazi se menja posebno.', regrade: 'Sačuvaj i preračunaj', override: { answer: 'Odgovor ispravljen', void: 'Poništeno' }, rateOf: 'Tačnost: {r}',
   sumLine: 'Prosek {a}% · položilo {p} · nije položilo {f} · čeka {u}',
@@ -92,14 +92,14 @@ const sr = {
   sum: { total: 'Ukupno: {n}', create: 'Novo: {n}', update: 'Izmena: {n}', unchanged: 'Bez promene: {n}', images: 'Slike: {n}', approve: 'Odmah provereno: {n}', no_answer: 'Bez odgovora: {n}', errors: 'Greške: {n}' },
   approveNote: 'U Excelu je kao provereno označeno pitanja: {n}. Posle uvoza odmah mogu da se koriste, a vi ste upisani kao osoba koja je proverila.', done: 'Uvoz završen: novo {c}, izmena {u}, bez promene {s}',
   langs: { zh: 'Kineski', sr: 'Srpski', en: 'Engleski' },
-  verbs: { import_preview: 'je proverio', import: 'je potvrdio', approve: 'je overio', disable: 'je isključio', enable: 'je vratio u upotrebu', publish: 'je objavio', withdraw: 'je povukao', start: 'je počeo', submit: 'je predao', rule: 'je proverio', key: 'je ispravio odgovor:', comment: 'je izmenio komentar:' },
+  verbs: { import_preview: 'je proverio', import: 'je potvrdio', approve: 'je overio', disable: 'je isključio', enable: 'je vratio u upotrebu', publish: 'je objavio', withdraw: 'je povukao', start: 'je počeo', submit: 'je predao', end: 'je završio', people: 'je dodao ljude u', rule: 'je proverio', key: 'je ispravio odgovor:', comment: 'je izmenio komentar:' },
   perms: { exam_manage: 'Baza pitanja i odgovori', exam_assign: 'Sastavljanje i dodela testova, rezultati', exam_grade: 'Provera, ispravka odgovora i komentara' }, presets: { off: 'Ne', assign: 'Samo testovi', full: 'Sve u pogonu' },
 }
 const en = {
   seeResult: 'See result', scoreState: { pass: 'Passed', fail: 'Failed', pending: 'Awaiting review' }, scoreOf: '{c} of {n} correct', pendingN: '{n} awaiting review', byCategory: 'By category', noCategory: 'No category', comment: 'Comment', answersTitle: 'Answers', onlyWrong: 'Mistakes only', allItems: 'All', noWrong: 'No mistakes.',
   itemState: { correct: 'Correct', wrong: 'Wrong', blank: 'No answer', pending: 'Awaiting review', void: 'Cancelled' }, chosen: 'Answer given', rightAnswer: 'Correct answer', answersLater: 'Mistakes, explanations and the detailed comment are shown after the exam ends for everyone.',
   cmtGood: 'Strong areas: {l}.', cmtWeak: 'Needs work: {l}. Review these first.', cmtMid: 'Results are even across categories. Go over your mistakes once more.', cmtSource: { manual: 'Edited by a person', ai: 'AI comment', auto: 'Automatic comment' }, cmtStatus: { queued: 'AI comment is queued', running: 'AI is writing', failed: 'AI comment failed', outdated: 'The score changed, so the AI comment is out of date' },
-  cmtEdit: 'Edit comment', cmtRestore: 'Use automatic comment', cmtAgain: 'Ask AI to write', cmtRetryAll: 'Rewrite AI comments', cmtQueued: 'Queued, ready in a few minutes', aiSwitch: 'AI comments', aiMissing: 'AI comments (AI is not set up)',
+  cmtEdit: 'Edit comment', cmtHint: 'Edit just one language; the other two are translated when you save.', cmtNoTrans: 'Translation failed, only the edited language was saved', cmtRestore: 'Use automatic comment', cmtAgain: 'Ask AI to write', cmtRetryAll: 'Rewrite AI comments', cmtQueued: 'Queued, ready in a few minutes', aiSwitch: 'AI comments', aiMissing: 'AI comments (AI is not set up)',
   review: 'Review', reviewHint: 'Fill-in answers that could not be marked automatically, without names. Each wording is marked once for everyone, and you can change it later.', reviewNone: 'Nothing to review.', writtenBy: 'Written by {n}', ruleRight: 'Correct', ruleWrong: 'Wrong',
   fixKey: 'Fix answer', keyAnswer: 'Correct the answer', keyVoid: 'Cancel this question (not scored)', keyRestore: 'Restore the original answer', keyReason: 'Reason (required)', needReason: 'Enter a reason', keyNote: 'Everyone is rescored at once. Only this exam changes; fix the question bank separately.', regrade: 'Save and rescore', override: { answer: 'Answer corrected', void: 'Cancelled' }, rateOf: '{r} correct',
   sumLine: 'Average {a}% · passed {p} · failed {f} · undecided {u}',
@@ -140,7 +140,7 @@ const en = {
   sum: { total: '{n} questions', create: 'New {n}', update: 'Update {n}', unchanged: 'No change {n}', images: 'Pictures {n}', approve: 'Already checked {n}', no_answer: 'No answer {n}', errors: 'Errors {n}' },
   approveNote: '{n} questions are marked as checked in the file. They can be used right after import and you are recorded as the reviewer.', done: 'Import finished: {c} new, {u} updated, {s} unchanged',
   langs: { zh: 'Chinese', sr: 'Serbian', en: 'English' },
-  verbs: { import_preview: 'checked', import: 'confirmed', approve: 'approved', disable: 'disabled', enable: 'enabled', publish: 'published', withdraw: 'withdrew someone from', start: 'started', submit: 'submitted', rule: 'reviewed', key: 'fixed an answer in', comment: 'edited a comment in' },
+  verbs: { import_preview: 'checked', import: 'confirmed', approve: 'approved', disable: 'disabled', enable: 'enabled', publish: 'published', withdraw: 'withdrew someone from', start: 'started', submit: 'submitted', end: 'ended', people: 'added people to', rule: 'reviewed', key: 'fixed an answer in', comment: 'edited a comment in' },
   perms: { exam_manage: 'Question bank and answers', exam_assign: 'Build and assign exams, see results', exam_grade: 'Review, fix answers, edit comments' }, presets: { off: 'No', assign: 'Exams only', full: 'Whole workshop' },
 }
 export default { zh, sr, en }

@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 from starlette.datastructures import MutableHeaders
 
-from .. import audit, exam_bank as bank, exam_excel, permissions, security
+from .. import audit, exam_bank as bank, exam_comments, exam_excel, llm_config, permissions, security
 from ..db import get_db
 from ..departments import get_dept
-from ..models import ExamImage, ExamQuestion, User
+from ..models import AppSetting, ExamImage, ExamQuestion, User
 from ..security import get_current_user
 
 router = APIRouter(prefix="/api/exams", tags=["exams"])
@@ -37,6 +37,7 @@ class Context:
     db: Session
     user: User
     dept: int
+    can: dict
 
     def get(self, ident, version=None):
         return bank.get(self.db, self.dept, ident, version)
@@ -55,13 +56,16 @@ class Context:
             raise HTTPException(409, "exam question changed") from None
 
 
-def allowed(request, db, user, dept, perm="exam.manage"):
+def allowed(request, db, user, dept, perm="exam.manage", *others):
     if dept is None:
         raise HTTPException(400, "department required")
-    if (not permissions.who(db, user).dept_ok(perm, dept)
+    who = permissions.who(db, user)
+    if (not any(who.dept_ok(key, dept) for key in (perm, *others))
             or request.headers.get("X-Department", str(dept)) != str(dept)):
         raise HTTPException(404, "exam not found")
-    return Context(db, user, dept)
+    grade = who.dept_ok("exam.grade", dept)
+    return Context(db, user, dept, dict(assign=who.dept_ok("exam.assign", dept), grade=grade,
+                                       answers=grade or who.dept_ok("exam.manage", dept)))
 
 
 def scope(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user),
@@ -253,3 +257,22 @@ def export(filters: Filters = Depends(), ctx: Context = Depends(scope)):
     ctx.db.commit()
     return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="questions.xlsx"'})
+
+
+class Settings(BaseModel):
+    ai_comments: StrictBool
+
+
+@router.get("/settings")
+def settings(db: Session = Depends(get_db), _: User = Depends(security.require_admin)):
+    return dict(ai_comments=exam_comments.enabled(db), configured=llm_config.current().configured)
+
+
+@router.put("/settings")
+def save_settings(body: Settings, db: Session = Depends(get_db), user: User = Depends(security.require_admin)):
+    old = exam_comments.enabled(db)
+    db.merge(AppSetting(key=exam_comments.KEY, value=body.ai_comments))
+    audit.log(db, user_id=user.id, action="update", entity="exam_settings", entity_id=exam_comments.KEY,
+              old=old, new=body.ai_comments)
+    db.commit()
+    return body

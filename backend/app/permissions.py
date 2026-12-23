@@ -72,7 +72,8 @@ GROUPS = {
         "worker.pin": ("none", "team", "dept", "all"),  # 重设成员的个人密码
         "team.manage": ("none", "dept", "all"),  # 班组管理：新增 / 修改 / 删除班组
     },
-    "exam": {"exam.manage": ("none", "dept", "all"), "exam.assign": ("none", "dept", "all")},
+    "exam": {"exam.manage": ("none", "dept", "all"), "exam.assign": ("none", "dept", "all"),
+             "exam.grade": ("none", "dept", "all")},
     "ai": {
         "ai.ask": ("none", "dept", "all"),  # AI 问答（查到的数据仍按「看任务」等权限过滤）
         "analysis": ("none", "dept", "all"),  # AI 工作量分析
@@ -96,7 +97,7 @@ def factory_wide(perms: dict | None, ignore: set[str] = NO_DEPT) -> bool:
 
 
 LEADER_PERMS = {
-    "exam.manage": "none", "exam.assign": "none",
+    "exam.manage": "none", "exam.assign": "none", "exam.grade": "none",
     "spare.view": "dept", "spare.request": "team", "spare.manage": "none", "spare.receive": "none", "spare.issue": "none", "spare.adjust": "none", "spare.import": "none", "spare.export": "none",
     "task.view": "dept", "task.create": "team", "task.edit": "team", "task.status": "team",
     "task.handover": "team", "task.discard": "team", "task.edit_done": "none",

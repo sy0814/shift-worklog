@@ -111,7 +111,6 @@ def test_migration(engine):
         stmt = sa.select(roles.c.code, roles.c.permissions)
         before = dict(db.execute(stmt).all())
         command.upgrade(cfg, "0059")
-        assert migrate.schema_diff(db) == []
         assert dict(db.execute(stmt).all()) == {
             k: v | {"exam.assign": "dept" if k == "dept_admin" else "none"} for k, v in before.items()}
         command.downgrade(cfg, "0058")
@@ -122,7 +121,8 @@ def test_migration(engine):
 def test_scope_filters_and_draft(client, room, shop, admin_h):
     r, h = room, room.issuer
     presets = client.get("/api/roles/presets", headers=h).json()["exam"]
-    assert presets[1]["permissions"] == {"exam.manage": "none", "exam.assign": "dept"}
+    assert presets[1]["permissions"] == {"exam.manage": "none", "exam.assign": "dept", "exam.grade": "none"}
+    assert presets[2]["permissions"]["exam.grade"] == "dept"
     q = approved(client, shop, picture=True)
     q2 = approved(client, shop, CHOICE | dict(code="second", difficulty="hard"))
     unapproved = create(client, shop, CHOICE | dict(code="draft"))

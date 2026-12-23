@@ -10,6 +10,7 @@ from xml.etree import ElementTree
 
 from fastapi import HTTPException
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell import WriteOnlyCell
 from openpyxl.drawing.image import Image as ExcelImage
 from openpyxl.packaging.relationship import get_dependents, get_rels_path
 from openpyxl.styles import Alignment, Font
@@ -19,6 +20,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete, select, update
 
 from . import audit, exam_bank as bank
+from .config import get_settings
 from .db import SessionLocal
 from .exam_bank import LANGS
 from .models import ExamImage, ExamImportBatch, ExamQuestion, utcnow
@@ -374,6 +376,12 @@ def cleanup():
         db.commit()
 
 
+def _text_cell(cell):
+    cell.data_type = "s"
+    cell.number_format = "@"
+    cell.alignment = Alignment(vertical="top", wrap_text=True)
+
+
 def export(db, entries):
     book = Workbook()
     sheet = book.active
@@ -394,16 +402,86 @@ def export(db, entries):
                       bank.answer_text(data), *(data["explanation"][l] for l in LANGS),
                       data["note"], ",".join(checked), ""])
         for col in range(1, len(HEADERS) + 1):
-            cell = sheet.cell(n, col)
-            cell.data_type = "s"
-            cell.number_format = "@"
-            cell.alignment = Alignment(vertical="top", wrap_text=True)
+            _text_cell(sheet.cell(n, col))
         if v.image:
             pic = ExcelImage(io.BytesIO(db.get(ExamImage, v.image).data))
             scale = min(150 / pic.width, 120 / pic.height, 1)
             pic.width, pic.height = pic.width * scale, pic.height * scale
             sheet.add_image(pic, f"{get_column_letter(len(HEADERS))}{n}")
             sheet.row_dimensions[n].height = 95
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def results(data, lang):
+    book = Workbook(write_only=True)
+    tz = get_settings().tz
+
+    def tr(zh, sr, en):
+        return {"zh": zh, "sr": sr, "en": en}[lang]
+
+    def local(v):
+        return (v.get(lang) or v.get("en") or v.get("sr") or v.get("zh")) if v else ""
+
+    def time(value):
+        return value.astimezone(tz).replace(tzinfo=None, microsecond=0) if value else None
+
+    def table(title, headers, widths):
+        sheet = book.create_sheet(title)
+        sheet.freeze_panes = "B2"
+        row = []
+        for i, (label, width) in enumerate(zip(headers, widths), 1):
+            sheet.column_dimensions[get_column_letter(i)].width = width
+            cell = WriteOnlyCell(sheet, label)
+            cell.font = Font(bold=True)
+            row.append(cell)
+        sheet.append(row)
+        return sheet
+
+    def append(sheet, values):
+        # 姓名、评语、题干都可能以等号开头，显式写文本。
+        row = []
+        for value in values:
+            if isinstance(value, str):
+                value = WriteOnlyCell(sheet, re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", value))
+                _text_cell(value)
+            row.append(value)
+        sheet.append(row)
+
+    name, team = tr("姓名", "Ime", "Name"), tr("班组", "Ekipa", "Team")
+    category = tr("分类", "Kategorija", "Category")
+    correct, total = tr("答对", "Tačno", "Correct"), tr("总题", "Ukupno", "Total")
+    pending = tr("待复核", "Za proveru", "Pending")
+    people = table(tr("成绩", "Rezultati", "Results"),
+                   [name, team, tr("状态", "Status", "Status"), tr("开始", "Početak", "Started"),
+                    tr("交卷", "Predato", "Submitted"), correct, total, tr("得分%", "Rezultat %", "Score %"),
+                    tr("是否及格", "Položeno", "Passed"), pending, tr("评语", "Komentar", "Comment")],
+                   [24, 22, 18, 22, 22, 12, 12, 14, 15, 15, 65])
+    groups = table(tr("分类得分", "Po kategoriji", "By category"), [name, team, category, correct, total, pending],
+                   [24, 22, 32, 12, 12, 15])
+    items = table(tr("题目正确率", "Tačnost po pitanju", "Question accuracy"),
+                  [tr("题号", "Šifra", "Code"), category, tr("题干", "Pitanje", "Question"),
+                   tr("作废", "Poništeno", "Cancelled"), tr("已答", "Odgovoreno", "Answered"), correct,
+                   tr("答错", "Netačno", "Wrong"), pending, tr("正确率%", "Tačnost %", "Accuracy %")],
+                  [16, 28, 60, 16, 16, 12, 12, 15, 16])
+    status = dict(assigned=tr("未开始", "Nije započeto", "Not started"),
+                  in_progress=tr("进行中", "U toku", "In progress"),
+                  submitted=tr("已交卷", "Predato", "Submitted"), absent=tr("缺考", "Odsutan", "Absent"))
+    yes_no = {True: tr("是", "Da", "Yes"), False: tr("否", "Ne", "No"), None: pending}
+    for p in data["people"]:
+        s = p["score"]
+        score = [s["correct"], s["total"], s["percent"], yes_no[s["passed"]], s["pending"]] if s else [None] * 5
+        person = [p["name"], local(p["team"])]
+        append(people, [*person, status[p["status"]], time(p["started_at"]), time(p["submitted_at"]),
+                        *score, local(p["comment"])])
+        for group in p["by_category"]:
+            append(groups, [*person, local(group["category"]), group["correct"], group["total"], group["pending"]])
+    for item in data["items"]:
+        n = item["correct"] + item["wrong"]
+        append(items, [item["code"], local(item["category"]), local(item["stem"]), yes_no[item["void"]],
+                       item["answered"], item["correct"], item["wrong"], item["pending"],
+                       item["correct"] * 100 // n if n else None])
     out = io.BytesIO()
     book.save(out)
     return out.getvalue()

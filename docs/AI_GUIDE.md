@@ -70,6 +70,7 @@ backend/
     ai_changes.py         ★ AI 提出、人确认后才执行的改动（HANDLERS：每种数据一个）
     exam_bank.py / exam_excel.py  ★ 培训考核题库：版本、核对规则；两种 Excel 的检查和确认导入（用同一套规范化）
     exam_papers.py  ★ 考试状态、谁不能考、到时自动交卷（按时间推算，不等定时任务）；接口 routers/exam_papers.py（组卷发卷，永远不返回答案）、routers/exam_mine.py（考生答题，选项字母每人不同，存库用原字母）
+    exam_grading.py / exam_comments.py  ★ 判分（现算不存库）、复核裁定；考后 AI 评语队列；接口 routers/exam_results.py
     part_match.py         设备部件 ↔ 备件按「型号 + 厂家」匹配（只读，不建关联表）
     inspection_schedule.py 定期巡查周期计算（纯函数）
     inspection_service.py  巡查到点派发

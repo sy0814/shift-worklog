@@ -797,3 +797,8 @@
 - 2026-12-23 **培训考核第二步：组卷、发卷、答题**（用户：做第二步。题库由用户自己导入，不放 GitHub——仓库是公开的，放上去等于公开答案。GPT 写后端、Claude 写前端并核对）。
   - 迁移 0059（考试、卷题、分配、作答，权限 `exam.assign`）；`app/exam_papers.py`、`routers/exam_papers.py`；`views/Exams.vue` 改成标签页（原题库页挪到 `ExamBank.vue`），新增 `ExamPapers.vue`、`ExamPaperEditor.vue`、`ExamPicker.vue`、`ExamPeople.vue`、`ExamMine.vue`、`views/ExamTake.vue`；首页有考试提醒。规则见 `RULES.md`「培训考核」。
   - 负担：每分钟一次按索引查到期的考试（没有到期就不写库）；每人打开系统多一个很轻的请求；答题时每题存一次（100 人 × 30 题约 3000 次，分散在考试时间里）；看进度时每 30 秒刷新一次。不调用 AI。
+
+- 2026-12-23 **培训考核第三步：判分、复核、评语、成绩**（GPT 写后端、Claude 写前端并核对，三步都做完）。
+  - 迁移 0060（改正答案、填空裁定、评语，权限 `exam.grade`）；`exam_grading.py`、`exam_comments.py`、`routers/exam_results.py`；前端 `ExamResult.vue`、`ExamReview.vue`、`ExamKeyDialog.vue`、`ExamPersonResult.vue`。`analysis.call_model` 加了 `parse`、`attempts` 参数，评语共用它。规则见 `RULES.md`「培训考核」。
+  - 坑：操作记录的动词全系统共用一张表，考试原来用的 `close` 会显示成「全部子项目完成」，改用 `end` / `people`。人工只改一种语言的评语时，另外两种不能留旧的 AI 评语，保存时自动翻译。
+  - 负担：AI 评语每人每场调用 1 次 DeepSeek（实测两人约一分半），只在考试结束后；每分钟多一次查询找要写评语的人；分数现算，不占硬盘。

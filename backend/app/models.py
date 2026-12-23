@@ -1085,6 +1085,10 @@ class ExamItem(Base):
     version_id: Mapped[int | None] = mapped_column(ForeignKey("exam_question_versions.id"))
     # 同一版本可多次审核，固定发布当时的已核对语言。
     review_id: Mapped[int | None] = mapped_column(ForeignKey("exam_reviews.id"))
+    override: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    override_reason: Mapped[str | None] = mapped_column(Text)
+    override_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    override_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ExamAssignment(Base):
@@ -1119,3 +1123,36 @@ class ExamAnswer(Base):
     value: Mapped[object | None] = mapped_column(JSON(none_as_null=True))
     seq: Mapped[int]
     saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ExamRuling(Base):
+    __tablename__ = "exam_rulings"
+    __table_args__ = (UniqueConstraint("item_id", "answer_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("exam_items.id"))
+    answer_key: Mapped[str] = mapped_column(String(64))
+    value: Mapped[list] = mapped_column(JSON)
+    correct: Mapped[bool]
+    ruled_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    ruled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ExamComment(Base):
+    __tablename__ = "exam_comments"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued','running','done','failed')", name="status"),
+        Index("ix_exam_comments_due", "status", "next_at"),
+    )
+
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("exam_assignments.id"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(10), default="queued")
+    attempts: Mapped[int] = mapped_column(default=0)
+    next_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ai: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    manual: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    basis: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(String(100))
+    edited_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
