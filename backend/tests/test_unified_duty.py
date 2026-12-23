@@ -14,7 +14,7 @@ from sqlalchemy import select
 from app import schedule_service
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Role, User, Worker
+from app.models import Role, Team, TeamShiftOverride, User, Worker
 from app.permissions import MEMBER_PERMS
 from app import task_service
 from app.routers import duty as duty_router, tasks as tasks_router
@@ -75,11 +75,10 @@ def _new_task(client, h, **fields):
 
 
 def test_cross_shift_member_records_into_current_shift(client, admin_h, at):
-    """常白班的成员 06:00-18:00：16:00（中班）录的任务归中班的主班组，能选中班在岗的人；06:30 归夜班。"""
+    """常白班的成员 06:00-18:00：16:00（中班）录的任务归中班的主班组，能选中班在岗的人；06:30 提前到岗归白班。"""
     s = _sched()
     day_team = next(t for t in s.teams if not t.is_main and s.is_on(t, D, "day"))  # 常白班
     mid = s.main_team_on(D, "middle", day_team.dept)
-    night = s.main_team_on(D, "night", day_team.dept)
     me, h = _person(client, admin_h, day_team.id, "Long Day", "06:00-18:00")
     colleague, _ = _person(client, admin_h, mid.id, "Mid Colleague")
 
@@ -95,9 +94,9 @@ def test_cross_shift_member_records_into_current_shift(client, admin_h, at):
     # 他此刻在中班：算中班那一组，能看到这条任务（成员默认「看任务」= 本班组）
     assert client.get(f"/api/tasks/{t['id']}", headers=h).status_code == 200
 
-    at(6.5)
+    at(6.5)  # 提前到岗：自己要上的是白班 → 归白班，不归还没下班的夜班（用户 2026-12-23，以前归夜班）
     r = _new_task(client, h)
-    assert (r.json()["team_id"], r.json()["shift_kind"]) == (night.id, "night")
+    assert (r.json()["team_id"], r.json()["shift_date"], r.json()["shift_kind"]) == (day_team.id, str(D), "day")
 
     at(10)  # 回到白班：中班那条不是他这一组的了
     assert client.get(f"/api/tasks/{t['id']}", headers=h).status_code == 403
@@ -155,3 +154,149 @@ def test_member_without_create_cannot_auto_book(client, admin_h, at):
     at(9)
     plan = (datetime.combine(D, datetime.min.time()) + timedelta(days=2)).replace(tzinfo=get_settings().tz)
     assert _new_task(client, h, planned_at=plan.isoformat(), plan_auto=True).status_code == 403
+
+
+def _slot(t):
+    return t["team_id"], t["shift_date"], t["shift_kind"]
+
+
+def _wide(client, admin_h, team_id, name, pattern=None):
+    """能选班组的人（新建任务 = 本车间）。"""
+    return _person(client, admin_h, team_id, name, pattern, perms=MEMBER_PERMS | {"task.create": "dept", "task.view": "dept"})
+
+
+def test_chosen_team_wins(client, admin_h, at):
+    """特意选了哪个班组就归哪个班组（用户 2026-12-23）；没动过班组的仍按录的人此刻的班。预览和保存一致。"""
+    s = _sched()
+    reg = next(t for t in s.teams if not t.is_main and s.is_on(t, D, "day"))
+    night, mid = s.main_team_on(D, "night", reg.dept), s.main_team_on(D, "middle", reg.dept)
+    tomorrow = str(D + timedelta(days=1))
+    _, h = _wide(client, admin_h, reg.id, "Chooser", "06:00-18:00")
+    today = str(D)
+    for hour, team, chosen, pick, want in [
+        (6.75, reg, True, None, (reg.id, today, "day")),  # 早班会选常白班
+        (6.75, reg, False, None, (reg.id, today, "day")),  # 没动过：提前到岗
+        (6.75, night, True, None, (night.id, today, "night")),  # 选夜班就归夜班
+        (16, reg, False, None, (mid.id, today, "middle")),  # 没动过：留下来干的活中班看得到
+        (16, reg, True, None, (reg.id, today, "day")),
+        (17.5, reg, True, None, (reg.id, today, "day")),  # 人还在干：不算到明天
+        (17.5, reg, True, today, (reg.id, today, "day")),
+        (17.5, reg, True, tomorrow, (reg.id, tomorrow, "day")),
+        (20, reg, True, None, (reg.id, tomorrow, "day")),
+        (20, reg, True, today, (reg.id, today, "day")),  # 晚上补录今天的
+        (17.5, reg, False, None, (mid.id, today, "middle")),
+        (20, reg, False, None, (reg.id, tomorrow, "day")),
+    ]:
+        at(hour)
+        params = {"shift_date": pick, "shift_kind": "day"} if pick else {}
+        _check_slot(client, h, want, team_id=team.id, team_chosen=chosen, **params)
+
+
+def test_slot_options_only_soon_after_shift(client, admin_h, at):
+    """「补录 / 下一个班」只在班组没上班、下班 12 小时内给选；早班会时不出现昨天的白班。"""
+    s = _sched()
+    reg = next(t for t in s.teams if not t.is_main and s.is_on(t, D, "day"))
+
+    def options(hour):
+        at(hour)
+        r = client.get("/api/assignable", headers=admin_h, params={"team_id": reg.id, "team_chosen": True})
+        return [(o["key"], o["shift_date"]) for o in r.json()["options"]]
+
+    assert options(6.75) == [("next", str(D))]
+    assert options(10) == [("current", str(D))]
+    assert options(17.5) == [("ended", str(D)), ("next", str(D + timedelta(days=1)))]
+
+
+def test_recommend_follows_entry_slot(client, admin_h, at):
+    """常白班的人留下来干活，指定常白班推荐白班人员，自动推荐中班人员。"""
+    s = _sched()
+    reg = next(t for t in s.teams if not t.is_main and s.is_on(t, D, "day"))
+    _, h = _wide(client, admin_h, reg.id, "Dispatch", "06:00-18:00")
+    at(16)
+    for chosen, kind in [(True, "day"), (False, "middle")]:
+        r = client.get("/api/dispatch/recommend", headers=h, params={"team_id": reg.id, "team_chosen": chosen})
+        assert r.status_code == 200, r.text
+        assert r.json()["shift_kind"] == kind
+
+
+@pytest.mark.parametrize("with_team", [True, False], ids=["指定顶班组", "只改班次"])
+def test_cover_person_defaults_to_covered_team(client, admin_h, at, with_team):
+    """白班的人这天顶夜班：没动过班组时，班前、班中、下班 2 小时内录的都归夜班那个班组。"""
+    s = _sched()
+    day, night = s.main_team_on(D, "day"), s.main_team_on(D, "night")
+    w, h = _wide(client, admin_h, day.id, "Cover Night" if with_team else "Night Only")
+    r = client.put("/api/attendance", headers=admin_h, json={
+        "worker_id": w, "day": str(D), "status": "present", "shift_kind": "night",
+        **({"team_id": night.id} if with_team else {})})
+    assert r.status_code == 200, r.text
+    for hour in (-1.2, 3, 6 + 50 / 60, 7.5):  # 前一天 22:48、03:00、06:50、07:30
+        at(hour)
+        _check_slot(client, h, (night.id, str(D), "night"), team_id=day.id)
+    at(6 + 50 / 60)  # 自己改选白班 → 归白班
+    _check_slot(client, h, (day.id, str(D), "day"), team_id=day.id, team_chosen=True)
+
+
+def _check_slot(client, h, want, **params):
+    a = client.get("/api/assignable", headers=h, params=params).json()
+    assert _slot(a) == want
+    r = _new_task(client, h, **params)
+    assert r.status_code == 201, r.text
+    assert _slot(r.json()) == want
+    return a["options"]
+
+
+def test_ended_limit_and_offline(client, admin_h, at):
+    """超过 12 小时预览退回默认，保存拒绝；离线草稿按原录入时间校验。"""
+    s = _sched()
+    reg = next(t for t in s.teams if not t.is_main and s.is_on(t, D, "day"))
+    params = dict(team_id=reg.id, team_chosen=True, shift_date=str(D), shift_kind="day")
+    recorded = at(27 - 1 / 60).replace(tzinfo=get_settings().tz)
+    want = (reg.id, str(D), "day")
+    _check_slot(client, admin_h, want, **params)
+    at(27 + 1 / 60)
+    a = client.get("/api/assignable", headers=admin_h, params=params).json()
+    assert _slot(a) == (reg.id, str(D + timedelta(days=1)), "day")
+    r = _new_task(client, admin_h, **params)
+    assert r.status_code == 409 and r.json()["detail"] == "shift no longer available"
+    assert _slot(_new_task(client, admin_h, recorded_at=recorded.isoformat(), **params).json()) == want
+    for key in ("shift_date", "shift_kind"):
+        assert _new_task(client, admin_h, team_id=reg.id, **{key: params[key]}).status_code == 422
+
+
+def test_manual_team(client, admin_h, at):
+    """临时班组没有排班时归当前班；只有已结束的白班时，超过两小时也归白班。"""
+    at(20)
+    dept = _sched().teams[0].dept
+    with SessionLocal() as db:
+        team = Team(code="TEMP", name_zh="临时", name_sr="T", name_en="T", kind="manual",
+                    department_id=dept, active_from=D, active_to=D)
+        db.add(team)
+        db.commit()
+        tid = team.id
+    for key, kind in [("current", "middle"), ("ended", "day")]:
+        if key == "ended":
+            with SessionLocal() as db:
+                admin = db.scalar(select(User.id).where(User.username == "admin"))
+                db.add(TeamShiftOverride(team_id=tid, day=D, shift_kind="day", created_by=admin))
+                db.commit()
+            # 自动沿用旧规则回到当前班，显式提交这个额外候选也应成功。
+            auto = _check_slot(client, admin_h, (tid, str(D), "middle"), team_id=tid,
+                               shift_date=str(D), shift_kind="middle")
+            assert {o["key"] for o in auto} == {"current", "ended"}
+        options = _check_slot(client, admin_h, (tid, str(D), kind), team_id=tid, team_chosen=True)
+        assert options == [dict(key=key, shift_date=str(D), shift_kind=kind)]
+
+
+def test_ignored_team(client, admin_h, leader_h, at):
+    """无权选的班组和没传的班组都不能触发指定模式；兼容旧客户端。"""
+    s = _sched()
+    day, night = s.main_team_on(D, "day"), s.main_team_on(D, "night")
+    at(3)
+    _check_slot(client, leader_h, (night.id, str(D), "night"), team_id=day.id, team_chosen=True)
+    reg = next(t for t in s.teams if not t.is_main and s.is_on(t, D, "day"))
+    _, h = _person(client, admin_h, reg.id, "Late", "06:00-18:00")
+    at(17.5)
+    want = (s.main_team_on(D, "middle").id, str(D), "middle")
+    _check_slot(client, h, want)
+    _check_slot(client, h, want, team_chosen=True)
+    _check_slot(client, h, want, team_id=night.id, team_chosen=True)

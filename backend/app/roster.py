@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from . import attendance_service as att
 from .models import Worker
+from .schedule_service import local_hours
 from .work_hours import overlap, working_now
 
 
@@ -30,13 +31,20 @@ class Presence:
     until: datetime | None = None
 
 
+def _own_shift(row: dict, w: Worker, d: date, k: str) -> Presence | None:
+    """按本人出勤，(d, k) 是不是他自己要上的班（不含只是时间段跨进来的）。"""
+    a = row.get(d)
+    if a is not None and a.status == "present" and a.shift_kind == k:
+        return Presence(a, "shift", a.team_id or w.team_id)
+    return None
+
+
 def presence(sched, row: dict, w: Worker, d: date, k: str, start: datetime, end: datetime,
              now: datetime | None = None) -> Presence | None:
     """这个人算不算班次 (d, k) 在岗。row = {日期: 出勤}（要有 d 前后各一天）。
     now 给了 = 看「现在」（当前班次）：时间段已经结束的部分不算，时间段现在跨进这个班的也算。"""
-    a = row.get(d)
-    if a is not None and a.status == "present" and a.shift_kind == k:
-        return Presence(a, "shift", a.team_id or w.team_id)
+    if (own := _own_shift(row, w, d, k)) is not None:
+        return own
     if now is not None and start <= now < end and (x := working_now(sched, row, d, now)) is not None:
         return Presence(x, "now", x.team_id or w.team_id)
     if (x := overlap(sched, row, d, k, start, end, now)) is not None:
@@ -83,13 +91,70 @@ def slot_team(sched, p: Presence, w: Worker, d: date, k: str) -> int | None:
 
 
 def entry_slot(db: Session, sched, w: Worker | None, team, now: datetime) -> tuple[int, date, str]:
-    """录任务（不是预订）归哪个班组、哪个班（规则 A）：
-    录的人此刻在当前班次在岗 → 当前班次（班组见 slot_team）；
-    否则按班组：在班 → 当前班；下班 2 小时内补录 → 刚结束的班；再往后 → 它的下一个班（shifts.recording_slot）。"""
-    if w is not None and (cur := current(db, sched, w, now)) is not None:
-        d, k, p = cur
-        tid = slot_team(sched, p, w, d, k)
-        if tid is not None:
-            return tid, d, k
+    """录任务（不是预订、没有特意选班组）归哪个班组、哪个班：
+      1. 录的人此刻在当前班次在岗 → 当前班次（班组见 slot_team）；
+         但他只是提前到岗、自己要上的是下一个班（例如 06:30-14:30 的人 06:45）→ 他自己的班（用户 2026-12-23）
+      2. 此刻不在岗，但他刚下的班 / 马上要上的班是顶班（出勤改了班组，或改到本组不上的班）→
+         刚下班 2 小时内 → 那个班；紧接着的下一个班 → 那个班
+      3. 否则按班组：在班 → 当前班；下班 2 小时内补录 → 刚结束的班；再往后 → 它的下一个班（shifts.recording_slot）。
+    特意选了班组的走 team_slot。"""
+    if w is not None:
+        d, k = sched.shift_at(now)
+        start, end = sched.shift_window(d, k)
+        row = att.effective(db, [w], d - timedelta(days=1), d + timedelta(days=1), sched)[w.id]
+        nd, nk = sched.next_shift(d, k)
+        following = _own_shift(row, w, nd, nk)
+        found = None
+        p = presence(sched, row, w, d, k, start, end, now)
+        if p is not None:
+            early = p.how != "shift" and following is not None and p.row is following.row
+            found = (nd, nk, following) if early else (d, k, p)
+        else:
+            pd, pk = sched.prev_shift(d, k)
+            just_ended = _own_shift(row, w, pd, pk) if local_hours(start, now) <= 2 else None
+            for day, kind, own in ((pd, pk, just_ended), (nd, nk, following)):
+                if own is None or own.row.source == "default":
+                    continue
+                if own.team_id != w.team_id or team is None or not sched.is_on(team, day, kind):
+                    found = (day, kind, own)
+                    break
+        if found is not None:
+            day, kind, own = found
+            tid = slot_team(sched, own, w, day, kind)
+            if tid is not None:
+                return tid, day, kind
     d, k = sched.recording_slot(team, now) if team is not None else sched.shift_at(now)
     return (team.id if team is not None else None), d, k
+
+
+def entry_options(sched, team, now: datetime) -> dict[str, tuple[date, str]]:
+    """正在上班只选当前班；否则可补录最近 12 小时的班，或选下一个班。不固定班组没安排时仍能录入。"""
+    d, k = sched.shift_at(now)
+    if sched.is_on(team, d, k):
+        return {"current": (d, k)}
+    out = {}
+    pd, pk = sched.prev_shift(d, k)
+    while local_hours(sched.shift_window(pd, pk)[1], now) <= 12:
+        if sched.is_on(team, pd, pk):
+            out["ended"] = (pd, pk)
+            break
+        pd, pk = sched.prev_shift(pd, pk)
+    try:
+        out["next"] = sched.next_shift_of_team(team, d, k)
+    except ValueError:  # 不固定班组没有下一班
+        pass
+    return out or {"current": (d, k)}
+
+
+def team_slot(db: Session, sched, w: Worker | None, team, now: datetime, options) -> tuple[date, str]:
+    """指定班组：只有一个候选就用它；下班两小时内或本人还在延时上班时，默认补录。"""
+    if len(options) == 1:
+        return next(iter(options.values()))
+    ended = options["ended"]
+    if local_hours(sched.shift_window(*ended)[1], now) <= 2:
+        return ended
+    if w is not None and (cur := current(db, sched, w, now)) is not None:
+        p = cur[2]
+        if p.how == "now" and p.team_id == team.id and p.row.shift_kind == ended[1]:
+            return ended
+    return options["next"]

@@ -151,7 +151,7 @@ deploy/Caddyfile, deploy/install/install.html
 ### 3.4 任务
 - 三语列 `content_zh/sr/en` + `source_lang`；遗留问题 `leftover_*`、废弃原因 `discard_reason_*` 各自翻译；`translation_status`、`manual_fields`（人工校对过的列，机器不覆盖）。
 - 状态：`not_started ⇄ in_progress → done →(重新打开) in_progress`；`handed_over`、`discarded` 为终态。
-- 归属班次 `shift_date / shift_kind`：`roster.entry_slot`（录的人此刻在岗 → 当前班，班组不上这个班就给主班组；否则按班组的 `recording_slot`）。能分配的人 `task_service.assignable_ids` = `roster.on_duty`（本车间这个班次在岗的人，不分班组）。**新代码要判断「谁在某个班在岗」一律调 `roster`，不要再自己拼 present / shift_kind / overlap。**
+- 归属班次 `shift_date / shift_kind`：新建时只走 `routers/tasks._entry_slot`（预览 `/assignable` 和创建共用）：没选班组 → `roster.entry_slot`（按本人出勤，含提前到岗、顶班）；选了班组（`team_chosen`）→ `roster.team_slot`；能选哪几个班 → `roster.entry_options`（current / ended / next），提交的 `shift_date / shift_kind` 不在里面 → 409。能分配的人 `task_service.assignable_ids` = `roster.on_duty`（本车间这个班次在岗的人，不分班组）。**新代码要判断「谁在某个班在岗」一律调 `roster`，不要再自己拼 present / shift_kind / overlap。**
 - **预订任务**：复用项目计划开工的 `visible_from`（UTC 计划开工时间减提前分钟数）和 `chain_started_at`（UTC 计划开工时间），录入时间仍是创建时刻。固定班组：那时上这个班 → 这个班；那时班组还在上班（时间段跨进来）或预订的人自己在这个班在岗 → 这个班的主班组；否则 `receiving_slot`。自动班组用当前车间在计划班次的主班组（新建范围 dept / all / team 都能用）；`tasks.plan_auto`（迁移 0025）表示待激活时重新选主班组。只有未开始、未移交且没有项目或巡查关联的任务能修改预订；取消后用原录入时间和 `recording_slot` 恢复普通归属。可分配人员按归属班次检查。迟开工进入待办置顶和未闭环警示（`TaskOut.late_start` / `overdue_clause`）。
 - **移交** = 原任务标 `handed_over` + 接收班组新建一条（`source_task_id` 指回），带内容、译文、图片（指向同一文件）、`project_id`、`inspection_id`、设备（`task_equipment.copy`，连同每台的结果）；逻辑在 `routers/handover.py:perform_handover`（手动、自动共用）。进行中的旧段写入 `end_at = min(now, shift_end)` 并留痕；手动批量指定的 `end_at` 逐段校验须在开始和当前时间之间，较早时采用。未开始的旧段不写结束时间，新段始终是 `not_started`，起止时间及参与人员为空。同班组从 `receiving_slot` 再找本班组下一班，找不到时用随后的班次。
 - 带队人 `lead_worker_id` **同时也在** `task_workers` 里。
@@ -301,7 +301,7 @@ npm run build    # 输出到 backend/static
 | 网络拓扑 | `GET/PUT /topology`（PUT `{base_version, data, template?}`，不是最新版 409）、`GET /topology/template`、`GET /topology/versions[/{v}]` |
 | 监控视频拓扑 | `GET/PUT /camera-topology`（带版本号，不是最新版 409；`separate` = 导入 / 恢复单独留一条历史）、`GET /camera-topology/versions[/{v}]`、`POST /camera-topology/translate`、`PUT/GET /camera-topology/photos/{id}`（GET 用签名地址） |
 | 设备资料 | `GET/POST /equipment/{id}/docs`（multipart：file、title、kind）、`GET /equipment/docs/{doc_id}/file`、`DELETE /equipment/docs/{doc_id}` |
-| 推荐人员 | `GET /dispatch/recommend?task_id|team_id&equipment_id&part_id&kind&text` |
+| 推荐人员 | `GET /dispatch/recommend?task_id|team_id&team_chosen&shift_date&shift_kind&equipment_id&part_id&kind&text` |
 | 班次日志 | `GET/POST /tasks/{id}/logs`、`DELETE /task-logs/{id}` |
 | 设备统计 | `GET /equipment-stats?start&end`、`GET /equipment-stats/{id}/timeline`、`GET /equipment-stats/{id}/breakdown`（按部件统计和故障类别次数）、`GET /equipment-stats/xlsx` |
 | 报警 | `GET /alerts`（管理员：备份失败 / 太久没备份 / 磁盘快满，`app/alerts.py`）；服务停了由 `deploy/windows/watchdog.ps1` 检查 |
