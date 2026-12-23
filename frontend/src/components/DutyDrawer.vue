@@ -152,7 +152,7 @@ function addTask() {
         <div v-if="data.can_add" class="muted small">{{ t('duty.select') }}</div>
         <div v-if="!teams.length && !managers.length" class="muted">{{ t(status === 'all' ? 'duty.none' : 'duty.noMatch') }}</div>
 
-        <el-alert v-if="status === 'all' && data.managers_unscheduled?.length && (auth.isAdmin || auth.deptOk('worker.manage'))" type="warning" :closable="false" show-icon class="mgr-note"
+        <el-alert v-if="status === 'all' && data.managers_unscheduled?.length && (auth.isAdmin || auth.deptOk('worker.schedule'))" type="warning" :closable="false" show-icon class="mgr-note"
                   :title="t('duty.mgrNoSched', { names: data.managers_unscheduled.join('、') })" />
         <section v-if="managers.length" class="team top mgr">
           <h4>{{ t('duty.mgrTitle') }} <el-tag size="small" round>{{ managers.length }}</el-tag></h4>

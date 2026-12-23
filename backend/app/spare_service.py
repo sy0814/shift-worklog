@@ -522,7 +522,7 @@ def part_out(db, part, who, parts=None):
         "used_in": [{k: v for k, v in p.items() if k != "photo_path"} for p in parts],
         "no_part_note": part.no_part_note,
         "is_active": part.is_active, "balances": balances, "missing_fields": missing_fields(part),
-        **{"can_"+key: who.dept_ok("spare."+key, part.department_id) for key in ("manage", "stock", "adjust")},
+        **{"can_"+key: who.dept_ok("spare."+key, part.department_id) for key in ("manage", "receive", "issue", "adjust")},
         "can_request": part.is_active and who.has("spare.request")}
 
 
@@ -550,9 +550,9 @@ def usage_out(db, usage, who, history_only=False):
     part = db.get(SparePart, usage.spare_id)
     balance = db.get(SpareBalance, usage.balance_id)
     return {**summary, "original_code": usage.original_code, "spare": part_out(db, part, who, parts=[]), "balance_id": usage.balance_id, "location": balance.location,
-        "can_confirm": usage.status == "pending" and who.dept_ok("spare.stock", usage.department_id),
-        "can_cancel": usage.status == "pending" and (usage.requested_by == who.user.id or who.dept_ok("spare.stock", usage.department_id)),
-        "can_return": usage.status == "confirmed" and usage.returned_qty < usage.quantity and who.dept_ok("spare.stock", usage.department_id)}
+        "can_confirm": usage.status == "pending" and who.dept_ok("spare.issue", usage.department_id),
+        "can_cancel": usage.status == "pending" and (usage.requested_by == who.user.id or who.dept_ok("spare.issue", usage.department_id)),
+        "can_return": usage.status == "confirmed" and usage.returned_qty < usage.quantity and who.dept_ok("spare.issue", usage.department_id)}
 
 
 def movement_out(db, movement, who):

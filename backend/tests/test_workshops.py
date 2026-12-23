@@ -151,7 +151,16 @@ def test_cross_department_handover(client, admin_h, leader_h, d2):
     assert tgt not in d2["teams"]
 
 
-def test_department_admin(client, admin_h, d2, roles):
+@pytest.fixture(scope="module")
+def boss(client, admin_h):
+    response = client.post("/api/roles", headers=admin_h, json={
+        "name_zh": "厂长", "name_sr": "Direktor", "name_en": "Plant manager", "login_mode": "password",
+        "permissions": {"task.view": "all", "export": "all"}})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_department_admin(client, admin_h, d2, roles, boss):
     w, h = _mk_person(client, admin_h, "车间主任", roles["dept_admin"]["id"], "dept2_boss", dept_h=d2["h"])
     assert w["department_id"] == d2["id"] and w["team_id"] is None
     me = client.get("/api/auth/me", headers=h).json()
@@ -169,9 +178,6 @@ def test_department_admin(client, admin_h, d2, roles):
     assert client.patch(f"/api/workers/{one['id']}", headers=h, json={"employee_no": "zz"}).status_code == 403
     assert client.post("/api/workers", headers=h, json={"name": "x", "team_id": 1}).status_code == 403
     # 不能给人设「全厂」范围的角色
-    boss = client.post("/api/roles", headers=admin_h, json={
-        "name_zh": "厂长", "name_sr": "Direktor", "name_en": "Plant manager", "login_mode": "password",
-        "permissions": {"task.view": "all", "export": "all"}}).json()
     assert client.patch(f"/api/workers/{nw.json()['id']}", headers=h, json={"role_id": boss["id"]}).status_code == 403
     # 本车间的任务：可以分配给任何人（不限在岗）、可以导出、可以做 AI 分析权限检查
     assert client.get("/api/assignable", headers=h, params={"team_id": d2["teams"][0]}).json()["restricted"] is False
@@ -180,8 +186,7 @@ def test_department_admin(client, admin_h, d2, roles):
     assert client.get("/api/analysis", headers={**h, "X-Department": "1"}).status_code == 200  # 请求头被忽略，还是本车间
 
 
-def test_factory_wide_role_can_switch(client, admin_h, d2, roles):
-    boss = next(r for r in client.get("/api/roles", headers=admin_h).json() if r["name_zh"] == "厂长")
+def test_factory_wide_role_can_switch(client, admin_h, d2, boss):
     _w, h = _mk_person(client, admin_h, "厂长", boss["id"], "plant_boss")
     assert client.get("/api/auth/me", headers=h).json()["can_switch_dept"] is True
     assert client.get("/api/board", headers={**h, "X-Department": str(d2["id"])}).json()["team_id"] in d2["teams"]

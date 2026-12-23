@@ -49,10 +49,10 @@ class Revision(BaseModel):
 def scope(db: Session = Depends(get_db), user: User = Depends(get_current_user),
           dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
-    permissions.require(all(who.dept_ok(key, dept) for key in ("ai.ask", "ai.import", "equipment.docs")))
+    permissions.require(all(who.dept_ok(key, dept) for key in ("ai.import", "equipment.docs_upload")))
     equipment = db.scalars(select(Equipment).where(Equipment.is_active.is_(True)).order_by(Equipment.code))
     allowed = {e.id: e for e in equipment if e.department_id in (dept, None) and
-               all(who.dept_ok(key, e.department_id) for key in ("ai.import", "equipment.docs"))}
+               all(who.dept_ok(key, e.department_id) for key in ("ai.import", "equipment.docs_upload"))}
     return db, user, dept, allowed
 
 

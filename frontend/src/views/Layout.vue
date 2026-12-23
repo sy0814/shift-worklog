@@ -50,13 +50,13 @@ const main = computed(() => [
   ...(topology.value.length ? [{ name: 'topology', label: menuName('topo_menu'), icon: Connection, children: topology.value }] : []), // 下拉（用户 2026-12-22：放在出勤前面）
   { name: 'attendance', label: t('att.title'), icon: Calendar },
   { name: 'schedule', label: t('nav.schedule'), icon: Clock },
-  ...(!auth.isAdmin && !auth.can('worker.manage') && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers') }] : []), // 班长：给成员重设个人密码
+  ...(!auth.isAdmin && !auth.canRoster && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers') }] : []), // 班长：给成员重设个人密码
 ])
 const admin = computed(() => auth.isAdmin ? [
   { name: 'workers', label: t('nav2.workers') }, { name: 'glossary', label: t('nav2.glossary') },
   { name: 'analysis', label: t('ai.title') }, { name: 'roles', label: t('rp.title') }, { name: 'users', label: t('nav.users') }, { name: 'audit', label: t('nav.audit') }, { name: 'settings', label: t('sys.title') },
 ] : [ // 车间管理员：本车间的名册、AI 分析
-  ...(auth.can('worker.manage') ? [{ name: 'workers', label: t('nav2.workers') }] : []),
+  ...(auth.canRoster ? [{ name: 'workers', label: t('nav2.workers') }] : []),
   ...(auth.can('analysis') ? [{ name: 'analysis', label: t('ai.title') }] : []),
 ])
 const tabs = computed(() => main.value.slice(0, 4)) // 手机底部标签栏

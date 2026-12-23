@@ -2,13 +2,13 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .. import audit, translation_service
 from ..db import get_db
 from ..models import Role, User, Worker
-from ..permissions import PERMS, normalize
+from ..permissions import GROUPS, LEADER_PERMS, MEMBER_PERMS, PERMS, normalize
 from ..security import get_current_user, require_admin
 
 router = APIRouter(prefix="/api/roles", tags=["roles"])
@@ -23,7 +23,17 @@ class RoleIn(BaseModel):
     show_on_top: bool = False
 
 
+class RoleCreate(RoleIn):
+    copy_from_role_id: int | None = None
+
+
+class RolePatch(RoleIn):
+    revision: int
+    permissions: dict[str, object] = {}
+
+
 class RoleOut(BaseModel):
+    revision: int
     id: int
     code: str
     name_zh: str
@@ -40,6 +50,9 @@ class RoleOut(BaseModel):
 class PermDef(BaseModel):
     key: str
     scopes: list[str]
+    group: str
+    sensitive: bool
+    needs: list[str]
 
 
 def _out(db: Session, r: Role) -> RoleOut:
@@ -48,7 +61,7 @@ def _out(db: Session, r: Role) -> RoleOut:
         q = q.where((Worker.role_id == r.id) | Worker.role_id.is_(None))
     else:
         q = q.where(Worker.role_id == r.id)
-    return RoleOut(id=r.id, code=r.code, name_zh=r.name_zh, name_sr=r.name_sr, name_en=r.name_en,
+    return RoleOut(revision=r.revision, id=r.id, code=r.code, name_zh=r.name_zh, name_sr=r.name_sr, name_en=r.name_en,
                    permissions=normalize(r.permissions or {}), login_mode=r.login_mode, show_on_top=r.show_on_top,
                    sort_order=r.sort_order, is_builtin=r.is_builtin, people=db.scalar(q) or 0)
 
@@ -56,7 +69,37 @@ def _out(db: Session, r: Role) -> RoleOut:
 @router.get("/perms", response_model=list[PermDef])
 def perm_defs(_: User = Depends(get_current_user)):
     """所有权限和每个权限可选的范围（页面按这个画表格）。"""
-    return [PermDef(key=k, scopes=list(v)) for k, v in PERMS.items()]
+    sensitive = {"equipment.retire", "equipment.docs_delete", "ai.import", "spare.adjust",
+                 "worker.assign_role", "worker.account", "topology.edit", "camera.edit"}
+    needs = {"ai.import": ["equipment.docs_upload"], "equipment.import": ["equipment.manage"]}
+    needs.update({k: ["spare.view"] for k in GROUPS["spare"] if k != "spare.view"})
+    return [PermDef(key=k, scopes=list(PERMS[k]), group=g, sensitive=k in sensitive, needs=needs.get(k, []))
+            for g, keys in GROUPS.items() for k in keys]
+
+
+@router.get("/presets")
+def presets(_: User = Depends(get_current_user)):
+    result = {}
+    for group, keys in GROUPS.items():
+        off = dict.fromkeys(keys, "none")
+        full = dict.fromkeys(keys, "dept")
+        leader = {k: LEADER_PERMS[k] for k in keys}
+        options = {"off": off, "leader": leader, "full": full}
+        if group == "task":
+            options = {"member": {k: MEMBER_PERMS[k] for k in keys}, "leader": leader, "full": full}
+        elif group == "equipment":
+            full.pop("ai.import")
+            daily = dict.fromkeys(full, "none") | {"equipment.manage": "dept", "equipment.docs_upload": "dept"}
+            options = {"off": off, "daily": daily, "full": full}
+        elif group == "spare":
+            stock = off | {f"spare.{k}": "dept" for k in ("view", "request", "receive", "issue", "export")}
+            options = {"view": off | {"spare.view": "dept"}, "request": leader, "stock": stock, "full": full}
+        elif group == "ai":
+            options = {"off": off, "ask": off | {"ai.ask": "dept"}, "full": full}
+        elif group == "topology":
+            options = {"off": off, "view": leader, "edit": dict.fromkeys(keys, "all")}
+        result[group] = [{"key": key, "permissions": perms} for key, perms in options.items()]
+    return result
 
 
 @router.get("", response_model=list[RoleOut])
@@ -64,19 +107,27 @@ def list_roles(db: Session = Depends(get_db), _: User = Depends(get_current_user
     return [_out(db, r) for r in db.scalars(select(Role).order_by(Role.sort_order, Role.id))]
 
 
-def _fields(body: RoleIn) -> dict:
-    names = {k: getattr(body, k).strip() for k in ("name_zh", "name_sr", "name_en")}
+def _names(names: dict[str, str]) -> dict[str, str]:
     first = next((v for v in names.values() if v), "")
     if not first:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "role name required")
     filled = translation_service.fill_names({k[5:]: v for k, v in names.items()})  # 没填的语言自动翻译
-    names = {f"name_{l}": translation_service.fit(filled[l], 50) for l in ("zh", "sr", "en")}
+    return {f"name_{l}": translation_service.fit(filled[l], 50) for l in ("zh", "sr", "en")}
+
+
+def _fields(body: RoleIn) -> dict:
+    names = _names({k: getattr(body, k).strip() for k in ("name_zh", "name_sr", "name_en")})
     return {**names, "permissions": normalize(body.permissions), "login_mode": body.login_mode,
             "show_on_top": body.show_on_top}
 
 
 @router.post("", response_model=RoleOut, status_code=201)
-def create_role(body: RoleIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def create_role(body: RoleCreate, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    if body.copy_from_role_id is not None:
+        source = db.get(Role, body.copy_from_role_id)
+        if source is None:
+            raise HTTPException(404, "role not found")
+        body.permissions = (source.permissions or {}) | body.permissions
     d = _fields(body)
     n = (db.scalar(select(func.max(Role.id))) or 0) + 1
     r = Role(code=f"r{n}", sort_order=(db.scalar(select(func.max(Role.sort_order))) or 0) + 1, is_builtin=False, **d)
@@ -87,14 +138,33 @@ def create_role(body: RoleIn, db: Session = Depends(get_db), admin: User = Depen
     return _out(db, r)
 
 
-@router.put("/{role_id}", response_model=RoleOut)
-def update_role(role_id: int, body: RoleIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+@router.put("/{role_id}")
+def outdated(role_id: int, admin: User = Depends(require_admin)):
+    raise HTTPException(409, "page outdated, please refresh")
+
+
+@router.patch("/{role_id}", response_model=RoleOut)
+def update_role(role_id: int, body: RolePatch, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     r = db.get(Role, role_id)
     if r is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    d = _fields(body)
+    if r.revision != body.revision:
+        raise HTTPException(409, "role changed by someone else")
+    if any(k not in PERMS or v not in PERMS[k] for k, v in body.permissions.items()):
+        raise HTTPException(422, "invalid permission")
     old_perms = normalize(r.permissions or {})
-    perms = d.pop("permissions")
+    perms = old_perms | body.permissions
+    d = body.model_dump(exclude_unset=True, exclude={"permissions", "revision"})
+    names = ("name_zh", "name_sr", "name_en")
+    if any(k in d for k in names):
+        values = {k: d.get(k, getattr(r, k)).strip() for k in names}
+        d.update(_names(values))
+    if old_perms == perms and all(getattr(r, k) == v for k, v in d.items()):
+        return _out(db, r)
+    changed = db.execute(update(Role).where(Role.id == role_id, Role.revision == body.revision)
+                         .values(revision=body.revision + 1))
+    if not changed.rowcount:
+        raise HTTPException(409, "role changed by someone else")
     audit.log_changes(db, r, d, user_id=admin.id, entity="role", entity_id=r.id)
     for k in PERMS:  # 权限逐项留痕：「班长 task.edit: team → self」
         if old_perms.get(k) != perms.get(k):

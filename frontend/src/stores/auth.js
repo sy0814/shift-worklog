@@ -52,6 +52,8 @@ export const useAuth = defineStore('auth', {
       const sc = s.user?.perms?.[perm] || 'none'
       return sc === 'all' || (sc === 'dept' && s.user?.department_id === s.dept)
     },
+    // 员工名册页：能改资料 / 分配角色 / 管账号 / 排个人班，有一项就能看本车间全部的人
+    canRoster() { return ['worker.manage', 'worker.assign_role', 'worker.account', 'worker.schedule'].some((p) => this.can(p)) },
     roleName: (s) => (lang) => (s.user?.role === 'admin' ? null : s.user?.role_info?.[`name_${lang}`]),
     myTeam: (s) => s.teams.find((t) => t.id === s.user?.team_id) || null,
     teamById: (s) => (id) => s.allTeams.find((t) => t.id === id),

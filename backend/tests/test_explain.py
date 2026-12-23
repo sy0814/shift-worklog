@@ -253,6 +253,6 @@ def test_why_permission_scope(client, admin_h):
     assert client.get(f"/api/explain/team/{teams['T1']}", headers=h, params=day).status_code == 200
     assert client.get(f"/api/explain/team/{teams['T3']}", headers=h, params=day).status_code == 403
     # 改成「不能」→ 自己班组也看不到
-    client.put(f"/api/roles/{r['id']}", headers=admin_h, json={"name_zh": "看原因-本班组", "login_mode": "password",
+    client.patch(f"/api/roles/{r['id']}", headers=admin_h, json={"revision": r["revision"], "name_zh": "看原因-本班组", "login_mode": "password",
                                                                "permissions": {"schedule.why": "none"}})
     assert client.get(f"/api/explain/team/{teams['T1']}", headers=h, params=day).status_code == 403

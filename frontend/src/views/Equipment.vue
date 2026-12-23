@@ -2,12 +2,12 @@
 // 设备台账：设备编号、名称、区域、型号、备注（名称 / 区域 / 备注三语，只填一种会自动翻译）。
 // 每台设备可以查看关联的任务；任务表单里可以选设备。
 import RowActions from '../components/RowActions.vue'
-import { useActionsWidth } from '../rowActions'
+import { useActionsWidth, useNarrow } from '../rowActions'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
-  ElAlert, ElButton, ElCheckbox, ElDialog, ElDrawer,
+  ElAlert, ElButton, ElCheckbox, ElDialog, ElDrawer, ElDropdown, ElDropdownItem, ElDropdownMenu,
   ElForm, ElFormItem, ElIcon, ElInput, ElMessage,
   ElMessageBox, ElRadioButton, ElRadioGroup, ElTable, ElTableColumn,
   ElTag,
@@ -21,16 +21,27 @@ import TriNames from '../components/TriNames.vue'
 import TaskCard from '../components/TaskCard.vue'
 import TaskDetail from '../components/TaskDetail.vue'
 import EquipmentParts from '../components/EquipmentParts.vue'
+import DocumentReview from '../components/DocumentReview.vue'
 import EquipmentDocs from '../components/EquipmentDocs.vue'
 import EquipmentStats from '../components/EquipmentStats.vue'
 
 const { t, locale } = useI18n()
-const actW = useActionsWidth(() => [...(canManage.value ? [t('common.edit'), t('parts.title')] : []), t('docs.title'), auth.can('spare.view') && t('spare.seeParts')], 2, true, () => 3)
+const actW = useActionsWidth(() => [...(canManage.value ? [t('common.edit'), t('parts.title')] : canRetire.value ? [t('eq.retire'), t('common.delete')] : []), t('docs.title'), auth.can('spare.view') && t('spare.seeParts')], 2, true, () => 3)
 const router = useRouter()
 function openSpares(row) { router.push({ name: 'spares', query: { equipment_id: row.id } }) }
-function rowActions(row) { return [...(row.can_manage ? [{ label: t('common.edit'), type: 'primary', onClick: () => openEdit(row) }, { label: t('parts.title'), onClick: () => openParts(row) }] : []), { label: t('docs.title'), onClick: () => openDocs(row) }, ...(auth.can('spare.view') ? [{ label: t('spare.seeParts'), onClick: () => openSpares(row) }] : [])] }
+function rowActions(row) { return [...(row.can_manage ? [{ label: t('common.edit'), type: 'primary', onClick: () => openEdit(row) }, { label: t('parts.title'), onClick: () => openParts(row) }] : []), { label: t('docs.title'), onClick: () => openDocs(row) }, ...(auth.can('spare.view') ? [{ label: t('spare.seeParts'), onClick: () => openSpares(row) }] : []),
+  // 只有「停用、删除」没有「修改」的人：不开修改窗口，直接给两个操作
+  ...(!row.can_manage && row.can_retire ? [{ label: t(row.is_active ? 'eq.retire' : 'eq.restore'), onClick: () => toggleActive(row) },
+    ...(row.tasks_total ? [] : [{ label: t('common.delete'), type: 'danger', onClick: () => { editing.value = row; remove() } }])] : [])] }
 const auth = useAuth()
 const canManage = computed(() => auth.can('equipment.manage'))
+const canRetire = computed(() => auth.can('equipment.retire'))
+const canImport = computed(() => canManage.value && auth.can('equipment.import'))
+// AI 智能导入（用户 2026-12-23 从 AI 问答页挪来）：不要求有 AI 问答权限
+const canReview = computed(() => auth.deptOk('ai.import') && auth.deptOk('equipment.docs_upload'))
+const reviewOpen = ref(false)
+const narrow = useNarrow()
+const exportXlsx = () => download('/equipment/export/xlsx', { lang: locale.value }, 'equipment.xlsx')
 // 设备统计：能看本车间所有任务的人、能管设备的人（和后端 equipment_stats._check 一致）
 const canStats = computed(() => auth.isAdmin || ['dept', 'all'].includes(auth.scope('task.view')) || auth.can('equipment.manage'))
 const view = ref('list')
@@ -75,12 +86,20 @@ function openParts(row) {
 const dlg = ref(false)
 const form = reactive({})
 const editing = ref(null)
-function openEdit(row) {
+function fill(row) {
   editing.value = row || null
   const flat = (f) => Object.fromEntries(['zh', 'sr', 'en'].map((l) => [`${f}_${l}`, row?.[f]?.[l] || '']))
   Object.assign(form, { code: row?.code || '', model: row?.model || '', is_active: row ? row.is_active : true,
     ...flat('name'), ...flat('area'), ...flat('note') })
-  dlg.value = true
+}
+function openEdit(row) { fill(row); dlg.value = true }
+async function toggleActive(row) {
+  fill(row)
+  form.is_active = !row.is_active
+  if (row.is_active) {
+    try { await ElMessageBox.confirm(t('eq.retireConfirm', { c: row.code }), { type: 'warning' }) } catch { return }
+  }
+  save()
 }
 const tri = (f) => ({ zh: form[`${f}_zh`] || null, sr: form[`${f}_sr`] || null, en: form[`${f}_en`] || null })
 const canSave = computed(() => form.code?.trim() && (form.name_zh || form.name_sr || form.name_en))
@@ -170,16 +189,39 @@ const fileInput = ref(null)
       <span class="spacer" />
       <el-input v-model="q" :placeholder="t('eq.search')" clearable style="width: 280px" @input="onSearch" @clear="load" />
       <el-checkbox v-model="showInactive" @change="load">{{ t('eq.showInactive') }}</el-checkbox>
-      <el-button @click="download('/equipment/export/xlsx', { lang: locale }, 'equipment.xlsx')">{{ t('eq.export') }}</el-button>
-      <template v-if="canManage">
-        <el-button :loading="imp.busy" @click="fileInput.click()">{{ t('eq.import') }}</el-button>
-        <input ref="fileInput" type="file" accept=".xlsx" hidden @change="pickFile">
-        <el-button type="primary" @click="openEdit(null)">{{ t('eq.add') }}</el-button>
-      </template>
+      <el-dropdown v-if="canImport" class="eq-xlsx" trigger="click" @command="(c) => (c === 'import' ? fileInput.click() : exportXlsx())">
+        <el-button :loading="imp.busy">Excel ▾</el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="export">{{ t('eq.export') }}</el-dropdown-item>
+            <el-dropdown-item command="import">{{ t('eq.import') }}</el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+      <el-button v-else @click="exportXlsx">{{ t('eq.export') }}</el-button>
+      <input ref="fileInput" type="file" accept=".xlsx" hidden @change="pickFile">
+      <el-button v-if="canReview" type="primary" plain @click="reviewOpen = true">{{ t('review.open') }}</el-button>
+      <el-button v-if="canManage" type="primary" @click="openEdit(null)">{{ t('eq.add') }}</el-button>
     </div>
     <p class="muted small">{{ t('eq.hint') }}</p>
 
-    <el-table v-loading="loading" :data="list" size="small" border class="eqt" :empty-text="t('eq.none')">
+    <!-- 手机：一台一张卡片，不用左右滑（用户 2026-12-23） -->
+    <div v-if="narrow" v-loading="loading" class="eq-cards">
+      <p v-if="!list.length" class="muted">{{ t('eq.none') }}</p>
+      <article v-for="row in list" :key="row.id" class="eq-card">
+        <div class="eq-ct">
+          <b>{{ row.code }}</b> <el-tag v-if="!row.is_active" size="small" type="info">{{ t('eq.inactive') }}</el-tag>
+          <el-button link type="primary" class="eq-cn" @click="openTasks(row)">{{ t('eq.tasks') }}&nbsp;<span v-if="row.tasks_open" class="open">{{ row.tasks_open }}</span><span v-if="row.tasks_open"> / </span>{{ row.tasks_total }}</el-button>
+        </div>
+        <div>{{ tx(row, 'name').text }}</div>
+        <div v-for="o in others(row, 'name')" :key="o" class="muted small">{{ o }}</div>
+        <span v-if="row.translation_status === 'pending'" class="muted small"><el-icon class="is-loading"><Loading /></el-icon> {{ t('tr.translating') }}</span>
+        <div class="muted small">{{ [tx(row, 'area').text, row.model, row.last_task_date && `${t('eq.last')} ${row.last_task_date.slice(5)}`].filter(Boolean).join(' · ') }}</div>
+        <div v-if="tx(row, 'note').text" class="muted small eq-note">{{ tx(row, 'note').text }}</div>
+        <div class="eq-acts"><el-button v-for="a in rowActions(row)" :key="a.label" size="small" :type="a.type || ''" plain @click="a.onClick()">{{ a.label }}</el-button></div>
+      </article>
+    </div>
+    <el-table v-else v-loading="loading" :data="list" size="small" border class="eqt" :empty-text="t('eq.none')">
       <el-table-column prop="code" :label="t('eq.code')" width="120" fixed>
         <template #default="{ row }"><b>{{ row.code }}</b></template>
       </el-table-column>
@@ -212,6 +254,7 @@ const fileInput = ref(null)
 
     <EquipmentParts v-model="partsOpen" :equipment="partsEquipment" />
     <EquipmentDocs v-model="docsOpen" :equipment="docsEquipment" />
+    <DocumentReview v-if="canReview" v-model="reviewOpen" />
 
     <el-dialog v-model="dlg" :title="editing ? `${t('common.edit')} · ${editing.code}` : t('eq.add')" width="min(520px, 94vw)" append-to-body>
       <el-form label-position="top" @submit.prevent>
@@ -220,11 +263,11 @@ const fileInput = ref(null)
         <el-form-item :label="t('eq.area')"><TriNames v-model="form" prefix="area_" :maxlength="200" /></el-form-item>
         <el-form-item :label="t('eq.model')"><el-input v-model="form.model" maxlength="200" /></el-form-item>
         <el-form-item :label="t('eq.note')"><TriNames v-model="form" prefix="note_" :maxlength="1000" /></el-form-item>
-        <el-form-item v-if="editing"><el-checkbox v-model="form.is_active">{{ t('eq.active') }}</el-checkbox></el-form-item>
+        <el-form-item v-if="editing"><el-checkbox v-model="form.is_active" :disabled="!editing.can_retire">{{ t('eq.active') }}</el-checkbox></el-form-item>
       </el-form>
       <p class="muted small">{{ t('eq.trHint') }}</p>
       <template #footer>
-        <el-button v-if="editing && !editing.tasks_total" type="danger" plain style="float: left" @click="remove">{{ t('common.delete') }}</el-button>
+        <el-button v-if="editing?.can_retire && !editing.tasks_total" type="danger" plain style="float: left" @click="remove">{{ t('common.delete') }}</el-button>
         <el-button @click="dlg = false">{{ t('common.cancel') }}</el-button>
         <el-button type="primary" :disabled="!canSave" @click="save">{{ t('common.save') }}</el-button>
       </template>
@@ -265,4 +308,12 @@ const fileInput = ref(null)
 .mb { margin-bottom: 10px; }
 .open { color: #e6a23c; font-weight: 600; }
 .tc { margin-bottom: 8px; cursor: pointer; }
+.eq-card { background: #fff; border-radius: 8px; padding: 12px; margin-bottom: 8px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.eq-ct { display: flex; align-items: center; gap: 6px; }
+.eq-cn { margin-left: auto; }
+.eq-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.eq-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.eq-acts .el-button + .el-button { margin-left: 0; }
+.toolbar > .eq-xlsx + .el-button { margin-left: 0; }
+@media (max-width: 767px) { .eq-xlsx { flex: 1 1 calc(50% - 8px); } .eq-xlsx .el-button { width: 100%; } }
 </style>

@@ -278,7 +278,7 @@ When creating or editing a task or project, choose its "Completion plan":
 - **Expected duration:** enter the number of calendar days, such as 30 or 60. The day the plan is set counts as day 1; a future booking or project counts from its planned start. Until the due date ends, the usual hour limit and repeated handovers do not trigger overdue warnings. Work stays in the normal current-team to-do list; there is no separate home-page work-plan section. Ordinary edits, handovers and continuing work do not restart the clock. Changing the number of days keeps the original start date.
 - **Wait for monthly shutdown:** register the work before the shutdown time is known. It stays in the task list and the shutdown waiting list, without entering current to-do lists, counting people as busy or showing overdue warnings.
 
-Once the time is confirmed, a workshop administrator or someone with workshop-wide project management permission opens "Projects" → "Shutdown planning" → "Add shutdown time" and enters the start and finish, including hours and minutes. Use factory local time. For example, 10 January at 08:30 to 11 January at 18:00. Work appears in the appropriate team's normal to-do list at 08:30 and becomes overdue only if unfinished when the end time is reached. Existing waiting work is linked automatically; either the work or the shutdown can be registered first, without creating duplicate tasks.
+Once the time is confirmed, a workshop administrator or someone with the "Shutdown planning" permission opens "Projects" → "Shutdown planning" → "Add shutdown time" and enters the start and finish, including hours and minutes. Use factory local time. For example, 10 January at 08:30 to 11 January at 18:00. Work appears in the appropriate team's normal to-do list at 08:30 and becomes overdue only if unfinished when the end time is reached. Existing waiting work is linked automatically; either the work or the shutdown can be registered first, without creating duplicate tasks.
 
 Only monthly shutdown remains. Existing annual shutdown work and periods are combined into monthly shutdown, keeping their records and links. Existing date-only periods retain their original time range and can be edited to precise times.
 
@@ -394,9 +394,11 @@ If a result is unclear, tap "Why?". It lists each step **in the order it applies
 - **"Add equipment".** Equipment codes must be unique. Name, area and note can be entered in just one language. The system translates the other two after saving. Editing a translation keeps your edit. Editing the original triggers translation again.
 - When you create or edit a task, you can select equipment (more than one if needed). The task card shows the first piece of equipment as "⚙ Code Name", followed by a count such as "+2" when there are more; task details list all of them. A task counts for every piece of equipment it is linked to.
 - Under “Actions”, open **“Components” → “Add part”**. Enter a name in one language. The system translates empty fields after saving. You can also enter a “Model” (saved as typed, not translated), a “Manufacturer” (used with the model to find the matching spare, see “Spare parts → Alerts”), tick “No spare needed” and add one “Photo” (on a phone you can take it directly); click the small photo in the table to enlarge it, and the model is also shown when you pick a part in a task. Use “Edit part” to edit the names, model and photo and clear any fields you want translated again. Use “Move up” and “Move down” under “⋯”. Use “Deactivate” for a part linked to a task and “Delete” for an unused part.
-- **Documents (drawings, manuals).** Under “Actions”, click **“Documents”**. Everyone can view and download; uploading and deleting needs the role permission “Equipment documents (upload, delete)” (the administrator assigns it under “Admin → Roles & permissions”). Choose the type (Manual / Drawing / Other), optionally a title, then “Upload” and pick the file (PDF, Word, Excel, text, image, DWG / DXF, ZIP, max 200 MB). The system reads the text from PDF, Word and text files (“Searchable”); images and scanned PDFs are only stored (“Not searchable”).
+- **Documents (drawings, manuals).** Under “Actions”, click **“Documents”**. Everyone can view and download; uploading needs the role permission “Upload equipment documents” and deleting needs “Delete equipment documents” (the administrator assigns them under “Admin → Roles & permissions”). Choose the type (Manual / Drawing / Other), optionally a title, then “Upload” and pick the file (PDF, Word, Excel, text, image, DWG / DXF, ZIP, max 200 MB). The system reads the text from PDF, Word and text files (“Searchable”); images and scanned PDFs are only stored (“Not searchable”).
   On your phone, tap Preview for a PDF. Use the arrows or enter a page number, zoom with + and −, and tap the percentage to fit the page to the screen width. With translation enabled, the system fills in missing Chinese, English and Serbian titles for new and existing documents in batches. File names and contents stay unchanged.
 - Choose **“Copy parts from another equipment”**, pick the source equipment and click “OK”. The system adds its active parts that are missing from this equipment (with their model and photo).
+- **Many documents at once.** Click **“AI document import”** at the top of the page and choose files or a folder. The system suggests a title, type and equipment for each; nothing is saved until you check and confirm. This needs both “AI equipment document import” and “Upload equipment documents”.
+- On a phone each piece of equipment is a card with its buttons underneath; export and import are under “Excel ▾”.
 - **"Check result"** in the task details lists every piece of equipment of the task. Anyone who can start / complete or edit the task can click "OK", "Problem fixed" or "Problem not fixed" there and choose "Part" and "Fault category"; it is saved at once (needs a connection to the server). The task card shows "⚠ N problem(s) not fixed".
 - **"AI guess"** next to a part or category means the system guessed it from the work text (separately for each piece of equipment). Once you change it, your choice is kept and not overwritten; on handover each piece of equipment's result moves to the next segment.
 - Click the **task count** to see that equipment's tasks (open / all).
@@ -514,8 +516,8 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 
 **Who can edit.** By default everyone can view and only system administrators can edit and import. People without the permission do not see the edit buttons, and the server refuses their changes. To let others edit, a system administrator opens "Admin" → "Roles & permissions":
 
-- **Managers**: in the "Workshop manager" column set "Camera topology: edit, import" to the whole plant and save that column. There is one map for the plant, so every workshop manager can then edit all of it.
-- **Selected people**: create a new role, set "Camera topology: edit, import" to the whole plant, save it, then give that role to the person in the worker roster. Each person has one role only, so copy the other permissions and the sign-in method from their present role.
+- **Managers**: choose "Workshop manager", open "Topology", set "Camera topology: edit, import" to "whole plant" and click "Review & save". There is one map for the plant, so every workshop manager can then edit all of it.
+- **Selected people**: create a new role, set "Camera topology: edit, import" to the whole plant, save it, then give that role to the person in the worker roster. Each person has one role only, so choose their present role under "Starting permissions" when you create the new one, then set the same sign-in method.
 
 **After deploying the system to a new server** the map is empty. Import the data once:
 
@@ -546,17 +548,30 @@ Open "Admin".
 - In the "Role" column, choose "Shift leader", "Deputy leader", "Team member" or a custom role.
 
 ### 11.2 Roles & permissions
-The built-in "Other electricians" role starts with the current Member role's permissions and sign-in settings when upgrading, and can then be adjusted independently. Select this role for the relevant people in Workers, then edit and save its column in Roles & permissions. Existing people keep their roles, and changes to this new role do not change Member permissions.
+You set up one role at a time, in the same way on a phone and a computer.
 
-- Each column is a role. Team leader, deputy leader and member are built in. You can add more. Choose the scope of each permission:
+1. Choose the role: on the left on a computer, in the list at the top on a phone.
+2. Permissions are in 8 groups (Tasks, Projects & inspections, Equipment, Spare parts, Attendance & schedule, People & teams, AI, Topology). Click a group to open it. The number on the right shows how many are allowed.
+3. Set permissions in any of these ways:
+   - **"Quick set"**: common levels for the group, for example "View only", "Daily upkeep" and "Full control" for equipment.
+   - **Choose a scope** for each permission.
+   - **"Copy from another role"**: take over all permissions of another role, then adjust them.
+4. Click **"Review & save"** at the bottom, check the list of changes and click "Save". Nothing applies before that; "Undo" drops all changes. A warning appears here if a related permission is missing, for example confirming issues without being able to view stock.
+
+Scopes:
   - **"no"**.
   - **"own only"**: tasks the person leads or works on, and photos they uploaded.
   - **"own team"**: includes teams shown together that day.
   - **"own workshop"**: all teams in the person's workshop.
   - **"whole plant"**: all workshops. People with "View tasks" at this scope (for example, a plant manager) can switch workshops in the top bar.
-- Also set the **sign-in method** ("Management account (username + password)" / "Personal account (photo + personal password)") and **"Show on its own on home page"**, which lists the role separately at the top of the shift's people list.
-- Click "Save" in the column you changed. System administrators are unrestricted.
-- The built-in "Workshop manager" role can manage everything in its workshop, including the roster and teams. See [12.3](#123-workshop-administrators).
+
+- Use "Search permissions" or tick "Allowed only" to shorten the list.
+- **"Name & sign-in"**: the role name, the sign-in method ("Management account (username + password)" / "Personal account (photo + personal password)") and "Show on its own on home page", which lists the role separately at the top of the shift's people list. Roles you created are also deleted here.
+- **"New role"**: enter a name and choose the starting permissions (minimum, or a copy of an existing role). Then give the role to people in "Workers".
+- On a computer, **"Compare roles"** shows all roles in one table; tick "Differences only" to see where they differ. The table is read-only.
+- If you are told that someone else just changed the role, the page already shows the latest version; make your changes again. If you are told that the page is outdated, refresh it.
+- System administrators are unrestricted. The built-in "Workshop manager" role can manage almost everything in its workshop, including the roster and teams. See [12.3](#123-workshop-administrators).
+- The roster has four separate permissions: details, assigning roles, accounts and personal long-term schedules. They can go to different people.
 
 ### 11.3 Accounts
 This page lists all sign-in accounts. Create **system administrator** accounts here. Open other accounts in the worker roster. You can reset passwords, unlock and disable accounts. Use "Relink" to link an account to the right person in the roster. For example, link an old team leader account such as t1_leader1 to the actual team leader. The username, password and history stay the same. If the account automatically opened when that person became a team leader has never been used to sign in, it is automatically deleted. Then delete or disable the old roster entry (the person with the same name as the account). You can **delete** administrator accounts that have never signed in. Accounts linked to roster entries are deleted together with the person in the roster.

@@ -9,7 +9,6 @@ import DOMPurify from 'dompurify'
 import api, { download } from '../api'
 import AiProposal from '../components/AiProposal.vue'
 import DocumentPreview from '../components/DocumentPreview.vue'
-import DocumentReview from '../components/DocumentReview.vue'
 import { translateError } from '../apiErrors'
 import { fmtFull } from '../format'
 import { useAuth } from '../stores/auth'
@@ -25,11 +24,10 @@ const busy = ref(false)
 const box = ref(null)
 const detailOpen = ref(false)
 const detailId = ref(null)
-const importOpen = ref(false)
 const preview = ref(null)
 watch(() => auth.dept, () => {
   preview.value?.close()
-  detailOpen.value = importOpen.value = false
+  detailOpen.value = false
   msgs.value = []
 })
 const openDevice = (name) => router.push({ name: 'topology', query: { device: name } })
@@ -104,11 +102,7 @@ onMounted(loadPast)
 
 <template>
   <div class="page asst-page">
-    <h2 class="asst-h">{{ t('asst.title') }}
-      <el-button v-if="auth.can('ai.import') && auth.can('equipment.docs')" type="primary" plain
-        @click="importOpen = true">{{ t('review.open') }}</el-button>
-    </h2>
-    <DocumentReview v-if="auth.can('ai.import') && auth.can('equipment.docs')" v-model="importOpen" />
+    <h2 class="asst-h">{{ t('asst.title') }}</h2>
     <DocumentPreview ref="preview" />
     <div class="asst-hint">{{ t('asst.hint') }}{{ auth.can('topology.edit') ? ' ' + t('prop.hint') : '' }}</div>
     <div ref="box" class="asst-chat" @click="onClick">

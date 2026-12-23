@@ -118,9 +118,9 @@ def test_member_team_login_and_permissions(client, admin_h, teams, roles):
     assert page["total"] == 0
     # 管理员改角色权限：成员也能新建任务 → 立即生效
     perms = roles["member"]["permissions"] | {"task.create": "team"}
-    client.put(f"/api/roles/{roles['member']['id']}", headers=admin_h, json=roles["member"] | {"permissions": perms})
+    client.patch(f"/api/roles/{roles['member']['id']}", headers=admin_h, json=roles["member"] | {"permissions": perms})
     assert client.post("/api/tasks", headers=mh, json={"client_id": str(uuid.uuid4()), "content": "by member", "lang": "en"}).status_code == 201
-    client.put(f"/api/roles/{roles['member']['id']}", headers=admin_h, json=roles["member"])
+    client.patch(f"/api/roles/{roles['member']['id']}", headers=admin_h, json=roles["member"] | {"revision": roles["member"]["revision"] + 1})
     # 操作记录里能看到角色权限的修改（对象名称 = 角色名）
     logs = client.get("/api/audit", headers=admin_h, params={"entity": "role"}).json()["items"]
     assert any(l["field"] == "perm:task.create" and l["label"] == "成员" for l in logs)

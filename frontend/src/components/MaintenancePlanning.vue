@@ -11,7 +11,7 @@ import TaskCard from './TaskCard.vue'
 const emit = defineEmits(['open-task'])
 const { t } = useI18n()
 const auth = useAuth()
-const canManage = computed(() => auth.wide('project.manage'))
+const canManage = computed(() => auth.wide('planning.manage'))
 const windows = ref([])
 const waiting = ref([])
 const loading = ref(false)

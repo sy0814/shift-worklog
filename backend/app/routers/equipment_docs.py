@@ -1,4 +1,4 @@
-"""设备资料（图纸、说明书）：看 = 能看设备的人都能看；上传 / 删除 = 角色权限「设备资料（上传、删除）」equipment.docs。"""
+"""设备资料（图纸、说明书）：看 = 能看设备的人都能看；上传、删除分别授权。"""
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
@@ -55,17 +55,18 @@ def _out(d: EquipmentDoc, can: bool) -> DocOut:
 @router.get("/{eid}/docs", response_model=DocList)
 def list_docs(eid: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     e = _equipment(db, eid)
-    can = permissions.who(db, user).dept_ok("equipment.docs", e.department_id)
+    who = permissions.who(db, user)
+    can = who.dept_ok("equipment.docs_upload", e.department_id)
     rows = db.scalars(select(EquipmentDoc).where(EquipmentDoc.equipment_id == eid, EquipmentDoc.is_active.is_(True))
                       .order_by(EquipmentDoc.kind, EquipmentDoc.title))
-    return DocList(items=[_out(d, can) for d in rows], can_upload=can)
+    return DocList(items=[_out(d, who.dept_ok("equipment.docs_delete", e.department_id)) for d in rows], can_upload=can)
 
 
 @router.post("/{eid}/docs", response_model=DocOut, status_code=201)
 def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(...), title: str = Form(""), kind: str = Form("manual"),
                      db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     e = _equipment(db, eid)
-    permissions.require(permissions.who(db, user).dept_ok("equipment.docs", e.department_id),
+    permissions.require(permissions.who(db, user).dept_ok("equipment.docs_upload", e.department_id),
                         "no permission to manage equipment documents")
     with knowledge.upload_lock(file.size):
         try:
@@ -82,7 +83,7 @@ def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(..
         background.add_task(knowledge.index_pending, doc.id)
     if translation_service.missing_doc_titles(doc):
         background.add_task(translation_service.enqueue_doc, doc.id)
-    result = _out(doc, True)
+    result = _out(doc, permissions.who(db, user).dept_ok("equipment.docs_delete", e.department_id))
     result.duplicate = duplicate
     return result
 
@@ -137,7 +138,7 @@ def delete_doc(doc_id: int, db: Session = Depends(get_db), user: User = Depends(
     if d is None or not d.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     e = _equipment(db, d.equipment_id)
-    permissions.require(permissions.who(db, user).dept_ok("equipment.docs", e.department_id),
+    permissions.require(permissions.who(db, user).dept_ok("equipment.docs_delete", e.department_id),
                         "no permission to manage equipment documents")
     d.is_active, d.deleted_by, d.deleted_at = False, user.id, utcnow()
     audit.log(db, user_id=user.id, action="delete", entity="equipment_doc", entity_id=d.id,

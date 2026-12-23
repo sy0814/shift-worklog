@@ -1,118 +1,381 @@
 <script setup>
-// 角色权限（管理员）：每列一个角色，每行一个权限，选范围（不能 / 只限自己 / 本班组 / 全部班组）。
-// 上面设角色名称、登录方式（个人账号 / 班组账号）、首页是否单独显示。改完点「保存」才生效。
-import { computed, onMounted, ref } from 'vue'
+// 角色权限（管理员）：一次设置一个角色，权限按组折叠；每组有快捷档，可以从别的角色复制。
+// 所有改动先放在草稿里，底部「查看并保存」列出改了什么，确认后只提交改过的项。
+// 分组、可选范围、快捷档、依赖都由后端返回（/roles/perms、/roles/presets），名称在 roleMessages.js。
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElButton, ElCheckbox, ElMessage, ElMessageBox, ElOption, ElSelect, ElTag } from 'element-plus'
+import { onBeforeRouteLeave } from 'vue-router'
+import {
+  ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTag,
+} from 'element-plus'
 import api from '../api'
+import { translateError } from '../apiErrors'
 import TriNames from '../components/TriNames.vue'
+import { useNarrow } from '../rowActions'
 import { useAuth } from '../stores/auth'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
+const narrow = useNarrow()
 const roles = ref([])
 const defs = ref([])
-const dirty = ref(new Set())
+const presets = ref({})
+const view = ref('edit')
+const draft = ref(null) // 正在改的角色（副本）
+const base = computed(() => roles.value.find((r) => r.id === draft.value?.id))
+const NAMES = ['name_zh', 'name_sr', 'name_en']
+const FIELDS = [...NAMES, 'login_mode', 'show_on_top']
 
-async function load() {
-  const [r, d] = await Promise.all([api.get('/roles'), api.get('/roles/perms')])
-  roles.value = r.data
-  defs.value = d.data
-  dirty.value = new Set()
+const name = (r) => r?.[`name_${locale.value}`] || ''
+const permName = (key) => t('rp.perms.' + key.replace('.', '_'))
+const isOn = (r, key) => (r.permissions[key] || 'none') !== 'none'
+const errText = (e) => translateError(e.response?.data?.detail || '', locale.value, t) || t('common.requestFailed')
+
+async function loadRoles(id) {
+  roles.value = (await api.get('/roles')).data
+  pick(roles.value.find((r) => r.id === id) || roles.value[0])
 }
-onMounted(load)
-const mark = (r) => { dirty.value = new Set([...dirty.value, r.id]) }
-const name = (r) => r[`name_${locale.value}`]
+function pick(r) { draft.value = r ? JSON.parse(JSON.stringify(r)) : null }
+onMounted(async () => {
+  const [d, p] = await Promise.all([api.get('/roles/perms'), api.get('/roles/presets'), loadRoles()])
+  defs.value = d.data
+  presets.value = p.data
+})
 
-async function save(r) {
-  const body = { name_zh: r.name_zh, name_sr: r.name_sr, name_en: r.name_en, permissions: r.permissions,
-    login_mode: r.login_mode, show_on_top: r.show_on_top }
-  await api.put(`/roles/${r.id}`, body)
-  ElMessage.success(t('common.saved'))
-  dirty.value.delete(r.id)
-  dirty.value = new Set(dirty.value)
-  await auth.refreshMe() // 自己的权限可能也变了
+// ---- 改动 ----
+const permChanges = computed(() => (base.value ? defs.value.filter((d) => draft.value.permissions[d.key] !== base.value.permissions[d.key]) : []))
+const fieldChanges = computed(() => (base.value ? FIELDS.filter((f) => draft.value[f] !== base.value[f]) : []))
+const count = computed(() => permChanges.value.length + (fieldChanges.value.length ? 1 : 0))
+const changedKeys = computed(() => new Set(permChanges.value.map((d) => d.key)))
+async function mayLeave() {
+  if (!count.value) return true
+  try {
+    await ElMessageBox.confirm(t('rp.leave', { n: name(base.value) }), { type: 'warning', confirmButtonText: t('rp.discard'), cancelButtonText: t('rp.stay') })
+    return true
+  } catch { return false }
+}
+async function select(id) {
+  if (id !== draft.value?.id && await mayLeave()) pick(roles.value.find((r) => r.id === id))
+}
+async function editFromCompare(id) {
+  if (id !== draft.value?.id && !(await mayLeave())) return
+  if (id !== draft.value?.id) pick(roles.value.find((r) => r.id === id))
+  view.value = 'edit'
+}
+onBeforeRouteLeave(mayLeave)
+const beforeUnload = (e) => { if (count.value) e.preventDefault() }
+window.addEventListener('beforeunload', beforeUnload)
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
+
+// ---- 分组、搜索 ----
+const opened = ref(new Set(['task']))
+const search = ref('')
+const onlyOn = ref(false)
+const filtering = computed(() => onlyOn.value || !!search.value.trim())
+const groups = computed(() => [...new Set(defs.value.map((d) => d.group))].map((key) => {
+  const all = defs.value.filter((d) => d.group === key)
+  const q = search.value.trim().toLowerCase()
+  // 「只看已开的」把改动前开着的也留下，关掉一项时这一行不会突然消失
+  const rows = all.filter((d) => (!q || permName(d.key).toLowerCase().includes(q))
+    && (!onlyOn.value || isOn(draft.value, d.key) || isOn(base.value, d.key)))
+  return { key, rows, total: all.length, on: all.filter((d) => isOn(draft.value, d.key)).length, presets: presets.value[key] || [] }
+}).filter((g) => g.rows.length))
+function toggle(key) {
+  const s = new Set(opened.value)
+  if (!s.delete(key)) s.add(key)
+  opened.value = s
+}
+const presetOn = (p) => Object.entries(p.permissions).every(([k, v]) => draft.value.permissions[k] === v)
+const applyPreset = (p) => Object.assign(draft.value.permissions, p.permissions)
+// 固定显示的提示：查看类的不写（一看就明白），真的缺了在保存前提醒
+const needsText = (d) => (d.needs || []).filter((k) => !k.endsWith('.view')).map(permName).join('、')
+const warnings = computed(() => defs.value.filter((d) => draft.value && isOn(draft.value, d.key))
+  .flatMap((d) => (d.needs || []).filter((k) => !isOn(draft.value, k)).map((k) => t('rp.warn', { a: permName(d.key), b: permName(k) }))))
+
+// ---- 保存 ----
+const reviewOpen = ref(false)
+const saving = ref(false)
+async function save() {
+  const r = draft.value
+  const body = { revision: base.value.revision }
+  if (permChanges.value.length) body.permissions = Object.fromEntries(permChanges.value.map((d) => [d.key, r.permissions[d.key]]))
+  for (const f of fieldChanges.value) body[f] = r[f]
+  saving.value = true
+  try {
+    const { data } = await api.patch(`/roles/${r.id}`, body, { silent: true })
+    roles.value = roles.value.map((x) => (x.id === data.id ? data : x))
+    pick(data)
+    reviewOpen.value = false
+    ElMessage.success(t('common.saved'))
+    await auth.refreshMe() // 自己的权限可能也变了
+  } catch (e) {
+    if (e.response?.status === 409) {
+      reviewOpen.value = false
+      await loadRoles(r.id)
+      ElMessage.warning(t('rp.reload'))
+    } else ElMessage.error(errText(e))
+  } finally {
+    saving.value = false
+  }
+}
+
+// ---- 名称和登录方式 ----
+const settingsOpen = ref(false)
+async function remove() {
+  const r = base.value
+  try {
+    await ElMessageBox.confirm(t('rp.delConfirm', { n: name(r) }), t('common.delete'), { type: 'warning' })
+  } catch { return }
+  await api.delete(`/roles/${r.id}`)
+  settingsOpen.value = false
+  loadRoles()
+}
+
+// ---- 复制、新建 ----
+const copyOpen = ref(false)
+const copyId = ref(null)
+function openCopy() { copyId.value = null; copyOpen.value = true }
+function copy() {
+  draft.value.permissions = { ...roles.value.find((r) => r.id === copyId.value).permissions }
+  copyOpen.value = false
+}
+const addOpen = ref(false)
+const fresh = ref({ name: '', from: 0 })
+async function openAdd() {
+  if (!(await mayLeave())) return
+  pick(base.value)
+  fresh.value = { name: '', from: 0 }
+  addOpen.value = true
 }
 async function add() {
-  const { value } = await ElMessageBox.prompt(t('rp.name'), t('rp.add'), { inputValidator: (v) => !!v?.trim() })
-  const n = value.trim()
-  await api.post('/roles', { name_zh: n, name_sr: n, name_en: n, login_mode: 'pin', permissions: { 'task.view': 'team' } })
-  load()
+  const n = fresh.value.name.trim()
+  const body = { name_zh: '', name_sr: '', name_en: '', [`name_${locale.value}`]: n, login_mode: 'pin', permissions: {} }
+  if (fresh.value.from) body.copy_from_role_id = fresh.value.from
+  else body.permissions = { 'task.view': 'team' }
+  saving.value = true
+  try {
+    const { data } = await api.post('/roles', body)
+    addOpen.value = false
+    view.value = 'edit'
+    await loadRoles(data.id)
+  } finally {
+    saving.value = false
+  }
 }
-async function remove(r) {
-  await ElMessageBox.confirm(t('rp.delConfirm', { n: name(r) }), t('common.delete'), { type: 'warning' })
-  await api.delete(`/roles/${r.id}`)
-  load()
-}
+
+// ---- 对比（只看） ----
+const onlyDiff = ref(false)
+const compareRows = computed(() => defs.value.filter((d) => !onlyDiff.value || new Set(roles.value.map((r) => r.permissions[d.key])).size > 1))
 const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'success', all: 'danger' }
-const rows = computed(() => defs.value.map((d) => ({ ...d })))
 </script>
 
 <template>
-  <div class="page">
-    <div class="toolbar">
-      <h1 class="page-title" style="margin: 0; flex: 1">{{ t('rp.title') }}</h1>
-      <el-button type="primary" @click="add">{{ t('rp.add') }}</el-button>
+  <div class="page roles-page">
+    <div class="rp-head">
+      <h1 class="page-title">{{ t('rp.title') }}</h1>
+      <el-radio-group v-if="!narrow" v-model="view" size="small">
+        <el-radio-button value="edit">{{ t('rp.edit') }}</el-radio-button>
+        <el-radio-button value="compare">{{ t('rp.compare') }}</el-radio-button>
+      </el-radio-group>
+      <span class="sp" />
+      <el-button type="primary" @click="openAdd">{{ t('rp.add') }}</el-button>
     </div>
-    <p class="muted small">{{ t('rp.hint') }}</p>
+    <p class="muted small">{{ view === 'compare' && !narrow ? t('rp.compareHint') : t('rp.hint') }}</p>
 
-    <div class="wrap">
-      <table class="matrix">
-        <thead>
-          <tr>
-            <th class="perm" />
-            <th v-for="r in roles" :key="r.id" class="role">
-              <div class="rname">
-                <b>{{ name(r) }}</b>
-                <el-tag v-if="r.is_builtin" size="small" effect="plain">{{ t('rp.builtin') }}</el-tag>
-                <span class="muted small">{{ t('rp.people', { n: r.people }) }}</span>
+    <template v-if="view === 'compare' && !narrow">
+      <el-checkbox v-model="onlyDiff">{{ t('rp.onlyDiff') }}</el-checkbox>
+      <div class="wrap">
+        <table class="matrix">
+          <thead><tr><th class="perm" /><th v-for="r in roles" :key="r.id"><el-button link type="primary" @click="editFromCompare(r.id)">{{ name(r) }}</el-button></th></tr></thead>
+          <tbody>
+            <template v-for="(d, i) in compareRows" :key="d.key">
+              <tr v-if="d.group !== compareRows[i - 1]?.group" class="mgroup"><td class="perm">{{ t('rp.groups.' + d.group) }}</td><td :colspan="roles.length" /></tr>
+              <tr>
+                <td class="perm">{{ permName(d.key) }}</td>
+                <td v-for="r in roles" :key="r.id"><el-tag :type="scopeType[r.permissions[d.key]]" size="small" effect="plain">{{ t('rp.scopes.' + r.permissions[d.key]) }}</el-tag></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </template>
+
+    <div v-else-if="draft && base" class="rp-body">
+      <nav v-if="!narrow" class="rp-list">
+        <button v-for="r in roles" :key="r.id" type="button" :class="{ on: r.id === draft.id }" @click="select(r.id)">
+          <span>{{ name(r) }}</span><small>{{ t('rp.people', { n: r.people }) }}</small>
+        </button>
+      </nav>
+      <div class="rp-main">
+        <div class="rp-card rp-role">
+          <div class="rp-line">
+            <el-select v-if="narrow" :model-value="draft.id" class="grow" :aria-label="t('rp.role')" @change="select">
+              <el-option v-for="r in roles" :key="r.id" :value="r.id" :label="name(r)" />
+            </el-select>
+            <b v-else class="grow rp-name">{{ name(draft) }}</b>
+            <el-tag v-if="draft.is_builtin" size="small" effect="plain">{{ t('rp.builtin') }}</el-tag>
+            <span class="muted small">{{ t('rp.people', { n: draft.people }) }}</span>
+          </div>
+          <div class="rp-line rp-btns">
+            <el-button @click="openCopy">{{ t('rp.copy') }}</el-button>
+            <el-button @click="settingsOpen = true">{{ t('rp.settings') }}</el-button>
+          </div>
+        </div>
+
+        <div class="rp-line rp-find">
+          <el-input v-model="search" class="grow" clearable :placeholder="t('rp.search')" />
+          <el-checkbox v-model="onlyOn">{{ t('rp.onlyOn') }}</el-checkbox>
+        </div>
+        <details class="muted small rp-help">
+          <summary>{{ t('rp.scopeHelp') }}</summary>
+          <div v-for="s in ['self', 'team', 'dept', 'all']" :key="s"><b>{{ t('rp.scopes.' + s) }}</b>：{{ t('rp.scopeText.' + s) }}</div>
+        </details>
+
+        <p v-if="!groups.length" class="muted">{{ t('rp.none') }}</p>
+        <section v-for="g in groups" :key="g.key" class="rp-card rp-group">
+          <button type="button" class="rp-gh" :aria-expanded="filtering || opened.has(g.key)" @click="toggle(g.key)">
+            <span class="arrow">{{ filtering || opened.has(g.key) ? '▾' : '▸' }}</span>
+            <b class="grow">{{ t('rp.groups.' + g.key) }}</b>
+            <span class="muted small">{{ t('rp.enabled', { n: g.on, m: g.total }) }}</span>
+          </button>
+          <div v-if="filtering || opened.has(g.key)" class="rp-gb">
+            <div v-if="!filtering && g.presets.length" class="rp-quick">
+              <span class="muted small">{{ t('rp.quick') }}：</span>
+              <button v-for="p in g.presets" :key="p.key" type="button" :class="{ on: presetOn(p) }" @click="applyPreset(p)">{{ t(`rp.presets.${g.key}.${p.key}`) }}</button>
+            </div>
+            <div v-for="d in g.rows" :key="d.key" :class="['rp-row', { changed: changedKeys.has(d.key) }]">
+              <div class="grow">
+                {{ permName(d.key) }}
+                <el-tag v-if="d.sensitive" size="small" type="warning" effect="plain">{{ t('rp.sensitive') }}</el-tag>
+                <div v-if="needsText(d)" class="muted small">{{ t('rp.needs', { p: needsText(d) }) }}</div>
               </div>
-              <div class="names" @input="mark(r)"><TriNames :model-value="r" size="small" @change="mark(r)" /></div>
-              <el-select v-model="r.login_mode" size="small" class="w" @change="mark(r)">
-                <el-option value="password" :label="t('rp.modes.password')" />
-                <el-option value="pin" :label="t('rp.modes.pin')" />
+              <el-select v-model="draft.permissions[d.key]" :class="['rp-scope', 's-' + draft.permissions[d.key]]" :aria-label="permName(d.key)">
+                <el-option v-for="s in d.scopes" :key="s" :value="s" :label="t('rp.scopes.' + s)" />
               </el-select>
-              <el-checkbox v-model="r.show_on_top" size="small" @change="mark(r)">{{ t('rp.showOnTop') }}</el-checkbox>
-              <div class="acts">
-                <el-button size="small" type="primary" :disabled="!dirty.has(r.id)" @click="save(r)">{{ t('common.save') }}</el-button>
-                <el-button v-if="!r.is_builtin" size="small" link type="danger" @click="remove(r)">{{ t('common.delete') }}</el-button>
-              </div>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="d in rows" :key="d.key">
-            <td class="perm">{{ t('rp.perms.' + d.key.replace('.', '_')) }}</td>
-            <td v-for="r in roles" :key="r.id">
-              <el-select v-model="r.permissions[d.key]" size="small" class="w" @change="mark(r)">
-                <el-option v-for="s in d.scopes" :key="s" :value="s" :label="t('rp.scopes.' + s)">
-                  <el-tag :type="scopeType[s]" size="small" effect="plain">{{ t('rp.scopes.' + s) }}</el-tag>
-                </el-option>
-              </el-select>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+            </div>
+          </div>
+        </section>
+
+        <div class="rp-bar">
+          <span class="grow" role="status">{{ count ? t('rp.changed', { n: count }) : t('rp.noChange') }}</span>
+          <el-button :disabled="!count" @click="pick(base)">{{ t('rp.undo') }}</el-button>
+          <el-button type="primary" :disabled="!count" @click="reviewOpen = true">{{ t('rp.review') }}</el-button>
+        </div>
+      </div>
     </div>
+
+    <el-dialog v-model="reviewOpen" :title="t('rp.reviewTitle', { n: name(base) })" width="min(560px, 94vw)" append-to-body>
+      <template v-if="base">
+        <p class="muted">{{ t('rp.affects', { n: base.people }) }}</p>
+        <ul class="rp-changes">
+          <li v-for="d in permChanges" :key="d.key">
+            <span>{{ permName(d.key) }}</span>
+            <span class="rp-diff">{{ t('rp.scopes.' + base.permissions[d.key]) }} → <b>{{ t('rp.scopes.' + draft.permissions[d.key]) }}</b></span>
+          </li>
+          <li v-if="fieldChanges.length">{{ t('rp.settingsChanged') }}</li>
+        </ul>
+        <p v-for="w in warnings" :key="w" class="rp-warn">⚠ {{ w }}</p>
+      </template>
+      <template #footer>
+        <el-button @click="reviewOpen = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="save">{{ t('common.save') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="settingsOpen" :title="t('rp.settings')" width="min(480px, 94vw)" append-to-body>
+      <el-form v-if="draft" label-position="top" @submit.prevent>
+        <el-form-item :label="t('rp.name')"><TriNames v-model="draft" /></el-form-item>
+        <el-form-item :label="t('rp.loginMode')">
+          <el-select v-model="draft.login_mode">
+            <el-option value="password" :label="t('rp.modes.password')" /><el-option value="pin" :label="t('rp.modes.pin')" />
+          </el-select>
+        </el-form-item>
+        <el-checkbox v-model="draft.show_on_top">{{ t('rp.showOnTop') }}</el-checkbox>
+      </el-form>
+      <template #footer>
+        <el-button v-if="draft && !draft.is_builtin" type="danger" plain style="float: left" @click="remove">{{ t('common.delete') }}</el-button>
+        <el-button type="primary" @click="settingsOpen = false">{{ t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="copyOpen" :title="t('rp.copy')" width="min(420px, 94vw)" append-to-body>
+      <p class="muted">{{ t('rp.copyHint', { n: name(draft) }) }}</p>
+      <el-select v-model="copyId" :placeholder="t('rp.copyFrom')" style="width: 100%">
+        <el-option v-for="r in roles.filter((x) => x.id !== draft?.id)" :key="r.id" :value="r.id" :label="name(r)" />
+      </el-select>
+      <template #footer>
+        <el-button @click="copyOpen = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :disabled="!copyId" @click="copy">{{ t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="addOpen" :title="t('rp.add')" width="min(420px, 94vw)" append-to-body>
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item :label="t('rp.name')"><el-input v-model="fresh.name" maxlength="50" /></el-form-item>
+        <el-form-item :label="t('rp.base')">
+          <el-select v-model="fresh.from">
+            <el-option :value="0" :label="t('rp.baseMin')" />
+            <el-option v-for="r in roles" :key="r.id" :value="r.id" :label="`${t('rp.copyFrom')}：${name(r)}`" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="addOpen = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :disabled="!fresh.name.trim()" :loading="saving" @click="add">{{ t('rp.add') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <style scoped>
-/* 和其他页面一样宽；角色多时表格在 .wrap 里横向滚动 */
-.toolbar { display: flex; gap: 8px; align-items: center; }
+.rp-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rp-head .page-title { margin: 0; }
+.sp, .grow { flex: 1; min-width: 0; }
 .muted { color: #909399; }
 .small { font-size: 12px; }
+.rp-body { display: flex; gap: 16px; align-items: flex-start; }
+.rp-list { width: 230px; flex: none; background: #fff; border-radius: 8px; padding: 6px; position: sticky; top: 64px; }
+.rp-list button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 10px; border: 0; border-radius: 6px; background: none; font: inherit; text-align: left; cursor: pointer; }
+.rp-list button:hover { background: var(--el-fill-color-light); }
+.rp-list button.on { background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
+.rp-list small { color: #909399; white-space: nowrap; }
+.rp-main { flex: 1; min-width: 0; }
+.rp-card { background: #fff; border-radius: 8px; margin-bottom: 8px; }
+.rp-role { padding: 12px; }
+.rp-line { display: flex; align-items: center; gap: 8px; }
+.rp-name { font-size: 16px; }
+.rp-btns { margin-top: 10px; flex-wrap: wrap; }
+.rp-btns .el-button + .el-button { margin-left: 0; }
+.rp-find { margin: 10px 0 4px; }
+.rp-help { margin-bottom: 10px; line-height: 1.7; }
+.rp-help summary { cursor: pointer; }
+.rp-gh { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 46px; padding: 8px 12px; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.arrow { width: 14px; color: #909399; }
+.rp-gb { padding: 0 12px 8px; }
+.rp-quick { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 0 10px; }
+.rp-quick button { padding: 6px 12px; border: 1px solid var(--el-border-color); border-radius: 16px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.rp-quick button.on { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
+.rp-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; margin: 0 -12px; border-top: 1px solid #ebeef5; font-size: 14px; line-height: 1.4; }
+.rp-row .grow { overflow-wrap: anywhere; }
+.rp-row.changed { background: #fdf6ec; }
+.rp-scope { width: 132px; flex: none; }
+.rp-scope.s-none :deep(.el-select__selected-item) { color: #909399; }
+.rp-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #fff; border-top: 1px solid var(--el-border-color); border-radius: 8px 8px 0 0; box-shadow: 0 -2px 8px rgb(0 0 0 / 6%); }
+.rp-bar .el-button + .el-button { margin-left: 0; }
+.rp-changes { list-style: none; margin: 0; padding: 0; }
+.rp-changes li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 0; border-top: 1px solid #ebeef5; }
+.rp-warn { color: #b88230; margin: 8px 0 0; }
 .wrap { overflow-x: auto; background: #fff; border-radius: 8px; }
-.matrix { border-collapse: collapse; font-size: 13px; width: max-content; min-width: 100%; }
-.matrix th, .matrix td { border: 1px solid #ebeef5; padding: 6px 8px; vertical-align: top; text-align: left; }
-.matrix thead th { background: #f5f7fa; font-weight: normal; }
-.perm { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 180px; }
-thead .perm { background: #f5f7fa; }
-/* 每个角色一列固定宽：三语名称下面的说明会折行，不再把列撑到几百像素宽 */
-.role { min-width: 250px; }
-.role > .names { width: 250px; }
-.rname { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
-.names { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
-.w { width: 100%; }
-.acts { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.matrix { border-collapse: collapse; font-size: 13px; min-width: 100%; }
+.matrix th, .matrix td { border: 1px solid #ebeef5; padding: 6px 8px; text-align: left; }
+.matrix th { background: #f5f7fa; font-weight: normal; }
+.matrix .perm { position: sticky; left: 0; z-index: 1; background: #fff; min-width: 220px; max-width: 320px; }
+.matrix th.perm, .mgroup td, .mgroup td.perm { background: #f5f7fa; font-weight: 600; }
+@media (max-width: 767px) {
+  /* 让开底部标签栏 */
+  .rp-bar { bottom: calc(57px + env(safe-area-inset-bottom)); }
+  .rp-btns .el-button { flex: 1; height: auto; min-height: 36px; padding: 6px 8px; }
+  .rp-btns .el-button :deep(span) { white-space: normal; line-height: 1.3; }
+  .rp-scope { width: 136px; } /* 塞语「svoja ekipa」要放得下 */
+}
 </style>
