@@ -187,10 +187,16 @@ Open "Tasks" or "Home" → "New task".
 - **Who can create tasks.** The main team's leader and anyone working this shift whose role allows "Create tasks".
 - **"Status".** You can create a task as "In progress" or "Done" to record work that has already happened.
 - Fill in "Start", "Finish", "Open issues" and "Photos" as needed. "Finish" cannot be later than now.
-- The system assigns the task to a shift automatically:
-  - If you are working now, the task appears in this shift's handover. If your team does not work this shift (for example, a day team member working at 16:00 during Middle), it goes to the main team's handover on Middle. The form shows this.
-  - If you enter it within 2 hours of finishing your shift, it goes to the shift that just ended.
-  - After that, it goes to your team's next shift.
+- **"Shift of the task".** The form shows the date and shift the task will be recorded in. Check it before saving.
+  - With **"Automatic"** in "Team" (the default; the suggested team is shown next to it), your attendance on that day decides:
+    - You are working now: the current shift. If your team does not work this shift (for example, a day team member working 06:00-18:00 at 16:00, during Middle), it goes to the main team's handover on Middle.
+    - You came in early and your own shift has not started yet (for example, you start at 06:30 and enter the task at the 06:45 meeting): your own shift (Day).
+    - You are covering for another team today: the team you cover for, also within 2 hours after that shift.
+    - Within 2 hours of finishing your shift: the shift that just ended. After that: your team's next shift.
+  - **If you choose a team, the task goes to that team.** Only system and workshop administrators have the team list; for everyone else it is automatic.
+  - When that team is not working now, choose **"late entry"** (the shift that just ended, up to 12 hours back) or **"next"**; both show the date. For example, at 17:30 choose "late entry" to record work from today's Day shift.
+  - If the status is "In progress" or "Done" but the shift has not started yet, a yellow note asks you to check the shift.
+  - If saving says the shift can no longer be chosen, the shift changed while the form was open. Check the new shift and save again.
   - If a job must be done on a certain shift (for example, Day), use the booking option below and enter a planned start during that shift.
 
 **Plan work ahead** (for example, maintenance with the power switched off tomorrow at 08:00)

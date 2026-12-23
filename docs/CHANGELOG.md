@@ -802,3 +802,9 @@
   - 迁移 0060（改正答案、填空裁定、评语，权限 `exam.grade`）；`exam_grading.py`、`exam_comments.py`、`routers/exam_results.py`；前端 `ExamResult.vue`、`ExamReview.vue`、`ExamKeyDialog.vue`、`ExamPersonResult.vue`。`analysis.call_model` 加了 `parse`、`attempts` 参数，评语共用它。规则见 `RULES.md`「培训考核」。
   - 坑：操作记录的动词全系统共用一张表，考试原来用的 `close` 会显示成「全部子项目完成」，改用 `end` / `people`。人工只改一种语言的评语时，另外两种不能留旧的 AI 评语，保存时自动翻译。
   - 负担：AI 评语每人每场调用 1 次 DeepSeek（实测两人约一分半），只在考试结束后；每分钟多一次查询找要写评语的人；分数现算，不占硬盘。
+- 2026-12-23 **新建任务：选哪个班组就归哪个班组，表单显示归属班次**（用户：06:45 开早班会时选了常白班，任务却归到夜班；方案由 Claude 和 GPT 讨论、用户定，GPT 写后端、Claude 写前端和评审）。
+  - 原因：`roster.entry_slot` 只要录的人此刻在上班（自定义时间 06:30 开始）就归当前班，07:00 前当前班还是夜班，选的班组不起作用。
+  - 现在：班组下拉第一项「自动」，按本人出勤（新增提前到岗 → 自己的班、顶班 → 顶的班组）；选了具体班组就归它；班组没在上班时可选「补录」（12 小时内）/「下一个班」。原来「06:00-18:00 的人 06:30 录的归夜班」取消；16:00 自动归中班不变。
+  - 接口：`TaskCreate` 加 `team_chosen`、`shift_date`、`shift_kind`；`/assignable` 返回 `options`；「推荐人员」跟着选的班组走。没有迁移、没有新的定时任务，服务器负担可以忽略。
+  - 关键文件：`app/roster.py`、`routers/tasks.py`、`TaskForm.vue`、`DutyDrawer.vue`。
+  - 坑：表单改选后要等服务器算完新的归属才能保存（最多等 4 秒），否则会带着上一次的班次提交；旧客户端、旧离线草稿不带新字段，按「自动」算。
