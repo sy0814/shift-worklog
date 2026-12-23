@@ -280,6 +280,9 @@ class TaskCreate(BaseModel):
     content: str = Field(min_length=1, max_length=5000)
     lang: Lang
     team_id: int | None = None  # 班长忽略此字段，固定为本班组；管理员必填
+    team_chosen: bool = False  # True = 录的人特意选了班组：就归它；False = 表单默认的，按录的人此刻的班算
+    shift_date: date | None = None
+    shift_kind: Literal["day", "middle", "night"] | None = None
     worker_ids: list[int] = Field(default_factory=list, max_length=200)
     lead_worker_id: int | None = None  # 带队人员（可不填）
     equipment_ids: list[int] = Field(default_factory=list, max_length=1000)
@@ -292,6 +295,12 @@ class TaskCreate(BaseModel):
     end_at: datetime | None = None
     leftover: str | None = Field(default=None, max_length=5000)
     recorded_at: datetime | None = None  # 离线草稿的本地保存时间
+
+    @model_validator(mode="after")
+    def check_shift(self):
+        if (self.shift_date is None) != (self.shift_kind is None):
+            raise ValueError("shift_date and shift_kind must be provided together")
+        return self
 
 
 class TaskUpdate(BaseModel):

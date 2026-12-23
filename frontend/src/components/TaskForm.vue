@@ -103,6 +103,32 @@ function pick(tri, src) {
   return { text: (src && tri?.[src]) || '', lang: src || locale.value }
 }
 
+// 新建任务归哪个班组、哪个班（用户 2026-12-23）：「自动」= 服务器按录的人当天的出勤算（提前到岗、顶班都算进去）；
+// 选了具体班组 → 就归它。班组此刻没在上班时，可以选补录刚结束的班还是归下一个班
+const canAutoTeam = computed(() => auth.hasOwnTeamHere) // 自己的班组不在当前车间的人没有「自动」，要选班组
+const teamChosen = ref(false)
+const slot = ref(null) // 服务器算的归属 { team_id, shift_date, shift_kind, options }；重新查的时候先不清空，免得闪
+const slotBusy = ref(false) // 正在重新查：这时不能保存，免得存成上一次的班次
+const slotRefresh = ref(0) // 保存时服务器说这个班次已经不能选了 → 重新查一遍
+const slotPick = ref(null) // 亲手选的班次 'YYYY-MM-DD|kind'
+const slotId = (s) => (s ? `${s.shift_date}|${s.shift_kind}` : null)
+const slotLabel = (s) => `${s.shift_date.slice(5)} ${t('shift.' + s.shift_kind)}`
+const defaultTeam = () => (auth.hasOwnTeamHere ? auth.user.team_id : auth.teams[0]?.id)
+const suggestion = ref(null) // 「自动」这一项后面写的建议班组
+const autoLabel = computed(() => (suggestion.value
+  ? t('assign.autoTeam', { team: localName(auth.teamById(suggestion.value)) }) : t('assign.auto')))
+const teamValue = computed(() => (teamChosen.value || form.booked ? form.team_id : 0)) // 0 = 自动；预订的班组单独算，不用「自动」
+function pickTeam(id) {
+  slotPick.value = null
+  teamChosen.value = id !== 0
+  form.team_id = id || defaultTeam()
+}
+// 归还没开始的班，却已经在干 / 干完了：只提示，不拦（提前到岗的人是正常的，下班后选到「下一个班」多半是选错）
+const futureSlot = computed(() => {
+  const o = slot.value?.options?.find((x) => slotId(x) === slotId(slot.value))
+  return !props.task && !form.booked && form.status !== 'not_started' && o?.key === 'next' && slot.value.options.length > 1
+})
+
 async function init() {
   // 先重置表单（新的 client_id），再加载员工名单；断网时用本机缓存的名单
   photos.value = []
@@ -125,12 +151,15 @@ async function init() {
     Object.assign(form, { ...original.value, equipment_ids: [...original.value.equipment_ids], devices: original.value.devices.map((d) => ({ ...d })), work_plan: { ...original.value.work_plan }, worker_ids: [...original.value.worker_ids] })
   } else {
     original.value = {}
+    slot.value = slotPick.value = suggestion.value = null
+    // 首页某个班次卡片上带来的别的班组 = 选好的；自己的班组 = 自动
+    teamChosen.value = !canAutoTeam.value || (props.preset?.team_id != null && props.preset.team_id !== auth.user.team_id)
     Object.assign(form, {
       work_plan: planInput(null), booked: false, planned_at: null, lead_minutes: 30, plan_auto: auth.deptOk('task.create'), // 班长默认「固定班组」（本班组），车间管理员默认自动
       client_id: uuid(), content: '', leftover: '', status: 'not_started',
       worker_ids: [...(props.preset?.worker_ids || [])], lead_worker_id: props.preset?.lead_worker_id ?? null,
       equipment_ids: props.preset?.equipment_id ? [props.preset.equipment_id] : [], devices: [],
-      equipment_id: props.preset?.equipment_id ?? null, kind: props.preset?.kind || 'other', transferable: true, start_at: null, end_at: null, team_id: props.preset?.team_id ?? (auth.hasOwnTeamHere ? auth.user.team_id : auth.teams[0]?.id),
+      equipment_id: props.preset?.equipment_id ?? null, kind: props.preset?.kind || 'other', transferable: true, start_at: null, end_at: null, team_id: props.preset?.team_id ?? defaultTeam(),
     })
   }
   workers.value = await loadWorkers()
@@ -198,13 +227,14 @@ function devicesBody(edit) {
 
 // 能分配的人：同一班次在岗的人（班长只能选这些；管理员不限，但「本班在岗」排在最前）
 const assignable = ref(null) // { shift_date, shift_kind, restricted, worker_ids }
-watch(() => [visible.value, form.booked, form.planned_at, form.plan_auto, fixedTeam.value],
-  async ([open, booked, at, auto, team], _, onCleanup) => {
+watch(() => [visible.value, form.booked, form.planned_at, form.plan_auto, fixedTeam.value, teamChosen.value, slotPick.value, slotRefresh.value],
+  async ([open, booked, at, auto, team, chosen, picked], _, onCleanup) => {
     let current = true
     onCleanup(() => { current = false })
     preview.value = null
     previewFailed.value = false
     assignable.value = null
+    slotBusy.value = false
     if (!open) return
     if (booked && at && (auto || team)) {
       api.get('/tasks/plan-preview', { params: { at, team_id: auto ? undefined : team }, silent: true })
@@ -213,13 +243,28 @@ watch(() => [visible.value, form.booked, form.planned_at, form.plan_auto, fixedT
     }
     if (booked && (auto || !at || !team)) return
     if (!booked && !props.task && !team) return // 表单还没初始化（管理员没有自己的班组）：等选了班组再查
+    const checkSlot = !booked && !props.task
+    slotBusy.value = checkSlot
+    // 网络不好时最多等 4 秒，之后照样能保存（不带旧的班次，由服务器按录入时间算）
+    const timer = checkSlot && setTimeout(() => { if (current) { slot.value = null; slotBusy.value = false } }, 4000)
     try {
       const params = booked ? { at, team_id: team } : props.task && !original.value.booked
-        ? { task_id: props.task.id } : { team_id: team }
+        ? { task_id: props.task.id } : { team_id: team, team_chosen: chosen, ...slotBody(picked) }
       const { data } = await api.get('/assignable', { params, silent: true })
-      if (current) assignable.value = data
-    } catch { /* 断网时服务器会再检查 */ }
+      if (!current) return
+      assignable.value = data
+      if (!checkSlot) return
+      slot.value = data
+      if (!chosen) suggestion.value = data.team_id
+    } catch { // 断网时服务器会再检查；不知道归哪个班，就不显示旧的
+      if (current && checkSlot) slot.value = null
+    } finally {
+      clearTimeout(timer)
+      if (current) slotBusy.value = false
+    }
   }, { immediate: true })
+
+const slotBody = (id) => (id ? { shift_date: id.split('|')[0], shift_kind: id.split('|')[1] } : {})
 
 async function loadWorkers() {
   const key = 'workers_cache:' + auth.user.id + ':' + auth.dept
@@ -296,6 +341,8 @@ function endError() {
 const recQuery = computed(() => ({
   task_id: props.task && !original.value?.booked ? props.task.id : null,
   team_id: props.task && !original.value?.booked ? null : fixedTeam.value,
+  // 和「归属班次」一致：选了班组 / 班次，就推荐那个班次的人
+  ...(!props.task && !form.booked ? { team_chosen: teamChosen.value, ...slotBody(slotPick.value) } : {}),
   equipment_id: form.equipment_id || null, part_id: form.devices[0]?.part_id || null, kind: form.kind,
   text: (form.content || '').slice(0, 500),
 }))
@@ -316,6 +363,7 @@ async function save() {
   } catch (err) {
     if (props.task) throw err // 编辑表单的错误由 API 拦截器显示
     const detail = err.response?.data?.detail
+    if (detail === 'shift no longer available') { slotPick.value = null; slotRefresh.value++ }
     ElMessage.error(typeof detail === 'string' ? translateError(detail, locale.value, t)
       : Array.isArray(detail) && detail.length ? translateValidation(detail, locale.value, t) : t('common.requestFailed'))
   } finally {
@@ -331,7 +379,9 @@ async function saveNew() {
     equipment_ids: [...form.equipment_ids], devices: devicesBody(false), kind: form.kind, transferable: form.transferable,
     end_at: form.end_at || null, leftover: form.leftover?.trim() || null,
     recorded_at: new Date().toISOString(), work_plan: planBody(form.work_plan),
-    ...(chooseTeam.value ? { team_id: form.team_id } : {}),
+    ...(chooseTeam.value ? { team_id: form.team_id, team_chosen: teamChosen.value } : {}),
+    // 选了班组或亲手选了班次：表单上显示归哪个班就归哪个班；「自动」没动过的按保存时间算
+    ...(!form.booked ? slotBody(slotPick.value ?? (teamChosen.value ? slotId(slot.value) : null)) : {}),
     ...(form.booked ? {
       planned_at: form.planned_at, lead_minutes: form.lead_minutes, plan_auto: form.plan_auto,
       status: 'not_started', start_at: null, end_at: null,
@@ -409,9 +459,23 @@ async function saveEdit() {
       <el-form-item v-if="!task && chooseTeam" :label="t('task.team')">
         <!-- 「到时在班的主班组」：班组由系统到时决定，显示一个灰掉的框（和下拉框一样高，切换时不跳） -->
         <el-input v-if="autoBooking" class="booking-team-auto" :model-value="t('booking.autoTeam')" disabled />
-        <el-select v-else v-model="form.team_id">
+        <el-select v-else :model-value="teamValue" class="task-team" @update:model-value="pickTeam">
+          <el-option v-if="canAutoTeam && !form.booked" :label="autoLabel" :value="0" />
           <el-option v-for="tm in auth.teams" :key="tm.id" :label="localName(tm)" :value="tm.id" />
         </el-select>
+      </el-form-item>
+      <!-- 归属班次：保存前就看得到任务归哪个班；班组此刻没在上班、又刚下班不久时可以选补录还是下一个班。高度固定，页面不跳 -->
+      <el-form-item v-if="!task" :label="t('assign.slot')">
+        <div class="task-slot" aria-live="polite">
+          <span v-if="form.booked" class="muted">{{ t('assign.slotBooked') }}</span>
+          <el-radio-group v-else-if="slot?.options?.length > 1" :size="fullscreen ? 'small' : 'default'" :model-value="slotPick ?? slotId(slot)" @update:model-value="(id) => (slotPick = id)">
+            <el-radio-button v-for="o in slot.options" :key="o.key" :value="slotId(o)">
+              {{ slotLabel(o) }}<small v-if="o.key !== 'current'"> · {{ t('assign.slot_' + o.key) }}</small>
+            </el-radio-button>
+          </el-radio-group>
+          <b v-else-if="slot">{{ slotLabel(slot) }}<template v-if="slot.team_id"> · {{ auth.teamLabel(slot.team_id) }}</template></b>
+          <span v-else class="muted">{{ t('assign.slotAuto') }}</span>
+        </div>
       </el-form-item>
       <el-form-item v-if="assignOnly" :label="t('task.content')">{{ form.content }}</el-form-item>
       <template v-else>
@@ -468,8 +532,6 @@ async function saveEdit() {
         <template v-if="autoBooking">{{ t('booking.assignLater') }}</template>
         <template v-else-if="assignable?.restricted">
           {{ t('assign.hint', { d: assignable.shift_date.slice(5), s: t('shift.' + assignable.shift_kind) }) }}
-          <!-- 录的人此刻在别的班组的班上（例如常白班的人时间段跨进中班）：任务放进那个班的主班组 -->
-          <template v-if="!task && !form.booked && assignable.team_id && assignable.team_id !== fixedTeam">{{ t('assign.toTeam', { team: auth.teamLabel(assignable.team_id) }) }}</template>
         </template>
       </div>
       <el-form-item v-if="!autoBooking" :label="t('lead.title')">
@@ -491,6 +553,7 @@ async function saveEdit() {
         <el-radio-group v-model="form.status">
           <el-radio-button v-for="s in ['not_started', 'in_progress', 'done']" :key="s" :value="s">{{ t(`status.${s}`) }}</el-radio-button>
         </el-radio-group>
+        <small class="future-slot" aria-live="polite">{{ futureSlot ? t('assign.future', { s: slotLabel(slot) }) : '' }}</small>
       </el-form-item>
       <div v-if="!assignOnly && !form.booked && (!maintenanceWaiting || (task && !task.work_plan?.waiting))" class="two">
         <el-form-item :label="t('task.start')">
@@ -517,12 +580,22 @@ async function saveEdit() {
     </el-form>
     <template #footer>
       <el-button @click="visible = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="saving || preparing" :disabled="!form.content?.trim() || !workPlanOk || !!planError || (form.booked && planChanged && !!preview?.note_code)" @click="save">{{ t('common.save') }}</el-button>
+      <el-button type="primary" :loading="saving || preparing" :disabled="slotBusy || !form.content?.trim() || !workPlanOk || !!planError || (form.booked && planChanged && !!preview?.note_code)" @click="save">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
 </template>
 
 <style scoped>
+.future-slot { width: 100%; min-height: 18px; line-height: 18px; color: var(--el-color-warning-dark-2); }
+.task-slot { min-height: 34px; display: flex; align-items: center; line-height: 20px; }
+/* 手机：两个班次各占一半，说明放第二行（塞语一行放不下，会折行把页面往下推） */
+@media (max-width: 767px) {
+  .task-slot { min-height: 44px; }
+  .task-slot .el-radio-group { width: 100%; flex-wrap: nowrap; }
+  .task-slot .el-radio-button { flex: 1; min-width: 0; }
+  .task-slot :deep(.el-radio-button__inner) { width: 100%; height: 44px; padding: 5px 4px; line-height: 16px; }
+  .task-slot small { display: block; }
+}
 .hint { margin: -6px 0 8px; min-height: 32px; }
 .booking-preview { height: 52px; line-height: 16px; overflow: auto; margin-bottom: 8px; }
 .booking-team { display: block; }

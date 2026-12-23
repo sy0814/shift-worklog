@@ -126,8 +126,9 @@ function offText(r) {
 }
 
 function addTask() {
-  // 管理员默认派给这个班次的倒班班组；班长派给自己的班组
-  const team = auth.hasOwnTeamHere ? auth.user.team_id : data.value.main_team_id
+  // 班长派给自己的班组；能选班组的人（管理员、车间管理员）自己的班组不在这个班次里时，派给这个班次的主班组
+  const own = auth.hasOwnTeamHere && (!auth.wide('task.create') || data.value.teams.some((x) => x.team_id === auth.user.team_id))
+  const team = own ? auth.user.team_id : data.value.main_team_id
   emit('add', { worker_ids: [...picked.value], team_id: team })
   visible.value = false
 }

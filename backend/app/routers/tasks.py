@@ -6,6 +6,7 @@
 
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
@@ -20,7 +21,7 @@ from ..task_plan_service import PlanSlot, plan_slot
 from ..config import get_settings
 from ..db import get_db
 from ..images import InvalidImage, parse_exif_datetime, process_upload
-from ..models import Attachment, AuditLog, Task, TaskHandover, Team, User, Worker, utcnow
+from ..models import Attachment, AuditLog, Task, TaskHandover, User, Worker, utcnow
 from ..schedule_service import load_schedule, local_now
 from ..schemas import (
     AttachmentOut,
@@ -150,13 +151,38 @@ def _worker(db: Session, user: User) -> Worker | None:
     return db.get(Worker, user.worker_id) if user.worker_id else None
 
 
-def _entry_slot(db: Session, sched, user: User, team, local: datetime) -> tuple[int, date, str]:
-    """录任务（不是预订）归哪个班组、哪个班。录的是自己的班组（或没指定班组）→ 按录的人算（roster.entry_slot：
-    他此刻在哪个班在岗就归哪个班）；指定了别的班组（管理员、车间管理员）→ 按那个班组算。"""
-    w = _worker(db, user)
-    if w is not None and team is not None and w.team_id != team.id:
-        w = None
-    return roster.entry_slot(db, sched, w, team, local)
+def _entry_slot(db: Session, sched, w: permissions.Who, local: datetime, team_id: int | None,
+                chosen: bool, shift_date: date | None, shift_kind: str | None, *, creating: bool):
+    """预览和创建共用班组权限、默认班次和候选。过期选择在预览时回到默认，保存时提示冲突。"""
+    user = w.user
+    if team_id is None or not w.team_ok("task.create", team_id):
+        team_id, chosen = None if w.is_admin else user.team_id, False
+    team = sched.team(team_id)
+    if team is None:
+        raise HTTPException(400, "team_id required")
+    worker = _worker(db, user)
+    if chosen:
+        options = roster.entry_options(sched, team, local)
+        slot = roster.team_slot(db, sched, worker, team, local, options)
+    else:
+        if worker is not None and worker.team_id != team.id:
+            worker = None
+        team_id, d, k = roster.entry_slot(db, sched, worker, team, local)
+        slot = (d, k)
+        options = roster.entry_options(sched, sched.team(team_id), local)
+        if slot not in options.values():
+            options["current"] = slot
+    if (shift_date, shift_kind) in options.values():
+        slot = (shift_date, shift_kind)
+    elif creating and shift_date is not None:
+        raise HTTPException(409, "shift no longer available")
+    return team_id, *slot, options
+
+
+class SlotOption(BaseModel):
+    key: Literal["current", "ended", "next"]
+    shift_date: date
+    shift_kind: str
 
 
 class AssignableOut(BaseModel):
@@ -165,13 +191,17 @@ class AssignableOut(BaseModel):
     shift_kind: str
     restricted: bool  # True = 只能选 worker_ids 里的人（班长）；False = 谁都能选（管理员等）
     worker_ids: list[int]
+    options: list[SlotOption] = []
 
 
 @router.get("/assignable", response_model=AssignableOut)
-def assignable(team_id: int | None = None, task_id: int | None = None, at: datetime | None = None, db: Session = Depends(get_db),
-               user: User = Depends(get_current_user)):
-    """新建 / 编辑任务时可以分配的人：同一班次在岗的人（本班组 + 合并显示的班组 + 来支援的人）。"""
+def assignable(team_id: int | None = None, task_id: int | None = None, at: datetime | None = None,
+               team_chosen: bool = False, shift_date: date | None = None, shift_kind: str | None = None,
+               db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """新建 / 编辑任务时可以分配的人：同一班次在岗的人（本班组 + 合并显示的班组 + 来支援的人）；
+    新建时也说明任务会归哪个班组、哪个班（表单「归属班次」）。"""
     sched = load_schedule(db)
+    options: list[SlotOption] = []
     w = permissions.who(db, user)
     if at is not None:
         team_id = team_id if team_id is not None else user.team_id
@@ -184,13 +214,11 @@ def assignable(team_id: int | None = None, task_id: int | None = None, at: datet
         task = task_service.get_task_or_404(db, task_id)
         team_id, d, k = task.team_id, task.shift_date, task.shift_kind
     else:
-        team_id = team_id or user.team_id
-        team = sched.team(team_id)
-        if team is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "team not found")
-        team_id, d, k = _entry_slot(db, sched, user, team, local_now())
+        team_id, d, k, found = _entry_slot(db, sched, w, local_now(), team_id, team_chosen,
+                                           shift_date, shift_kind, creating=False)
+        options = [SlotOption(key=key, shift_date=x, shift_kind=y) for key, (x, y) in found.items()]
     restricted = not task_service.unrestricted(w)
-    return AssignableOut(team_id=team_id, shift_date=d, shift_kind=k, restricted=restricted,
+    return AssignableOut(team_id=team_id, shift_date=d, shift_kind=k, restricted=restricted, options=options,
                          worker_ids=sorted(task_service.assignable_ids(db, sched, team_id, d, k)))
 
 
@@ -446,16 +474,9 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
             raise HTTPException(400, "automatic booking cannot have assigned workers")
         team_id, shift_date, shift_kind = slot.team_id, slot.shift_date, slot.shift_kind
     else:
-        if body.team_id is not None and w.team_ok("task.create", body.team_id):
-            if db.get(Team, body.team_id) is None:
-                raise HTTPException(400, "team_id required")
-            team_id = body.team_id
-        elif w.is_admin or user.team_id is None:
-            raise HTTPException(400, "team_id required")
-        else:
-            team_id = user.team_id
         local = recorded.astimezone(get_settings().tz).replace(tzinfo=None)
-        team_id, shift_date, shift_kind = _entry_slot(db, sched, user, sched.team(team_id), local)
+        team_id, shift_date, shift_kind, _ = _entry_slot(
+            db, sched, w, local, body.team_id, body.team_chosen, body.shift_date, body.shift_kind, creating=True)
 
     _check_times(body.start_at, body.end_at)
     start_at, end_at = task_service.to_utc(body.start_at), _end_not_future(body.end_at, now)

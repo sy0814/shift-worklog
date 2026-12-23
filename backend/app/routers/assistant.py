@@ -1,6 +1,6 @@
 """AI 智能问答（app/assistant.py）和派工推荐（app/dispatch.py）的接口。"""
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -159,6 +159,7 @@ class RecPage(BaseModel):
 @router.get("/dispatch/recommend", response_model=RecPage)
 def recommend(task_id: int | None = None, team_id: int | None = None, equipment_id: int | None = None,
               part_id: int | None = None, kind: str | None = None, text: str = Query(default="", max_length=2000),
+              team_chosen: bool = False, shift_date: date | None = None, shift_kind: str | None = None,
               db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """新建 / 编辑任务时「推荐人员」：只在这条任务那个班次能分配的人里排（同 GET /api/assignable）。"""
     from .tasks import assignable
@@ -177,7 +178,8 @@ def recommend(task_id: int | None = None, team_id: int | None = None, equipment_
             part_id = first.equipment_part_id if first and first.equipment_id == equipment_id else None
         kind = kind or task.kind
         text = text or (getattr(task, f"content_{task.source_lang}") or "")
-    slot = assignable(team_id=team_id, task_id=task_id, at=None, db=db, user=user)
+    slot = assignable(team_id=team_id, task_id=task_id, at=None, team_chosen=team_chosen,
+                      shift_date=shift_date, shift_kind=shift_kind, db=db, user=user)
     ids = set(slot.worker_ids)
     if not slot.restricted and not ids:
         sched = load_schedule(db)

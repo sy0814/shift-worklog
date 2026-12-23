@@ -175,10 +175,16 @@ Otvorite „Zadaci" ili početnu stranu → „Novi zadatak".
 - **Ko može da napravi zadatak.** Šef smene glavne ekipe i svi koji rade u toj smeni i imaju pravo „Novi zadatak".
 - **„Status".** Za naknadni unos možete odmah postaviti „U toku" ili „Završeno".
 - Po potrebi popunite „Početak", „Završetak", „Preostali problemi" i dodajte „Slike". „Završetak" ne može biti posle sadašnjeg trenutka.
-- Sistem automatski određuje kojoj smeni pripada zadatak:
-  - Ako sada radite, zadatak je u primopredaji trenutne smene. Ako vaša ekipa ne radi tu smenu (na primer, radnik dnevne ekipe radi u 16:00, kad je već druga smena), zadatak ide u primopredaju glavne ekipe druge smene. To piše u obrascu.
-  - Ako zadatak unosite do 2 sata posle završetka smene, ide u smenu koja se upravo završila.
-  - Ako ga unosite kasnije, ide u sledeću smenu vaše ekipe.
+- **„Smena zadatka".** Obrazac prikazuje datum i smenu u koju se zadatak upisuje. Proverite pre čuvanja.
+  - Kad je za ekipu izabrano **„Automatski"** (podrazumevano; pored piše predložena ekipa), odlučuje vaše prisustvo tog dana:
+    - Sada radite: trenutna smena. Ako vaša ekipa ne radi tu smenu (na primer, radnik dnevne ekipe sa radnim vremenom 06:00-18:00 u 16:00, kad je već druga smena), zadatak ide u primopredaju glavne ekipe druge smene.
+    - Došli ste ranije, a vaša smena još nije počela (na primer, radite od 06:30, a zadatak unosite na sastanku u 06:45): vaša smena (prva).
+    - Danas menjate nekoga u drugoj ekipi: ekipa u kojoj radite zamenu, i do 2 sata posle te smene.
+    - Do 2 sata posle završetka smene: smena koja se upravo završila. Kasnije: sledeća smena vaše ekipe.
+  - **Ako izaberete ekipu, zadatak ide toj ekipi.** Izbor ekipe imaju samo administratori sistema i pogona; za ostale je uvek automatski.
+  - Ako ta ekipa sada ne radi, izaberite **„naknadno"** (smena koja se završila, najviše 12 sati unazad) ili **„sledeća"**; uz obe piše datum. Na primer, u 17:30 izaberite „naknadno" da upišete posao iz današnje prve smene.
+  - Ako je status „U toku" ili „Završeno", a smena još nije počela, žuta napomena vas podseća da proverite smenu.
+  - Ako pri čuvanju piše da smena više ne može da se izabere, smena se promenila dok je obrazac bio otvoren. Proverite novu smenu i sačuvajte ponovo.
   - Ako posao mora da se radi u određenoj smeni (na primer, prvoj), upotrebite rezervaciju ispod i upišite planirani početak u toj smeni.
 
 **Planiranje posla unapred** (na primer, održavanje uz isključenje struje sutra u 08:00)
