@@ -660,9 +660,10 @@ Open "Manage" → "Training & exams" → "Exams". It is visible to system admini
 **Results, review and comments** (after publishing, click "Open")
 - "Progress" shows each person's score and whether they passed; "View" opens the answers and comment. "Export Excel" gives results, scores by category and the correct rate per question.
 - "Review": fill-in answers the program could not mark, without names. Click "Correct" or "Wrong"; it applies to everyone who wrote the same and can be changed later.
+- With many different answers, click "Ask AI" first: each one gets a suggestion and a reason. If you agree, click "Accept AI suggestions"; mark the ones the AI is unsure about yourself. **The AI only suggests; nothing is scored until you confirm.**
 - "Paper": correct rate per question. If the stored answer is wrong, click "Fix answer", correct it or cancel the question and enter a reason; everyone is rescored at once. Fix the question bank separately.
 - The comment is first written by the program and replaced by an AI comment a few minutes after the exam ends. Use "Edit comment" to change it; editing one language is enough. When a score changes, the AI comment goes out of date; click "Rewrite AI comments".
-- This needs the permission "Review, fix answers, edit comments", which by default only system administrators and workshop managers have. System administrators can turn off "AI comments" above the exam list.
+- This needs the permission "Review, fix answers, edit comments", which by default only system administrators and workshop managers have. System administrators can turn off "AI comments and suggestions" above the exam list.
 
 ## 12. Multiple workshops (plant-wide use)
 

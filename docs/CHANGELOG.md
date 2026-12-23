@@ -808,3 +808,5 @@
   - 接口：`TaskCreate` 加 `team_chosen`、`shift_date`、`shift_kind`；`/assignable` 返回 `options`；「推荐人员」跟着选的班组走。没有迁移、没有新的定时任务，服务器负担可以忽略。
   - 关键文件：`app/roster.py`、`routers/tasks.py`、`TaskForm.vue`、`DutyDrawer.vue`。
   - 坑：表单改选后要等服务器算完新的归属才能保存（最多等 4 秒），否则会带着上一次的班次提交；旧客户端、旧离线草稿不带新字段，按「自动」算。
+
+- 2026-12-23 **填空复核加 AI 建议**（用户：同意按「AI 给意见、人确认」来做，手写答案不带姓名发给 DeepSeek）。迁移 0061（`exam_suggestions`）、`app/exam_suggest.py`、`ExamReview.vue`。AI 的意见不参与判分，人点「采纳」或「算对 / 算错」后才算。负担：只在管理人员点按钮时调用，每 30 种写法 1 次，同样的写法不重复问。

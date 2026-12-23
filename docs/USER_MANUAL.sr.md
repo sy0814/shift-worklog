@@ -660,9 +660,10 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 **Rezultati, provera i komentari** (posle objavljivanja kliknite „Otvori”)
 - „Tok” prikazuje bodove i da li je test položen; „Pregled” otvara odgovore i komentar. „Izvoz u Excel” daje rezultate, bodove po oblastima i tačnost po pitanju.
 - „Provera”: dopune koje program nije mogao da oceni, bez imena. Kliknite „Tačno” ili „Netačno”; ocena važi za sve koji su isto napisali i može da se promeni.
+- Kad ima mnogo različitih odgovora, prvo kliknite „Pitaj AI”: za svaki odgovor dobijate predlog i razlog. Ako se slažete, kliknite „Prihvati predloge AI”; gde AI nije siguran, ocenjujete sami. **AI samo predlaže, boduje se tek kad vi potvrdite.**
 - „Pitanja”: tačnost po pitanju. Ako je tačan odgovor pogrešno unet, kliknite „Ispravi odgovor”, ispravite ga ili poništite pitanje i upišite razlog; bodovi se odmah preračunaju za sve. Odgovor u bazi pitanja menja se posebno.
 - Komentar prvo piše program, a nekoliko minuta posle završetka testa zameni ga AI komentar. „Izmeni komentar” služi za ispravku; dovoljno je izmeniti jedan jezik. Kad se rezultat promeni, AI komentar zastareva; kliknite „Ponovi AI komentare”.
-- Za ovo je potrebno pravo „Provera, ispravka odgovora i komentara”, koje na početku imaju samo administrator sistema i upravnik pogona. Administrator sistema može da isključi „AI komentari” iznad spiska testova.
+- Za ovo je potrebno pravo „Provera, ispravka odgovora i komentara”, koje na početku imaju samo administrator sistema i upravnik pogona. Administrator sistema može da isključi „AI komentari i predlozi” iznad spiska testova.
 
 ## 12. Više pogona (za celu fabriku)
 
