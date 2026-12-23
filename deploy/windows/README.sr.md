@@ -350,6 +350,7 @@ Promena adrese ima dva dela: prvo računar mora **zaista da dobije novu IP adres
 - IP još nije promenjen: prvo upišite obe adrese „stara, nova” i sačuvajte; zatim uradite ①; na kraju obrišite staru adresu.
 - IP je već promenjen (stara adresa ne radi): na **samom serverskom računaru** otvorite `http://127.0.0.1:8000`, prijavite se kao administrator i promenite ovde.
 - Stranica prikazuje trenutne IP adrese servera; kliknite jednu da se upiše.
+- Ako piše da se zakazani zadatak nije pokrenuo: na serveru jednom pokrenite `update.ps1`, pa ponovo sačuvajte; ili koristite način A ispod.
 
 **Način A: skripta za adresu (preporučeno).** U PowerShell-u kao administrator ukucajte jednu po jednu, sa vašom novom IP adresom u poslednjem redu:
 

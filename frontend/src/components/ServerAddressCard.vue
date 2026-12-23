@@ -15,20 +15,35 @@ const st = ref(null)
 const input = ref('')
 const busy = ref(false)
 const submitted = ref('') // 刚提交的新地址：给出新地址的链接（旧地址可能马上打不开了）
+const lost = ref(false) // 提交后一直连不上 / 等不到结果：多半已改好、旧地址失效了
 let timer = null
+let giveUp = null
+let submittedAt = 0
 
 async function load() {
   try {
     st.value = (await api.get('/server-address', { silent: true })).data
     if (!input.value) input.value = st.value.hosts
-    if (submitted.value && !st.value.pending) stopPoll() // 计划任务处理完了
+    lost.value = false
+    if (submitted.value && !st.value.pending && st.value.status) stopPoll() // 计划任务处理完了
   } catch {
-    // 地址刚改好、旧地址打不开了：保留页面上的新地址链接
+    // 地址刚改好、旧地址打不开了：重启要十几秒，超过 25 秒还连不上就换成说明，保留新地址链接
+    if (submitted.value && Date.now() - submittedAt > 25000) lost.value = true
   }
 }
 onMounted(load)
 onUnmounted(() => stopPoll())
-function stopPoll() { if (timer) { clearInterval(timer); timer = null } }
+function stopPoll() { clearInterval(timer); clearTimeout(giveUp); timer = giveUp = null }
+
+// 提交后的状态：stuck 计划任务没启动（刷新后也显示）/ lost 等不到结果 / working / done / failed
+const phase = computed(() => {
+  if (lost.value) return 'lost'
+  if (st.value?.stuck) return 'stuck'
+  if (!submitted.value) return ''
+  if (st.value.pending || !st.value.status) return 'working'
+  return st.value.status.ok ? 'done' : 'failed'
+})
+const alertType = computed(() => ({ working: 'info', done: 'success', lost: 'warning' }[phase.value] || 'error'))
 
 const first = (s) => (s || '').split(',')[0].trim()
 const newUrl = computed(() => `https://${first(submitted.value)}`)
@@ -53,8 +68,10 @@ async function save() {
     st.value = (await api.put('/server-address', { hosts: input.value }, { silent: true })).data
     submitted.value = st.value.pending || input.value
     stopPoll()
+    lost.value = false
+    submittedAt = Date.now()
     timer = setInterval(load, 3000)
-    setTimeout(stopPoll, 90000)
+    giveUp = setTimeout(() => { stopPoll(); if (phase.value === 'working') lost.value = true }, 120000)
   } catch (e) {
     ElMessage.error(translateError(e.response?.data?.detail || '', locale.value, t) || t('common.requestFailed'))
   } finally {
@@ -90,16 +107,14 @@ async function save() {
     </el-form>
     <!-- 结果区一直占位，提交后不跳 -->
     <div class="result">
-      <template v-if="submitted">
-        <el-alert :type="st.pending ? 'info' : (st.status?.ok ? 'success' : 'error')" :closable="false" show-icon>
-          <template #title>
-            <span v-if="st.pending">{{ t('addr.working') }}</span>
-            <span v-else-if="st.status?.ok">{{ t('addr.done') }}</span>
-            <span v-else>{{ t('addr.failed') }}：{{ st.status?.message }}</span>
-            <a :href="newUrl" class="link">{{ newUrl }}</a>
-          </template>
-        </el-alert>
-      </template>
+      <el-alert v-if="phase" :type="alertType" :closable="false" show-icon>
+        <template #title>
+          <span v-if="phase === 'failed'">{{ t('addr.failed') }}：{{ st.status.message }}</span>
+          <span v-else-if="phase === 'stuck'">{{ t('addr.stuck', { hosts: st.pending }) }}</span>
+          <span v-else>{{ t(`addr.${phase}`) }}</span>
+          <a v-if="phase !== 'stuck' && phase !== 'failed'" :href="newUrl" class="link">{{ newUrl }}</a>
+        </template>
+      </el-alert>
       <span v-else-if="st.status" class="muted small">
         {{ t('addr.last', { at: st.status.at, hosts: st.status.hosts }) }}
         <b :class="st.status.ok ? 'ok' : 'err'">{{ st.status.ok ? t('addr.ok') : t('addr.failed') + '：' + st.status.message }}</b>
@@ -115,7 +130,8 @@ async function save() {
 .cands { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-height: 26px; margin-top: 6px; width: 100%; }
 .cand { cursor: pointer; }
 .hint { display: block; width: 100%; line-height: 1.5; margin-top: 2px; min-height: 3em; }
-.result { min-height: 48px; }
+.result { min-height: 72px; }
+@media (max-width: 768px) { .result { min-height: 170px; } } /* 手机上提示最长的（塞语）也不撑高 */
 .link { margin-left: 8px; font-weight: 600; }
 .muted { color: #909399; }
 .small { font-size: 12px; }

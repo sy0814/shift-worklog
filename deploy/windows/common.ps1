@@ -305,13 +305,23 @@ function Start-AppServices {
     }
 }
 
+# 计划任务默认「用电池时不启动」（笔记本没插电、接了 USB 的 UPS 也可能算）：schtasks /Run 照样返回成功，任务却一直排队（Queued）。
+# 所以建任务时都带 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries；备份任务只在 install 时建，更新时用这个函数补上，时间等设置不动
+function Repair-BackupTask {
+    $task = Get-ScheduledTask -TaskName $TaskBackup -ErrorAction SilentlyContinue
+    if (-not $task) { return }
+    $task.Settings.DisallowStartIfOnBatteries = $false
+    $task.Settings.StopIfGoingOnBatteries = $false
+    Set-ScheduledTask -InputObject $task | Out-Null
+}
+
 # 看门狗计划任务：每 5 分钟运行 watchdog.ps1（服务停了先尝试启动再报警；备份失败、磁盘快满也报警）
 function Register-Watchdog {
     $wdScript = Join-Path $AppDir 'deploy\windows\watchdog.ps1'
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$wdScript`""
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 5)
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 4)
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 4)
     Register-ScheduledTask -TaskName $TaskWatchdog -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 }
 
@@ -320,7 +330,7 @@ function Register-AddressTask {
     $script = Join-Path $AppDir 'deploy\windows\set-address.ps1'
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -FromFile"
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
     Register-ScheduledTask -TaskName $TaskAddress -Action $action -Principal $principal -Settings $settings -Force | Out-Null
 }
 
@@ -329,7 +339,7 @@ function Register-RestoreTask {
     $script = Join-Path $AppDir 'deploy\windows\restore.ps1'
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -FromFile"
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
     Register-ScheduledTask -TaskName $TaskRestore -Action $action -Principal $principal -Settings $settings -Force | Out-Null
 }
 

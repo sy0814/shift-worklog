@@ -348,6 +348,7 @@ Changing the address has two parts: first the PC must **really get the new IP**,
 - IP not changed yet: first enter both "old, new" and save; then do ①; finally come back and remove the old address.
 - IP already changed (the old address no longer opens): on the **server computer itself** open `http://127.0.0.1:8000`, sign in as administrator and change it there.
 - The page lists this server's current IPs; click one to fill it in.
+- If it says the scheduled task did not start: run `update.ps1` on the server once and save again, or use way A below.
 
 **Way A: the address script (recommended).** In an administrator PowerShell, type one line at a time, with your new IP on the last line:
 

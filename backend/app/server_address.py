@@ -11,6 +11,7 @@ import os
 import re
 import socket
 import subprocess
+import time
 
 from .storage_service import data_dir
 
@@ -60,6 +61,14 @@ def pending() -> str:
     return _read("site-hosts-request.txt")
 
 
+def stuck() -> bool:
+    """提交 30 秒后请求文件还在 = 计划任务没有启动（脚本一开始就会删掉它），例如在排队等条件。"""
+    try:
+        return time.time() - (data_dir() / "site-hosts-request.txt").stat().st_mtime > 30
+    except OSError:
+        return False
+
+
 def candidates() -> list[str]:
     """这台服务器自己的 IPv4 地址和电脑名，给页面当「点一下就填上」的选项。"""
     ips: list[str] = []
@@ -85,6 +94,7 @@ def request(hosts: str) -> None:
     """提交新地址并启动计划任务（只在 Windows 服务器上能用）。"""
     if os.name != "nt":
         raise RuntimeError("only on the Windows server")
+    (data_dir() / "site-hosts-status.json").unlink(missing_ok=True)  # 上一次的结果不能当成这一次的
     (data_dir() / "site-hosts-request.txt").write_text(hosts, encoding="utf-8")
     r = subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True, timeout=30)  # noqa: S603,S607
     if r.returncode != 0:
