@@ -3232,12 +3232,18 @@ svg.addEventListener('pointerdown',e=>{
  if(!d)return;
  // 预览中只能拖已选中的设备（在当前预览上继续改）
  if(window.mbPreviewing&&!multi.has(d.id))return;
- dnd={dev:d.id,x:e.clientX,y:e.clientY,pid:e.pointerId,started:false,target:null,ids:null};
+ dnd={dev:d.id,x:e.clientX,y:e.clientY,pid:e.pointerId,started:false,target:null,ids:null,touch:e.pointerType==='touch',t0:e.timeStamp};
 },true);
 svg.addEventListener('pointermove',e=>{
  if(!dnd||e.pointerId!==dnd.pid)return;
  if(!dnd.started){
-  if(Math.hypot(e.clientX-dnd.x,e.clientY-dnd.y)<8)return;
+  const far=Math.hypot(e.clientX-dnd.x,e.clientY-dnd.y);
+  // 手机：手指直接划 = 平移图纸；按住不动约 0.5 秒再拖，才是拖设备改上联 / 区域（用户 2026-12-23）
+  if(dnd.touch){
+   if(e.timeStamp-dnd.t0<500){if(far>=3)dnd=null;return}
+   e.stopImmediatePropagation();
+  }
+  if(far<8)return;
   dnd.started=true;drag=null; // 停止平移
   dnd.ids=multi.has(dnd.dev)?new Set(multi):new Set([dnd.dev]);
   document.body.classList.add('dnd-on');
@@ -3246,6 +3252,24 @@ svg.addEventListener('pointermove',e=>{
  dnd.target=dndTargetAt(e);dndPaint();dndTipSync(e);
 },true);
 function dndEnd(){dndTip.hidden=true;document.body.classList.remove('dnd-on');const was=dnd;dnd=null;dndPaint();return was}
+// 手机：两指捏合缩放（用户 2026-12-23）。第二个手指按下时停止平移和拖设备
+const touchPts=new Map();let pinch=null;
+svg.addEventListener('pointerdown',e=>{
+ if(e.pointerType!=='touch')return;
+ touchPts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(touchPts.size!==2||!view)return;
+ e.stopImmediatePropagation();if(dnd?.started)dndEnd();dnd=null;drag=null;
+ const [a,b]=[...touchPts.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y)||1,w:view.w};
+},true);
+svg.addEventListener('pointermove',e=>{
+ if(!touchPts.has(e.pointerId))return;touchPts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(!pinch||touchPts.size!==2)return;
+ e.stopImmediatePropagation();
+ const [a,b]=[...touchPts.values()],d=Math.hypot(a.x-b.x,a.y-b.y)||1;
+ zoomDrawing(pinch.w*pinch.d/d/view.w,modelPoint((a.x+b.x)/2,(a.y+b.y)/2));
+},true);
+const touchUp=e=>{touchPts.delete(e.pointerId);if(touchPts.size<2)pinch=null};
+svg.addEventListener('pointerup',touchUp,true);svg.addEventListener('pointercancel',touchUp,true);
 svg.addEventListener('pointerup',e=>{
  if(!dnd||e.pointerId!==dnd.pid)return;
  if(!dnd.started){dnd=null;return}

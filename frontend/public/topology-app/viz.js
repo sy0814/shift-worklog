@@ -907,7 +907,7 @@ function bindSearch() {
   const draw = () => {
     if (!inp.value.trim()) { hide(); return; } const all = searchLedger(inp.value); list = all.slice(0, 40); cur = 0;
     box.innerHTML = list.length ? list.map(x => `<button type="button"><i>${esc(T(x.k))}</i><span><b>${esc(x.t)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span></button>`).join('') + (all.length > 40 ? `<div class="mut">${L3(`共 ${all.length} 条，只列前 40 条`, `${all.length} matches, first 40 shown`, `ukupno ${all.length}, prikazano prvih 40`)}</div>` : '') : `<div class="mut">${esc(T('没有找到。可以输入设备名、IP、线缆编号或地点'))}</div>`;
-    box.classList.add('show'); mark(); $$('button', box).forEach((b, i) => b.onpointerdown = e => { e.preventDefault(); pick(i); });
+    box.classList.add('show'); mark(); $$('button', box).forEach((b, i) => { b.onmousedown = e => e.preventDefault(); b.onclick = () => pick(i); }); // 等 click 再选：手机上划动列表不算点（用户 2026-12-23）
   };
   let t; inp.oninput = () => { clearTimeout(t); t = setTimeout(draw, 80); }; inp.onfocus = () => { inp.select(); draw(); }; inp.onblur = hide;
   inp.onkeydown = e => { if (e.isComposing) return; if (e.key === 'ArrowDown') { cur = Math.min(list.length - 1, cur + 1); mark(); e.preventDefault(); } else if (e.key === 'ArrowUp') { cur = Math.max(0, cur - 1); mark(); e.preventDefault(); } else if (e.key === 'Enter') { clearTimeout(t); draw(); pick(cur); } else if (e.key === 'Escape') { inp.value = ''; hide(); inp.blur(); } };

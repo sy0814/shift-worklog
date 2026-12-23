@@ -793,3 +793,9 @@
   - 接口：`TaskCreate` 加 `team_chosen`、`shift_date`、`shift_kind`；`/assignable` 返回 `options`；「推荐人员」跟着选的班组走。没有迁移、没有新的定时任务，服务器负担可以忽略。
   - 关键文件：`app/roster.py`、`routers/tasks.py`、`TaskForm.vue`、`DutyDrawer.vue`。
   - 坑：表单改选后要等服务器算完新的归属才能保存（最多等 4 秒），否则会带着上一次的班次提交；旧客户端、旧离线草稿不带新字段，按「自动」算。
+
+- 2026-12-23 **修：手机上监控视频拓扑图划不动；网络拓扑图搜索结果一划就选中**（用户报告）。
+  - 监控视频拓扑图：有修改权限的人从设备上划，被当成「拖设备改上联」，图不动；放大后满屏都是设备，基本划不动。也没有两指缩放（只认第一个手指）。现在手机上直接划 = 平移，按住约 0.5 秒再拖才是改上联 / 区域；加了两指捏合缩放（`camera-app/app.js`，dnd 的 pointerdown/move 和新的 `touchPts` / `pinch`）。顶部工具栏在 ≤820px 时不再 sticky（四行按钮挡住约三分之一屏幕的图纸，那块区域摸上去是在划页面）。电脑上鼠标操作不变。
+  - 网络拓扑图搜索：结果按钮用 `pointerdown` 直接选中，手指一碰就跳走，列表划不了。改成 `mousedown` 只防输入框失焦（手指划动不产生 mousedown），`click` 才选中（`topology-app/viz.js` 的 `bindSearch`）。
+  - 只改静态前端，没有迁移、没有新的定时任务，服务器负担不变。
+  - 坑：Playwright 的 `frame.$().boundingBox()` 已经是整页坐标，不要再加 iframe 的偏移；用 CDP 发触摸时选的点别落在 sticky 工具栏下面。
