@@ -61,10 +61,8 @@ class Question(BaseModel):
         return to_latin(value.replace("\r\n", "\n").replace("\r", "\n"))
 
 
-def valid_answer(data):
-    answer = data["answer"]
-    keys = {o["key"] for o in data["options"]}
-    match data["type"]:
+def valid_choice(kind, answer, keys):
+    match kind:
         case "tf":
             return isinstance(answer, bool)
         case "single":
@@ -73,10 +71,15 @@ def valid_answer(data):
             return (isinstance(answer, list) and bool(answer)
                     and all(isinstance(k, str) and k in keys for k in answer)
                     and len(set(answer)) == len(answer))
-        case "blank":
-            return (isinstance(answer, list) and bool(answer)
-                    and all(isinstance(g, list) and g and all(s.strip() and "\n" not in s
-                            and "\r" not in s and "||" not in s for s in g) for g in answer))
+
+
+def valid_answer(data):
+    answer = data["answer"]
+    if data["type"] == "blank":
+        return (isinstance(answer, list) and bool(answer)
+                and all(isinstance(g, list) and g and all(s.strip() and "\n" not in s
+                        and "\r" not in s and "||" not in s for s in g) for g in answer))
+    return valid_choice(data["type"], answer, {o["key"] for o in data["options"]})
 
 
 def normalize(body: Question, answer_in_options=False):
@@ -214,7 +217,7 @@ class Entry:
         data.pop("answer_in_options", None)
         return dict(data, id=q.id, status=q.status, version=q.revision,
                     warnings=warnings(v.content, v.image),
-                    image_url=security.exam_image_url(q.id, v.image, uid, q.department_id) if v.image else None,
+                    image_url=security.exam_image_url(f"questions/{q.id}", v.image, uid, q.department_id) if v.image else None,
                     approved_langs=review.approved_langs if review else [], reviewed_by=self.reviewer,
                     reviewed_at=_utc(review.reviewed_at) if review else None, updated_at=_utc(q.updated_at))
 

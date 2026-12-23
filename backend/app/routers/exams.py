@@ -55,10 +55,10 @@ class Context:
             raise HTTPException(409, "exam question changed") from None
 
 
-def _allowed(request, db, user, dept):
+def allowed(request, db, user, dept, perm="exam.manage"):
     if dept is None:
         raise HTTPException(400, "department required")
-    if (not permissions.who(db, user).dept_ok("exam.manage", dept)
+    if (not permissions.who(db, user).dept_ok(perm, dept)
             or request.headers.get("X-Department", str(dept)) != str(dept)):
         raise HTTPException(404, "exam not found")
     return Context(db, user, dept)
@@ -66,7 +66,7 @@ def _allowed(request, db, user, dept):
 
 def scope(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user),
           dept: int | None = Depends(get_dept)):
-    return _allowed(request, db, user, dept)
+    return allowed(request, db, user, dept)
 
 
 @dataclass
@@ -200,9 +200,8 @@ def remove_image(ident: int, version: int, ctx: Context = Depends(scope)):
     return ctx.save(entry, entry.snapshot.content, None)
 
 
-@router.get("/questions/{ident}/image")
-def image(ident: int, request: Request, t: str = "", db: Session = Depends(get_db)):
-    claims = security.exam_image_claims(t, ident)
+def image_user(request, db, t, path):
+    claims = security.exam_image_claims(t, path)
     user = db.get(User, claims["uid"])
     if not user or not user.is_active or user.must_change_password:
         raise HTTPException(404, "exam not found")
@@ -214,7 +213,13 @@ def image(ident: int, request: Request, t: str = "", db: Session = Depends(get_d
                 raise HTTPException(404, "exam not found")
         except HTTPException:
             raise HTTPException(404, "exam not found") from None
-    ctx = _allowed(request, db, user, claims["dept"])
+    return user, claims
+
+
+@router.get("/questions/{ident}/image")
+def image(ident: int, request: Request, t: str = "", db: Session = Depends(get_db)):
+    user, claims = image_user(request, db, t, f"questions/{ident}")
+    ctx = allowed(request, db, user, claims["dept"])
     digest = ctx.get(ident).snapshot.image
     if not digest or digest != claims["image"]:
         raise HTTPException(404, "exam not found")

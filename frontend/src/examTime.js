@@ -1,0 +1,11 @@
+// 考试的状态颜色、时间显示
+import dayjs from 'dayjs'
+
+export const PAPER_TAG = { draft: 'info', scheduled: 'warning', open: 'success', closed: 'info' }
+export const PERSON_TAG = { assigned: 'info', in_progress: 'warning', submitted: 'success', absent: 'danger', withdrawn: 'info' }
+export const range = (a, b) => [a, b].map((x) => (x ? dayjs(x).format('MM-DD HH:mm') : '—')).join(' – ')
+export const triText = (v, lang) => v?.[lang] || v?.en || v?.sr || v?.zh || ''
+export const clock = (s) => {
+  const n = Math.max(0, Math.ceil(s)), h = Math.floor(n / 3600), p = (x) => String(x).padStart(2, '0')
+  return (h ? h + ':' : '') + p(Math.floor((n % 3600) / 60)) + ':' + p(n % 60)
+}

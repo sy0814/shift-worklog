@@ -99,7 +99,7 @@ def test_migration(engine):
 
 def test_isolation(client, shop, admin_h, leader_h):
     assert permissions.DEPT_ADMIN_PERMS["exam.manage"] == "dept"
-    assert [x["key"] for x in client.get("/api/roles/presets", headers=admin_h).json()["exam"]] == ["off", "full"]
+    assert [x["key"] for x in client.get("/api/roles/presets", headers=admin_h).json()["exam"]] == ["off", "assign", "full"]
     with SessionLocal() as db:
         role = db.scalar(sa.select(Role).where(Role.code == "dept_admin"))
         worker = Worker(name="Bank Tester", role_id=role.id, department_id=int(shop["X-Department"]))

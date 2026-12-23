@@ -138,6 +138,16 @@ Below the task details, use **"Shift log"** to write notes while you work. Examp
 ### 5.5 Can't read the other languages?
 The large text on each task is in your current interface language. The smaller text below is in the other two. "Original" shows what the person entered.
 
+### 5.6 Take an exam
+1. When you have an exam, a notice appears at the top of Home; tap "Go to exam". You can also use "Training & exams" (under "More" on a phone). Log in with your own account.
+2. The clock starts when you tap "Start exam" and **does not stop if you leave or turn off the phone**. It changes colour when 5 minutes remain.
+3. Tap an option to answer. Where it says "more than one may be correct" you can choose several. For fill-in questions, type the answer. Change the language at the top right; tap a picture to enlarge it.
+4. Every answer is saved right away. The numbers below the question jump to any question; coloured ones are answered.
+5. Without a network you can continue; answers stay on the device and are sent when the connection returns. **You must be connected before time runs out**; answers that have not been sent do not count.
+6. Tap "Submit". After you confirm, nothing can be changed. When time runs out, the exam is submitted automatically.
+
+If the phone breaks, log in on another one and tap "Continue exam"; the first one can then no longer be used to answer.
+
 ## 6. Team leaders and deputy leaders: assign and hand over work
 
 By default, team leaders and deputies manage work for **their own team** and any teams shown together with it that day, such as the day team on the Day shift.
@@ -612,7 +622,7 @@ In the task list or Attendance, click "Export to Excel". Choose "Period", "Team"
 When several people take part in a task, each gets the time they took part: the whole stage by default, or only their own periods if set (see “Time per person” under hand-over).
 
 ### 11.8 Training & exams: question bank
-Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to system administrators, workshop managers and people whose role has "Question bank and answers". Each workshop has its own bank. It contains the answers, so **do not give this permission to people who will take the exam**. Only the bank exists for now; building and taking exams is not done yet.
+Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to system administrators, workshop managers and people whose role has "Question bank and answers". Each workshop has its own bank. It contains the answers, so **do not give this permission to people who will take the exam**. Building exams is described in 11.9 and taking them in 5.6. Results and comments are not done yet.
 
 **Import questions**
 1. Click "Import" → "Choose Excel" → "Check". Pictures are read too.
@@ -625,6 +635,19 @@ Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to
 - When every option is correct you get a warning and must confirm that you want to keep the question; in Excel, add `ALL` as well.
 - After changing the question, answer or picture, it must be checked again.
 - Use "Disable" for questions you do not need; they are not deleted.
+
+### 11.9 Training & exams: build and assign exams
+Open "Manage" → "Training & exams" → "Exams". It is visible to system administrators, workshop managers and people whose role has "Build and assign exams, see progress". People without the question bank permission do not see answers.
+
+1. Click "New exam" and enter the name, opening time (empty = opens when published), closing time, time limit and pass mark.
+2. Questions: "Random pick" adds questions by category, type, difficulty and number, and can be used several times; "Pick questions" is for choosing by hand. Only checked questions can be used. Click "Remove" for one you do not want.
+3. Candidates: tick a whole team or single people. People who can see the questions or have no account cannot be chosen.
+4. "Save draft" to continue later, or "Publish". **After publishing, questions, times and the list are fixed** and candidates see a notice on Home.
+5. After publishing, "Open" shows each person's progress. You can "Add people", "Withdraw" someone who has not started, or "End early".
+
+- The exam languages are those in which every question has been checked; the editor shows them.
+- Everyone gets the same questions, but the option order differs per person, so letters A, B, C, D do not match.
+- Exams not submitted in time are submitted automatically; people who have not started by the closing time are marked absent.
 
 ## 12. Multiple workshops (plant-wide use)
 

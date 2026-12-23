@@ -787,9 +787,11 @@ def start_scheduler() -> None:
 
     _scheduler.add_job(project_service.auto_handover_job, "interval", seconds=60, id="project_handover",
                        max_instances=1, coalesce=True, next_run_time=utcnow())
-    from . import exam_excel, knowledge, storage_service
+    from . import exam_excel, exam_papers, knowledge, storage_service
 
     from .routers import document_reviews
+    _scheduler.add_job(exam_papers.run_due, "interval", seconds=60, id="exam_deadlines",
+                       max_instances=1, coalesce=True, next_run_time=utcnow())
     _scheduler.add_job(exam_excel.cleanup, "interval", minutes=30, id="expire_exam_imports",
                        max_instances=1, coalesce=True, next_run_time=utcnow())
     _scheduler.add_job(document_reviews.cleanup, "interval", minutes=30, id="expire_reviews",

@@ -138,6 +138,16 @@ Ispod detalja zadatka je **„Dnevnik smene"**. Tokom rada upišite belešku, na
 ### 5.5 Ne razumete druge jezike?
 Veliki tekst zadatka je na jeziku koji trenutno koristite u sistemu. Ispod je sitniji tekst na druga dva jezika. Oznaka „Original" pokazuje šta je osoba upisala.
 
+### 5.6 Polaganje testa
+1. Kad imate test, na vrhu početne strane stoji obaveštenje; kliknite „Na test”. Može i preko „Obuka i testovi” (na telefonu pod „Još”). Prijavite se svojim nalogom.
+2. Vreme teče čim kliknete „Počni test” i **ne zaustavlja se ako izađete ili ugasite telefon**. Kad ostane 5 minuta, sat menja boju.
+3. Dodirnite odgovor. Gde piše „može biti više tačnih”, možete označiti više njih. Kod dopune upišite tekst. Gore desno se menja jezik, a slika se uvećava dodirom.
+4. Svaki odgovor se odmah čuva. Brojevi ispod pitanja vode na bilo koje pitanje; obojeni su odgovoreni.
+5. Bez mreže možete da nastavite; odgovori ostaju na uređaju i šalju se kad se veza vrati. **Morate se povezati pre isteka vremena**, inače se neposlati odgovori ne računaju.
+6. Kliknite „Predaj”. Posle potvrde nema izmena. Kad vreme istekne, test se predaje sam.
+
+Ako se telefon pokvari, prijavite se na drugom i kliknite „Nastavi test”; na prvom tada više ne može da se odgovara.
+
 ## 6. Šefovi smena i zamenici: raspodela posla i primopredaja
 
 Šefovi smena i zamenici po podrazumevanim pravima vode posao **svoje ekipe** i ekipa koje se tog dana prikazuju zajedno sa njom, na primer dnevne ekipe u prvoj smeni.
@@ -612,7 +622,7 @@ Na listi zadataka ili strani za prisustvo izaberite „Izvoz u Excel". Izaberite
 Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvovao: bez posebnog vremena cela etapa, sa posebnim vremenom samo njegovi periodi (vidi „Vreme po osobi” kod predaje).
 
 ### 11.8 Obuka i testovi: baza pitanja
-„Upravljanje” → „Obuka i testovi” (na telefonu pod „Još”). Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Baza pitanja i odgovori”. Svaki pogon ima svoju bazu. U njoj su i odgovori, pa **to pravo nemojte davati ljudima koji polažu test**. Za sada postoji samo baza; sastavljanje i rešavanje testova još nije urađeno.
+„Upravljanje” → „Obuka i testovi” (na telefonu pod „Još”). Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Baza pitanja i odgovori”. Svaki pogon ima svoju bazu. U njoj su i odgovori, pa **to pravo nemojte davati ljudima koji polažu test**. Sastavljanje testova je opisano u 11.9, a polaganje u 5.6. Rezultati i ocene još nisu urađeni.
 
 **Uvoz pitanja**
 1. Kliknite „Uvoz” → „Izaberi Excel” → „Proveri”. Slike se učitavaju zajedno.
@@ -625,6 +635,19 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 - Kad su sve opcije tačne, pojavljuje se upozorenje i zadržavanje pitanja mora da se potvrdi; u Excelu dodajte i `ALL`.
 - Posle izmene pitanja, odgovora ili slike potrebna je nova provera.
 - Nepotrebno pitanje isključite dugmetom „Isključi”; ne briše se.
+
+### 11.9 Obuka i testovi: sastavljanje i dodela testova
+„Upravljanje” → „Obuka i testovi” → „Testovi”. Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Sastavljanje i dodela testova, praćenje”. Ko nema pravo na bazu pitanja, ne vidi odgovore.
+
+1. Kliknite „Novi test” i unesite naziv, početak (prazno = odmah po objavljivanju), rok, vreme i prolaz.
+2. Pitanja: „Nasumičan izbor” dodaje po oblasti, vrsti, težini i broju, i može više puta; „Izaberi pitanja” je za ručni izbor. Mogu se izabrati samo proverena pitanja. Nepotrebno pitanje sklonite sa „Ukloni”.
+3. Ko polaže: označite celu ekipu ili pojedinačne ljude. Ko može da vidi pitanja ili nema nalog, ne može da se izabere.
+4. „Sačuvaj nacrt” za kasnije ili „Objavi”. **Posle objavljivanja pitanja, vreme i spisak su zaključani**, a kandidati vide obaveštenje na početnoj strani.
+5. Posle objavljivanja „Otvori” prikazuje tok za svakog čoveka. Možete „Dodaj ljude”, „Povuci” nekoga ko nije počeo ili „Završi ranije”.
+
+- Jezici testa su oni na kojima su proverena sva pitanja; vide se pri izmeni.
+- Svi imaju ista pitanja, ali je redosled opcija kod svakoga drugačiji, pa se slova A, B, C, D ne poklapaju.
+- Ko ne preda na vreme, test se predaje automatski; ko ne počne do roka, vodi se da nije polagao.
 
 ## 12. Više pogona (za celu fabriku)
 

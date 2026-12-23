@@ -171,18 +171,18 @@ def preview_user(token: str, doc_id: int, db: Session) -> User:
     return user
 
 
-def exam_image_url(question_id: int, digest: str, user_id: int, dept: int) -> str:
+def exam_image_url(path: str, digest: str, user_id: int, dept: int | None = None) -> str:
     exp = datetime.now(timezone.utc) + timedelta(hours=FILE_TOKEN_HOURS)
-    token = jwt.encode({"qid": question_id, "image": digest, "uid": user_id, "dept": dept, "exp": exp},
+    token = jwt.encode({"path": path, "image": digest, "uid": user_id, "dept": dept, "exp": exp},
                        get_settings().secret_key + ":exam-image", algorithm=ALGORITHM)
-    return f"/api/exams/questions/{question_id}/image?t={token}"
+    return f"/api/exams/{path}/image?t={token}"
 
 
-def exam_image_claims(token: str, question_id: int) -> dict:
+def exam_image_claims(token: str, path: str) -> dict:
     try:
         claims = jwt.decode(token, get_settings().secret_key + ":exam-image", algorithms=[ALGORITHM],
-                            options={"require": ["qid", "image", "uid", "dept", "exp"]})
-        if claims["qid"] == question_id:
+                            options={"require": ["path", "image", "uid", "exp"]})
+        if claims["path"] == path:
             return claims
     except jwt.PyJWTError:
         pass

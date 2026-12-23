@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Index,
     LargeBinary,
     String,
     Text,
@@ -1041,3 +1042,80 @@ class ExamImportBatch(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     payload: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+
+
+class Exam(Base):
+    __tablename__ = "exams"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','published','closed')", name="status"),
+        CheckConstraint("duration_min BETWEEN 1 AND 600", name="duration"),
+        CheckConstraint("pass_percent BETWEEN 0 AND 100", name="pass_percent"),
+        Index("ix_exams_close", "status", "closes_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"), index=True)
+    title: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(12), server_default="draft")
+    opens_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closes_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_min: Mapped[int]
+    pass_percent: Mapped[int]
+    team_ids: Mapped[list] = mapped_column(JSON)
+    worker_ids: Mapped[list] = mapped_column(JSON)
+    langs: Mapped[list] = mapped_column(JSON, default=list)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revision: Mapped[int] = mapped_column(server_default="1")
+    __mapper_args__ = {"version_id_col": revision}
+
+
+class ExamItem(Base):
+    __tablename__ = "exam_items"
+    __table_args__ = (
+        UniqueConstraint("exam_id", "position"),
+        UniqueConstraint("exam_id", "question_id", name="uq_exam_items_question"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"))
+    position: Mapped[int]
+    question_id: Mapped[int] = mapped_column(ForeignKey("exam_questions.id"))
+    version_id: Mapped[int | None] = mapped_column(ForeignKey("exam_question_versions.id"))
+    # 同一版本可多次审核，固定发布当时的已核对语言。
+    review_id: Mapped[int | None] = mapped_column(ForeignKey("exam_reviews.id"))
+
+
+class ExamAssignment(Base):
+    __tablename__ = "exam_assignments"
+    __table_args__ = (
+        UniqueConstraint("exam_id", "worker_id"),
+        CheckConstraint("status IN ('assigned','in_progress','submitted','absent','withdrawn')", name="status"),
+        CheckConstraint("submit_kind IN ('manual','auto')", name="submit_kind"),
+        Index("ix_exam_assignments_due", "status", "deadline_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"))
+    worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"), index=True)
+    status: Mapped[str] = mapped_column(String(12), server_default="assigned")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submit_kind: Mapped[str | None] = mapped_column(String(6))
+    option_order: Mapped[dict | None] = mapped_column(JSON)
+    session: Mapped[str | None] = mapped_column(String(36))
+    withdraw_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class ExamAnswer(Base):
+    __tablename__ = "exam_answers"
+    __table_args__ = (UniqueConstraint("assignment_id", "item_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("exam_assignments.id"))
+    item_id: Mapped[int] = mapped_column(ForeignKey("exam_items.id"))
+    value: Mapped[object | None] = mapped_column(JSON(none_as_null=True))
+    seq: Mapped[int]
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

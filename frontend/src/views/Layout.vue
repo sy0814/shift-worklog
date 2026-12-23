@@ -9,7 +9,7 @@ import {
   ElDropdownMenu, ElForm, ElFormItem, ElIcon, ElInput,
   ElLoading, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup,
 } from 'element-plus'
-import { ArrowDown, Calendar, ChatDotRound, Connection, Clock, Document, Folder, House, Menu, Setting } from '@element-plus/icons-vue'
+import { ArrowDown, Calendar, ChatDotRound, Connection, Clock, Document, Folder, House, Menu, Reading, Setting } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import api from '../api'
 import { LANGS, localName } from '../i18n'
@@ -39,6 +39,9 @@ const topology = computed(() => [
   ...(auth.can('topology.view') ? [{ name: 'topology', label: menuName('topology') }] : []),
   ...(auth.can('camera.view') ? [{ name: 'camera-topology', label: menuName('camera_topology') }] : []),
 ])
+const examAdmin = computed(() => auth.can('exam.manage') || auth.can('exam.assign'))
+const examTotal = ref(0)
+onMounted(async () => { if (!auth.isAdmin) try { examTotal.value = (await api.get('/exams/mine/summary', { silent: true })).data.total } catch { /* 离线时不显示 */ } })
 const main = computed(() => [
   { name: 'home', label: t('nav.home'), icon: House },
   { name: 'tasks', label: t('nav2.tasks'), icon: Document },
@@ -50,6 +53,7 @@ const main = computed(() => [
   ...(topology.value.length ? [{ name: 'topology', label: menuName('topo_menu'), icon: Connection, children: topology.value }] : []), // 下拉（用户 2026-12-22：放在出勤前面）
   { name: 'attendance', label: t('att.title'), icon: Calendar },
   { name: 'schedule', label: t('nav.schedule'), icon: Clock },
+  ...(examTotal.value && !examAdmin.value ? [{ name: 'exams', label: t('exam.title'), icon: Reading }] : []), // 被安排过考试的人；管理的人在「管理」下拉里
   ...(!auth.isAdmin && !auth.canRoster && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers') }] : []), // 班长：给成员重设个人密码
 ])
 const admin = computed(() => auth.isAdmin ? [
@@ -57,7 +61,7 @@ const admin = computed(() => auth.isAdmin ? [
   { name: 'analysis', label: t('ai.title') }, { name: 'roles', label: t('rp.title') }, { name: 'users', label: t('nav.users') }, { name: 'audit', label: t('nav.audit') }, { name: 'settings', label: t('sys.title') },
 ] : [ // 车间管理员：本车间的名册、AI 分析
   ...(auth.canRoster ? [{ name: 'workers', label: t('nav2.workers') }] : []),
-  ...(auth.can('exam.manage') ? [{ name: 'exams', label: t('exam.title') }] : []),
+  ...(examAdmin.value ? [{ name: 'exams', label: t('exam.title') }] : []),
   ...(auth.can('analysis') ? [{ name: 'analysis', label: t('ai.title') }] : []),
 ])
 const tabs = computed(() => main.value.slice(0, 4)) // 手机底部标签栏

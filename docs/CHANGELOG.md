@@ -793,3 +793,7 @@
   - 用户的 534 题没有答案：Claude 和 GPT 各自独立作答，533 题一致，做成核对表交给电气负责人核对（题目和答案不进仓库，仓库公开）。
   - 负担：每 30 分钟清一次过期的检查结果；题库几 MB。不调用 AI。
   - 坑：只填「Checked」、内容没变的行，一开始被算成「没有变化」，永远成不了已核对。Excel 下拉列表里的逗号是分隔符，所以 Checked 同时认 `;` 和 `,`。原表选项有三种分隔符、判断题有两种写法。
+
+- 2026-12-23 **培训考核第二步：组卷、发卷、答题**（用户：做第二步。题库由用户自己导入，不放 GitHub——仓库是公开的，放上去等于公开答案。GPT 写后端、Claude 写前端并核对）。
+  - 迁移 0059（考试、卷题、分配、作答，权限 `exam.assign`）；`app/exam_papers.py`、`routers/exam_papers.py`；`views/Exams.vue` 改成标签页（原题库页挪到 `ExamBank.vue`），新增 `ExamPapers.vue`、`ExamPaperEditor.vue`、`ExamPicker.vue`、`ExamPeople.vue`、`ExamMine.vue`、`views/ExamTake.vue`；首页有考试提醒。规则见 `RULES.md`「培训考核」。
+  - 负担：每分钟一次按索引查到期的考试（没有到期就不写库）；每人打开系统多一个很轻的请求；答题时每题存一次（100 人 × 30 题约 3000 次，分散在考试时间里）；看进度时每 30 秒刷新一次。不调用 AI。
