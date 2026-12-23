@@ -786,3 +786,10 @@
   - 改地址、恢复、看门狗、备份四个任务都加 `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries`；备份任务只在 install 时建，update 用 `Repair-BackupTask` 补上。
   - 页面：任务 30 秒没启动报「没有改成」（`stuck`，刷新后也显示）；旧地址失效、等不到结果时提示打开新地址，不再一直转；提交时删掉上一次的结果文件；写明不会改 Windows 的 IP。
   - PowerShell 改动在容器里跑不了，要在服务器上运行 update.ps1 后试一次。
+
+- 2026-12-23 **培训考核第一步：题库**（用户：把一份电工试题 Excel 导入系统，管理人员挑题发给电工，答完自动批改、写评语。先由 Claude 和 GPT 讨论方案，用户同意后分工：GPT 写后端、Claude 写前端并核对）。
+  - 迁移 0058（`exam_questions`、`exam_question_versions`、`exam_reviews`、`exam_images`、`exam_import_batches`，权限 `exam.manage`）；`app/exam_bank.py`、`app/exam_excel.py`、`routers/exams.py`；`views/Exams.vue`、`ExamImportDialog.vue`、`ExamQuestionDialog.vue`、`examMessages.js`。
+  - 导入原表和标准格式、图片、逐题核对、导出再导入。规则和后两步已定的内容写在 `RULES.md`「培训考核」。
+  - 用户的 534 题没有答案：Claude 和 GPT 各自独立作答，533 题一致，做成核对表交给电气负责人核对（题目和答案不进仓库，仓库公开）。
+  - 负担：每 30 分钟清一次过期的检查结果；题库几 MB。不调用 AI。
+  - 坑：只填「Checked」、内容没变的行，一开始被算成「没有变化」，永远成不了已核对。Excel 下拉列表里的逗号是分隔符，所以 Checked 同时认 `;` 和 `,`。原表选项有三种分隔符、判断题有两种写法。

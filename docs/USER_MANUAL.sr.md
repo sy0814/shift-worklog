@@ -611,6 +611,21 @@ Na listi zadataka ili strani za prisustvo izaberite „Izvoz u Excel". Izaberite
 
 Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvovao: bez posebnog vremena cela etapa, sa posebnim vremenom samo njegovi periodi (vidi „Vreme po osobi” kod predaje).
 
+### 11.8 Obuka i testovi: baza pitanja
+„Upravljanje” → „Obuka i testovi” (na telefonu pod „Još”). Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Baza pitanja i odgovori”. Svaki pogon ima svoju bazu. U njoj su i odgovori, pa **to pravo nemojte davati ljudima koji polažu test**. Za sada postoji samo baza; sastavljanje i rešavanje testova još nije urađeno.
+
+**Uvoz pitanja**
+1. Kliknite „Uvoz” → „Izaberi Excel” → „Proveri”. Slike se učitavaju zajedno.
+2. Pogledajte rezultat: crvene greške prvo ispravite u Excelu; žuta upozorenja ne sprečavaju uvoz.
+3. Pitanja se upisuju tek kad kliknete „Potvrdi uvoz”. Ponovni uvoz iste šifre menja postojeće pitanje, ne pravi novo.
+
+**Provera odgovora**
+- Novo pitanje je „Za proveru”. Otvorite ga, pogledajte tekst, sliku i zeleno označen odgovor, označite „Provereni jezici” i kliknite „Provereno, ispravno”. Automatski se otvara sledeće pitanje.
+- Možete i da kliknete „Izvoz u Excel”, u polje „Checked” upišete proverene jezike (npr. `EN;SR`) i ponovo uvezete. Kao osoba koja je proverila upisuje se onaj ko uvozi.
+- Kad su sve opcije tačne, pojavljuje se upozorenje i zadržavanje pitanja mora da se potvrdi; u Excelu dodajte i `ALL`.
+- Posle izmene pitanja, odgovora ili slike potrebna je nova provera.
+- Nepotrebno pitanje isključite dugmetom „Isključi”; ne briše se.
+
 ## 12. Više pogona (za celu fabriku)
 
 Cela fabrika koristi jedan sistem. Svaki pogon, na primer elektroodržavanje, priprema rude ili mašinsko održavanje, koristi ga kao svoj sistem. Pogoni mogu da predaju zadatke i pozajmljuju radnike jedni drugima.

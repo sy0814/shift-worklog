@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     Time,
@@ -977,3 +978,66 @@ class CameraText(Base):
     translation_status: Mapped[str] = mapped_column(String(20), default="pending")
     translation_attempts: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ExamQuestion(Base):
+    __tablename__ = "exam_questions"
+    __table_args__ = (
+        UniqueConstraint("department_id", "code"),
+        CheckConstraint("status IN ('draft','approved','disabled')", name="status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
+    code: Mapped[str] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(12), server_default="draft")
+    current_version: Mapped[int] = mapped_column(server_default="1")
+    # API 的 version 是行版本，审核和停启用也参与并发控制。
+    revision: Mapped[int] = mapped_column(server_default="1")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __mapper_args__ = {"version_id_col": revision}
+
+
+class ExamImage(Base):
+    __tablename__ = "exam_images"
+
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class ExamQuestionVersion(Base):
+    """只追加。各语种、选项、答案等在同一份快照中，图片按内容复用。"""
+    __tablename__ = "exam_question_versions"
+    __table_args__ = (UniqueConstraint("question_id", "version"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("exam_questions.id"))
+    version: Mapped[int]
+    content: Mapped[dict] = mapped_column(JSON)
+    image: Mapped[str | None] = mapped_column(ForeignKey("exam_images.digest"))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ExamReview(Base):
+    """同一内容版本可多次核对，独立追加，重新启用和再次审核都不覆盖旧记录。"""
+    __tablename__ = "exam_reviews"
+    __table_args__ = (UniqueConstraint("version_id", "revision"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("exam_question_versions.id"))
+    revision: Mapped[int]
+    reviewed_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    approved_langs: Mapped[list] = mapped_column(JSON)
+
+
+class ExamImportBatch(Base):
+    __tablename__ = "exam_import_batches"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    payload: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))

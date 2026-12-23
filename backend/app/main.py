@@ -13,7 +13,7 @@ from .config import get_settings
 from .routers import analysis as analysis_router, attendance, departments as departments_router, branding, duty, equipment, equipment_stats, explain as explain_router, task_logs, overtime, inspections, audit_log, auth, export, handover, llm_settings, projects, roles, schedule, server_address as server_address_router, storage, tasks, translation, users, workers
 from .seed import seed, seed_glossary
 from .security import require_admin
-from .routers import team_preview
+from .routers import exams, team_preview
 from .routers import work_planning, spares, spares_excel, spare_issues
 from .routers import document_reviews, equipment_docs, assistant as assistant_router, topology as topology_router, camera_topology
 
@@ -43,6 +43,8 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="工作记录系统", lifespan=lifespan)
+app.add_middleware(exams.NoStore)
+app.include_router(exams.router)
 app.include_router(auth.router)
 app.include_router(server_address_router.router)
 app.include_router(departments_router.router)

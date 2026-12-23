@@ -611,6 +611,21 @@ In the task list or Attendance, click "Export to Excel". Choose "Period", "Team"
 
 When several people take part in a task, each gets the time they took part: the whole stage by default, or only their own periods if set (see “Time per person” under hand-over).
 
+### 11.8 Training & exams: question bank
+Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to system administrators, workshop managers and people whose role has "Question bank and answers". Each workshop has its own bank. It contains the answers, so **do not give this permission to people who will take the exam**. Only the bank exists for now; building and taking exams is not done yet.
+
+**Import questions**
+1. Click "Import" → "Choose Excel" → "Check". Pictures are read too.
+2. Look at the result: fix red errors in the Excel file first; yellow warnings do not block the import.
+3. Questions are saved only after "Confirm import". Importing the same ID again updates the question and does not create a duplicate.
+
+**Check answers**
+- A new question is "To check". Open it, look at the text, the picture and the answer marked in green, tick "Languages checked" and click "Checked, correct". The next question opens automatically.
+- You can also click "Export to Excel", fill in the "Checked" cell with the checked languages (for example `EN;SR`) and import the file again. The person importing is recorded as the reviewer.
+- When every option is correct you get a warning and must confirm that you want to keep the question; in Excel, add `ALL` as well.
+- After changing the question, answer or picture, it must be checked again.
+- Use "Disable" for questions you do not need; they are not deleted.
+
 ## 12. Multiple workshops (plant-wide use)
 
 The whole factory uses one system. Each workshop (for example, electrical, mineral processing or mechanical repair) uses it like its own system. Workshops can hand over tasks and lend staff to one another.

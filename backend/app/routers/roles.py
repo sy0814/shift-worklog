@@ -94,6 +94,8 @@ def presets(_: User = Depends(get_current_user)):
         elif group == "spare":
             stock = off | {f"spare.{k}": "dept" for k in ("view", "request", "receive", "issue", "export")}
             options = {"view": off | {"spare.view": "dept"}, "request": leader, "stock": stock, "full": full}
+        elif group == "exam":
+            options = {"off": off, "full": full}
         elif group == "ai":
             options = {"off": off, "ask": off | {"ai.ask": "dept"}, "full": full}
         elif group == "topology":

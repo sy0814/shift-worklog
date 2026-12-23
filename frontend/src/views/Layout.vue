@@ -53,10 +53,11 @@ const main = computed(() => [
   ...(!auth.isAdmin && !auth.canRoster && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers') }] : []), // 班长：给成员重设个人密码
 ])
 const admin = computed(() => auth.isAdmin ? [
-  { name: 'workers', label: t('nav2.workers') }, { name: 'glossary', label: t('nav2.glossary') },
+  { name: 'workers', label: t('nav2.workers') }, { name: 'exams', label: t('exam.title') }, { name: 'glossary', label: t('nav2.glossary') },
   { name: 'analysis', label: t('ai.title') }, { name: 'roles', label: t('rp.title') }, { name: 'users', label: t('nav.users') }, { name: 'audit', label: t('nav.audit') }, { name: 'settings', label: t('sys.title') },
 ] : [ // 车间管理员：本车间的名册、AI 分析
   ...(auth.canRoster ? [{ name: 'workers', label: t('nav2.workers') }] : []),
+  ...(auth.can('exam.manage') ? [{ name: 'exams', label: t('exam.title') }] : []),
   ...(auth.can('analysis') ? [{ name: 'analysis', label: t('ai.title') }] : []),
 ])
 const tabs = computed(() => main.value.slice(0, 4)) // 手机底部标签栏
