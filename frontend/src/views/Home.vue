@@ -54,11 +54,18 @@ function alertText(a) {
   return t('alert.backupNever')
 }
 
+const exams = ref(0) // 现在能考的考试
+async function loadExams() {
+  if (auth.isAdmin) return
+  try { exams.value = (await api.get('/exams/mine/summary', { silent: true })).data.open } catch { /* 离线时不显示 */ }
+}
+
 let timer
-onNetworkRecovery(() => { refreshAll(); return loadAlerts() })
+onNetworkRecovery(() => { refreshAll(); loadExams(); return loadAlerts() })
 onMounted(() => {
   load()
   loadAlerts()
+  loadExams()
   timer = setInterval(() => { refreshAll(); loadAlerts() }, 60_000)
 })
 onUnmounted(() => clearInterval(timer))
@@ -122,6 +129,9 @@ function open(id) {
       <router-link to="/settings">{{ t('alert.go') }} →</router-link>
     </el-alert>
     </HomeSection>
+    <el-alert v-if="exams" type="warning" show-icon :closable="false" class="sys-alert" :title="t('exam.homeOpen', { n: exams })">
+      <router-link :to="{ name: 'exams', query: { tab: 'mine' } }">{{ t('exam.homeGo') }} →</router-link>
+    </el-alert>
     <!-- 未闭环警示：标红置顶 -->
     <HomeSection v-if="overdue.length" section="overdue" :title="t('overdue.title')" :count="overdue.length" class="overdue">
       <div class="od-list">

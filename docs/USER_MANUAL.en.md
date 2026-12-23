@@ -138,6 +138,18 @@ Below the task details, use **"Shift log"** to write notes while you work. Examp
 ### 5.5 Can't read the other languages?
 The large text on each task is in your current interface language. The smaller text below is in the other two. "Original" shows what the person entered.
 
+### 5.6 Take an exam
+1. When you have an exam, a notice appears at the top of Home; tap "Go to exam". You can also use "Training & exams" (under "More" on a phone). Log in with your own account.
+2. The clock starts when you tap "Start exam" and **does not stop if you leave or turn off the phone**. It changes colour when 5 minutes remain.
+3. Tap an option to answer. Where it says "more than one may be correct" you can choose several. For fill-in questions, type the answer. Change the language at the top right; tap a picture to enlarge it.
+4. Every answer is saved right away. The numbers below the question jump to any question; coloured ones are answered.
+5. Without a network you can continue; answers stay on the device and are sent when the connection returns. **You must be connected before time runs out**; answers that have not been sent do not count.
+6. Tap "Submit". After you confirm, nothing can be changed. When time runs out, the exam is submitted automatically.
+
+If the phone breaks, log in on another one and tap "Continue exam"; the first one can then no longer be used to answer.
+
+**Results**: your score is shown right after you submit. "Awaiting review" means a person still has to mark a fill-in answer. In "Training & exams" tap "See result" for scores by category and the comment; **mistakes, correct answers and explanations are shown only after the exam ends for everyone**.
+
 ## 6. Team leaders and deputy leaders: assign and hand over work
 
 By default, team leaders and deputies manage work for **their own team** and any teams shown together with it that day, such as the day team on the Day shift.
@@ -616,6 +628,42 @@ In the task list or Attendance, click "Export to Excel". Choose "Period", "Team"
 - Equipment checks (one row for each piece of equipment of each task: check result, part, fault category).
 
 When several people take part in a task, each gets the time they took part: the whole stage by default, or only their own periods if set (see “Time per person” under hand-over).
+
+### 11.8 Training & exams: question bank
+Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to system administrators, workshop managers and people whose role has "Question bank and answers". Each workshop has its own bank. It contains the answers, so **do not give this permission to people who will take the exam**. Building exams and results are described in 11.9, taking exams in 5.6.
+
+**Import questions**
+1. Click "Import" → "Choose Excel" → "Check". Pictures are read too.
+2. Look at the result: fix red errors in the Excel file first; yellow warnings do not block the import.
+3. Questions are saved only after "Confirm import". Importing the same ID again updates the question and does not create a duplicate.
+
+**Check answers**
+- A new question is "To check". Open it, look at the text, the picture and the answer marked in green, tick "Languages checked" and click "Checked, correct". The next question opens automatically.
+- You can also click "Export to Excel", fill in the "Checked" cell with the checked languages (for example `EN;SR`) and import the file again. The person importing is recorded as the reviewer.
+- When every option is correct you get a warning and must confirm that you want to keep the question; in Excel, add `ALL` as well.
+- After changing the question, answer or picture, it must be checked again.
+- Use "Disable" for questions you do not need; they are not deleted.
+
+### 11.9 Training & exams: build and assign exams
+Open "Manage" → "Training & exams" → "Exams". It is visible to system administrators, workshop managers and people whose role has "Build and assign exams, see results". People without the question bank permission do not see answers.
+
+1. Click "New exam" and enter the name, opening time (empty = opens when published), closing time, time limit and pass mark.
+2. Questions: "Random pick" adds questions by category, type, difficulty and number, and can be used several times; "Pick questions" is for choosing by hand. Only checked questions can be used. Click "Remove" for one you do not want.
+3. Candidates: tick a whole team or single people. People who can see the questions or have no account cannot be chosen.
+4. "Save draft" to continue later, or "Publish". **After publishing, questions, times and the list are fixed** and candidates see a notice on Home.
+5. After publishing, "Open" shows each person's progress. You can "Add people", "Withdraw" someone who has not started, or "End early".
+
+- The exam languages are those in which every question has been checked; the editor shows them.
+- Everyone gets the same questions, but the option order differs per person, so letters A, B, C, D do not match.
+- Exams not submitted in time are submitted automatically; people who have not started by the closing time are marked absent.
+
+**Results, review and comments** (after publishing, click "Open")
+- "Progress" shows each person's score and whether they passed; "View" opens the answers and comment. "Export Excel" gives results, scores by category and the correct rate per question.
+- "Review": fill-in answers the program could not mark, without names. Click "Correct" or "Wrong"; it applies to everyone who wrote the same and can be changed later.
+- With many different answers, click "Ask AI" first: each one gets a suggestion and a reason. If you agree, click "Accept AI suggestions"; mark the ones the AI is unsure about yourself. **The AI only suggests; nothing is scored until you confirm.**
+- "Paper": correct rate per question. If the stored answer is wrong, click "Fix answer", correct it or cancel the question and enter a reason; everyone is rescored at once. Fix the question bank separately.
+- The comment is first written by the program and replaced by an AI comment a few minutes after the exam ends. Use "Edit comment" to change it; editing one language is enough. When a score changes, the AI comment goes out of date; click "Rewrite AI comments".
+- This needs the permission "Review, fix answers, edit comments", which by default only system administrators and workshop managers have. System administrators can turn off "AI comments and suggestions" above the exam list.
 
 ## 12. Multiple workshops (plant-wide use)
 
