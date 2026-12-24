@@ -66,6 +66,7 @@ backend/
     topology.py           网络拓扑台账的查询（纯函数）：两版差别、找设备、端口追线；规则和 topology-app 的 core.js / viz.js 一致，改一边要改另一边
     topology_edit.py      AI 提出的拓扑改动：检查、算出改好的台账和给人看的清单（纯函数）
     topology_store.py     台账保存（版本、历史、留痕），网页保存和 AI 改动共用
+    routers/feedback.py   意见反馈：提交（multipart 一次带图，client_id 去重）、我的、管理员处理；翻译队列项 ("feedback", id)，内容和回复各自记原文语言
     camera_topology.py    监控视频拓扑图的检查、两版差别、字段对应（页面 ↔ *_zh/_en/_sr）、找缺的译文（纯函数）
     ai_changes.py         ★ AI 提出、人确认后才执行的改动（HANDLERS：每种数据一个）
     exam_bank.py / exam_excel.py  ★ 培训考核题库：版本、核对规则；两种 Excel 的检查和确认导入（用同一套规范化）
@@ -180,7 +181,7 @@ deploy/Caddyfile, deploy/install/install.html
 - 术语表 `glossary` 拼进翻译提示词。
 - AI 分析报告 `ai_reports`。
 - AI 问答 `ai_questions`（`app/assistant.py`：固定查询 `TOOLS` + DeepSeek function calling，按提问人权限过滤；`routers/assistant.py`）；设备资料 `equipment_docs` / `equipment_doc_chunks`（`app/knowledge.py` 抽文字、切块、关键词检索；`routers/equipment_docs.py`）；推荐人员 `app/dispatch.py`（纯统计）。权限 `ai.ask`（迁移 0039）。加新的问答查询：在 `assistant.py` 写 `tool_xxx(ctx, ...)`，结果只放提问人能看的，加进 `TOOLS` 和 `TOOL_SPECS`，在 `tests/test_assistant.py` 补测试。**让 AI 改数据**：工具只能提出（`ctx.proposal = ai_changes.make(...)`），执行写在 `ai_changes.HANDLERS`，提问的人确认才跑。
-- **图纸翻译**（0064：`drawing_translations` 每份资料每种语言一行，`drawing_texts` 全厂共用的短语译文）：`drawing_translate.py` 排队、查重（`twin_pages` / `twin_file` / `twin_by_name`）、核对编号（`same_codes`）；`drawing_pdf.py` 只处理 PDF，**必须在子进程里跑**（`_pdf()`，PyMuPDF 会占住整个进程）；模型调用在 `translator.translate_labels`。自己的两个后台线程（`start` / `kick`），没有线程时（测试）当场做；定时靠 `retry_pending`，没有新的定时任务。CAD：`cad.js` 的 `withTranslation` 在「读完、没画」时调 `cadTranslate.js` 换字，译文由 `docTranslate.js` 轮询 `POST /docs/{id}/texts`。`has_words`、「紧挨着」的判断前后端各一份，要一起改。
+- **图纸翻译**（0065：`drawing_translations` 每份资料每种语言一行，`drawing_texts` 全厂共用的短语译文）：`drawing_translate.py` 排队、查重（`twin_pages` / `twin_file` / `twin_by_name`）、核对编号（`same_codes`）；`drawing_pdf.py` 只处理 PDF，**必须在子进程里跑**（`_pdf()`，PyMuPDF 会占住整个进程）；模型调用在 `translator.translate_labels`。自己的两个后台线程（`start` / `kick`），没有线程时（测试）当场做；定时靠 `retry_pending`，没有新的定时任务。CAD：`cad.js` 的 `withTranslation` 在「读完、没画」时调 `cadTranslate.js` 换字，译文由 `docTranslate.js` 轮询 `POST /docs/{id}/texts`。`has_words`、「紧挨着」的判断前后端各一份，要一起改。
 - **资料预览**：`DocumentPreview.vue`（弹窗、全屏）→ `PdfReader.vue`（pdf.js；所有页上下连排，只留看得见的和前后各一页；每页一张底图，放大后只重画看得见的部分，放大 20 倍也清楚）/ `CadReader.vue`（`src/cad.js`，`@mlightcad/cad-simple-viewer` + LibreDWG，动态加载、不进离线缓存）。能预览的扩展名在 `src/docPreview.js`，要和后端 `equipment_docs._previewable` 一致。CAD 的 Worker、wasm、字体在 `/cad/`（`vite.config.js` 的 `cad-local-assets` 生成，每次问服务器有没有新版）；组件里写死的外网字体地址在构建时换成本机的，换不掉构建就报错。`npm run dev` 时没有这一步，会去外网取字体清单。升级这几个 `@mlightcad` 包要一起升（版本互相锁死）。
 
 ### 3.7 备件、预留和确认出库（迁移0032、0033）

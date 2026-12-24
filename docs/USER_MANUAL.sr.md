@@ -84,13 +84,14 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 | „Oprema" | Spisak opreme i zadatke po opremi | Svi |
 | „Rezervni delovi" | Delove, zahteve za potvrdu, promene zaliha, nepravilnosti i Excel | Osobe sa pravom pregleda, za trenutni pogon |
 | „Topologija" (padajući meni) | „Topologija mreže": mrežni uređaji, veze i trase optike cele fabrike; „Topologija video-nadzora": kamere, svičevi, IP adrese i fotografije | Svi mogu da gledaju; za izmene treba posebno pravo |
-| „Upravljanje" (padajući meni) | „Radnici", „Rečnik", „Uloge i prava", „Nalozi", „Evidencija izmena", „Podešavanja" | Administratori sistema (administratori pogona imaju pristup spisku radnika; šefovi smena mogu da otvore spisak radnika radi resetovanja lozinki članova) |
+| „Upravljanje" (padajući meni) | „Radnici", „Rečnik", „Uloge i prava", „Nalozi", „Evidencija izmena", „Povratne informacije", „Podešavanja" | Administratori sistema (administratori pogona imaju pristup spisku radnika; šefovi smena mogu da otvore spisak radnika radi resetovanja lozinki članova) |
 
 > Kad ima više pogona, trenutni pogon piše u gornjoj traci pored naziva sistema. Početna strana, primopredaja, zadaci, prisustvo, raspored, projekti, obilasci i oprema prikazuju podatke samo za trenutni pogon (vidi odeljak 12).
 
 > Šta ko može da radi određuje „Uloge i prava" (vidi [11.2](#112-uloge-i-prava)). U nastavku su opisana podrazumevana podešavanja.
 
 ### 4.1 Pravila prikaza
+- Za problem ili predlog kliknite ikonu „Povratne informacije” gore desno (na telefonu i pod „Još”), vidi [5.7](#57-povratne-informacije).
 - Kolona „Radnje" je skroz desno u tabeli. Na računaru su sva dugmad u jednom redu. Na telefonu se vidi jedno ili dva najčešće korišćena dugmeta. Za ostala dodirnite „⋯". Crveno dugme „Obriši" uvek je poslednje.
 - Na telefonu su dugmad pri vrhu strane iste širine, po dva u redu.
 - Kalendar smena na telefonu prikazuje smene jednim znakom (na kineskom: 白 / 中 / 夜 / 休, na srpskom: 1 / 2 / 3 / /, kao u fabričkoj tabeli prisustva). Dodirnite i držite da vidite pun naziv.
@@ -153,6 +154,12 @@ Veliki tekst zadatka je na jeziku koji trenutno koristite u sistemu. Ispod je si
 Ako se telefon pokvari, prijavite se na drugom i kliknite „Nastavi test”; na prvom tada više ne može da se odgovara.
 
 **Rezultat**: bodovi se vide odmah posle predaje. „Čeka proveru” znači da neku dopunu još treba da oceni čovek. U „Obuka i testovi” kliknite „Rezultat” za bodove po oblastima i komentar; **greške se vide tek kad se test završi za sve**. Da li se vide i tačni odgovori i objašnjenja, odlučuje onaj ko je sastavio test.
+
+### 5.7 Povratne informacije
+1. Kliknite ikonu „Povratne informacije” gore desno, izaberite „Problem” ili „Predlog”, napišite nekoliko rečenica i po potrebi dodajte do 5 slika, pa kliknite „Pošalji”. Pišite na svom jeziku; prevodi se automatski.
+2. Trenutna strana, vaše ime i vreme dodaju se sami. Najbolje je da poruku pošaljete sa strane na kojoj je problem.
+3. Status i odgovor vidite u istom prozoru pod „Moje poruke”.
+4. Bez mreže slanje nije moguće. Tekst ostaje u prozoru; nemojte osvežavati stranu niti se odjavljivati, pa kliknite „Pošalji” kad se veza vrati.
 
 ## 6. Šefovi smena i zamenici: raspodela posla i primopredaja
 
@@ -675,6 +682,9 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 - „Pitanja”: tačnost po pitanju. Ako je tačan odgovor pogrešno unet, kliknite „Ispravi odgovor”, ispravite ga ili poništite pitanje i upišite razlog; bodovi se odmah preračunaju za sve. Odgovor u bazi pitanja menja se posebno.
 - Komentar prvo piše program, a nekoliko minuta posle završetka testa zameni ga AI komentar. „Izmeni komentar” služi za ispravku; dovoljno je izmeniti jedan jezik. Kad se rezultat promeni, AI komentar zastareva; kliknite „Ponovi AI komentare”.
 - Za ovo je potrebno pravo „Provera, ispravka odgovora i komentara”, koje na početku imaju samo administrator sistema i upravnik pogona. Administrator sistema može da isključi „AI komentari i predlozi” iznad spiska testova.
+
+### 11.10 Povratne informacije (administratori sistema)
+„Upravljanje → Povratne informacije” prikazuje sve probleme i predloge, ko ih je poslao, sa koje strane i slike. Kliknite „Obradi” da promenite status („Novo” / „U obradi” / „Rešeno” / „Odbijeno”) i napišete odgovor; pošiljalac ga vidi pod „Moje poruke”. Sistem ne obaveštava o novim porukama, pa povremeno otvorite ovu stranu.
 
 ## 12. Više pogona (za celu fabriku)
 
