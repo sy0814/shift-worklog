@@ -32,6 +32,7 @@ function Healthy {
 
 try {
     Write-Host '=== 1. 安装'
+    Stop-Service W3SVC, WAS -Force -ErrorAction SilentlyContinue   # GitHub 的机器自带 IIS，占着 80 端口
     $svc = Get-Service 'postgresql*' | Select-Object -First 1
     Set-Service $svc.Name -StartupType Automatic
     Start-Service $svc.Name
