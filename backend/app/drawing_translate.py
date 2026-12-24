@@ -1,0 +1,457 @@
+"""图纸翻译（用户 2026-12-24）：把图上的中文在原位置换成英语 / 塞语，原文件不动。
+
+- **PDF**：服务器取文字和坐标 → 查重 → 翻译 → 写一份译文 PDF（`drawing_pdf.py`，在单独的子进程里跑）。
+  「图纸」类上传后几分钟自动做英语；其他资料、塞语在有人点的时候做。
+- **DXF / DWG**：服务器读不了 DWG，由看图人的浏览器取文字，来这里要译文，在浏览器里换字（前端 `cadTranslate.js`）。
+- **不重复翻译**（中英分开的图纸）：
+  1. 中文旁边紧挨着外文（上下两行、左右两处）→ 连外文一起给模型看，已经是译文的保留原样；
+  2. 同一个 PDF 里一页中文一页外文 → 按图上的编号、线号对页，对得上的中文页不翻；
+  3. 中文、外文各一个文件 → 同一台设备的资料里按编号对，或者文件名只差「中文 / 英文 / CN / EN」→ 不翻，直接指给那一份。
+- 同样的文字全厂只翻一次（`drawing_texts`）。译文里的编号、数字和原文对不上的，不用，保留原文。
+- 排队都存在库里，重启后接着做；只有一个后台线程，不和录入的翻译抢。
+"""
+
+import hashlib
+import json
+import logging
+import re
+import subprocess
+import sys
+import threading
+import uuid
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from pathlib import Path
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from . import knowledge, translation_service, translator
+from .db import SessionLocal
+from .drawing_pdf import CJK, WORD, has_words
+from .models import DrawingText, DrawingTranslation, EquipmentDoc, utcnow
+
+log = logging.getLogger(__name__)
+
+LANGS = ("en", "sr")  # 目前只从中文翻出去
+MAX_PAGES = 60  # 图纸册一般几页到几十页；几百页的说明书不在图上逐条换字
+MAX_CAD_TEXTS = 5000
+MAX_TEXT = 1000
+BATCH = 40  # 一次给模型几条
+BATCH_CHARS = 2500
+PARALLEL = 3  # 同时几个请求
+TRIES = 3
+AUTO_DELAY = timedelta(minutes=3)  # 等同一批的外文版也传上来，再判断要不要翻译
+
+
+class Unavailable(Exception):
+    """AI 接口连不上、没额度、没配置：不是内容的问题，整件事先停。"""
+
+
+# ---------------- 文字：查以前的译文、翻译没翻过的 ----------------
+def key_of(text: str, near: str) -> str:
+    return hashlib.sha256(f"{text}\0{near}".encode()).hexdigest()
+
+
+def fetch(db: Session, lang: str, items) -> dict[tuple[str, str], DrawingText]:
+    """items：[(文字, 旁边的外文)]。返回已经有记录的（包括还没翻好的）。"""
+    keys = {key_of(t, n): (t, n) for t, n in items}
+    names, out = list(keys), {}
+    for i in range(0, len(names), 500):
+        for row in db.scalars(select(DrawingText).where(DrawingText.lang == lang, DrawingText.key.in_(names[i:i + 500]))):
+            out[keys[row.key]] = row
+    return out
+
+
+_insert_lock = threading.Lock()
+
+
+def request(lang: str, items, *, redo: bool = False) -> None:
+    """登记要翻译的文字：没有的新建，以前失败的（redo 时全部）重新排队。"""
+    items = list(dict.fromkeys(items))
+    with _insert_lock, SessionLocal() as db:
+        have = fetch(db, lang, items)
+        for t, n in items:
+            row = have.get((t, n))
+            if row is None:
+                db.add(DrawingText(lang=lang, key=key_of(t, n), text=t, near=n))
+            elif redo or row.status == "failed":
+                row.status, row.attempts = "pending", 0
+        db.commit()
+
+
+def _numbers(text: str) -> Counter:
+    return Counter(re.findall(r"\d+(?:\.\d+)?", text))
+
+
+def same_codes(source: str, target: str) -> bool:
+    """编号、数字一个不多一个不少：接线图上错一个线号就会出事。"""
+    if _numbers(source) != _numbers(target):
+        return False
+    squeezed = re.sub(r"\s", "", target).upper()
+    return all(tag.upper() in squeezed for tag in re.findall(r"[A-Za-z]+-?\d[\w-]*", re.sub(CJK, " ", source)))
+
+
+def _points(source: str, target: str) -> str:
+    """塞语爱把 0.15 写成 0,15：按原文改回小数点。"""
+    for number in set(re.findall(r"\d+\.\d+", source)):
+        target = re.sub(rf"(?<![\d.,]){number.replace('.', ',')}(?!\d)", number, target)
+    return target
+
+
+def _store(row: DrawingText, answer: dict | None) -> None:
+    row.attempts += 1
+    if answer:
+        answer = answer | {k: _points(row.text, answer[k]) for k in ("full", "short")}
+    if answer and answer["skip"] and (row.near or has_words(row.text)):
+        row.status, row.full, row.short = "skip", "", ""
+        return
+    full = answer["full"] if answer else ""
+    if full and not CJK.search(full) and same_codes(row.text, full):
+        short = answer["short"]
+        row.status, row.full = "ok", full
+        row.short = short if not CJK.search(short) and same_codes(row.text, short) else full
+    elif row.attempts >= TRIES:
+        row.status = "failed"  # 图上保留原文
+
+
+_round = threading.Lock()
+
+
+def translate_round(lang: str, ids: list[int] | None = None) -> int:
+    """翻译一轮（最多 PARALLEL 批），返回处理了几条；没有要做的返回 0。接口不通抛 Unavailable。"""
+    with _round, SessionLocal() as db:  # 两边同时要同一条时，后来的等一下就有了
+        query = select(DrawingText).where(DrawingText.lang == lang, DrawingText.status == "pending")
+        if ids is not None:
+            query = query.where(DrawingText.id.in_(ids[:BATCH * PARALLEL * 4]))
+        rows = list(db.scalars(query.order_by(DrawingText.id).limit(BATCH * PARALLEL)))
+        if not rows:
+            return 0
+        glossary = translation_service.load_glossary(db)
+        batches: list[list[DrawingText]] = [[]]
+        for row in rows:
+            if batches[-1] and (len(batches[-1]) >= BATCH or sum(len(r.text) for r in batches[-1]) + len(row.text) > BATCH_CHARS):
+                batches.append([])
+            batches[-1].append(row)
+        batches = batches[:PARALLEL]
+        jobs = [[(r.text, r.near) for r in b] for b in batches]
+        db.rollback()  # 等模型回答时不占着数据库
+
+        def call(job):
+            with translation_service.client_factory() as client:
+                return translator.translate_labels(job, lang, glossary, client=client)
+
+        with ThreadPoolExecutor(PARALLEL) as pool:
+            futures = [pool.submit(call, job) for job in jobs]
+        errors = 0
+        for batch, future in zip(batches, futures):
+            try:
+                answers = future.result()
+            except translator.BadAnswer:
+                answers = [None] * len(batch)  # 回答不合格：算一次失败，下次再试
+            except translator.TranslationError as e:
+                log.warning("drawing texts failed: %s", e)
+                errors += 1
+                continue
+            for row, answer in zip(batch, answers):
+                _store(row, answer)
+        db.commit()
+        if errors == len(batches):
+            raise Unavailable
+        return sum(map(len, batches))
+
+
+# ---------------- 查重：有没有现成的外文版 ----------------
+_SR_WORDS = {"za", "sa", "od", "do", "na", "iz", "motora", "napajanje", "ulja", "broj", "crtež", "crtez", "glavni", "pumpa",
+             "strana", "razmera", "datum", "naziv", "prekidač", "kabl", "ormar", "relej", "upravljanje", "zaštita"}
+
+
+def language(texts: list[str]) -> str | None:
+    """一页外文是英语还是塞语；中文页、只有编号的页返回 None。"""
+    joined = " ".join(texts)
+    words = [w for t in texts if has_words(t) for w in WORD.findall(t)]
+    if len(words) < 5 or len(CJK.findall(joined)) * 20 > sum(map(len, words)):
+        return None
+    small = Counter(w.lower() for w in re.findall(r"[^\W\d_]+", joined))
+    hits = sum(n for w, n in small.items() if w in _SR_WORDS)
+    return "sr" if re.search(r"[čćđšžČĆĐŠŽ]", joined) or hits * 12 > len(words) else "en"
+
+
+def codes(texts: list[str]) -> set[str]:
+    """一页上所有带数字的编号、线号、参数。中文版和外文版的这些是一样的。"""
+    plain = re.sub(CJK, " ", " ".join(texts))
+    return {w.strip(".,;:-/").upper() for w in re.findall(r"[A-Za-z0-9][\w./-]*", plain) if re.search(r"\d", w)}
+
+
+def alike(a: set[str], b: set[str]) -> float:
+    both = a & b
+    tags = [c for c in both if re.search(r"[A-Z]", c)]
+    if len(both) < 6 or len(tags) < 3:  # 编号太少，说明不了什么
+        return 0
+    return len(both) / len(a | b)
+
+
+def twin_pages(pages: list[list[str]], other: list[list[str]], lang: str) -> dict[int, int]:
+    """{中文页: 对应的外文页}。编号至少七成五相同，而且互为最像的一页。"""
+    mine = {n: codes(p) for n, p in enumerate(pages) if any(CJK.search(t) for t in p)}
+    theirs = {n: codes(p) for n, p in enumerate(other) if language(p) == lang}
+    if not mine or not theirs:
+        return {}
+    score = {(a, b): alike(x, y) for a, x in mine.items() for b, y in theirs.items()}
+    out = {}
+    for a in mine:
+        b = max(theirs, key=lambda n: score[a, n])
+        if score[a, b] >= 0.75 and score[a, b] >= max(score[n, b] for n in mine):
+            out[a] = b
+    return out
+
+
+_MARKS = {
+    "zh": r"中文版?|中文图|汉语|chinese|chn|cn|zh|ch",
+    "en": r"英文版?|英文图|英语|english|eng|en",
+    "sr": r"塞文版?|塞语版?|塞尔维亚语|serbian|srpski|srb|sr",
+}
+
+
+def _name(filename: str) -> tuple[str, str | None]:
+    """文件名去掉语言记号：('泵房配电图', 'en')。字母记号前后不能连着别的字母（SCREEN 里的 EN 不算）。"""
+    stem, mark = Path(filename).stem.lower(), None
+    for lang, words in _MARKS.items():
+        def cut(m):
+            nonlocal mark
+            mark = lang
+            return " "
+        stem = re.sub(rf"(?<![a-z])(?:{words})(?![a-z])", cut, stem)
+    return re.sub(r"[\W_]+", "", stem), mark
+
+
+def twin_by_name(db: Session, doc: EquipmentDoc, lang: str) -> EquipmentDoc | None:
+    stem, mark = _name(doc.filename)
+    if not stem or mark not in (None, "zh"):
+        return None
+    for other in _siblings(db, doc):
+        if _name(other.filename) == (stem, lang):
+            return other
+    return None
+
+
+def _siblings(db: Session, doc: EquipmentDoc) -> list[EquipmentDoc]:
+    return list(db.scalars(select(EquipmentDoc).where(
+        EquipmentDoc.equipment_id == doc.equipment_id, EquipmentDoc.id != doc.id, EquipmentDoc.is_active.is_(True))
+        .order_by(EquipmentDoc.id.desc()).limit(200)))
+
+
+def twin_file(db: Session, doc: EquipmentDoc, pages: list[list[str]], lang: str) -> tuple[int, int] | None:
+    """同一台设备的资料里有没有这份图纸的外文版：（资料 id, 从第几页开始）。每一张中文页都对得上才算。"""
+    chinese = [n for n, p in enumerate(pages) if any(CJK.search(t) for t in p)]
+    if named := twin_by_name(db, doc, lang):
+        return named.id, 1
+    others = [(o.id, knowledge.file_path(o)) for o in _siblings(db, doc)
+              if o.content_type == "application/pdf" and o.size < 50 * 1024 * 1024 and (o.pages or 0) <= MAX_PAGES]
+    db.rollback()  # 下面要读文件，不占着数据库
+    for oid, path in others[:30]:
+        try:
+            other = _pdf(do="extract", path=str(path), max_pages=MAX_PAGES).get("pages")
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            continue
+        found = twin_pages(pages, [[t for t, _ in p] for p in other or []], lang)
+        if chinese and len(found) == len(chinese):
+            return oid, min(found.values()) + 1
+    return None
+
+
+# ---------------- PDF ----------------
+def _pdf(**job) -> dict:
+    """在低优先级的子进程里处理 PDF：大图不会卡住网站，处理崩了也不影响服务。"""
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if sys.platform == "win32" else {}
+    done = subprocess.run([sys.executable, "-m", "app.drawing_pdf"], input=json.dumps(job).encode(), capture_output=True,
+                          timeout=900, cwd=Path(__file__).resolve().parent.parent, **flags)
+    if done.returncode:
+        raise RuntimeError(done.stderr.decode("utf-8", "replace")[-800:])
+    return json.loads(done.stdout)
+
+
+def _finish(tid: int, status: str, reason: str | None = None, info: dict | None = None, path: str | None = None) -> None:
+    with SessionLocal() as db:
+        row = db.get(DrawingTranslation, tid)
+        old = row.path
+        row.status, row.reason, row.info = status, reason, info or {}
+        row.path, row.redo = path, False
+        db.commit()
+    if old and old != path:
+        (knowledge.root() / old).unlink(missing_ok=True)
+
+
+def translate_doc(tid: int) -> None:
+    """做一份 PDF 的译文。"""
+    with SessionLocal() as db:
+        row = db.get(DrawingTranslation, tid)
+        doc = db.get(EquipmentDoc, row.doc_id)
+        if not doc.is_active:
+            db.delete(row)
+            db.commit()
+            return
+        if row.attempts >= TRIES:  # 做到一半服务就停了，连着三次：不再试
+            row.status, row.reason = "failed", "error"
+            db.commit()
+            return
+        row.status, row.attempts = "running", row.attempts + 1
+        doc_id = doc.id
+        lang, anyway, redo, source = row.lang, row.anyway, row.redo, knowledge.file_path(doc)
+        folder = Path(doc.path).parent
+        db.commit()
+    if not translator.is_configured():
+        return _finish(tid, "failed", "config")
+    got = _pdf(do="extract", path=str(source), max_pages=MAX_PAGES)
+    if "error" in got:
+        return _finish(tid, "failed", got["error"])
+    pages = [[(t[:MAX_TEXT], near) for t, near in p] for p in got["pages"]]
+    chinese = [n for n, p in enumerate(pages) if any(CJK.search(t) for t, _ in p)]
+    if not chinese:
+        return _finish(tid, "none")
+    twins: dict[int, int] = {}
+    if not anyway:
+        plain = [[t for t, _ in p] for p in pages]
+        twins = twin_pages(plain, plain, lang)
+        if len(twins) == len(chinese):
+            return _finish(tid, "skipped", info={"twin": doc_id, "page": min(twins.values()) + 1})
+        with SessionLocal() as db:
+            if found := twin_file(db, db.get(EquipmentDoc, doc_id), plain, lang):
+                return _finish(tid, "skipped", info={"twin": found[0], "page": found[1]})
+    items = list(dict.fromkeys(i for n, p in enumerate(pages) if n not in twins for i in p if CJK.search(i[0])))
+    request(lang, items, redo=redo)
+    with SessionLocal() as db:  # 重启后接着做时不要再重翻一遍
+        db.execute(update(DrawingTranslation).where(DrawingTranslation.id == tid).values(redo=False))
+        db.commit()
+    while True:
+        with SessionLocal() as db:
+            rows = fetch(db, lang, items)
+            waiting = [r.id for r in rows.values() if r.status == "pending"]
+            if not waiting:
+                texts = [[r.text, r.near, r.full, r.short] for r in rows.values() if r.status == "ok"]
+                count = Counter(r.status for r in rows.values())
+                break
+        translate_round(lang, waiting)
+    info = {"pages": len(pages), "twin_pages": len(twins), "already": count["skip"], "kept": count["failed"]}
+    if not texts:
+        return _finish(tid, "failed" if count["failed"] else "skipped", "error" if count["failed"] else None, info)
+    target = folder / f"tr-{uuid.uuid4().hex}.pdf"
+    try:
+        info |= _pdf(do="render", path=str(source), target=str(knowledge.root() / target), lang=lang, texts=texts,
+                     skip_pages=sorted(twins))
+    except BaseException:
+        (knowledge.root() / target).unlink(missing_ok=True)
+        raise
+    _finish(tid, "done", info=info, path=target.as_posix())
+
+
+def ask(db: Session, doc: EquipmentDoc, lang: str, *, anyway: bool = False, redo: bool = False,
+        auto: bool = False) -> DrawingTranslation:
+    """要一份译文：没有就排队；已有的不动，除非失败过、要重新翻译或要「照样翻译」。调用者提交后 kick()。"""
+    row = db.scalar(select(DrawingTranslation).where(DrawingTranslation.doc_id == doc.id, DrawingTranslation.lang == lang))
+    if row is None:
+        row = DrawingTranslation(doc_id=doc.id, lang=lang, info={})
+        db.add(row)
+    elif auto:
+        return row
+    elif row.status in ("pending", "running"):
+        row.not_before = utcnow()  # 自动排着队的，有人点了就马上做
+        return row
+    elif not (redo or row.status == "failed" or anyway and not row.anyway):
+        return row
+    row.status, row.reason, row.attempts = "pending", None, 0
+    row.anyway, row.redo = anyway or bool(row.anyway), redo
+    row.not_before = utcnow() + AUTO_DELAY if auto else utcnow()
+    return row
+
+
+def after_upload(db: Session, doc: EquipmentDoc) -> None:
+    """「图纸」类的 PDF 上传后自动翻成英语（几分钟后，见 AUTO_DELAY）。"""
+    if doc.kind == "drawing" and doc.content_type == "application/pdf" and translator.is_configured():
+        ask(db, doc, "en", auto=True)
+
+
+# ---------------- 后台线程 ----------------
+_wake = threading.Event()
+_stop = threading.Event()
+_threads: list[threading.Thread] = []
+
+
+def run_docs() -> None:
+    """把到时间的译文都做完。"""
+    seen: set[int] = set()
+    while not _stop.is_set():
+        with SessionLocal() as db:
+            tid = db.scalar(select(DrawingTranslation.id).where(
+                DrawingTranslation.status.in_(("pending", "running")), DrawingTranslation.not_before <= utcnow(),
+                DrawingTranslation.id.not_in(seen)).order_by(DrawingTranslation.not_before).limit(1))
+        if tid is None:
+            return
+        seen.add(tid)
+        try:
+            translate_doc(tid)
+        except Unavailable:
+            _finish(tid, "failed", "ai")
+        except Exception:  # noqa: BLE001  一份出错不能让线程退出
+            log.exception("drawing translation %s failed", tid)
+            _finish(tid, "failed", "error")
+
+
+ai_down = False  # 上一次替浏览器翻译时接口不通（有人重新点时清掉）
+
+
+def run_texts() -> None:
+    """浏览器要的 CAD 文字。PDF 的也可能在里面，谁先翻都一样。"""
+    for lang in LANGS:
+        try:
+            while not _stop.is_set() and translate_round(lang):
+                pass
+        except Unavailable:  # 留在队里，下次定时再试；正在看图的人会看到提示
+            global ai_down
+            ai_down = True
+            return
+
+
+def _loop(job, wake: threading.Event) -> None:
+    while not _stop.is_set():
+        wake.wait()
+        wake.clear()
+        if _stop.is_set():
+            return
+        try:
+            job()
+        except Exception:  # noqa: BLE001
+            log.exception("drawing translation worker")
+
+
+_wake_texts = threading.Event()
+
+
+def start() -> None:
+    if _threads:
+        return
+    _stop.clear()
+    for job, wake in ((run_docs, _wake), (run_texts, _wake_texts)):
+        t = threading.Thread(target=_loop, args=(job, wake), name="drawing-translate", daemon=True)
+        t.start()
+        _threads.append(t)
+
+
+def stop() -> None:
+    _stop.set()
+    _wake.set()
+    _wake_texts.set()
+    _threads.clear()
+
+
+def kick(texts: bool = False) -> None:
+    """有新的要做。没有后台线程时（测试）当场做完。"""
+    if _threads:
+        (_wake_texts if texts else _wake).set()
+        return
+    _stop.clear()
+    if texts:
+        run_texts()
+    else:
+        run_docs()

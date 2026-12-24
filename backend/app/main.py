@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from . import audit  # noqa: F401  注册 audit_log 的 after_create 触发器
 from . import departments as _departments  # noqa: F401  注册员工车间跟班组同步（before_flush）
 from .db import SessionLocal, engine, get_db
-from . import migrate, translation_service
+from . import drawing_translate, migrate, translation_service
 from .config import get_settings
 from .routers import analysis as analysis_router, attendance, departments as departments_router, branding, duty, equipment, equipment_stats, explain as explain_router, task_logs, overtime, inspections, audit_log, auth, export, handover, llm_settings, projects, roles, schedule, server_address as server_address_router, storage, system_update, tasks, translation, users, workers
 from .seed import seed, seed_glossary
@@ -36,11 +36,13 @@ async def lifespan(_: FastAPI):
         update_service.audit_finished(db)  # 网页上的在线更新同理
         db.commit()
     if get_settings().run_scheduler:
+        drawing_translate.start()  # 图纸翻译的后台线程
         translation_service.start_workers()  # 翻译队列的后台线程
         translation_service.start_scheduler()  # 定时把待翻译的任务放进队列
     yield
     translation_service.stop_scheduler()
     translation_service.stop_workers()
+    drawing_translate.stop()
 
 
 app = FastAPI(title="工作记录系统", lifespan=lifespan)

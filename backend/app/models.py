@@ -879,6 +879,46 @@ class EquipmentDocChunk(Base):
     text: Mapped[str] = mapped_column(Text)
 
 
+class DrawingTranslation(Base):
+    """一份资料的译文（用户 2026-12-24）：PDF 图纸在原位置换成英语 / 塞语，另存一份，原文件不动。逻辑在 drawing_translate.py。
+    DXF / DWG 不在这里：由浏览器换字，只用 drawing_texts。"""
+
+    __tablename__ = "drawing_translations"
+    __table_args__ = (UniqueConstraint("doc_id", "lang"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("equipment_docs.id"), index=True)
+    lang: Mapped[str] = mapped_column(String(2))  # en / sr
+    # pending 排队 / running 正在做 / done / skipped 已有这种语言的版本 / none 没有中文可译 / failed
+    status: Mapped[str] = mapped_column(String(8), default="pending", server_default="pending", index=True)
+    reason: Mapped[str | None] = mapped_column(String(20))  # 失败原因的代码，界面翻成三语
+    path: Mapped[str | None] = mapped_column(String(300))  # 译文文件，相对 upload_dir
+    anyway: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 已有外文版也照样翻译
+    redo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 重新翻译：不用以前存的译文
+    info: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")  # 换了几条、保留几条、哪几页已有外文版……
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    not_before: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class DrawingText(Base):
+    """图纸上的一条文字和它的译文。全厂共用：同样的文字（旁边的外文也一样）只翻译一次。"""
+
+    __tablename__ = "drawing_texts"
+    __table_args__ = (UniqueConstraint("lang", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lang: Mapped[str] = mapped_column(String(2))
+    key: Mapped[str] = mapped_column(String(64))  # sha256(文字 + 旁边的外文)
+    text: Mapped[str] = mapped_column(Text)
+    near: Mapped[str] = mapped_column(Text, default="", server_default="")
+    status: Mapped[str] = mapped_column(String(8), default="pending", server_default="pending", index=True)  # pending / ok / skip 已有译文 / failed
+    full: Mapped[str] = mapped_column(Text, default="", server_default="")
+    short: Mapped[str] = mapped_column(Text, default="", server_default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class AiQuestion(Base):
     """AI 智能问答的每一次提问和回答（用户 2026-12-15）：用来以后改进回答（👍 / 👎）。"""
 

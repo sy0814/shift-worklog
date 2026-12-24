@@ -807,6 +807,10 @@ def retry_pending() -> int:
     for sid in spare_ids:
         enqueue_spare(sid)
     retry_doc_titles()
+    from . import drawing_translate
+
+    drawing_translate.kick()  # 到时间的图纸（上传几分钟后自动翻译）、上次没翻完的
+    drawing_translate.kick(texts=True)
     with SessionLocal() as db:
         camera_ids = db.scalars(select(CameraText.id).where(CameraText.translation_status == "pending").order_by(CameraText.id).limit(50)).all()
     for cid in camera_ids:

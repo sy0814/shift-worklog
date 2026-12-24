@@ -4,8 +4,9 @@
 // （fonts.json 里的 simsun / hztxt 是组件默认的备用字体名，不是真的宋体）。
 // DWG 由 LibreDWG（GPL-3.0）在独立的 Web Worker 里解析。字体只用本机的 /cad/fonts，不连外网。
 import { AcApDocManager, AcApOpenViewMode, AcApSettingManager, AcEdOpenMode, AcEdViewMode } from '@mlightcad/cad-simple-viewer'
-import { AcDbDatabaseConverterManager, AcDbFileType, AcDbSysVarManager, acdbHostApplicationServices } from '@mlightcad/data-model'
+import { AcDbDatabaseConverterManager, AcDbFileType, AcDbNativeDxfConverter, AcDbSysVarManager, acdbHostApplicationServices } from '@mlightcad/data-model'
 import { AcDbLibreDwgConverter } from '@mlightcad/libredwg-converter'
+import { translateDrawing } from './cadTranslate'
 
 const root = new URL('/cad/', location.href).href
 const dev = (path) => new URL('/node_modules/@mlightcad/' + path, location.href).href
@@ -15,12 +16,31 @@ const TEXT_WORKER = import.meta.env.DEV ? dev('cad-simple-viewer/dist/mtext-rend
 // 组件内部是单例：上一张图完全关掉以后才能开下一张
 let closing = Promise.resolve()
 
-export async function openCad(container, name, content, stillWanted) {
+// 要看译文时：文件读完、还没画之前换掉文字（组件先攒着「加了图形」的通知，换完再一起发出来画）
+function withTranslation(converter, ask, done) {
+  const read = converter.read.bind(converter)
+  converter.read = async (data, db, options) => {
+    db.beginEventBatch()
+    try {
+      await read(data, db, options)
+      done(await translateDrawing(db, ask))
+    } finally {
+      await db.endEventBatchChunked(200, () => new Promise(next => setTimeout(next)))
+    }
+  }
+  return converter
+}
+
+// ask 不为空时把中文换成译文（见 cadTranslate.js），返回值的 translated 是换了几条
+export async function openCad(container, name, content, stillWanted, ask) {
   await closing
   if (!stillWanted()) return null
-  AcDbDatabaseConverterManager.instance.register(AcDbFileType.DWG, new AcDbLibreDwgConverter({
+  let translated = null
+  const wrap = converter => ask ? withTranslation(converter, ask, info => { translated = info }) : converter
+  AcDbDatabaseConverterManager.instance.register(AcDbFileType.DWG, wrap(new AcDbLibreDwgConverter({
     convertByEntityType: false, useWorker: true, parserWorkerUrl: DWG_WORKER, timeout: 180000,
-  }))
+  })))
+  AcDbDatabaseConverterManager.instance.register(AcDbFileType.DXF, wrap(new AcDbNativeDxfConverter()))
   // 命令行、方向盘、坐标这些制图工具都不要，只看图
   AcApSettingManager.instance.apply({ isShowCommandLine: false, isShowViewCubeCompass: false, isShowCoordinate: false, isShowShortCutToolbar: false }, { persist: false })
   const manager = AcApDocManager.createInstance({
@@ -69,6 +89,7 @@ export async function openCad(container, name, content, stillWanted) {
   const store = manager.curDocument.layerStore
   return {
     close,
+    translated,
     textReady: drawn.catch(() => {}),
     fit,
     zoom: factor => view.flyTo(view.center, view.internalCamera.zoom * factor),

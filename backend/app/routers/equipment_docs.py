@@ -1,14 +1,16 @@
 """设备资料（图纸、说明书）：看 = 能看设备的人都能看；上传、删除分别授权。"""
 
+from typing import Annotated, Literal
+
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, knowledge, permissions, translation_service
+from .. import audit, drawing_translate, knowledge, permissions, translation_service, translator
 from ..db import get_db
-from ..models import Equipment, EquipmentDoc, User, utcnow
+from ..models import DrawingTranslation, Equipment, EquipmentDoc, User, utcnow
 from ..schemas import UTCDateTime
 from ..security import PREVIEW_SECONDS, get_current_user, preview_token, preview_user
 
@@ -76,6 +78,7 @@ def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(..
                 audit.log(db, user_id=user.id, action="create", entity="equipment_doc", entity_id=doc.id,
                           extra={"equipment_id": e.id, "title": doc.title, "filename": doc.filename,
                                  "size": doc.size, "text_status": doc.text_status})
+                drawing_translate.after_upload(db, doc)
             db.commit()
         except knowledge.DocError as err:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
@@ -97,22 +100,136 @@ def _previewable(db, doc_id):
     return doc
 
 
-@router.post("/docs/{doc_id}/preview")
-def start_preview(doc_id: int, request: Request, response: Response, db: Session = Depends(get_db),
-                  user: User = Depends(get_current_user)):
+Lang = Literal["en", "sr"]
+
+
+def _translation(db: Session, doc_id: int, lang: str) -> DrawingTranslation | None:
+    return db.scalar(select(DrawingTranslation).where(DrawingTranslation.doc_id == doc_id, DrawingTranslation.lang == lang))
+
+
+def _translated_file(db: Session, doc: EquipmentDoc, lang: str):
+    row = _translation(db, doc.id, lang)
+    path = knowledge.root() / row.path if row and row.path else None
+    if path is None or not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file missing")
+    return path, f"{doc.filename.rsplit('.', 1)[0]}.{lang}.pdf"
+
+
+def _twin(db: Session, doc_id: int | None, page: int = 1) -> dict | None:
+    """现成的外文版在哪（删掉了就当没有）。"""
+    twin = db.get(EquipmentDoc, doc_id) if doc_id else None
+    if twin is None or not twin.is_active:
+        return None
+    return {"id": twin.id, "title": twin.title, "title_zh": twin.title_zh, "title_en": twin.title_en, "title_sr": twin.title_sr,
+            "filename": twin.filename, "page": page}
+
+
+def _state(db: Session, doc_id: int, lang: str) -> dict:
+    row = _translation(db, doc_id, lang)
+    if row is None:
+        return {"status": "new", "reason": None, "info": {}, "twin": None}
+    twin = _twin(db, row.info.get("twin"), row.info.get("page", 1))
+    if row.status == "skipped" and row.info.get("twin") and twin is None:
+        return {"status": "new", "reason": None, "info": {}, "twin": None}  # 那一份外文版已经删了：重新来
+    return {"status": row.status, "reason": row.reason, "info": row.info, "twin": twin}
+
+
+class TranslateIn(BaseModel):
+    lang: Lang
+    anyway: bool = False  # 已有外文版也照样翻译
+    redo: bool = False  # 重新翻译，不用以前的译文
+
+
+def _may_redo(db: Session, doc: EquipmentDoc, user: User) -> None:
+    permissions.require(permissions.who(db, user).dept_ok("equipment.docs_upload", _equipment(db, doc.equipment_id).department_id),
+                        "no permission to manage equipment documents")
+
+
+@router.get("/docs/{doc_id}/translation")
+def translation_state(doc_id: int, lang: Lang, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _previewable(db, doc_id)
+    return _state(db, doc_id, lang)
+
+
+@router.post("/docs/{doc_id}/translation")
+def start_translation(doc_id: int, body: TranslateIn, background: BackgroundTasks, db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    """PDF 的译文：能看的人都能要（做一次大家共用）；重新翻译要有上传资料的权限。"""
+    doc = _previewable(db, doc_id)
+    if doc.content_type != "application/pdf":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "unsupported file type")
+    if body.redo:
+        _may_redo(db, doc, user)
+    lost = _state(db, doc_id, body.lang)["status"] == "new"
+    row = drawing_translate.ask(db, doc, body.lang, anyway=body.anyway, redo=body.redo)
+    if lost and row.status == "skipped":
+        row.status, row.attempts = "pending", 0
+    if row.status == "pending":
+        audit.log(db, user_id=user.id, action="update", entity="equipment_doc", entity_id=doc.id, field="translation",
+                  new=body.lang, extra={"equipment_id": doc.equipment_id, "title": doc.title, "redo": body.redo})
+        background.add_task(drawing_translate.kick)
+    db.commit()
+    return _state(db, doc_id, body.lang)
+
+
+CadText = Annotated[str, StringConstraints(min_length=1, max_length=drawing_translate.MAX_TEXT)]
+NearText = Annotated[str, StringConstraints(max_length=300)]
+
+
+class CadTextsIn(TranslateIn):
+    items: list[tuple[CadText, NearText]]
+    first: bool = False  # 第一次来要（查重、排队）；之后只是问好了没有
+
+
+@router.post("/docs/{doc_id}/texts")
+def translate_cad_texts(doc_id: int, body: CadTextsIn, background: BackgroundTasks, db: Session = Depends(get_db),
+                        user: User = Depends(get_current_user)):
+    """DXF / DWG：浏览器取出图上的文字来要译文。results 和 items 一一对应：[状态, 译文, 短译文]。"""
+    doc = _previewable(db, doc_id)
+    if doc.content_type not in ("application/acad", "application/dxf"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "unsupported file type")
+    if len(body.items) > drawing_translate.MAX_CAD_TEXTS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "too many texts in the drawing")
+    if body.redo:
+        _may_redo(db, doc, user)
+    if body.first:
+        if not body.anyway and not body.redo and (twin := drawing_translate.twin_by_name(db, doc, body.lang)):
+            return {"twin": _twin(db, twin.id), "results": [], "error": None}
+        if not translator.is_configured():
+            return {"twin": None, "results": [], "error": "config"}
+        if body.items:
+            db.rollback()
+            drawing_translate.request(body.lang, body.items, redo=body.redo)
+            drawing_translate.ai_down = False
+            audit.log(db, user_id=user.id, action="update", entity="equipment_doc", entity_id=doc_id, field="translation",
+                      new=body.lang, extra={"texts": len(body.items), "redo": body.redo})
+            db.commit()
+            background.add_task(drawing_translate.kick, texts=True)
+    rows = drawing_translate.fetch(db, body.lang, body.items)
+    results = [[r.status, r.full, r.short] if (r := rows.get(i)) else ["failed", "", ""] for i in body.items]
+    waiting = any(r[0] == "pending" for r in results)
+    return {"twin": None, "results": results, "error": "ai" if waiting and drawing_translate.ai_down else None}
+
+
+@router.post("/docs/{doc_id}/preview")
+def start_preview(doc_id: int, request: Request, response: Response, lang: Lang | None = None, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    doc = _previewable(db, doc_id)
+    if lang:
+        _translated_file(db, doc, lang)
     path = f"/api/equipment/docs/{doc_id}/preview"
     response.set_cookie("doc_preview", preview_token(user.id, doc_id), path=path, httponly=True,
                         secure=request.url.scheme == "https", samesite="strict", max_age=PREVIEW_SECONDS)
     response.headers["Cache-Control"] = "no-store"
-    return {"url": path}
+    return {"url": path + (f"?lang={lang}" if lang else "")}
 
 
 @router.api_route("/docs/{doc_id}/preview", methods=["GET", "HEAD"], include_in_schema=False)
-def preview_doc(doc_id: int, request: Request, db: Session = Depends(get_db)):
+def preview_doc(doc_id: int, request: Request, lang: Lang | None = None, db: Session = Depends(get_db)):
     preview_user(request.cookies.get("doc_preview", ""), doc_id, db)
     doc = _previewable(db, doc_id)
-    return FileResponse(knowledge.file_path(doc), filename=doc.filename, media_type=doc.content_type,
+    path, name = _translated_file(db, doc, lang) if lang else (knowledge.file_path(doc), doc.filename)
+    return FileResponse(path, filename=name, media_type=doc.content_type,
                         content_disposition_type="inline", headers={
                             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
                             "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer",
@@ -120,14 +237,14 @@ def preview_doc(doc_id: int, request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/docs/{doc_id}/file", include_in_schema=False)
-def download_doc(doc_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def download_doc(doc_id: int, lang: Lang | None = None, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     d = db.get(EquipmentDoc, doc_id)
     if d is None or not d.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    path = knowledge.file_path(d)
+    path, name = _translated_file(db, d, lang) if lang else (knowledge.file_path(d), d.filename)
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file missing")
-    return FileResponse(path, media_type=d.content_type, filename=d.filename,
+    return FileResponse(path, media_type="application/pdf" if lang else d.content_type, filename=name,
                         headers={"Cache-Control": "private, no-cache"})
 
 

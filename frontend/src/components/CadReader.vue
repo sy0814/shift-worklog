@@ -3,7 +3,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-const props = defineProps({ src: { type: String, required: true }, name: { type: String, required: true } })
+const props = defineProps({ src: { type: String, required: true }, name: { type: String, required: true },
+  ask: { type: Function, default: null } }) // ask：要看译文时向服务器要译文（docTranslate.js）
+const emit = defineEmits(['translated'])
 const { t } = useI18n()
 const MAX_MB = 60 // 再大浏览器内存吃不消，手机更早
 const area = ref(null)
@@ -56,9 +58,10 @@ onMounted(async () => {
   status.value = 'parsing'
   try {
     const { openCad } = await import('../cad')
-    const opened = await openCad(area.value, props.name, content, () => !closed)
+    const opened = await openCad(area.value, props.name, content, () => !closed, props.ask)
     if (closed) { opened?.close(); return }
     cad.value = opened
+    if (opened.translated) emit('translated', opened.translated)
     refresh()
     status.value = 'ready'
     opened.textReady.then(() => { textBusy.value = false })
