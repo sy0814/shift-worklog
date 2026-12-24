@@ -177,6 +177,50 @@ def approve(ident: int, body: Approval, ctx: Context = Depends(scope)):
     return ctx.save(entry, v.content, v.image, action="approve", langs=langs)
 
 
+class Picked(Version):
+    id: int
+
+
+class BulkApproval(BaseModel):
+    questions: list[Picked] = Field(min_length=1, max_length=10000)
+    langs: list[str]
+    confirm_all_correct: StrictBool = False
+
+
+@router.post("/questions/approve")
+def approve_many(body: BulkApproval, ctx: Context = Depends(scope)):
+    """批量核对：不合格的跳过并说明原因。每题只记它有完整译文的语言，之前核对过的语言保留。"""
+    if not body.langs or any(l not in bank.LANGS for l in body.langs):
+        raise HTTPException(400, "exam translation incomplete")
+    versions = {p.id: p.version for p in body.questions}
+    approved, skipped = 0, []
+    try:
+        for entry in list(_entries(ctx)):   # 按题号顺序，和导入的加锁顺序一致
+            q, v = entry.question, entry.snapshot
+            version = versions.pop(q.id, None)
+            if version is None:
+                continue
+            langs = [l for l in body.langs if bank.complete(v.content, l)]
+            reason = ("changed" if version != q.revision else "disabled" if q.status == "disabled" else
+                      "no_answer" if not bank.valid_answer(v.content) else "no_langs" if not langs else
+                      "all_correct" if bank.all_correct(v.content) and not body.confirm_all_correct else None)
+            if reason:
+                skipped.append(dict(id=q.id, code=q.code, reason=reason))
+                continue
+            before = entry.review.approved_langs if entry.review and q.status == "approved" else []
+            langs = bank.check_review(v.content, [*{*langs, *before}], body.confirm_all_correct)
+            if langs != before:
+                bank.save(ctx.db, ctx.user, ctx.dept, entry, v.content, v.image, action="approve", langs=langs)
+            approved += 1
+        if versions:
+            raise HTTPException(404, "exam not found")
+        ctx.db.commit()
+    except StaleDataError:
+        ctx.db.rollback()
+        raise HTTPException(409, "exam question changed") from None
+    return dict(approved=approved, skipped=skipped)
+
+
 @router.post("/questions/{ident}/disable")
 def disable(ident: int, body: Version, ctx: Context = Depends(scope)):
     entry = ctx.get(ident, body.version)

@@ -639,6 +639,7 @@ Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to
 
 **Check answers**
 - A new question is "To check". Open it, look at the text, the picture and the answer marked in green, tick "Languages checked" and click "Checked, correct". The next question opens automatically.
+- **Many questions at once**: tick the boxes in front of the questions (the box in the header selects the page, "Select all N" selects everything matching the current filters), click "Mark selected as checked", choose the checked languages and confirm. Questions without an answer are skipped and listed; questions where every option is correct need an extra tick. First make sure someone has gone through the answers.
 - You can also click "Export to Excel", fill in the "Checked" cell with the checked languages (for example `EN;SR`) and import the file again. The person importing is recorded as the reviewer.
 - When every option is correct you get a warning and must confirm that you want to keep the question; in Excel, add `ALL` as well.
 - After changing the question, answer or picture, it must be checked again.

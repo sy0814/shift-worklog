@@ -639,6 +639,7 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 
 **Provera odgovora**
 - Novo pitanje je „Za proveru”. Otvorite ga, pogledajte tekst, sliku i zeleno označen odgovor, označite „Provereni jezici” i kliknite „Provereno, ispravno”. Automatski se otvara sledeće pitanje.
+- **Više pitanja odjednom**: označite polja ispred pitanja (polje u zaglavlju bira celu stranu, a „Izaberi svih N” sva pitanja po trenutnom filteru), kliknite „Potvrdi izabrana”, izaberite proverene jezike i potvrdite. Pitanja bez odgovora se preskaču i ispisuju se njihove šifre; pitanja kod kojih su sve opcije tačne morate posebno da označite. Prvo se uverite da je neko pregledao odgovore.
 - Možete i da kliknete „Izvoz u Excel”, u polje „Checked” upišete proverene jezike (npr. `EN;SR`) i ponovo uvezete. Kao osoba koja je proverila upisuje se onaj ko uvozi.
 - Kad su sve opcije tačne, pojavljuje se upozorenje i zadržavanje pitanja mora da se potvrdi; u Excelu dodajte i `ALL`.
 - Posle izmene pitanja, odgovora ili slike potrebna je nova provera.
