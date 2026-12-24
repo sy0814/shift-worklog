@@ -1,5 +1,5 @@
 <script setup>
-import { appTitle, loadMenuNames, menuName } from '../branding'
+import { appTitle, loadMenus, menuHidden, menuName } from '../branding'
 // 布局：电脑 = 顶部导航（管理类页面收进「管理」下拉）；手机 = 精简顶栏 + 底部标签栏 + 抽屉菜单
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -9,7 +9,7 @@ import {
   ElDropdownMenu, ElForm, ElFormItem, ElIcon, ElInput,
   ElLoading, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup,
 } from 'element-plus'
-import { ArrowDown, Calendar, ChatDotRound, Connection, Clock, Document, Folder, House, Menu, Reading, Setting } from '@element-plus/icons-vue'
+import { ArrowDown, Box, Calendar, ChatDotRound, Connection, Clock, Document, Folder, House, Menu, Reading, Setting, User, VideoCamera } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import api from '../api'
 import { LANGS, localName } from '../i18n'
@@ -33,41 +33,45 @@ const onResize = () => { narrow.value = window.innerWidth < 768 }
 onMounted(() => window.addEventListener('resize', onResize))
 onUnmounted(() => window.removeEventListener('resize', onResize))
 
-loadMenuNames()
-// 「拓扑图」下拉里的页面（名称在系统设置里能改）
-const topology = computed(() => [
-  ...(auth.can('topology.view') ? [{ name: 'topology', label: menuName('topology') }] : []),
-  ...(auth.can('camera.view') ? [{ name: 'camera-topology', label: menuName('camera_topology') }] : []),
-])
+watch(() => auth.dept, (d) => loadMenus(d), { immediate: true })
+// 一个菜单项；没权限或者本车间删掉了（菜单设置）就没有
+const item = (key, icon, ok = true, name = key) => (ok && !menuHidden(key) ? [{ name, label: menuName(key), icon }] : [])
+// 「拓扑图」下拉里的页面
+const topology = computed(() => (menuHidden('topo_menu') ? [] : [
+  ...item('topology', Connection, auth.can('topology.view')),
+  ...item('camera_topology', VideoCamera, auth.can('camera.view'), 'camera-topology'),
+]))
 const examAdmin = computed(() => ['exam.manage', 'exam.assign', 'exam.grade'].some((p) => auth.can(p)))
 const examTotal = ref(0)
 onMounted(async () => { if (!auth.isAdmin) try { examTotal.value = (await api.get('/exams/mine/summary', { silent: true })).data.total } catch { /* 离线时不显示 */ } })
 const main = computed(() => [
-  { name: 'home', label: t('nav.home'), icon: House },
-  { name: 'tasks', label: t('nav2.tasks'), icon: Document },
+  ...item('home', House),
+  ...item('tasks', Document),
   // 出勤、排班不常用，放在后面（用户 2026-12-15）；手机底部标签栏取前 4 个
-  { name: 'projects', label: t('proj.title'), icon: Folder },
-  { name: 'equipment', label: t('eq.title'), icon: Setting },
-  ...(auth.can('spare.view') ? [{ name: 'spares', label: t('spare.title'), icon: Setting }] : []),
-  ...(auth.can('ai.ask') ? [{ name: 'assistant', label: t('asst.title'), icon: ChatDotRound }] : []),
-  ...(topology.value.length ? [{ name: 'topology', label: menuName('topo_menu'), icon: Connection, children: topology.value }] : []), // 下拉（用户 2026-12-22：放在出勤前面）
-  { name: 'attendance', label: t('att.title'), icon: Calendar },
-  { name: 'schedule', label: t('nav.schedule'), icon: Clock },
+  ...item('projects', Folder),
+  ...item('equipment', Setting),
+  ...item('spares', Box, auth.can('spare.view')),
+  ...item('assistant', ChatDotRound, auth.can('ai.ask')),
+  ...(topology.value.length ? [{ name: 'topo_menu', label: menuName('topo_menu'), children: topology.value }] : []), // 下拉（用户 2026-12-22：放在出勤前面）
+  ...item('attendance', Calendar),
+  ...item('schedule', Clock),
   ...(examTotal.value && !examAdmin.value ? [{ name: 'exams', label: t('exam.title'), icon: Reading }] : []), // 被安排过考试的人；管理的人在「管理」下拉里
-  ...(!auth.isAdmin && !auth.canRoster && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers') }] : []), // 班长：给成员重设个人密码
+  ...(!auth.isAdmin && !auth.canRoster && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers'), icon: User }] : []), // 班长：给成员重设个人密码
 ])
 const admin = computed(() => auth.isAdmin ? [
   { name: 'workers', label: t('nav2.workers') }, { name: 'exams', label: t('exam.title') }, { name: 'glossary', label: t('nav2.glossary') },
-  { name: 'analysis', label: t('ai.title') }, { name: 'roles', label: t('rp.title') }, { name: 'users', label: t('nav.users') }, { name: 'audit', label: t('nav.audit') }, { name: 'settings', label: t('sys.title') },
+  { name: 'analysis', label: t('ai.title') }, { name: 'roles', label: t('rp.title') }, { name: 'users', label: t('nav.users') }, { name: 'audit', label: t('nav.audit') }, { name: 'menus', label: t('mm.title') }, { name: 'settings', label: t('sys.title') },
 ] : [ // 车间管理员：本车间的名册、AI 分析
   ...(auth.canRoster ? [{ name: 'workers', label: t('nav2.workers') }] : []),
   ...(examAdmin.value ? [{ name: 'exams', label: t('exam.title') }] : []),
   ...(auth.can('analysis') ? [{ name: 'analysis', label: t('ai.title') }] : []),
+  ...(auth.deptOk('menu.manage') ? [{ name: 'menus', label: t('mm.title') }] : []),
 ])
-const tabs = computed(() => main.value.slice(0, 4)) // 手机底部标签栏
+const flat = computed(() => main.value.flatMap((m) => m.children || [m])) // 手机没有悬停：下拉里的直接列出来
+const tabs = computed(() => flat.value.slice(0, 4)) // 手机底部标签栏
 const adminActive = computed(() => admin.value.some((m) => m.name === route.name))
 
-const drawerLinks = computed(() => [...main.value.flatMap((m) => m.children || [m]), ...admin.value]) // 手机没有悬停：下拉里的直接列出来
+const drawerLinks = computed(() => [...flat.value, ...admin.value])
 
 const drawer = ref(false)
 watch(() => route.fullPath, () => { drawer.value = false })
@@ -178,7 +182,7 @@ async function changePassword() {
           <router-link v-else :to="{ name: m.name }" class="nav-link">{{ m.label }}</router-link>
         </template>
         <el-dropdown v-if="admin.length" trigger="click" @command="go">
-          <span :class="['nav-link', 'dd', { active: adminActive }]">{{ t('menu.admin') }} <el-icon><ArrowDown /></el-icon></span>
+          <span :class="['nav-link', 'dd', { active: adminActive }]">{{ menuName('admin') }} <el-icon><ArrowDown /></el-icon></span>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-for="m in admin" :key="m.name" :command="m.name">{{ m.label }}</el-dropdown-item>

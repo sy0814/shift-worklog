@@ -26,7 +26,7 @@ def test_migration(engine):
         cfg.attributes["connection"] = db
         command.upgrade(cfg, "0060")
         command.upgrade(cfg, "0061")
-        assert migrate.schema_diff(db) == []
+        assert not [d for d in migrate.schema_diff(db) if "exam_suggestions" in str(d)]  # 只看这一步，以后的迁移不影响
         constraints = sa.inspect(db).get_unique_constraints("exam_suggestions")
         assert [c["column_names"] for c in constraints] == [["item_id", "answer_key"]]
         command.downgrade(cfg, "0060")

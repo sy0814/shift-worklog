@@ -596,7 +596,7 @@ This page lists all sign-in accounts. Create **system administrator** accounts h
 
 ### 11.4 Settings
 - **"System name".** Shown in the top bar, on the sign-in page, in the browser tab and as the name of the app installed on the desktop or the phone home screen. When the name is MICA, the browser tab and the desktop app window title show the full name and slogan in the interface language. The browser usually updates an installed app (new name and icon) by itself within a few days, sometimes after asking you to confirm; if it doesn't, uninstall it and install it again. Enter it in any language and the system translates it automatically.
-- **"Menu names".** You can rename "Topology", "Network topology" and "Camera topology". Enter one language and the others are translated automatically; empty means the default name. Others see the change after they refresh the page. "Roles & permissions" keeps the original names.
+- To rename or delete top menu items, use "Admin" → "Menu settings"; see section 12.3.
 - **"Alert settings".** Set "Open longer than (hours)" and "Still open after N handovers".
 - **"Default password for new workers"** (at least 6 characters). Change `123456` before going live. "Show the default password on the sign-in page" helps new workers sign in for the first time. Anyone on the factory network can see it. Turn it off once everyone has changed their password.
 - **"AI API".** Set "Base URL", "API key" (only the last 4 characters are shown) and "Translation model". Use "Test connection".
@@ -686,6 +686,10 @@ The built-in "Workshop manager" role has all permissions set to "own workshop". 
 - Within the workshop, the role can manage all tasks, handovers, attendance, shift changes, overtime, projects, inspections, equipment and exports. It also has access to **"Workers"** (add people, edit details, change teams, set roles, open accounts, set personal schedules, import and export) and **"Teams"**. When creating a task, the administrator can choose a team and assign anyone in the workshop.
 - The role cannot manage other workshops or assign roles with "whole plant" access. Workshop management, roles and permissions, accounts, glossary, settings and the audit log are for system administrators.
 - Only system administrators can add or remove custom columns in the roster.
+- **"Menu settings"** ("Admin" → "Menu settings"): rename, delete and restore items in your workshop's top menu. Other workshops are not affected.
+  - "Edit" changes the name. Enter one language and the others are translated automatically; all empty means the default name.
+  - "Delete" takes the item out of the menu; no data is lost. "Restore" brings it back. Home and Admin can only be renamed.
+  - Others see the change after they refresh the page. "Roles & permissions" keeps the original names.
 
 ### 12.4 Work between workshops
 - **Hand over to another workshop.** Choose a team under "Other workshops" during handover. The receiving workshop sees the task under "Received from previous shift" on the home page. The card shows its origin, for example "← Electrical workshop · Team 3". After handover, team leaders in the original workshop cannot see the new task unless they take part in it.

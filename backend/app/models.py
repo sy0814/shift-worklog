@@ -49,6 +49,8 @@ class Department(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())  # 停用后不在导航页显示
     # 默认故障类别（迁移 0046）：这个车间的人填设备检查结果时预先选上，人能改；空 = 不预选
     default_fault_category: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # 顶部菜单的改动（迁移 0062）：{菜单键: {zh, sr, en, hidden}}，只存改过的；空 = 全部默认
+    menu: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
