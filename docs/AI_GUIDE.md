@@ -66,6 +66,7 @@ backend/
     topology.py           网络拓扑台账的查询（纯函数）：两版差别、找设备、端口追线；规则和 topology-app 的 core.js / viz.js 一致，改一边要改另一边
     topology_edit.py      AI 提出的拓扑改动：检查、算出改好的台账和给人看的清单（纯函数）
     topology_store.py     台账保存（版本、历史、留痕），网页保存和 AI 改动共用
+    routers/feedback.py   意见反馈：提交（multipart 一次带图，client_id 去重）、我的、管理员处理；翻译队列项 ("feedback", id)，内容和回复各自记原文语言
     camera_topology.py    监控视频拓扑图的检查、两版差别、字段对应（页面 ↔ *_zh/_en/_sr）、找缺的译文（纯函数）
     ai_changes.py         ★ AI 提出、人确认后才执行的改动（HANDLERS：每种数据一个）
     exam_bank.py / exam_excel.py  ★ 培训考核题库：版本、核对规则；两种 Excel 的检查和确认导入（用同一套规范化）

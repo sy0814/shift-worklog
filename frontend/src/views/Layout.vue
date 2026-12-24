@@ -9,13 +9,14 @@ import {
   ElDropdownMenu, ElForm, ElFormItem, ElIcon, ElInput,
   ElLoading, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup,
 } from 'element-plus'
-import { ArrowDown, Box, Calendar, ChatDotRound, Connection, Clock, Document, Folder, House, Menu, Reading, Setting, User, VideoCamera } from '@element-plus/icons-vue'
+import { ArrowDown, Box, Calendar, ChatDotRound, ChatLineSquare, Connection, Clock, Document, Folder, House, Menu, Reading, Setting, User, VideoCamera } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import api from '../api'
 import { LANGS, localName } from '../i18n'
 import { net } from '../net'
 import { inApp, openAppSetup } from '../nativeApp'
 import AppUpdate from '../components/AppUpdate.vue'
+import FeedbackDialog from '../components/FeedbackDialog.vue'
 import { useAuth } from '../stores/auth'
 import { useOutbox, waitForSync } from '../stores/outbox'
 import LangSwitch from '../components/LangSwitch.vue'
@@ -60,7 +61,7 @@ const main = computed(() => [
 ])
 const admin = computed(() => auth.isAdmin ? [
   { name: 'workers', label: t('nav2.workers') }, { name: 'exams', label: t('exam.title') }, { name: 'glossary', label: t('nav2.glossary') },
-  { name: 'analysis', label: t('ai.title') }, { name: 'roles', label: t('rp.title') }, { name: 'users', label: t('nav.users') }, { name: 'audit', label: t('nav.audit') }, { name: 'menus', label: t('mm.title') }, { name: 'settings', label: t('sys.title') },
+  { name: 'analysis', label: t('ai.title') }, { name: 'roles', label: t('rp.title') }, { name: 'users', label: t('nav.users') }, { name: 'audit', label: t('nav.audit') }, { name: 'feedback', label: t('fb.title') }, { name: 'menus', label: t('mm.title') }, { name: 'settings', label: t('sys.title') },
 ] : [ // 车间管理员：本车间的名册、AI 分析
   ...(auth.canRoster ? [{ name: 'workers', label: t('nav2.workers') }] : []),
   ...(examAdmin.value ? [{ name: 'exams', label: t('exam.title') }] : []),
@@ -144,6 +145,10 @@ function switchDept(id) {
   router.push({ name: 'home' })
 }
 
+// 意见反馈：每个页面顶栏都有（用户 2026-12-24）
+const feedback = ref(null)
+const openFeedback = () => { drawer.value = false; feedback.value?.open() }
+
 const pwDialog = ref(false)
 const pw = reactive({ old_password: '', new_password: '' })
 async function changePassword() {
@@ -192,6 +197,7 @@ async function changePassword() {
       </nav>
       <div class="right">
         <OutboxButton />
+        <button class="menu-btn" :title="t('fb.title')" :aria-label="t('fb.title')" @click="openFeedback"><el-icon :size="22"><ChatLineSquare /></el-icon></button>
         <template v-if="!narrow">
           <LangSwitch />
           <el-dropdown trigger="click">
@@ -247,6 +253,7 @@ async function changePassword() {
           <router-link v-for="m in drawerLinks" :key="m.name" :to="{ name: m.name }" class="dlink">{{ m.label }}</router-link>
         </div>
         <div class="links">
+          <a v-if="!auth.isAdmin" class="dlink" @click="openFeedback">{{ t('fb.title') }}</a>
           <a class="dlink" @click="pwDialog = true; drawer = false">{{ t('nav.password') }}</a>
           <a v-if="inApp" class="dlink" @click="openAppSetup">{{ t('mapp.server') }}</a>
           <a v-if="inApp" class="dlink" @click="checkUpdate">{{ t('mapp.checkUpdate') }}</a>
@@ -266,6 +273,7 @@ async function changePassword() {
         <el-button type="primary" :disabled="pw.new_password.length < (teamLogin ? 4 : 6)" @click="changePassword">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
+    <FeedbackDialog ref="feedback" />
     <AppUpdate v-if="inApp" ref="appUpdate" />
   </div>
 </template>

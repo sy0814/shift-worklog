@@ -1,5 +1,7 @@
 // 把服务器返回的英文错误说明翻译成界面语言（只翻用户操作会碰到的；其他的原样显示）
 const T = {
+  fb_404: ["这条反馈不存在，请刷新", "Poruka ne postoji. Osvežite stranicu", "This feedback no longer exists. Refresh the page"],
+  fb_photos: ["最多 5 张图片", "Najviše 5 slika", "Up to 5 pictures"],
   exam_0: ["题目或导入记录不存在，请刷新", "Pitanje ili uvoz ne postoji. Osvežite stranicu", "The question or import no longer exists. Refresh the page"],
   exam_1: ["题号已经有了", "Šifra već postoji", "This ID already exists"],
   exam_2: ["题号或题目没填，或内容太长", "Nema šifre ili teksta pitanja, ili je tekst predugačak", "The ID or question is missing, or the text is too long"],
@@ -300,6 +302,8 @@ const RULES = [
   [/^exam all options correct$/, 'exam_6'],
   [/^exam question disabled$/, 'exam_7'],
   [/^exam question changed$/, 'exam_8'],
+  [/^feedback not found$/, 'fb_404'],
+  [/^too many feedback photos$/, 'fb_photos'],
   [/^exam image invalid$/, 'exam_9'],
   [/^exam image too large$/, 'exam_10'],
   [/^exam excel invalid$/, 'exam_11'],
@@ -583,6 +587,7 @@ const IDX = { zh: 0, sr: 1, en: 2 }
 /** detail：服务器的英文说明；t：vue-i18n 的 t（翻译任务状态用） */
 // 「用过了不能删」里的表名 → 人能看懂的说法（同一种说法只出现一次）
 const REFS = {
+  feedback: ['意见反馈', 'povratne informacije', 'feedback'],
   spare_issues: ['备件异常记录', 'Evidencija nepravilnosti delova', 'spare issue records'],
   spare_parts: ['备件资料', 'podaci o delovima', 'spare details'], spare_usages: ['备件用料', 'zahtevi za delove', 'spare requests'], spare_movements: ['库存流水', 'promene zaliha', 'stock records'], spare_import_batches: ['备件导入', 'uvoz delova', 'spare imports'],
   tasks: ['任务', 'zadaci', 'tasks'], task_workers: ['任务', 'zadaci', 'tasks'], task_logs: ['班次日志', 'dnevnik smene', 'shift log'],

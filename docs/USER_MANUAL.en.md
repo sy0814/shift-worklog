@@ -84,13 +84,14 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 | "Equipment" | Equipment list and tasks for each piece of equipment | Everyone |
 | "Spare parts" | Parts catalog, pending material, stock records, issues and Excel | Users with spare viewing permission, in the current workshop |
 | "Topology" (drop-down) | "Network topology": network devices, connections and fibre routes of the whole plant; "Camera topology": cameras, switches, IPs and photos | Everyone can view; editing needs a separate permission |
-| "Admin" (drop-down) | "Workers", "Glossary", "Roles & permissions", "Accounts", "Audit log", "Settings" | System administrators (workshop administrators have access to the roster; team leaders can open the roster to reset members' passwords) |
+| "Admin" (drop-down) | "Workers", "Glossary", "Roles & permissions", "Accounts", "Audit log", "Feedback", "Settings" | System administrators (workshop administrators have access to the roster; team leaders can open the roster to reset members' passwords) |
 
 > With multiple workshops, the current workshop appears beside the system name in the top bar. Home, handover, tasks, attendance, schedule, projects, inspections and equipment show only the current workshop (see section 12).
 
 > "Roles & permissions" determines what each person can do (see [11.2](#112-roles--permissions)). The descriptions below use the default settings.
 
 ### 4.1 How the interface works
+- For a problem or suggestion, click the "Feedback" icon at the top right (also under "More" on a phone), see [5.7](#57-feedback).
 - The "Actions" column is on the far right of tables. On a computer, all buttons fit in one row. On a phone, the one or two most common buttons are visible. Tap "⋯" for the rest. The red "Delete" button always comes last.
 - On phones, buttons at the top of the page have the same width and appear two to a row.
 - On a phone, the shift calendar uses one character per shift (in Chinese: 白 / 中 / 夜 / 休; in Serbian: 1 / 2 / 3 / /, as on the factory attendance sheet). Press and hold to see the full name.
@@ -153,6 +154,12 @@ The large text on each task is in your current interface language. The smaller t
 If the phone breaks, log in on another one and tap "Continue exam"; the first one can then no longer be used to answer.
 
 **Results**: your score is shown right after you submit. "Awaiting review" means a person still has to mark a fill-in answer. In "Training & exams" tap "See result" for scores by category and the comment; **mistakes are shown only after the exam ends for everyone**. Whether correct answers and explanations are shown too is decided by whoever set the exam.
+
+### 5.7 Feedback
+1. Click the "Feedback" icon at the top right, choose "Problem" or "Suggestion", write a few sentences, add up to 5 pictures if useful, and click "Send". Write in your own language; it is translated automatically.
+2. The current page, your name and the time are added for you. It is best to send it from the page where the problem is.
+3. Follow the status and reply in the same window under "My feedback".
+4. You cannot send without a network. Your text stays in the window; do not refresh the page or log out, and click "Send" when you are back online.
 
 ## 6. Team leaders and deputy leaders: assign and hand over work
 
@@ -672,6 +679,9 @@ Open "Manage" → "Training & exams" → "Exams". It is visible to system admini
 - "Paper": correct rate per question. If the stored answer is wrong, click "Fix answer", correct it or cancel the question and enter a reason; everyone is rescored at once. Fix the question bank separately.
 - The comment is first written by the program and replaced by an AI comment a few minutes after the exam ends. Use "Edit comment" to change it; editing one language is enough. When a score changes, the AI comment goes out of date; click "Rewrite AI comments".
 - This needs the permission "Review, fix answers, edit comments", which by default only system administrators and workshop managers have. System administrators can turn off "AI comments and suggestions" above the exam list.
+
+### 11.10 Feedback (system administrators)
+"Admin → Feedback" lists everyone's problems and suggestions with the sender, the page they were on and pictures. Click "Handle" to change the status ("New" / "In progress" / "Solved" / "Declined") and write a reply; the sender sees it under "My feedback". The system does not notify you of new feedback, so open this page now and then.
 
 ## 12. Multiple workshops (plant-wide use)
 

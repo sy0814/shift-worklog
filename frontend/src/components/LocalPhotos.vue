@@ -5,7 +5,7 @@ import { onUnmounted, watch, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Close } from '@element-plus/icons-vue'
 
-const props = defineProps({ photos: { type: Array, required: true } })
+const props = defineProps({ photos: { type: Array, required: true }, badge: { type: String, default: '' } })
 const emit = defineEmits(['remove'])
 const { t } = useI18n()
 const urls = ref([])
@@ -21,7 +21,7 @@ onUnmounted(() => urls.value.forEach(URL.revokeObjectURL))
   <div v-if="photos.length" class="grid">
     <div v-for="(p, i) in photos" :key="p.client_id" class="cell">
       <img :src="urls[i]" :alt="p.name" />
-      <span class="badge">{{ t('photo.waiting') }}</span>
+      <span class="badge">{{ badge || t('photo.waiting') }}</span>
       <button type="button" class="rm" @click="emit('remove', i)"><el-icon><Close /></el-icon></button>
     </div>
   </div>

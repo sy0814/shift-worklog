@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from . import audit, equipment_parts, task_equipment, translator
 from .config import get_settings
 from .db import SessionLocal
-from .models import CameraText, Equipment, EquipmentDoc, EquipmentPart, GlossaryTerm, Project, SparePart, Task, TaskEquipment, utcnow
+from .models import CameraText, Equipment, EquipmentDoc, EquipmentPart, Feedback, GlossaryTerm, Project, SparePart, Task, TaskEquipment, utcnow
 
 log = logging.getLogger("translation")
 
@@ -656,6 +656,76 @@ def translate_camera_text(text_id: int) -> str:
             _camera_queued.discard(text_id)
 
 
+# ---------------- 意见反馈（内容、回复）----------------
+_feedback_queued: set[int] = set()
+
+
+def enqueue_feedback(feedback_id: int) -> None:
+    if not _threads:
+        translate_feedback(feedback_id)
+        return
+    with _lock:
+        if feedback_id in _feedback_queued:
+            return
+        _feedback_queued.add(feedback_id)
+    _queue.put(("feedback", feedback_id))
+
+
+def _feedback_source(x: Feedback, field: str) -> tuple[str | None, str | None]:
+    lang = getattr(x, f"{field}_lang")
+    return lang, getattr(x, f"{field}_{lang}") if lang else None
+
+
+def _feedback_missing(x: Feedback) -> list[str]:
+    return [f for f in ("content", "reply")
+            if _feedback_source(x, f)[1] and not all(getattr(x, f"{f}_{l}") for l in LANGS)]
+
+
+def translate_feedback(feedback_id: int) -> str:
+    """补上内容和回复缺的译文（原文原样保留，原文语言以模型判断为准）。"""
+    with _lock:
+        _feedback_queued.discard(feedback_id)  # 先放开：翻译期间又写了回复，要能再排一次
+    with SessionLocal() as db:
+        x = db.get(Feedback, feedback_id)
+        if x is None:
+            return "missing"
+        jobs = [(f, *_feedback_source(x, f)) for f in _feedback_missing(x)]
+        if not jobs:
+            if x.translation_status != "done":
+                x.translation_status = "done"
+                db.commit()
+            return "done"
+        if not translator.is_configured() or x.translation_status == "failed":
+            return x.translation_status
+    results, failed = [], False
+    for field, lang, text in jobs:
+        try:
+            results.append((field, lang, text, translate_text(text)))
+        except translator.TranslationError as e:
+            failed = True
+            log.warning("translate feedback %s %s failed: %s", feedback_id, field, e)
+    with SessionLocal() as db:
+        x = db.get(Feedback, feedback_id, with_for_update=True)
+        if x is None:
+            return "missing"
+        for field, lang, text, r in results:
+            if _feedback_source(x, field) != (lang, text):
+                continue  # 翻译期间回复又改了：这次作废
+            new = {f"{field}_lang": r.source_lang}
+            new |= {f"{field}_{l}": text if l == r.source_lang else r.get(l) for l in LANGS}
+            for k, v in new.items():
+                setattr(x, k, v)
+            audit.log(db, user_id=None, action="translate", entity="feedback", entity_id=x.id, field=field, new=new)
+        if not _feedback_missing(x):
+            x.translation_status = "done"
+        elif failed:
+            x.translation_attempts += 1
+            if x.translation_attempts >= get_settings().translate_max_attempts:
+                x.translation_status = "failed"
+        db.commit()
+        return x.translation_status
+
+
 def _work() -> None:
     while True:
         tid = _queue.get()
@@ -663,7 +733,7 @@ def _work() -> None:
             return
         if isinstance(tid, tuple):  # ("project", id) / ("equipment", id) / ("log", id)
             try:
-                {"doc": translate_doc, "equipment": translate_equipment, "part": translate_part, "spare": translate_spare, "log": translate_log, "project": translate_project, "camera": translate_camera_text}[tid[0]](tid[1])
+                {"doc": translate_doc, "equipment": translate_equipment, "part": translate_part, "spare": translate_spare, "log": translate_log, "project": translate_project, "camera": translate_camera_text, "feedback": translate_feedback}[tid[0]](tid[1])
             except Exception:  # noqa: BLE001
                 log.exception("translate %s %s crashed", *tid)
             continue
@@ -741,6 +811,10 @@ def retry_pending() -> int:
         camera_ids = db.scalars(select(CameraText.id).where(CameraText.translation_status == "pending").order_by(CameraText.id).limit(50)).all()
     for cid in camera_ids:
         enqueue_camera_text(cid)
+    with SessionLocal() as db:
+        fids = db.scalars(select(Feedback.id).where(Feedback.translation_status == "pending").order_by(Feedback.id).limit(50)).all()
+    for fid in fids:
+        enqueue_feedback(fid)
     from .models import TaskLog
 
     with SessionLocal() as db:
