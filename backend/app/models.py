@@ -1175,3 +1175,45 @@ class ExamComment(Base):
     edited_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Feedback(Base):
+    """使用中遇到的问题和建议（顶栏「意见反馈」），系统管理员在「管理 → 意见反馈」处理。
+    内容和回复各自三语；原文语言以模型判断为准，没翻译完的由定时任务重试。"""
+
+    __tablename__ = "feedback"
+    __table_args__ = (
+        CheckConstraint("kind IN ('problem','suggestion')", name="kind"),
+        CheckConstraint("status IN ('new','doing','done','declined')", name="status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(36), unique=True)  # 网络不好重复提交时去重
+    kind: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10), default="new", index=True)
+    content_zh: Mapped[str | None] = mapped_column(Text)
+    content_sr: Mapped[str | None] = mapped_column(Text)
+    content_en: Mapped[str | None] = mapped_column(Text)
+    content_lang: Mapped[str] = mapped_column(String(5))
+    reply_zh: Mapped[str | None] = mapped_column(Text)
+    reply_sr: Mapped[str | None] = mapped_column(Text)
+    reply_en: Mapped[str | None] = mapped_column(Text)
+    reply_lang: Mapped[str | None] = mapped_column(String(5))
+    translation_status: Mapped[str] = mapped_column(String(10), default="pending")  # pending / done / failed
+    translation_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    page: Mapped[str] = mapped_column(String(300))  # 在哪个页面点的反馈（网址路径）
+    device: Mapped[str] = mapped_column(String(10))  # computer / phone / app
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    handled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # 最后处理的管理员
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FeedbackPhoto(Base):
+    __tablename__ = "feedback_photos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    feedback_id: Mapped[int] = mapped_column(ForeignKey("feedback.id"), index=True)
+    path: Mapped[str] = mapped_column(String(300))  # 相对 upload_dir
