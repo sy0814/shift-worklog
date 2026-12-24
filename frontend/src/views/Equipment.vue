@@ -1,4 +1,5 @@
 <script setup>
+import { menuName } from '../branding'
 // 设备台账：设备编号、名称、区域、型号、备注（名称 / 区域 / 备注三语，只填一种会自动翻译）。
 // 每台设备可以查看关联的任务；任务表单里可以选设备。
 import RowActions from '../components/RowActions.vue'
@@ -177,7 +178,7 @@ const fileInput = ref(null)
 <template>
   <div class="page">
     <div class="eq-head">
-      <h1 class="page-title" style="margin: 0">{{ t('eq.title') }}</h1>
+      <h1 class="page-title" style="margin: 0">{{ menuName('equipment') }}</h1>
       <el-radio-group v-if="canStats" v-model="view" size="small">
         <el-radio-button value="list">{{ t('eqs.list') }}</el-radio-button>
         <el-radio-button value="stats">{{ t('eqs.title') }}</el-radio-button>

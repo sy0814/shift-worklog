@@ -1,4 +1,5 @@
 <script setup>
+import { menuName } from '../branding'
 import { ElButton, ElCheckbox, ElInput, ElTag } from 'element-plus'
 // AI 智能问答：AI 只调用系统里固定的查询（按提问人的权限），数字来自系统
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -102,7 +103,7 @@ onMounted(loadPast)
 
 <template>
   <div class="page asst-page">
-    <h2 class="asst-h">{{ t('asst.title') }}</h2>
+    <h2 class="asst-h">{{ menuName('assistant') }}</h2>
     <DocumentPreview ref="preview" />
     <div class="asst-hint">{{ t('asst.hint') }}{{ auth.can('topology.edit') ? ' ' + t('prop.hint') : '' }}</div>
     <div ref="box" class="asst-chat" @click="onClick">

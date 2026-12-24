@@ -71,6 +71,7 @@ GROUPS = {
         "worker.avatar": ("none", "team", "dept", "all"),  # 改员工头像
         "worker.pin": ("none", "team", "dept", "all"),  # 重设成员的个人密码
         "team.manage": ("none", "dept", "all"),  # 班组管理：新增 / 修改 / 删除班组
+        "menu.manage": ("none", "dept", "all"),  # 菜单设置：本车间顶部菜单改名、隐藏 / 显示
     },
     "exam": {"exam.manage": ("none", "dept", "all"), "exam.assign": ("none", "dept", "all"),
              "exam.grade": ("none", "dept", "all")},
@@ -106,7 +107,7 @@ LEADER_PERMS = {
     "inspection.manage": "team", "export": "team", "worker.avatar": "team", "worker.pin": "team",
     "project.manage": "team", "equipment.manage": "dept", "equipment.docs_upload": "dept",
     "equipment.docs_delete": "dept", "equipment.import": "dept", "equipment.retire": "dept",
-    "planning.manage": "none", "worker.assign_role": "none", "worker.account": "none", "worker.schedule": "none", "worker.manage": "none", "team.manage": "none",
+    "planning.manage": "none", "worker.assign_role": "none", "worker.account": "none", "worker.schedule": "none", "worker.manage": "none", "team.manage": "none", "menu.manage": "none",
     "analysis": "none", "ai.ask": "dept", "ai.import": "none",
     "topology.view": "all", "topology.edit": "none", "camera.view": "all", "camera.edit": "none",
 }
@@ -121,14 +122,13 @@ DEPT_ADMIN_PERMS = {k: ("dept" if "dept" in v else [s for s in v if s != "all"][
 DEPT_ADMIN_PERMS["ai.import"] = "none"  # 允许外部识别须单独授权
 DEPT_ADMIN_PERMS["topology.view"] = DEPT_ADMIN_PERMS["camera.view"] = "all"  # 修改拓扑图须单独授权（全厂一份）
 
-# 内置角色：班长、副班长、成员、车间管理员、其他电工（初始设置同成员，之后独立调整）
+# 内置角色：班长、副班长、成员、车间管理员（「其他电工」0062 起是普通自定义角色，不再自动补）
 BUILTIN_ROLES = [
     # code, zh, sr, en, 权限, 登录方式, 首页单独显示
     ("leader", "班长", "Šef smene", "Shift leader", LEADER_PERMS, "password", True),
     ("deputy", "副班长", "Zamenik šefa", "Deputy leader", LEADER_PERMS, "password", True),
     ("member", "成员", "Član ekipe", "Team member", MEMBER_PERMS, "pin", False),
     ("dept_admin", "车间管理员", "Upravnik pogona", "Workshop manager", DEPT_ADMIN_PERMS, "password", False),
-    ("other_electrician", "其他电工", "Ostali električari", "Other electricians", MEMBER_PERMS, "pin", False),
 ]
 
 
@@ -278,14 +278,8 @@ def ensure_builtin_roles(db: Session) -> None:
     have = {r.code: r for r in db.scalars(select(Role))}
     for i, (code, zh, sr, en, perms, mode, top) in enumerate(BUILTIN_ROLES):
         if code not in have:
-            order = i
-            if code == "other_electrician":
-                member = have.get("member")
-                if member is not None:
-                    perms, mode, top = member.permissions, member.login_mode, member.show_on_top
-                order = max((r.sort_order for r in have.values()), default=-1) + 1
-            role = Role(code=code, name_zh=zh, name_sr=sr, name_en=en, permissions=dict(perms or {}),
-                        login_mode=mode, show_on_top=top, sort_order=order, is_builtin=True)
+            role = Role(code=code, name_zh=zh, name_sr=sr, name_en=en, permissions=dict(perms),
+                        login_mode=mode, show_on_top=top, sort_order=i, is_builtin=True)
             db.add(role)
             have[code] = role
     db.flush()

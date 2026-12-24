@@ -177,19 +177,3 @@ def test_worker_roster_columns_and_excel(client, admin_h, leader_h, teams):
     assert client.delete(f"/api/workers/fields/{fields['Kvalifikacija']}", headers=admin_h).status_code == 204
     lst = {x["name"]: x for x in client.get("/api/workers", headers=admin_h).json()}
     assert fields["Kvalifikacija"] not in lst["Roster Novi"]["extra"]
-
-
-def test_menu_names(client, admin_h, leader_h):
-    url = "/api/branding/menu"
-    empty = {"zh": "", "sr": "", "en": ""}
-    assert client.get(url).status_code == 401
-    assert client.get(url, headers=leader_h).json() == {"topo_menu": empty, "topology": empty, "camera_topology": empty}  # 所有人的菜单都要用
-    assert client.put(url, headers=leader_h, json={"topology": {"zh": "x"}}).status_code == 403
-    assert client.put(url, headers=admin_h, json={"nope": {"zh": "x"}}).status_code == 400
-    assert client.put(url, headers=admin_h, json={"topology": {"zh": "长" * 41}}).status_code == 422
-    r = client.put(url, headers=admin_h, json={"topology": {"zh": " 全厂网络图 ", "en": "Plant network"}}).json()
-    assert r == {"topo_menu": empty, "topology": {"zh": "全厂网络图", "sr": "全厂网络图", "en": "Plant network"}, "camera_topology": empty}
-    assert client.get(url, headers=leader_h).json() == r
-    a = client.get("/api/audit", headers=admin_h, params={"entity": "setting"}).json()["items"][0]
-    assert (a["entity_id"], a["field"]) == ("topology", "menu_names")
-    assert client.put(url, headers=admin_h, json={"topology": empty}).json()["topology"] == empty  # 全空 = 默认

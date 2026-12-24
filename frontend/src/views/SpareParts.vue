@@ -1,4 +1,5 @@
 <script setup>
+import { menuName } from '../branding'
 import { computed,onMounted,ref,watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute,useRouter } from 'vue-router'
@@ -54,7 +55,7 @@ const detailActions=computed(()=>detail.value?[...(detail.value.can_receive?[{la
 </script>
 <template>
  <div class="page spare-page">
-  <h1 class="page-title">{{t('spare.title')}}</h1>
+  <h1 class="page-title">{{ menuName('spares') }}</h1>
   <el-tabs v-model="tab"><el-tab-pane name="catalog" :label="t('spare.catalog')" /><el-tab-pane name="records" :label="t('spare.records')" /><el-tab-pane name="issues" :label="t('spare.issues')+(issueCount?' ('+issueCount+')':'')" /></el-tabs>
   <p v-if="!net.online" class="sp-offline">{{t('spare.online')}}</p>
   <template v-if="tab==='catalog'">

@@ -1,4 +1,5 @@
 <script setup>
+import { menuName } from '../branding'
 // 项目：一个项目下面多个子项目（子项目就是普通任务，出现在对应班组的交接班里）。
 // 子项目分给班组（班长再安排人）或具体的人；可移交的项目，子项目本班没做完下班后自动交给下一班；全部完成（或废弃）才算完成。
 import { computed, onMounted, reactive, ref, watch } from 'vue'
@@ -180,7 +181,7 @@ const open = (s) => ['not_started', 'in_progress'].includes(s.status)
 <template>
   <div class="page">
     <el-tabs v-model="tab">
-      <el-tab-pane :label="t('proj.title')" name="projects" />
+      <el-tab-pane :label="menuName('projects')" name="projects" />
       <el-tab-pane :label="t('insp.title')" name="inspections" lazy />
       <el-tab-pane :label="t('workPlan.maintenanceTab')" name="maintenance" lazy />
     </el-tabs>
