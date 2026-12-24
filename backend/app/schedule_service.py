@@ -82,7 +82,7 @@ def vote_member_shifts(rows, nonmain: set) -> dict:
 
 def _load_base(db: Session) -> Schedule:
     cfg = db.get(ShiftConfig, 1)
-    teams = db.scalars(select(Team).order_by(Team.sort_order)).all()
+    teams = db.scalars(select(Team).order_by(Team.sort_order, Team.id)).all()
     rows = db.execute(select(Holiday.day, Holiday.kind)).all()
     holidays = frozenset(d for d, k in rows if k != "workday")
     workdays = frozenset(d for d, k in rows if k == "workday")
