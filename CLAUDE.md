@@ -68,6 +68,7 @@
 - 重复备件只能人工核对后合并（`spare_merge.py`，要 `spare.manage` + `spare.adjust`，没有撤销）；自检只记异常。
 
 ### 翻译与 AI
+- 图纸翻译：原文件不动、编号数字对不上的译文不用、已有外文版不重复翻（`drawing_translate.py`）；PDF 处理只在子进程里跑。
 - 调模型只在三处：翻译 `translator.py`、AI 分析 `analysis.call_model`、AI 问答 `assistant._post`（配置都从 `llm_config`）。翻译业务代码只调 `translation_service.enqueue*`（后台线程，不阻塞录入）。人工校对过的译文机器不覆盖。
 - API Key 只在 `.env` 或加密存库，不进代码和仓库。
 - AI 工作量分析的数字全部由程序算；AI 问答只能调 `app/assistant.py` 里固定的查询、按提问人权限过滤，不直接碰数据库。

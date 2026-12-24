@@ -18,7 +18,7 @@ const { t, locale } = useI18n()
 const displayTitle = row => row['title_' + locale.value] || row.title
 const preview = ref(null)
 function showPreview(row) {
-  preview.value.show({ ...row, title: displayTitle(row) })
+  preview.value.show({ ...row, title: displayTitle(row), can_manage: canManage.value })
 }
 const progress = ref(0)
 const speed = ref(0)

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import assistant, audit, document_ocr, knowledge, llm_config, permissions, translation_service
+from .. import assistant, audit, document_ocr, drawing_translate, knowledge, llm_config, permissions, translation_service
 from ..db import SessionLocal, get_db
 from ..departments import get_dept
 from ..models import DocumentReview, Equipment, EquipmentDoc, User, utcnow
@@ -480,6 +480,7 @@ def confirm(token: str, body: Confirm, background: BackgroundTasks, ctx=Depends(
                 doc.title_sr = body.title_sr.strip() or None
                 if translation_service.missing_doc_titles(doc):
                     background.add_task(translation_service.enqueue_doc, doc.id)
+                drawing_translate.after_upload(db, doc)
                 created.append(doc.id)
                 audit.log(db, user_id=user.id, action="create", entity="equipment_doc", entity_id=doc.id,
                           extra={"review": token, "equipment_id": eid, "title": doc.title,
