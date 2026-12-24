@@ -10,6 +10,7 @@ import DOMPurify from 'dompurify'
 import api, { download } from '../api'
 import AiProposal from '../components/AiProposal.vue'
 import DocumentPreview from '../components/DocumentPreview.vue'
+import { canPreview } from '../docPreview'
 import { translateError } from '../apiErrors'
 import { fmtFull } from '../format'
 import { useAuth } from '../stores/auth'
@@ -40,7 +41,7 @@ async function viewSource(source) {
   }
   if (source.type === 'topology') return openDevice(source.id)
   const path = '/equipment/docs/' + source.id + '/file'
-  if (!/\.(pdf|png|jpe?g|webp)$/i.test(source.filename)) return download(path, {}, source.filename)
+  if (!canPreview(source.filename)) return download(path, {}, source.filename)
   return preview.value.show(source)
 }
 const past = ref([])

@@ -1,6 +1,6 @@
 <script setup>
 // 设备资料（图纸、说明书）：所有人能看、下载；能管这台设备的人能上传、删除。
-// PDF / Word / 文本会抽出文字给 AI 问答查；图片、CAD 图纸只保存文件。
+// PDF / Word / 文本会抽出文字给 AI 问答查；图片、CAD 图纸不抽文字，可以在网页里预览。
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -9,6 +9,7 @@ import {
 import api, { download } from '../api'
 import DocumentPreview from './DocumentPreview.vue'
 import { localText } from '../i18n'
+import { canPreview } from '../docPreview'
 
 const props = defineProps({ equipment: { type: Object, default: null } })
 const canManage = ref(false) // 角色权限「设备资料（上传、删除）」，服务器按这台设备的车间判断
@@ -16,7 +17,6 @@ const open = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
 const displayTitle = row => row['title_' + locale.value] || row.title
 const preview = ref(null)
-const canPreview = row => /\.(pdf|png|jpe?g|webp)$/i.test(row.filename)
 function showPreview(row) {
   preview.value.show({ ...row, title: displayTitle(row) })
 }
@@ -171,7 +171,7 @@ async function remove(row) {
         <div class="eqdocs-main">
           <div class="eqdocs-name">
             <el-tag size="small" :type="row.kind === 'drawing' ? 'warning' : row.kind === 'manual' ? 'primary' : 'info'">{{ t('docs.kind.' + row.kind) }}</el-tag>
-            <button v-if="canPreview(row)" type="button" class="eqdocs-link" :title="row.title"
+            <button v-if="canPreview(row.filename)" type="button" class="eqdocs-link" :title="row.title"
               @click="showPreview(row)">{{ displayTitle(row) }}</button>
             <span v-else :title="row.title">{{ displayTitle(row) }}</span>
           </div>
@@ -181,7 +181,7 @@ async function remove(row) {
           </div>
         </div>
         <div class="eqdocs-act">
-          <el-button v-if="canPreview(row)" size="small" type="primary" plain @click="showPreview(row)">{{ t('docs.preview') }}</el-button>
+          <el-button v-if="canPreview(row.filename)" size="small" type="primary" plain @click="showPreview(row)">{{ t('docs.preview') }}</el-button>
           <el-button size="small" @click="download(`/equipment/docs/${row.id}/file`, {}, row.filename)">{{ t('docs.download') }}</el-button>
           <el-button v-if="row.can_delete" size="small" type="danger" plain @click="remove(row)">{{ t('common.delete') }}</el-button>
         </div>
