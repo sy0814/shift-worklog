@@ -53,7 +53,8 @@ const iso = (d) => (d ? dayjs(d).toISOString() : null)
 async function store() {
   if (!Object.values(form.title).some((x) => x?.trim())) { ElMessage.warning(t('exam.needTitle')); return false }
   const body = { title: form.title, opens_at: iso(form.opens_at), closes_at: iso(form.closes_at), duration_min: form.duration_min || 60, pass_percent: form.pass_percent ?? 60, show_answers: form.show_answers, question_ids: ids.value, team_ids: form.team_ids, worker_ids: form.worker_ids }
-  const d = (await (id.value ? api.put(`/exams/papers/${id.value}`, { ...body, revision: revision.value }) : api.post('/exams/papers', body))).data
+  const wait = { timeout: 60000 } // 空着的标题语言在保存时翻译，要等几秒
+  const d = (await (id.value ? api.put(`/exams/papers/${id.value}`, { ...body, revision: revision.value }, wait) : api.post('/exams/papers', body, wait))).data
   fill(d)
   emit('saved', d)
   return true

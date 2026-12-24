@@ -8,7 +8,7 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from app import exam_papers, migrate, security, usage
+from app import exam_papers, migrate, security, translation_service, translator, usage
 from app.db import SessionLocal
 from app.models import AuditLog, ExamAnswer, ExamAssignment, ExamItem, Role, Team, User, Worker
 from .test_exam_bank import BASE, CHOICE, QUESTIONS, create, shop, upload
@@ -78,7 +78,7 @@ def room(client, shop, monkeypatch):
             db.flush()
             setattr(r, name, {"Authorization": "Bearer " + security.create_token(u)})
         db.commit()
-    r.body = dict(title={"en": "Quiz", "zh": "测试"}, duration_min=10, pass_percent=70,
+    r.body = dict(title={"en": "Quiz", "sr": "Kviz", "zh": "测试"}, duration_min=10, pass_percent=70,
                   closes_at=(NOW + timedelta(hours=1)).isoformat(), team_ids=[team.id], worker_ids=[r.one_id])
     return r
 
@@ -431,3 +431,27 @@ def test_publish_orders_types(client, room, shop):
     assert [i["id"] for i in taken["items"]] == [i["id"] for i in d["items"]]
     with SessionLocal() as db:
         assert sorted(db.scalars(sa.select(ExamItem.position).where(ExamItem.exam_id == d["id"]))) == [1, 2, 3, 4, 5, 6]
+
+
+def test_title_translation(client, room, monkeypatch):
+    calls = []
+
+    def translate(text):
+        calls.append(text)
+        if len(calls) > 2:
+            raise translator.TranslationError("down")
+        return translator.Translation(source_lang="zh", zh="季度考试", sr="Kvartalni test", en="Quarterly exam")
+
+    monkeypatch.setattr(translation_service, "translate_text", translate)
+    url, d = draft(client, room, title={"zh": "电工考试"})
+    assert d["title"] == {"zh": "电工考试", "sr": "Kvartalni test", "en": "Quarterly exam"}
+
+    def edit(title):
+        nonlocal d
+        d = ok(client.put(url, headers=room.issuer, json=room.body | dict(title=title, revision=d["revision"])))
+        return d["title"]
+
+    # 填过的不动；全填了不调用；翻译不了就空着，不拿原文顶替
+    assert edit(d["title"] | {"sr": "Moj test", "en": ""}) == {"zh": "电工考试", "sr": "Moj test", "en": "Quarterly exam"}
+    assert edit(d["title"]) == d["title"] and len(calls) == 2
+    assert edit({"en": "Only"}) == {"zh": "", "sr": "", "en": "Only"}

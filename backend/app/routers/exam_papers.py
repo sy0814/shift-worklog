@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, defer
 
-from .. import exam_bank as bank, exam_grading as grading, exam_papers as papers, security
+from .. import exam_bank as bank, exam_grading as grading, exam_papers as papers, security, translation_service
 from ..db import get_db
 from ..departments import get_dept
 from ..models import (Exam, ExamAssignment, ExamImage, ExamItem, ExamQuestion, ExamQuestionVersion,
@@ -254,10 +254,18 @@ def check_ids(ctx, model, ids):
         raise HTTPException(404, "exam not found")
 
 
-def save(ctx, body, exam=None):
-    db = ctx.db
-    if not any(body.title.model_dump().values()):
+def full_title(title):
+    """空着的语言自动翻译。没翻成就空着（显示时用填了的那种），以后还能点「翻译」。要在锁试卷之前调用。"""
+    names = title.model_dump()
+    given = [v for v in names.values() if v]
+    if not given:
         raise HTTPException(400, "exam title required")
+    filled = translation_service.fill_names(names)
+    return {k: v or ("" if filled[k] in given else translation_service.fit(filled[k], 100)) for k, v in names.items()}
+
+
+def save(ctx, body, title, exam=None):
+    db = ctx.db
     if len(set(body.question_ids)) != len(body.question_ids):
         raise HTTPException(400, "exam question invalid")
     check_ids(ctx, ExamQuestion, body.question_ids)
@@ -271,7 +279,7 @@ def save(ctx, body, exam=None):
         action = "create"
         exam = Exam(department_id=ctx.dept, created_by=ctx.user.id)
         db.add(exam)
-    exam.title = body.title.model_dump()
+    exam.title = title
     exam.opens_at, exam.closes_at = papers.utc(body.opens_at), papers.utc(body.closes_at)
     exam.duration_min, exam.pass_percent = body.duration_min, body.pass_percent
     exam.show_answers = body.show_answers
@@ -283,12 +291,13 @@ def save(ctx, body, exam=None):
 
 @router.post("")
 def create(body: Draft, ctx: Context = Depends(scope)):
-    return save(ctx, body)
+    return save(ctx, body, full_title(body.title))
 
 
 @router.put("/{ident}")
 def edit(ident: int, body: Edit, ctx: Context = Depends(scope)):
-    return save(ctx, body, get(ctx, ident, draft=True, revision=body.revision))
+    title = full_title(body.title)
+    return save(ctx, body, title, get(ctx, ident, draft=True, revision=body.revision))
 
 
 @router.delete("/{ident}")
