@@ -13,8 +13,8 @@ const dev = (path) => new URL('/node_modules/@mlightcad/' + path, location.href)
 const DWG_WORKER = import.meta.env.DEV ? dev('libredwg-converter/dist/libredwg-parser-worker.js') : root + 'libredwg-parser-worker.js'
 const TEXT_WORKER = import.meta.env.DEV ? dev('cad-simple-viewer/dist/mtext-renderer-worker.js') : root + 'mtext-renderer-worker.js'
 
-// 组件内部是单例：上一张图完全关掉以后才能开下一张
-let closing = Promise.resolve()
+// 组件内部是单例：上一张图完全关掉以后才能开下一张，包括「还没打开完就被关掉」的（换语言时常见）
+let last = Promise.resolve()
 
 // 要看译文时：文件读完、还没画之前换掉文字（组件先攒着「加了图形」的通知，换完再一起发出来画）
 function withTranslation(converter, ask, done) {
@@ -33,8 +33,21 @@ function withTranslation(converter, ask, done) {
 
 // ask 不为空时把中文换成译文（见 cadTranslate.js），返回值的 translated 是换了几条
 export async function openCad(container, name, content, stillWanted, ask) {
-  await closing
-  if (!stillWanted()) return null
+  const before = last
+  let release
+  last = new Promise(done => { release = done })
+  await before
+  if (!stillWanted()) { release(); return null }
+  try {
+    return await open(container, name, content, stillWanted, ask, release)
+  } catch (error) {
+    if (!error?.closing) release() // 组件都没启动起来：没有要关的
+    throw error
+  }
+}
+
+// 关掉（close）以后才调 release，让下一张图开始
+async function open(container, name, content, stillWanted, ask, release) {
   let translated = null
   const wrap = converter => ask ? withTranslation(converter, ask, info => { translated = info }) : converter
   AcDbDatabaseConverterManager.instance.register(AcDbFileType.DWG, wrap(new AcDbLibreDwgConverter({
@@ -49,9 +62,14 @@ export async function openCad(container, name, content, stillWanted, ask) {
     webworkerFileUrls: { mtextRender: TEXT_WORKER, dwgParser: DWG_WORKER },
   })
   // 文字还在后台排的时候直接关会报错：最多等 5 秒
-  const close = () => {
-    const idle = Promise.race([manager.curView.waitUntilIdle(), new Promise(done => setTimeout(done, 5000))])
-    closing = closing.then(() => idle).catch(() => {}).then(() => manager.destroy()).catch(() => {})
+  const close = async () => {
+    try {
+      await Promise.race([manager.curView.waitUntilIdle(), new Promise(done => setTimeout(done, 5000))])
+    } catch { /* 照样关 */ }
+    try {
+      await manager.destroy()
+    } catch { /* 关不干净也不能挡住下一张 */ }
+    release()
   }
   // 线条画完就能看了；文字很多的图，文字接着在后台一批批补上（textReady）
   const drawn = new Promise((resolve, reject) => {
@@ -75,7 +93,7 @@ export async function openCad(container, name, content, stillWanted, ask) {
     }
   } catch (error) {
     close()
-    throw error
+    throw Object.assign(new Error('open failed', { cause: error }), { closing: true })
   }
   const view = manager.curView
   view.mode = AcEdViewMode.PAN

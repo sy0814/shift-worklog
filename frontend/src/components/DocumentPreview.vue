@@ -68,6 +68,7 @@ async function show(row) {
 const LANGS = [['', 'docs.tr.original'], ['en', 'English'], ['sr', 'Srpski']]
 const lang = ref('') // 选中的语言；shown 是正在显示的（PDF 翻译的时候先接着看原图）
 const shown = ref('')
+const round = ref(0)
 const state = ref(null) // {status, reason, info, twin}，和后端 translation 接口一致
 const progress = ref('')
 const options = ref({})
@@ -107,8 +108,9 @@ function pick(value, more = {}) {
   progress.value = ''
   options.value = more
   if (isCad(doc.value.filename) || !value) {
-    if (shown.value === value) shown.value = value + ' ' // 同一种语言重新来：换个 key，图纸重新打开
-    else shown.value = value
+    if (!value && !shown.value && url.value && !failed.value) return // 译文还没做好或不用做：眼前一直就是原文
+    shown.value = value
+    round.value++ // 同一种语言重新来时，CAD 图也要重新打开
     return load()
   }
   translatePdf(value, more, current)
@@ -187,7 +189,7 @@ defineExpose({ show, close })
         <el-button v-if="failed" @click="load">{{ t('docs.retryPreview') }}</el-button>
         <template v-else-if="url">
           <PdfReader v-if="isPdf(doc.filename)" :key="url" :src="url" @failed="failed = true" />
-          <CadReader v-else-if="isCad(doc.filename)" :key="'cad' + url + shown" :src="url" :name="doc.filename" :ask="cadAsk" @translated="onTranslated" />
+          <CadReader v-else-if="isCad(doc.filename)" :key="'cad' + url + round" :src="url" :name="doc.filename" :ask="cadAsk" @translated="onTranslated" />
           <img v-else :src="url" :alt="doc.title" @error="failed = true">
         </template>
       </div>
