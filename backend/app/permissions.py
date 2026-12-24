@@ -71,7 +71,7 @@ GROUPS = {
         "worker.avatar": ("none", "team", "dept", "all"),  # 改员工头像
         "worker.pin": ("none", "team", "dept", "all"),  # 重设成员的个人密码
         "team.manage": ("none", "dept", "all"),  # 班组管理：新增 / 修改 / 删除班组
-        "menu.manage": ("none", "dept", "all"),  # 菜单设置：本车间顶部菜单改名、删除、恢复
+        "menu.manage": ("none", "dept", "all"),  # 菜单设置：本车间顶部菜单改名、隐藏 / 显示
     },
     "exam": {"exam.manage": ("none", "dept", "all"), "exam.assign": ("none", "dept", "all"),
              "exam.grade": ("none", "dept", "all")},

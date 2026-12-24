@@ -1,5 +1,5 @@
 """系统名称（三种语言，可只填一种，其他语言自动翻译；全部留空 = 默认名称）。读取不需要登录（登录页要显示），修改仅管理员。
-顶部菜单（/menu）：每个车间各自改名、删除、恢复，权限 menu.manage。"""
+顶部菜单（/menu）：每个车间各自改名、隐藏 / 显示，权限 menu.manage。"""
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -16,7 +16,7 @@ KEY = "app_name"
 # 顶部菜单，每个车间各一份（用户 2026-12-24，存 departments.menu），和 branding.js 的 MENU_NAMES 一致
 MENUS = ("home", "tasks", "projects", "equipment", "spares", "assistant", "topo_menu", "topology", "camera_topology",
          "attendance", "schedule", "admin")
-MENU_KEEP = ("home", "admin")  # 只能改名：首页是登录后落脚的页面，「菜单设置」自己在「管理」里，删了就恢复不了
+MENU_KEEP = ("home", "admin")  # 只能改名：首页是登录后落脚的页面，「菜单设置」自己在「管理」里，隐藏了就改不回来
 MENU_MAX = 40  # 太长会把顶部菜单挤乱
 
 
@@ -58,7 +58,7 @@ class MenuItem(BaseModel):
     zh: str = Field(default="", max_length=MENU_MAX)
     sr: str = Field(default="", max_length=MENU_MAX)
     en: str = Field(default="", max_length=MENU_MAX)
-    hidden: bool = False  # 从菜单里删掉了（页面和数据都还在，可以恢复）
+    hidden: bool = False  # 在菜单里隐藏了（页面和数据都还在，可以再显示）
 
 
 def _menus(dep: Department | None) -> dict[str, MenuItem]:
@@ -80,12 +80,12 @@ def outdated(_: User = Depends(get_current_user)):
 @router.put("/menu/{key}")
 def put_menu(key: str, body: MenuItem, db: Session = Depends(get_db), user: User = Depends(get_current_user),
              dept: int | None = Depends(get_dept)) -> dict[str, MenuItem]:
-    """改当前车间的一个菜单：改名、删除（hidden）、恢复。"""
+    """改当前车间的一个菜单：改名、隐藏 / 显示。"""
     permissions.require(permissions.who(db, user).dept_ok("menu.manage", dept))
     if key not in MENUS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"unknown menu: {key}")
     if body.hidden and key in MENU_KEEP:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "this menu cannot be deleted")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "this menu cannot be hidden")
     names = {k: v.strip() for k, v in body.model_dump(exclude={"hidden"}).items()}
     if names != _menus(db.get(Department, dept))[key].model_dump(exclude={"hidden"}):  # 只填了一种语言：其他语言自动翻译；全部留空 = 默认名称
         names = {k: translation_service.fit(v, MENU_MAX) for k, v in translation_service.fill_names(names).items()}

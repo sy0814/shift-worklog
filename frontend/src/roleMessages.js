@@ -6,7 +6,7 @@ const perms = {
     equipment_retire: '停用、删除设备', equipment_docs_upload: '上传设备资料（图纸 / 说明书）', equipment_docs_delete: '删除设备资料',
     ai_import: 'AI 智能导入设备资料', project_manage: '建项目、加子项目、改派', export: '导出任务 Excel',
     spare_receive: '入库、调拨', spare_issue: '确认发料、退回', spare_import: '备件 Excel 导入', spare_export: '备件 Excel 导出',
-    menu_manage: '菜单设置（本车间顶部菜单改名、删除）', worker_manage: '员工名册（加人、改资料和班组、导入导出）', worker_assign_role: '给员工分配角色', worker_account: '员工登录账号（开账号、重设密码、停用）',
+    menu_manage: '菜单设置（本车间顶部菜单改名、隐藏）', worker_manage: '员工名册（加人、改资料和班组、导入导出）', worker_assign_role: '给员工分配角色', worker_account: '员工登录账号（开账号、重设密码、停用）',
     worker_schedule: '个人长期排班',
   },
   sr: {
@@ -14,7 +14,7 @@ const perms = {
     equipment_retire: 'Isključivanje i brisanje opreme', equipment_docs_upload: 'Otpremanje dokumentacije opreme', equipment_docs_delete: 'Brisanje dokumentacije opreme',
     ai_import: 'AI uvoz dokumentacije opreme', project_manage: 'Projekti (novi, podprojekti, preraspodela)', export: 'Izvoz zadataka u Excel',
     spare_receive: 'Prijem i premeštanje delova', spare_issue: 'Potvrda izdavanja i povraćaj', spare_import: 'Excel uvoz delova', spare_export: 'Excel izvoz delova',
-    menu_manage: 'Podešavanje menija (nazivi i uklanjanje stavki)', worker_manage: 'Spisak radnika (dodavanje, podaci, ekipa, uvoz / izvoz)', worker_assign_role: 'Dodela uloga radnicima', worker_account: 'Nalozi radnika (otvaranje, lozinka, isključivanje)',
+    menu_manage: 'Podešavanje menija (nazivi i sakrivanje stavki)', worker_manage: 'Spisak radnika (dodavanje, podaci, ekipa, uvoz / izvoz)', worker_assign_role: 'Dodela uloga radnicima', worker_account: 'Nalozi radnika (otvaranje, lozinka, isključivanje)',
     worker_schedule: 'Lični stalni raspored',
   },
   en: {
@@ -22,7 +22,7 @@ const perms = {
     equipment_retire: 'Deactivate and delete equipment', equipment_docs_upload: 'Upload equipment documents', equipment_docs_delete: 'Delete equipment documents',
     ai_import: 'AI equipment document import', project_manage: 'Projects (create, add sub-projects, reassign)', export: 'Export tasks to Excel',
     spare_receive: 'Receive and transfer stock', spare_issue: 'Confirm issue and returns', spare_import: 'Spare parts Excel import', spare_export: 'Spare parts Excel export',
-    menu_manage: 'Menu settings (rename / delete top menu items)', worker_manage: 'Worker roster (add, edit details and team, import / export)', worker_assign_role: 'Assign roles to workers', worker_account: 'Worker accounts (open, reset password, disable)',
+    menu_manage: 'Menu settings (rename / hide top menu items)', worker_manage: 'Worker roster (add, edit details and team, import / export)', worker_assign_role: 'Assign roles to workers', worker_account: 'Worker accounts (open, reset password, disable)',
     worker_schedule: 'Personal long-term schedule',
   },
 }

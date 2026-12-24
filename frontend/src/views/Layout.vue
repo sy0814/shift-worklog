@@ -34,7 +34,7 @@ onMounted(() => window.addEventListener('resize', onResize))
 onUnmounted(() => window.removeEventListener('resize', onResize))
 
 watch(() => auth.dept, (d) => loadMenus(d), { immediate: true })
-// 一个菜单项；没权限或者本车间删掉了（菜单设置）就没有
+// 一个菜单项；没权限或者本车间隐藏了（菜单设置）就没有
 const item = (key, icon, ok = true, name = key) => (ok && !menuHidden(key) ? [{ name, label: menuName(key), icon }] : [])
 // 「拓扑图」下拉里的页面
 const topology = computed(() => (menuHidden('topo_menu') ? [] : [

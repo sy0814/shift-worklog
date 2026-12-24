@@ -1,8 +1,8 @@
 <script setup>
-// 菜单设置（权限 menu.manage，车间管理员默认有）：当前车间的顶部菜单改名、删除、恢复
+// 菜单设置（权限 menu.manage，车间管理员默认有）：当前车间的顶部菜单改名、隐藏 / 显示
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElButton, ElDialog, ElMessage, ElMessageBox, ElTable, ElTableColumn, ElTag } from 'element-plus'
+import { ElButton, ElDialog, ElMessage, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import api from '../api'
 import RowActions from '../components/RowActions.vue'
 import TriNames from '../components/TriNames.vue'
@@ -27,22 +27,14 @@ async function put(key, change) {
   setMenus(data, auth.dept)
   ElMessage.success(t('common.saved'))
 }
-async function remove(row) {
-  try {
-    await ElMessageBox.confirm(t('mm.confirm', { n: row.name }), t('common.delete'), {
-      type: 'warning', confirmButtonText: t('common.delete'), cancelButtonText: t('common.cancel'), lockScroll: false,
-    })
-  } catch { return }
-  await put(row.key, { hidden: true })
-}
 const actions = (row) => [
   { label: t('common.edit'), type: 'primary', onClick: () => openEdit(row.key) },
   ...(KEEP.includes(row.key) ? [] : row.hidden
     ? [{ label: t('mm.restore'), type: 'success', onClick: () => put(row.key, { hidden: false }) }]
-    : [{ label: t('common.delete'), type: 'danger', onClick: () => remove(row) }]),
+    : [{ label: t('mm.hide'), type: 'warning', onClick: () => put(row.key, { hidden: true }) }]),
 ]
 
-const actionsWidth = useActionsWidth(() => [t('common.edit'), [t('common.delete'), t('mm.restore')].sort((a, b) => b.length - a.length)[0]])
+const actionsWidth = useActionsWidth(() => [t('common.edit'), [t('mm.hide'), t('mm.restore')].sort((a, b) => b.length - a.length)[0]])
 
 const open = ref(false)
 const busy = ref(false)
@@ -107,6 +99,6 @@ async function save() {
 .menus-hint { color: #909399; font-size: 13px; line-height: 1.6; margin: 0 0 12px; max-width: 820px; }
 .menus-table { max-width: 820px; }
 .child { display: inline-block; padding-left: 20px; }
-.off { color: #a8abb2; text-decoration: line-through; }
+.off { color: #a8abb2; }
 .note { color: #909399; font-size: 12px; line-height: 1.4; }
 </style>

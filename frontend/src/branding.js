@@ -23,7 +23,7 @@ export function windowTitle(lang = i18n.global.locale.value) {
   return /\bMICA\b/i.test(name) ? i18n.global.t('app.tagline', {}, { locale: lang }) : name
 }
 
-// ---------------- 顶部菜单：每个车间各自改名、删除（用户 2026-12-24，「管理 → 菜单设置」） ----------------
+// ---------------- 顶部菜单：每个车间各自改名、隐藏（用户 2026-12-24，「管理 → 菜单设置」） ----------------
 // 键 → 默认名称，和后端 branding.MENUS 一致
 export const MENU_NAMES = {
   home: 'nav.home', tasks: 'nav2.tasks', projects: 'proj.title', equipment: 'eq.title', spares: 'spare.title', assistant: 'asst.title',
@@ -57,5 +57,5 @@ export const defaultMenuName = (key, lang = i18n.global.locale.value) => i18n.gl
 export function menuName(key, lang = i18n.global.locale.value) {
   return menus[key][lang] || defaultMenuName(key, lang)
 }
-/** 本车间把这个菜单删掉了（只是不显示，不是权限；页面间的链接照样能打开） */
+/** 本车间把这个菜单隐藏了（只是不显示，不是权限；页面间的链接照样能打开） */
 export const menuHidden = (key) => menus[key].hidden
