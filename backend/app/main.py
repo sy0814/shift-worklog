@@ -10,7 +10,7 @@ from . import departments as _departments  # noqa: F401  注册员工车间跟�
 from .db import SessionLocal, engine, get_db
 from . import migrate, translation_service
 from .config import get_settings
-from .routers import analysis as analysis_router, attendance, departments as departments_router, branding, duty, equipment, equipment_stats, explain as explain_router, task_logs, overtime, inspections, audit_log, auth, export, handover, llm_settings, projects, roles, schedule, server_address as server_address_router, storage, tasks, translation, users, workers
+from .routers import analysis as analysis_router, attendance, departments as departments_router, branding, duty, equipment, equipment_stats, explain as explain_router, task_logs, overtime, inspections, audit_log, auth, export, handover, llm_settings, projects, roles, schedule, server_address as server_address_router, storage, system_update, tasks, translation, users, workers
 from .seed import seed, seed_glossary
 from .security import require_admin
 from .routers import exam_mine, exam_papers, exam_results, exams, team_preview
@@ -30,9 +30,10 @@ async def lifespan(_: FastAPI):
         from .permissions import ensure_builtin_roles
 
         ensure_builtin_roles(db)  # 新版本加的内置角色（例如车间管理员）
-        from . import restore_service
+        from . import restore_service, update_service
 
         restore_service.audit_finished(db)  # 刚从备份恢复完（restore.ps1 恢复后启动服务）：把恢复记录补进操作记录
+        update_service.audit_finished(db)  # 网页上的在线更新同理
         db.commit()
     if get_settings().run_scheduler:
         translation_service.start_workers()  # 翻译队列的后台线程
@@ -50,6 +51,7 @@ app.include_router(exam_results.router)
 app.include_router(exam_mine.router)
 app.include_router(auth.router)
 app.include_router(server_address_router.router)
+app.include_router(system_update.router)
 app.include_router(departments_router.router)
 app.include_router(branding.router)
 app.include_router(overtime.router)

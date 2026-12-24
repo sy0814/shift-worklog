@@ -1,0 +1,34 @@
+# 在真的 Windows 上装一遍、像网页那样更新一遍、再测坏版本自动退回（scripts/test_windows_update.ps1，约 10 分钟）。
+# 只在部署脚本改了时跑。用推送的那个提交，因为脚本会从 GitHub 下载它的 ZIP。
+name: Windows 安装和更新
+
+on:
+  push:
+    paths:
+      - "deploy/windows/*.ps1"
+      - "scripts/test_windows_update.ps1"
+      - ".github/workflows/windows-update.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: 安装、网页更新、自动退回
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test_windows_update.ps1 -Sha ${{ github.sha }}

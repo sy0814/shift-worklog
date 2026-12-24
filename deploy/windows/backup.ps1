@@ -11,7 +11,7 @@
 
 注意：备份里的 .env 含数据库密码和密钥，备份目录要放在只有管理员能访问的地方。
 #>
-param([string]$Target)
+param([string]$Target, [switch]$DbOnly)   # -DbOnly：只备份数据库（更新时停服务后用，要快），不动照片、旧备份和网页上的备份结果
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 if (-not $Target -and (Test-Path $BackupCfg)) { $Target = (Get-Content $BackupCfg -Raw -Encoding UTF8).Trim() }
@@ -57,6 +57,8 @@ try {
     $sizeMb = [math]::Round((Get-Item $dump).Length / 1MB, 1)
     Log "数据库 → $dump（$sizeMb MB）"
 
+    if ($DbOnly) { return }
+
     # 2. 图片（增量，只新增不删除）
     $up = Join-Path $DataDir 'uploads'
     if (Test-Path $up) {
@@ -96,11 +98,13 @@ try {
         } catch {
             $copyResult = $_.Exception.Message
             Log "第二份备份失败：$copyResult"
+            $global:LASTEXITCODE = 0   # 调用方（更新、恢复）看退出码：第二份失败不算备份失败
         }
     }
     Write-Status $true '' $sizeMb $copyResult
 } catch {
     Log "备份失败：$($_.Exception.Message)"
+    if ($DbOnly) { exit 1 }
     try { Write-Status $false $_.Exception.Message $null '' } catch { }
     exit 1
 }

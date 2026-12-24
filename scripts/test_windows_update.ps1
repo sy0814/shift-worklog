@@ -1,0 +1,94 @@
+﻿# 在真的 Windows 上测安装和更新（CI 的 windows-update.yml 用，会装服务、建数据库，不要在正式服务器上运行）：
+#  1. 用 install.ps1 装好
+#  2. 像网页那样写 update-request.json、启动计划任务 WorkRecordUpdate（SYSTEM），更新到这个提交
+#  3. 更新到一个「数据库升级了、但是程序起不来」的坏版本：要自动退回原来的程序和数据库，数据一条不丢
+# 兼容 Windows PowerShell 5.1，UTF-8 带 BOM。
+param([Parameter(Mandatory)][string]$Sha)
+
+$ErrorActionPreference = 'Stop'
+if (-not $env:CI) { throw '只在 CI 里运行' }
+$repo = Split-Path -Parent $PSScriptRoot
+$root = 'C:\WorkRecord'
+$backend = "$root\app\backend"
+$pgBin = (Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin\psql.exe' | Select-Object -First 1).DirectoryName
+$dbPass = 'citest'
+
+function Assert([bool]$Ok, [string]$What) {
+    if (-not $Ok) { throw "没通过：$What" }
+    Write-Host "通过：$What" -ForegroundColor Green
+}
+function Sql([string]$User, [string]$Pass, [string]$Db, [string]$Q) {
+    $ErrorActionPreference = 'Continue'
+    $env:PGPASSWORD = $Pass
+    $out = & "$pgBin\psql.exe" -h 127.0.0.1 -U $User -d $Db -v ON_ERROR_STOP=1 -tAc $Q
+    Remove-Item Env:\PGPASSWORD   # 免得传给被测的脚本
+    if ($LASTEXITCODE -ne 0) { throw "SQL 失败：$Q" }
+    return "$out".Trim()
+}
+function AppSql([string]$Q) { return Sql 'workrecord' $dbPass 'workrecord' $Q }
+function Healthy {
+    try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 'http://127.0.0.1:8000/api/health').StatusCode -eq 200 } catch { return $false }
+}
+
+try {
+    Write-Host '=== 1. 安装'
+    $svc = Get-Service 'postgresql*' | Select-Object -First 1
+    Set-Service $svc.Name -StartupType Automatic
+    Start-Service $svc.Name
+    Sql 'postgres' 'root' 'postgres' "CREATE ROLE workrecord WITH LOGIN PASSWORD '$dbPass'" | Out-Null
+    Sql 'postgres' 'root' 'postgres' "CREATE DATABASE workrecord OWNER workrecord ENCODING 'UTF8' TEMPLATE template0" | Out-Null
+    New-Item -ItemType Directory -Force -Path $backend | Out-Null
+    $envText = "DATABASE_URL=postgresql+psycopg://workrecord:$dbPass@127.0.0.1:5432/workrecord`r`nSECRET_KEY=ci-only-not-a-real-secret-0123456789abcdef`r`nADMIN_PASSWORD=admin12345`r`nUPLOAD_DIR=C:/WorkRecord/data/uploads`r`n"
+    [IO.File]::WriteAllText("$backend\.env", $envText, (New-Object Text.UTF8Encoding $false))
+    & "$repo\deploy\windows\install.ps1" -SiteHosts '127.0.0.1' -BackupTarget "$root\backups"
+    Assert (Healthy) '安装后系统能打开'
+    AppSql "CREATE TABLE ci_probe (v text); INSERT INTO ci_probe VALUES ('kept')" | Out-Null
+
+    Write-Host '=== 2. 网页发起的更新'
+    $req = @{ id = 'ci1'; sha = $Sha; by = 'CI'; by_id = $null } | ConvertTo-Json
+    [IO.File]::WriteAllText("$root\data\update-request.json", $req, (New-Object Text.UTF8Encoding $false))
+    & schtasks /Run /TN WorkRecordUpdate
+    $st = $null
+    $last = ''
+    for ($i = 0; $i -lt 300; $i++) {
+        Start-Sleep -Seconds 4
+        try { $st = Get-Content "$root\data\update-status.json" -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
+        if ("$($st.state) $($st.step)" -ne $last) { $last = "$($st.state) $($st.step)"; Write-Host "$(Get-Date -Format 'HH:mm:ss')  $last" }
+        if ($st.state -ne 'running') { break }
+    }
+    Assert ($null -ne $st -and $st.state -eq 'done' -and $st.id -eq 'ci1') "更新完成（$($st.message)）"
+    Assert (Healthy) '更新后系统能打开'
+    Assert ((Get-Content "$backend\app\version.txt" -Raw).StartsWith($Sha)) '装的是要求的那个提交，版本号认得出来'
+    Assert ((AppSql 'SELECT v FROM ci_probe') -eq 'kept') '数据还在'
+    Assert (Test-Path "$backend\static\index.html") '网页文件在'
+    Assert (-not (Test-Path "$root\update")) '临时目录删掉了'
+    Assert ((Get-ScheduledTask WorkRecordWatchdog).State -ne 'Disabled') '看门狗开着'
+
+    Write-Host '=== 3. 坏版本自动退回'
+    $bad = 'C:\bad'
+    & robocopy "$root\app" $bad /MIR /XD .venv node_modules static /XF .env /NFL /NDL /NJH /NJS /NP | Out-Null
+    $rev = AppSql 'SELECT version_num FROM alembic_version'
+    $mig = "import sqlalchemy as sa`nfrom alembic import op`nrevision = 'ci_bad'`ndown_revision = '$rev'`nbranch_labels = depends_on = None`n`n`ndef upgrade():`n    op.create_table('ci_bad', sa.Column('id', sa.Integer(), primary_key=True))`n`n`ndef downgrade():`n    op.drop_table('ci_bad')`n"
+    [IO.File]::WriteAllText("$bad\backend\migrations\versions\ci_bad.py", $mig, (New-Object Text.UTF8Encoding $false))
+    [IO.File]::AppendAllText("$bad\backend\app\main.py", "`nraise RuntimeError('ci: broken version')`n")
+    $msg = ''
+    try { & "$bad\deploy\windows\update.ps1" } catch { $msg = $_.Exception.Message }
+    Write-Host "报错：$msg"
+    Assert ($msg -like '*已自动退回原来的版本*') '报告已自动退回'
+    Assert (Healthy) '退回后系统能打开'
+    Assert (-not (Select-String -Path "$backend\app\main.py" -Pattern 'ci: broken version' -Quiet)) '程序是原来的'
+    Assert (-not (Test-Path "$backend\migrations\versions\ci_bad.py")) '坏版本的文件清掉了'
+    Assert ((AppSql 'SELECT version_num FROM alembic_version') -eq $rev) '数据库结构是原来的版本'
+    Assert ((AppSql "SELECT count(*) FROM pg_tables WHERE tablename = 'ci_bad'") -eq '0') '坏版本建的表没有了'
+    Assert ((AppSql 'SELECT v FROM ci_probe') -eq 'kept') '数据还在'
+    Assert ((Get-ScheduledTask WorkRecordWatchdog).State -ne 'Disabled') '看门狗重新打开了'
+    Write-Host '全部通过' -ForegroundColor Green
+} catch {
+    Write-Host "失败：$($_.Exception.Message)" -ForegroundColor Red
+    Write-Host $_.ScriptStackTrace
+    foreach ($f in 'update.log', 'backup.log', 'restore.log', 'WorkRecordApp.err.log') {
+        if (Test-Path "$root\logs\$f") { Write-Host "----- $f"; Get-Content "$root\logs\$f" -Tail 60 -Encoding UTF8 }
+    }
+    exit 1
+}
+exit 0
