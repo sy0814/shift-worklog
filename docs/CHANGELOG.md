@@ -843,3 +843,5 @@
 
 - 2026-12-24 **答题页更顺手；考完给不给答案可选**（用户提出，和 GPT 讨论后定）。手机题号在上、左右滑换题；电脑单选 / 判断答完自动下一题、题号在右；题目按单选 → 判断 → 多选 → 填空排（发布时写 `position`，已发布的不动）；待定记号、交卷前查漏；多空填空只填一部分显示「没填完」。`exams.show_answers`（迁移 0063）、`PUT /api/exams/papers/{id}/show-answers`。文件：`ExamTake.vue`、`ExamPaperEditor.vue`、`ExamPapers.vue`、`routers/exam_papers.py`、`exam_mine.py`、`exam_comments.py`。不增加服务器负担。
   - 坑：横滑不能用 `touch-action: pan-y`，Chrome 滑完会吞掉紧接着的一次点击；改成在 `touchmove` 里判定为横滑就 `preventDefault`。
+- 2026-12-24 **PDF 上下滑动翻页**（用户：把图纸翻页变成上下滑动那种）。`PdfReader.vue`：所有页连着排，手机一指滑动（松手会继续滑一段）、电脑滚轮翻页，页码跟着变；箭头、输页码、缩放按钮、全屏照旧。多页时缩放改用 Ctrl + 滚轮（滚轮要用来翻页），只有一页的图纸仍是滚轮直接缩放。没有迁移，不增加服务器负担。
+  - 坑：每页大小要打开那一页才知道，先按第一页估，知道后调整位置，眼前的内容不能跳；`lostpointercapture` 会在 `pointerup` 之后再来一次，别把滑动速度清掉。
