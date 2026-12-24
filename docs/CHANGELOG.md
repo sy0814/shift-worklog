@@ -840,3 +840,6 @@
   - `CadReader.vue`、`src/cad.js`（`@mlightcad/cad-simple-viewer` 1.8.8 + `libredwg-converter` 3.16.21，版本互相锁死）；`PdfReader.vue` 重写缩放和拖动；`DocumentPreview.vue` 加全屏；后端只是允许预览 DXF / DWG，加 `/cad` 静态目录。没有迁移。
   - 坑：组件写死了外网字体地址，刚启动就去取，构建时换成本机的；Droid Sans Fallback 没有拉丁字母，要配 Liberation Sans；坏文件也会「打开成功」，要看有没有图形；文字特别多的图等文字排完要一分多钟，改成线条出来就能看；App 外壳里 `requestFullscreen` 会马上退出，用铺满页面的方式；`html` 的 `scrollbar-gutter` 会让全屏右边留一条黑边。
   - 负担：服务器只发文件，不解析、不调 AI、没有定时任务。程序多约 19 MB 硬盘；第一次看 CAD 图每台设备要下载十几 MB。
+
+- 2026-12-24 **PDF 上下滑动翻页**（用户：把图纸翻页变成上下滑动那种）。`PdfReader.vue`：所有页连着排，手机一指滑动（松手会继续滑一段）、电脑滚轮翻页，页码跟着变；箭头、输页码、缩放按钮、全屏照旧。多页时缩放改用 Ctrl + 滚轮（滚轮要用来翻页），只有一页的图纸仍是滚轮直接缩放。没有迁移，不增加服务器负担。
+  - 坑：每页大小要打开那一页才知道，先按第一页估，知道后调整位置，眼前的内容不能跳；`lostpointercapture` 会在 `pointerup` 之后再来一次，别把滑动速度清掉。

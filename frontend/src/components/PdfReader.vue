@@ -5,95 +5,167 @@ import { useI18n } from 'vue-i18n'
 const props = defineProps({ src: { type: String, required: true } })
 const emit = defineEmits(['failed'])
 const { t } = useI18n()
+// 所有页从上到下连着排，上下滑动就翻页。只画看得见的和前后各一页，几百页的说明书也不占内存。
 const MAX_ZOOM = 20 // 相对「适应宽度」
+const GAP = 0.01 // 两页之间的空隙，按页宽算
 const area = ref(null)
 const current = ref(1)
 const total = ref(0)
 const zoom = ref(1)
 const busy = ref(true)
-let loading, pdf, page, observer, timer
-let base, detail, task // base = 整页底图；detail = 停下来以后按屏幕清晰度重画的可见部分
-let width = 0, height = 0 // zoom = 1 时整页的大小（CSS 像素）
+let loading, pdf, observer, timer, glide
+let pages = [] // { ratio 高 / 宽, top 上边位置（zoom = 1、页宽 = 1）, el, base, detail, proxy, bad }
+let length = 0 // 全部页的总高（页宽 = 1）
 let stageW = 0, stageH = 0
-let x = 0, y = 0 // 页面左上角在显示区里的位置
-let generation = 0
+let x = 0, y = 0 // 整串页面的左上角在显示区里的位置
+let task, taskKey = '' // 正在画的
+let pumping = false
+let settled = false // 停下来了才按清晰度重画
 let closed = false
 
-const minZoom = () => Math.min(1, stageH / height || 1)
+const scale = () => stageW * zoom.value // 一页现在的宽度（CSS 像素）
+const minZoom = () => Math.min(1, stageH / (stageW * pages[current.value - 1].ratio) || 1)
 
-async function paint(canvas, cssW, cssH, scale, offsetX, offsetY) {
-  const ratio = Math.min(window.devicePixelRatio || 1, 4096 / Math.max(cssW, cssH), Math.sqrt(8000000 / (cssW * cssH)))
+function layout() {
+  length = 0
+  for (const p of pages) { p.top = length; length += p.ratio + GAP }
+  length -= GAP
+}
+function pageAt(py) {
+  const at = (py - y) / scale()
+  let low = 0, high = pages.length - 1
+  while (low < high) {
+    const mid = (low + high + 1) >> 1
+    if (pages[mid].top <= at) low = mid
+    else high = mid - 1
+  }
+  return low
+}
+// 页面大小打开那一页才知道，先按第一页估；知道以后保持眼前的内容不动
+async function load(i) {
+  const p = pages[i]
+  if (p.proxy) return
+  const proxy = await pdf.getPage(i + 1)
+  const size = proxy.getViewport({ scale: 1 })
+  p.proxy = proxy
+  p.width = size.width
+  const ratio = size.height / size.width
+  if (p.known && Math.abs(ratio - p.ratio) < 1e-6) return
+  const seen = pageAt(1)
+  const top = pages[seen].top
+  p.known = true
+  p.ratio = ratio
+  layout()
+  y -= (pages[seen].top - top) * scale()
+}
+
+async function paint(p, key, canvas, cssW, cssH, pageW, offsetX, offsetY) {
+  const ratio = Math.min(window.devicePixelRatio || 1, 4096 / Math.max(cssW, cssH), Math.sqrt(5000000 / (cssW * cssH)))
   canvas.width = Math.ceil(cssW * ratio)
   canvas.height = Math.ceil(cssH * ratio)
-  canvas.style.width = cssW + 'px'
-  canvas.style.height = cssH + 'px'
-  task = page.render({ canvas, viewport: page.getViewport({ scale: scale * ratio, offsetX: offsetX * ratio, offsetY: offsetY * ratio }) })
-  await task.promise
+  task = p.proxy.render({ canvas, viewport: p.proxy.getViewport({ scale: pageW * ratio / p.width, offsetX: offsetX * ratio, offsetY: offsetY * ratio }) })
+  taskKey = key
+  try { await task.promise } finally { task = null; taskKey = '' }
 }
 
-// 换页或显示区大小变了：重新画整页底图
-async function draw() {
-  if (!pdf || !area.value?.clientWidth || closed) return
-  const id = ++generation
-  clearTimeout(timer)
-  task?.cancel()
-  busy.value = true
-  try {
-    const next = await pdf.getPage(current.value)
-    if (id !== generation) return
-    if (page && page !== next) page.cleanup()
-    page = next
-    const size = page.getViewport({ scale: 1 })
-    const old = width
-    stageW = area.value.clientWidth
-    stageH = area.value.clientHeight
-    width = stageW
-    height = width * size.height / size.width
-    if (old) { x *= width / old; y *= width / old }
-    const canvas = document.createElement('canvas')
-    await paint(canvas, width, height, width / size.width, 0, 0)
-    if (id !== generation) return
-    base = canvas
-    detail = null
-    area.value.replaceChildren(base)
-    busy.value = false
-    place()
-  } catch (error) {
-    if (id === generation && error.name !== 'RenderingCancelledException') emit('failed')
+// 下一件要画的事：看得见的页 → 放大后的清晰部分 → 前后各一页
+function nextJob() {
+  const first = pageAt(0), last = pageAt(stageH)
+  const stale = i => pages[i] && !pages[i].bad && pages[i].base?.stageW !== stageW
+  for (let i = first; i <= last; i++) if (stale(i)) return { i, run: drawBase }
+  if (settled && zoom.value > 1) {
+    for (let i = first; i <= last; i++) {
+      const p = pages[i]
+      if (!p.bad && p.detail?.view !== view()) return { i, run: drawDetail }
+    }
   }
+  for (const i of [last + 1, first - 1]) if (stale(i)) return { i, run: drawBase }
 }
+const view = () => [x, y, zoom.value, stageW, stageH].join()
 
-// 放大后底图会糊：只把看得见的那一块按屏幕清晰度重画，放多大都清楚，内存也不涨
-async function sharpen() {
-  if (!base || closed || zoom.value <= 1) return
-  const id = ++generation
-  task?.cancel()
-  const at = { x, y, zoom: zoom.value }
+async function drawBase(i) {
+  const p = pages[i]
+  await load(i)
   const canvas = document.createElement('canvas')
-  try {
-    await paint(canvas, stageW, stageH, width * at.zoom / page.getViewport({ scale: 1 }).width, at.x, at.y)
-    if (id !== generation) return
-    detail?.canvas.remove()
-    detail = { canvas, ...at }
-    area.value.append(canvas)
-    place(false)
-  } catch (error) {
-    if (id === generation && error.name !== 'RenderingCancelledException') console.warn('PDF detail', error)
+  const w = stageW
+  await paint(p, 'base' + i, canvas, w, w * p.ratio, w, 0, 0)
+  p.base?.canvas.remove()
+  p.base = { canvas, stageW: w }
+  busy.value = false
+}
+async function drawDetail(i) {
+  const p = pages[i], at = view(), w = scale(), top = y + p.top * w
+  const left = Math.max(0, -x), upper = Math.max(0, -top)
+  const cssW = Math.min(stageW, x + w) - Math.max(0, x), cssH = Math.min(stageH, top + w * p.ratio) - Math.max(0, top)
+  const canvas = document.createElement('canvas')
+  if (cssW >= 1 && cssH >= 1) {
+    await paint(p, 'detail', canvas, cssW, cssH, w, -left, -upper)
+    // 位置按页面的百分比记，再缩放、拖动时跟着页面走
+    Object.assign(canvas.style, { left: 100 * left / w + '%', top: 100 * upper / (w * p.ratio) + '%',
+      width: 100 * cssW / w + '%', height: 100 * cssH / (w * p.ratio) + '%' })
   }
+  p.detail?.canvas.remove()
+  p.detail = { canvas, view: at }
+}
+async function pump() {
+  if (pumping) return
+  pumping = true
+  let job
+  while (!closed && stageW && (job = nextJob())) {
+    try {
+      await job.run(job.i)
+    } catch (error) {
+      if (closed) break
+      if (error.name !== 'RenderingCancelledException') {
+        if (busy.value) { emit('failed'); break } // 第一页就画不出来
+        console.warn('PDF page', error)
+        pages[job.i].bad = true // 这一页坏了就留白，别的页照样看
+      }
+    }
+    place(false)
+  }
+  pumping = false
 }
 
-function place(later = true) {
+function place(moved = true) {
+  if (!stageW || closed) return
+  const w = scale(), h = length * w
   const limit = (at, size, stage) => size <= stage ? (stage - size) / 2 : Math.min(0, Math.max(stage - size, at))
-  x = limit(x, width * zoom.value, stageW)
-  y = limit(y, height * zoom.value, stageH)
-  if (base) base.style.transform = `translate(${x}px, ${y}px) scale(${zoom.value})`
-  if (detail) {
-    const k = zoom.value / detail.zoom
-    detail.canvas.style.transform = `translate(${x - detail.x * k}px, ${y - detail.y * k}px) scale(${k})`
+  x = limit(x, w, stageW)
+  y = limit(y, h, stageH)
+  current.value = pageAt(stageH / 2) + 1
+  const first = pageAt(0) - 1, last = pageAt(stageH) + 1
+  pages.forEach((p, i) => {
+    if (i < first || i > last) {
+      if (!p.el && !p.base && !p.proxy) return
+      p.el?.remove()
+      p.proxy?.cleanup()
+      p.el = p.base = p.detail = p.proxy = null
+      return
+    }
+    if (!p.el) {
+      p.el = document.createElement('div')
+      p.el.className = 'pdf-page'
+      area.value.append(p.el)
+    }
+    Object.assign(p.el.style, { width: w + 'px', height: w * p.ratio + 'px', transform: `translate(${x}px, ${y + p.top * w}px)` })
+    for (const layer of [p.base, p.detail]) if (layer && layer.canvas.parentNode !== p.el) p.el.append(layer.canvas)
+  })
+  if (moved) {
+    settled = false
+    if (taskKey === 'detail') task?.cancel()
+    clearTimeout(timer)
+    timer = setTimeout(() => { settled = true; pump() }, 180)
   }
-  if (!later || busy.value) return
-  clearTimeout(timer)
-  timer = setTimeout(sharpen, 180)
+  pump()
+}
+function resized() {
+  const w = area.value?.clientWidth
+  if (!w || !pages.length || closed) return
+  if (stageW) { x *= w / stageW; y *= w / stageW }
+  stageW = w
+  stageH = area.value.clientHeight
+  place()
 }
 
 // 以 (px, py) 为中心缩放，那一点保持不动
@@ -105,28 +177,41 @@ function zoomAt(value, px = stageW / 2, py = stageH / 2) {
   zoom.value = next
   place()
 }
+const stopGlide = () => cancelAnimationFrame(glide)
 function fit() {
+  stopGlide()
+  const page = current.value
   zoom.value = 1
-  x = y = 0
-  place()
+  x = 0
+  go(page)
 }
 function go(number) {
-  current.value = Math.max(1, Math.min(total.value, Math.trunc(number) || 1))
-  x = y = 0
-  draw()
+  stopGlide()
+  const page = Math.max(1, Math.min(total.value, Math.trunc(number) || 1))
+  y = -pages[page - 1].top * scale()
+  place()
 }
 
+// 多页：滚轮上下翻页，Ctrl + 滚轮（触控板双指捏合也是）缩放。只有一页：没有页可翻，滚轮直接缩放
 function onWheel(event) {
+  stopGlide()
+  const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? stageH : 1 // Firefox 按行给
+  if (total.value > 1 && !event.ctrlKey && !event.metaKey) {
+    x -= (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * unit
+    if (!event.shiftKey) y -= event.deltaY * unit
+    return place()
+  }
   const box = area.value.getBoundingClientRect()
-  const step = event.deltaY * (event.deltaMode === 1 ? 33 : 1) // Firefox 按行给
-  // 触控板双指捏合 = 带 ctrlKey 的小步滚轮
-  zoomAt(zoom.value * Math.exp(-Math.max(-150, Math.min(150, step)) * (event.ctrlKey ? 0.01 : 0.0015)),
-    event.clientX - box.left, event.clientY - box.top)
+  const step = Math.max(-150, Math.min(150, event.deltaY * unit))
+  zoomAt(zoom.value * Math.exp(-step * (event.ctrlKey && Math.abs(step) < 40 ? 0.01 : 0.0015)), event.clientX - box.left, event.clientY - box.top)
 }
 const fingers = new Map()
+let speedX = 0, speedY = 0, lastMove = 0
 function onDown(event) {
   if (event.pointerType === 'mouse' && event.button > 1) return
   event.preventDefault()
+  stopGlide()
+  speedX = speedY = 0
   area.value.setPointerCapture(event.pointerId)
   fingers.set(event.pointerId, { x: event.clientX, y: event.clientY })
 }
@@ -140,12 +225,40 @@ function onMove(event) {
   fingers.set(event.pointerId, { x: event.clientX, y: event.clientY })
   const after = grip()
   const box = area.value.getBoundingClientRect()
-  x += after.x - before.x
-  y += after.y - before.y
-  if (before.gap && after.gap) zoomAt(zoom.value * after.gap / before.gap, after.x - box.left, after.y - box.top)
-  else place()
+  const dx = after.x - before.x, dy = after.y - before.y
+  const ms = Math.max(1, event.timeStamp - lastMove)
+  lastMove = event.timeStamp
+  if (ms < 100) {
+    speedX = speedX * 0.6 + dx / ms * 0.4
+    speedY = speedY * 0.6 + dy / ms * 0.4
+  }
+  x += dx
+  y += dy
+  if (before.gap && after.gap) {
+    speedX = speedY = 0
+    zoomAt(zoom.value * after.gap / before.gap, after.x - box.left, after.y - box.top)
+  } else place()
 }
-const onUp = event => fingers.delete(event.pointerId)
+// 手指划一下松开，继续滑一段再慢慢停
+function onUp(event) {
+  if (!fingers.delete(event.pointerId)) return
+  if (fingers.size) { speedX = speedY = 0; return }
+  if (event.type !== 'pointerup' || event.pointerType === 'mouse' || event.timeStamp - lastMove > 60) return
+  let last = performance.now()
+  const step = now => {
+    const ms = Math.min(50, now - last)
+    last = now
+    const oldX = x, oldY = y
+    x += speedX * ms
+    y += speedY * ms
+    place()
+    const slow = Math.exp(-ms / 325)
+    speedX *= slow
+    speedY *= slow
+    if (!closed && Math.hypot(speedX, speedY) > 0.03 && (x !== oldX || y !== oldY)) glide = requestAnimationFrame(step)
+  }
+  if (Math.hypot(speedX, speedY) > 0.1) glide = requestAnimationFrame(step)
+}
 
 onMounted(async () => {
   try {
@@ -164,12 +277,15 @@ onMounted(async () => {
     loading.onPassword = () => emit('failed')
     pdf = await loading.promise
     if (closed) return
+    const size = (await pdf.getPage(1)).getViewport({ scale: 1 })
+    if (closed) return
+    pages = Array.from({ length: pdf.numPages }, () => ({ ratio: size.height / size.width, top: 0 }))
+    layout()
     total.value = pdf.numPages
-    current.value = Math.max(1, Math.min(total.value, Math.trunc(start) || 1))
-    observer = new ResizeObserver(() => {
-      clearTimeout(timer)
-      timer = setTimeout(draw, 100)
-    })
+    stageW = area.value.clientWidth
+    stageH = area.value.clientHeight
+    if (stageW) go(start || 1)
+    observer = new ResizeObserver(resized)
     observer.observe(area.value)
   } catch {
     if (!closed) emit('failed')
@@ -177,7 +293,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   closed = true
-  generation++
+  stopGlide()
   clearTimeout(timer)
   observer?.disconnect()
   task?.cancel()
@@ -201,15 +317,19 @@ onBeforeUnmount(() => {
       <div ref="area" class="sheet" @wheel.prevent="onWheel" @pointerdown="onDown" @pointermove="onMove"
         @pointerup="onUp" @pointercancel="onUp" @lostpointercapture="onUp"></div>
     </div>
+    <div v-if="total > 1" class="wheel-hint">{{ t('pdf.hint') }}</div>
   </div>
 </template>
 
 <style scoped>
 .reader { width:100%; height:100%; display:flex; flex-direction:column; }
 .sheet-box { flex:1; min-height:0; position:relative; }
-.sheet { position:absolute; inset:0; overflow:hidden; touch-action:none; cursor:grab; }
+.sheet { background:var(--el-border-color-darker); position:absolute; inset:0; overflow:hidden; touch-action:none; cursor:grab; }
 .sheet:active { cursor:grabbing; }
-.sheet :deep(canvas) { position:absolute; left:0; top:0; max-width:none; transform-origin:0 0; }
+.sheet :deep(.pdf-page) { position:absolute; left:0; top:0; overflow:hidden; background:#fff; }
+.sheet :deep(canvas) { position:absolute; left:0; top:0; width:100%; height:100%; }
+.wheel-hint { display:none; font-size:12px; color:var(--el-text-color-secondary); padding:4px 8px; text-align:center; }
+@media (hover:hover) and (pointer:fine) { .wheel-hint { display:block; } }
 .controls { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px; padding:4px 0; }
 .controls button, .controls input { border:1px solid var(--el-border-color); border-radius:6px; background:var(--el-bg-color); color:inherit; min-width:36px; height:40px; font-size:16px; }
 .controls .percent { min-width:68px; }
