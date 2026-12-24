@@ -373,3 +373,34 @@ def test_checked_only_reimport(client, shop):
     assert preview(client, shop, workbook(head, [*single, "EN"]))["summary"]["unchanged"] == 1
     client.post(f"{QUESTIONS}/{items[0]['id']}/disable", headers=shop, json={"version": items[0]["version"]})
     assert preview(client, shop, workbook(head, [*single, "EN"]))["summary"]["unchanged"] == 1
+
+
+def test_bulk_approve(client, shop, admin_h):
+    ok = create(client, shop, CHOICE | {"code": "B1", "stem": {"en": "Pick", "sr": "Biraj"}})
+    empty = create(client, shop, CHOICE | {"code": "B2", "answer": None})
+    every = create(client, shop, CHOICE | {"code": "B3", "type": "multi", "answer": ["A", "B"]})
+    off = create(client, shop, CHOICE | {"code": "B4"})
+    off = client.post(f"{QUESTIONS}/{off['id']}/disable", headers=shop, json={"version": off["version"]}).json()
+    stale = create(client, shop, CHOICE | {"code": "B5"})
+    picked = [dict(id=q["id"], version=q["version"]) for q in (ok, empty, every, off)] + [dict(id=stale["id"], version=99)]
+
+    def bulk(questions, langs=("en",), headers=shop, **kw):
+        return client.post(QUESTIONS + "/approve", headers=headers, json=dict(questions=questions, langs=langs, **kw))
+
+    def get(q):
+        return client.get(f"{QUESTIONS}/{q['id']}", headers=shop).json()
+
+    assert bulk(picked, langs=()).status_code == bulk(picked, langs=("xx",)).status_code == 400
+    assert bulk(picked, headers=admin_h | {"X-Department": "1"}).status_code == 404
+    assert get(ok)["status"] == "draft"
+    res = bulk(picked).json()
+    assert res["approved"] == 1
+    assert {s["code"]: s["reason"] for s in res["skipped"]} == {
+        "B2": "no_answer", "B3": "all_correct", "B4": "disabled", "B5": "changed"}
+    assert get(ok)["status"] == "approved" and get(ok)["reviewed_by"] and get(every)["status"] == "draft"
+    # 已核对的再核对一次：语言一样不产生新记录
+    again = get(ok)
+    assert bulk([dict(id=ok["id"], version=again["version"])]).json() == {"approved": 1, "skipped": []}
+    assert get(ok)["version"] == again["version"] and get(ok)["approved_langs"] == again["approved_langs"]
+    assert bulk([dict(id=every["id"], version=every["version"])], confirm_all_correct=True).json()["approved"] == 1
+    assert get(every)["status"] == "approved"
