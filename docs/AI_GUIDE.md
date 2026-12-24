@@ -76,6 +76,7 @@ backend/
     inspection_service.py  巡查到点派发
     project_service.py    项目进度、子项目创建、下班后自动移交
     storage_service.py    备份目录、备份状态、原图归档
+    update_service.py     在线更新：问 GitHub 最新版本、写 update-request.json 启动计划任务 WorkRecordUpdate、结果补进操作记录
     restore_service.py    从备份恢复：列备份、写 restore-request.json 启动计划任务 WorkRecordRestore、结果补进操作记录
     images.py             图片处理（EXIF 时间、转正、浏览图 / 缩略图、头像）
     app_settings.py       app_settings 表里的配置（警示阈值、默认密码……）
@@ -247,7 +248,7 @@ deploy/Caddyfile, deploy/install/install.html
 
 ## 6. 运行与测试
 
-**CI**（`.github/workflows/ci.yml`）：每个 PR 和推到 master 时跑——后端测试（SQLite、PostgreSQL 16 各一遍）、前端构建、Windows 脚本格式（`scripts/check_ps1.py`：.ps1 要 UTF-8 BOM + CRLF，alembic.ini 纯 ASCII）。PowerShell 语法本身 CI 检查不了（没有 Windows 机器），改了脚本仍要请用户在服务器上跑一次。
+**CI**（`.github/workflows/ci.yml`）：每个 PR 和推到 master 时跑——后端测试（SQLite、PostgreSQL 16 各一遍）、前端构建、Windows 脚本格式（`scripts/check_ps1.py`：.ps1 要 UTF-8 BOM + CRLF，alembic.ini 纯 ASCII）。PowerShell 5.1 语法在 windows-latest 上查；改了部署脚本还会跑「Windows 安装和更新」实测（`windows-update.yml`）。
 
 ```bash
 # 后端
@@ -294,6 +295,7 @@ npm run build    # 输出到 backend/static
 | 排班 | `GET /shifts/now`、`GET /shifts/calendar`、`GET /shifts/coverage`、`GET/PUT /shifts/config`（班次时间）、`/teams`（增删改）、`/team-shifts`（调班、`/swap` 互换、`/unaffected` 不受调班影响的人、`POST /team-shifts/preview` 传调班或互换原请求、`POST /team-shifts/confirm` 传 `{change, revision}`，过期返回 409。`routers/team_preview.py` 重建候选成员推算，在确认事务内重新计算并调用原写入路径）、`/holidays/{day}` |
 | 为什么？ | `GET /explain/worker/{id}?day=`、`GET /explain/team/{id}?day=`：`{day, result, steps[]}`（权限 `schedule.why`，迁移 0021 给已有角色按以前的规则补默认值；按目标的班组判断范围，没有班组的人按车间；成员默认 403）。前端每一步的「去修改」链接（`WhyPanel.vue` 的 `link()`）靠页面 query 打开弹窗：`/attendance?worker=&day=`、`/attendance?team=&month=`、`/schedule?tab=teams&team=`、`/schedule?tab=calendar&shift=班组&day=`、`/schedule?tab=holidays`、`/workers?schedule=员工`；打开后 `router.replace` 去掉 query |
 | 删除员工 / 账号 | `DELETE /workers/{id}`（连同账号、排班记录）、`DELETE /users/{id}`（只限管理员账号）：`app/usage.py` 按所有指向 workers.id / users.id 的外键 + 巡查 JSON 里的人数引用，用过（或登录过）→ 409 `worker in use: 表名,…`，前端 `apiErrors.js` 的 `REFS` 翻成「出勤记录、任务」这种说法 |
+| 系统更新 | `GET /system-update`（系统管理员）：`{current, status, pending, stuck, windows}`；`POST /system-update/check` → `{latest, newer, commits}`（连不上 GitHub 502）；`POST /system-update` `{sha, password}` → 202 `{id}`，密码不对 400，不是 master 最新 / 正在更新或恢复 / 不是 Windows / 任务不存在 409。步骤名（`Set-UpdateStep`）和 `i18n.js` 的 `updSteps` 要一致，`tests/test_system_update.py` 会查 |
 | 访问地址 | `GET/PUT /server-address`（管理员）：`{hosts, pending, stuck, candidates, status, windows}`（`stuck` = 提交 30 秒后计划任务还没启动）；PUT 校验格式（同 set-address.ps1）→ 写 `data\site-hosts-request.txt` → `schtasks /Run /TN WorkRecordSetAddress`（`common.ps1` 的 `Register-AddressTask`，install / update 注册）；不是 Windows / 任务不存在 409 |
 | 出勤 | `GET/PUT /attendance`、`PUT /attendance/batch`、`POST /attendance/swap`、`GET /attendance/template?month=&team_id=`（出勤月表，`app/attendance_sheet.py` 的 `write_month`，导出 Excel 的出勤也用它）、`POST /attendance/import`（multipart `file` + `month=YYYY-MM`；有「Sap No.」列的是工厂月表，走 `_import_sheet`（日期优先取日期行 → Year / Month → `month`，`_sheet_dates`），否则按老模板；`ImportOut` 多 `month / people / days / cleared`）、`GET /workers/{id}/day`、`/overtime` |
 | 员工 / 账号 | `/workers`（增改、Excel 导入导出、自定义列、头像、`/{id}/schedule`、`/{id}/account`、`/accounts/open-all`）、`/users`、`/roles`（`PATCH` 只提交改动 + `revision`；`PUT` 已停用；`/perms` 权限定义，`/presets` 快捷档） |
@@ -326,6 +328,7 @@ npm run build    # 输出到 backend/static
 | 原图归档 | 每天 02:50 |
 | 数据库备份 | Windows 计划任务每天 03:40（`backup.ps1`，不在程序里） |
 | 从备份恢复 | `restore.ps1`（网页触发：计划任务 `WorkRecordRestore` 以 SYSTEM 跑 `-FromFile`）：先跑 backup.ps1 做安全备份（失败就不恢复）→ 暂停看门狗、停服务 → `ALTER SCHEMA public RENAME TO public_before_restore; CREATE SCHEMA public` → `pg_restore --single-transaction --exit-on-error --no-owner` → 成功删旧 schema / 失败改名回来 → robocopy 照片（只补不删）→ 启动服务、`Wait-Health`、开看门狗。`-NewServer` 另外恢复 caddy-pki 和 `.env` 里的 SECRET_KEY（不覆盖 DATABASE_URL）。留下 `public_before_restore`（上次中途断了）时拒绝继续，不能自动删 |
+| 更新 | `update.ps1`（网页触发：计划任务 `WorkRecordUpdate` 跑 `-FromFile`）：下载 → 在新目录构建 → 备份 → 停服务 → `backup.ps1 -DbOnly` → 替换 → 迁移 → `Wait-Health`；停服务后出错放回 `app-previous`，迁移号变了再用 `restore.ps1` 恢复。外层是已安装的旧脚本、内层是新下载的脚本，两边只靠环境变量 `WORKRECORD_UPDATE_WEB` 和 `update-status.json` 配合，改这个约定要考虑旧版本。CI 实测：`scripts/test_windows_update.ps1` |
 | 看门狗 | Windows 计划任务每 5 分钟（`watchdog.ps1`，`WorkRecordWatchdog`）：PostgreSQL 和两个服务停了先启动再报警（启动不了时 `Get-DbCause` / `Get-AppCause` / `Get-CaddyCause` 查可能原因写进报警，新的常见原因加到这三个函数里；报警文字一律 `T '中' '塞' '英'`，语言来自 `data\watchdog-lang.txt`，网页「存储与备份」里设，`storage_service.alert_lang`）、`/api/health` 不通、备份失败 / 超过 26 小时、磁盘少于 5 GB 或 10%；服务器弹窗（msg.exe）+ 事件日志 + `logs\watchdog.log`，同一问题 60 分钟一次。阈值和 `app/alerts.py` 一致。update.ps1 先 `Disable-Watchdog`、最后 `Register-Watchdog` |
 
 ## 9. 常见坑（都踩过）

@@ -818,3 +818,12 @@
   - 坑：Playwright 的 `frame.$().boundingBox()` 已经是整页坐标，不要再加 iframe 的偏移；用 CDP 发触摸时选的点别落在 sticky 工具栏下面。
 
 - 2026-12-24 **题库：勾选、一键核对、按钮排成一行**（用户：题目前面加选择框、表头能全选、加一键核对按钮；中文界面导入和导出放在一行）。`POST /api/exams/questions/approve`（一次事务，不合格的跳过并说明原因）、`ExamApproveDialog.vue`、`ExamBank.vue`。没有迁移，不增加服务器负担。
+
+- 2026-12-24 **网页上在线更新系统**（用户：做一个在线更新脚本，直接远程更新，不用在服务器上更新）。「系统设置 → 系统更新」：检查更新（列出改了什么）→ 输入管理员密码 → 服务器自己下载、备份、更新、重启，页面显示进度，做完刷新。
+  - 后端 `update_service.py`、`routers/system_update.py`；页面 `SystemUpdateCard.vue`；计划任务 `WorkRecordUpdate`；没有迁移。
+  - `update.ps1` 重写（在服务器上手动更新也一样受益）：以前先停服务再构建，断网就停在半路；备份失败也照样更新（`backup.ps1` 用退出码报错，没人看）。现在先准备好再停，备份失败不更新，停服务后出错自动退回原来的程序和数据库。
+  - `backup.ps1`：第二份备份失败时把退出码清零，以前会让「从备份恢复」误以为备份没成功而拒绝恢复。`Disable-Watchdog` 连正在跑的那一次也停掉。
+  - 版本号：`backend/app/version.txt` + `.gitattributes` 的 `export-subst`，GitHub 打 ZIP 时自动填。
+  - CI 加「Windows 安装和更新」实测。
+  - 服务器负担：没有定时检查，只在点按钮时访问 GitHub；更新时构建网页几分钟（和以前手动更新一样）；硬盘多留一份上一版程序（几十 MB，不含依赖和数据）。
+  - 已安装的服务器要先在服务器上最后运行一次 `update.ps1 -Online`，才有这个计划任务。

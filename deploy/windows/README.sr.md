@@ -305,7 +305,16 @@ Postoje dva servisa. **Sami se pokreću kada se računar uključi** i sami se po
 
 ### 9.3 Prelazak na novu verziju
 
-**Najlakše: automatsko preuzimanje i ažuriranje** (server mora imati internet). Otvorite PowerShell kao administrator (vidi 6.1) i ukucajte, jednu po jednu:
+**Najlakše: ažuriranje sa stranice, bez odlaska do servera** (server mora imati internet)
+
+1. Administrator se na svom računaru ili telefonu prijavi → „Upravljanje → Podešavanja → Ažuriranje sistema”, pa klikne „Proveri ažuriranja”. Ako postoji nova verzija, prikazuje se spisak izmena.
+2. Kliknite „Ažuriraj…”, pročitajte upozorenje, upišite **svoju administratorsku lozinku** i kliknite „Pokreni ažuriranje”.
+3. Tokom preuzimanja i pripreme sistem radi normalno, zatim ne radi nekoliko minuta. Na kraju se stranica sama osvežava, a rezultat piše u redu „Poslednje ažuriranje”.
+4. Ako ažuriranje ne uspe, **automatski se vraća prethodna verzija** i podaci se ne gube. Razlog piše u redu „Poslednje ažuriranje”, a detalji su na serveru u `C:\WorkRecord\logs\update.log`.
+
+> Pre prvog korišćenja sistem treba jednom ažurirati na serveru komandom ispod (starije verzije nemaju ovu opciju). Posle toga uvek možete ažurirati sa stranice.
+
+**Automatsko preuzimanje i ažuriranje na serveru** (kada se stranica ne otvara, ili prvi put). Otvorite PowerShell kao administrator (vidi 6.1) i ukucajte, jednu po jednu:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass -Force
@@ -335,7 +344,7 @@ cd D:\shift-worklog-new\deploy\windows
 .\update.ps1
 ```
 
-3. Skripta za ažuriranje **prvo pravi rezervnu kopiju**, zatim zaustavlja sistem, ažurira program, nadograđuje bazu i sve ponovo pokreće. Kada se pojavi „更新完成” (ažuriranje završeno), gotovo je. Sistem nije dostupan nekoliko minuta, **zato ažurirajte van vremena primopredaje smena**.
+3. Skripta za ažuriranje **prvo pravi rezervnu kopiju**, zatim zaustavlja sistem, ažurira program, nadograđuje bazu i sve ponovo pokreće. Kada se pojavi „更新完成” (ažuriranje završeno), gotovo je. Sistem nije dostupan nekoliko minuta, **zato ažurirajte van vremena primopredaje smena**. Ako kopija ne uspe, ažuriranje se ne pokreće; ako kasnije dođe do greške, automatski se vraća prethodna verzija.
 4. Podaci, slike, lozinke i sertifikati ostaju, i telefonima ne treba novi sertifikat.
 
 ### 9.4 Promena IP adrese servera
@@ -534,10 +543,11 @@ cd C:\WorkRecord\app\deploy\windows
 | Lokacija | Sadržaj |
 |---|---|
 | `C:\WorkRecord\app` | Program (zamenjuje se pri ažuriranju) |
+| `C:\WorkRecord\app-previous` | Prethodna verzija programa, za automatski povratak ako ažuriranje ne uspe; ne brisati |
 | `C:\WorkRecord\app\backend\.env` | Podešavanja: lozinka baze, ključevi. **Ne brisati i ne deliti.** |
 | `C:\WorkRecord\data\uploads` | Slike uz zadatke |
 | `C:\WorkRecord\data\caddy` | HTTPS sertifikat |
-| `C:\WorkRecord\logs` | Dnevnici rada programa i rezervnih kopija |
+| `C:\WorkRecord\logs` | Dnevnici rada programa, rezervnih kopija i ažuriranja |
 | `C:\WorkRecord\backups` | Podrazumevano mesto za rezervne kopije |
 | `C:\WorkRecord\tools` | Pomoćni programi (Caddy, upravljanje servisima) |
 
