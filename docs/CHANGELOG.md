@@ -847,6 +847,9 @@
   - 坑：每页大小要打开那一页才知道，先按第一页估，知道后调整位置，眼前的内容不能跳；`lostpointercapture` 会在 `pointerup` 之后再来一次，别把滑动速度清掉。
 - 2026-12-24 **考试标题保存时自动翻译**：界面写了「空着的语言保存时会自动翻译」，后端漏接。`routers/exam_papers.py` 的 `full_title()` 用现成的 `fill_names`；没翻成就空着，不拿原文顶替（否则「翻译」按钮会变灰，没法再翻）。每次保存标题没填全的考试调用 1 次 DeepSeek。
 - 2026-12-24 **班组并列排序固定下来**：`load_schedule` 只按 `sort_order` 排，并列时 PostgreSQL 的先后不固定，`test_unified_duty` 在 CI 上偶然取到别的车间的班组而失败；加 `Team.id` 作第二排序。
+- 2026-12-24 **修：App 里看完图片按返回，回不到主页面，只能退出**（用户反馈）。`frontend/src/backClose.js`：大图关掉后元素从页面移除，`getComputedStyle().display` 是空字符串，被当成「还开着」，于是多补了一条历史；这一条不是用户点出来的，Chromium 的返回键会跳过它前面的记录，再按一次就越过主页面、退出系统。现在先看元素还在不在页面上（`isConnected`）；另外返回键正在关的那一层立刻不算一层：连按两次返回会依次关大图、关任务详情，图还没淡出就又点开也不会错位。只改网页，App 不用重新出；没有迁移，不增加服务器负担。
+  - 坑：判断弹窗关没关不能只看 `display !== 'none'`，从页面移除的元素也满足。
+  - 坑：用 Playwright 重现要点浏览器工具栏的返回按钮（有界面模式），中间不能调 `page.evaluate`：`history.back()` 不跳过记录，`evaluate` 和键盘按键会被算作用户操作，都看不出问题。
 - 2026-12-24 **意见反馈**（用户：做一个反馈按钮，反馈遇到的问题和建议；位置商量后定在顶栏右上角）。顶栏图标 → 弹窗（问题 / 建议、最多 5 张图、我的反馈），「管理 → 意见反馈」改状态和回复。迁移 0064（`feedback`、`feedback_photos`），`routers/feedback.py`、`translation_service.translate_feedback`、`FeedbackDialog.vue`、`FeedbackItem.vue`、`views/Feedback.vue`、`feedbackMessages.js`。规则见 `RULES.md`「意见反馈」。
   - 负担很小：没有新定时任务和轮询（没翻译完的并入原有的翻译重试）；每条反馈调用 1 次 DeepSeek，写回复再 1 次；每张图通常几百 KB。
   - 坑：Element 的下拉框把空字符串当「没选」，会显示「请选择」，「全部」要用 `all` 这样的值。
