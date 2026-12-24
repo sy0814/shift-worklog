@@ -180,6 +180,7 @@ deploy/Caddyfile, deploy/install/install.html
 - 术语表 `glossary` 拼进翻译提示词。
 - AI 分析报告 `ai_reports`。
 - AI 问答 `ai_questions`（`app/assistant.py`：固定查询 `TOOLS` + DeepSeek function calling，按提问人权限过滤；`routers/assistant.py`）；设备资料 `equipment_docs` / `equipment_doc_chunks`（`app/knowledge.py` 抽文字、切块、关键词检索；`routers/equipment_docs.py`）；推荐人员 `app/dispatch.py`（纯统计）。权限 `ai.ask`（迁移 0039）。加新的问答查询：在 `assistant.py` 写 `tool_xxx(ctx, ...)`，结果只放提问人能看的，加进 `TOOLS` 和 `TOOL_SPECS`，在 `tests/test_assistant.py` 补测试。**让 AI 改数据**：工具只能提出（`ctx.proposal = ai_changes.make(...)`），执行写在 `ai_changes.HANDLERS`，提问的人确认才跑。
+- **资料预览**：`DocumentPreview.vue`（弹窗、全屏）→ `PdfReader.vue`（pdf.js；整页底图 + 只重画看得见的部分，放大 20 倍也清楚）/ `CadReader.vue`（`src/cad.js`，`@mlightcad/cad-simple-viewer` + LibreDWG，动态加载、不进离线缓存）。能预览的扩展名在 `src/docPreview.js`，要和后端 `equipment_docs._previewable` 一致。CAD 的 Worker、wasm、字体在 `/cad/`（`vite.config.js` 的 `cad-local-assets` 生成，每次问服务器有没有新版）；组件里写死的外网字体地址在构建时换成本机的，换不掉构建就报错。`npm run dev` 时没有这一步，会去外网取字体清单。升级这几个 `@mlightcad` 包要一起升（版本互相锁死）。
 
 ### 3.7 备件、预留和确认出库（迁移0032、0033）
 

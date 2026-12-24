@@ -469,6 +469,16 @@ def test_document_inline_preview(client, admin_h, equip):
     assert client.get(path).status_code == 404
 
 
+@pytest.mark.parametrize("name", ["plan.dxf", "plan.DWG"])
+def test_cad_preview(client, admin_h, equip, name):
+    content = uuid.uuid4().hex.encode()
+    doc = client.post(f"/api/equipment/{equip['id']}/docs", headers=admin_h, files={"file": (name, content)}).json()
+    path = f"/api/equipment/docs/{doc['id']}/preview"
+    assert client.get(path).status_code == 401
+    assert client.post(path, headers=admin_h).status_code == 200
+    assert client.get(path).content == content
+
+
 def test_ocr_review_retry_and_search(client, admin_h, equip, monkeypatch):
     from app.routers import document_reviews as reviews
     from app import llm_config

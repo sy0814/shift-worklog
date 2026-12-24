@@ -834,3 +834,9 @@
   - CI 加「Windows 安装和更新」实测。
   - 服务器负担：没有定时检查，只在点按钮时访问 GitHub；更新时构建网页几分钟（和以前手动更新一样）；硬盘多留一份上一版程序（几十 MB，不含依赖和数据）。
   - 已安装的服务器要先在服务器上最后运行一次 `update.ps1 -Online`，才有这个计划任务。
+
+- 2026-12-24 **仓库改为 GPL-3.0，网页里看 CAD 图纸，PDF 随意缩放，全屏**（用户：先做 DXF / DWG 阅读，可以自由滑动、放大缩小，以后再做图纸翻译；仓库转为 GPL；PDF 也要随意缩放；加全屏按钮）。
+  - 许可证：`LICENSE`（GPL v3 或更高版本）、`THIRD_PARTY.md`。读 DWG 的 LibreDWG 是 GPL-3.0，所以先转。
+  - `CadReader.vue`、`src/cad.js`（`@mlightcad/cad-simple-viewer` 1.8.8 + `libredwg-converter` 3.16.21，版本互相锁死）；`PdfReader.vue` 重写缩放和拖动；`DocumentPreview.vue` 加全屏；后端只是允许预览 DXF / DWG，加 `/cad` 静态目录。没有迁移。
+  - 坑：组件写死了外网字体地址，刚启动就去取，构建时换成本机的；Droid Sans Fallback 没有拉丁字母，要配 Liberation Sans；坏文件也会「打开成功」，要看有没有图形；文字特别多的图等文字排完要一分多钟，改成线条出来就能看；App 外壳里 `requestFullscreen` 会马上退出，用铺满页面的方式；`html` 的 `scrollbar-gutter` 会让全屏右边留一条黑边。
+  - 负担：服务器只发文件，不解析、不调 AI、没有定时任务。程序多约 19 MB 硬盘；第一次看 CAD 图每台设备要下载十几 MB。

@@ -1,0 +1,4 @@
+[
+  { "name": ["simsun", "simplex", "amgdt", "liberationsans"], "file": "LiberationSans-Regular.ttf", "type": "mesh" },
+  { "name": ["hztxt", "droidsansfallback"], "file": "DroidSansFallbackFull.ttf", "type": "mesh" }
+]

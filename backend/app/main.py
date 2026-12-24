@@ -208,6 +208,9 @@ if STATIC_DIR.exists():
     # 监控视频拓扑图程序（页面地址是 /camera-topology）
     app.mount("/camera-app", RevalidateStatic(directory=STATIC_DIR / "camera-app", html=True, check_dir=False), name="camera-app")
 
+    # CAD 阅读的 Worker、LibreDWG 和字体（前端 src/cad.js）：要和页面程序同一版，不能用旧缓存
+    app.mount("/cad", RevalidateStatic(directory=STATIC_DIR / "cad", check_dir=False), name="cad")
+
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
         if path.startswith("api/"):

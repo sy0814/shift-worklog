@@ -73,3 +73,7 @@ docker compose up -d --build
 - `backend/.env` 里的 `SECRET_KEY` 定好后不要改：改了所有人要重新登录，后台保存的 AI 接口 Key 也要重新填。
 - 系统只支持单进程运行（不要给 uvicorn 加 `--workers`），翻译任务的防重复靠进程内锁。
 - 发布新版本：`git pull && docker compose up -d --build`。手机打开时会提示「有新版本」，点刷新即可。
+
+## 许可证
+
+GNU GPL v3 或更高版本，见 [LICENSE](LICENSE)。用到的第三方组件见 [THIRD_PARTY.md](THIRD_PARTY.md)。把程序（包括改过的）给别人用时，要按 GPL 同时提供源代码。

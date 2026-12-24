@@ -91,7 +91,7 @@ def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(..
 def _previewable(db, doc_id):
     doc = db.get(EquipmentDoc, doc_id)
     if not doc or not doc.is_active or doc.content_type not in {
-        "application/pdf", "image/png", "image/jpeg", "image/webp"
+        "application/pdf", "image/png", "image/jpeg", "image/webp", "application/acad", "application/dxf"
     } or not knowledge.file_path(doc).is_file():
         raise HTTPException(404)
     return doc
