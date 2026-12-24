@@ -303,7 +303,16 @@ There are two services. They **start automatically when the PC starts** and rest
 
 ### 9.3 Update to a new version
 
-**Easiest: download and update automatically** (the server needs internet access). Open PowerShell as administrator (see 6.1) and type, one line at a time:
+**Easiest: update from the web page, without going to the server** (the server needs internet access)
+
+1. An administrator logs in on their own computer or phone → "Manage → Settings → System update" and clicks "Check for updates". If there is a new version, the changes are listed.
+2. Click "Update…", read the warning, enter **your own administrator password** and click "Start update".
+3. The system keeps working during download and preparation, then it is down for a few minutes. When it is done the page reloads by itself and the "Last update" line shows the result.
+4. If the update fails, **the previous version is put back automatically** and no data is lost. The reason is shown in "Last update"; details are on the server in `C:\WorkRecord\logs\update.log`.
+
+> Before the first use, update once on the server with the command below (older versions do not have this feature). After that you can always update from the web page.
+
+**Download and update automatically on the server** (when the page does not open, or the first time). Open PowerShell as administrator (see 6.1) and type, one line at a time:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass -Force
@@ -333,7 +342,7 @@ cd D:\shift-worklog-new\deploy\windows
 .\update.ps1
 ```
 
-3. The update script **makes a backup first**, then stops the system, updates the program, upgrades the database and starts everything again. When you see「更新完成」("Update complete"), you are done. The system is unavailable for a few minutes, **so update outside shift-change times**.
+3. The update script **makes a backup first**, then stops the system, updates the program, upgrades the database and starts everything again. When you see「更新完成」("Update complete"), you are done. The system is unavailable for a few minutes, **so update outside shift-change times**. If the backup fails, nothing is updated; if something goes wrong later, the previous version is put back automatically.
 4. Data, photos, passwords and certificates are kept, and phones do not need a new certificate.
 
 ### 9.4 Change the server's IP address
@@ -532,10 +541,11 @@ cd C:\WorkRecord\app\deploy\windows
 | Location | Contents |
 |---|---|
 | `C:\WorkRecord\app` | The program (replaced on update) |
+| `C:\WorkRecord\app-previous` | The previous version of the program, used to go back if an update fails; do not delete |
 | `C:\WorkRecord\app\backend\.env` | Configuration: database password, keys. **Do not delete or share.** |
 | `C:\WorkRecord\data\uploads` | Task photos |
 | `C:\WorkRecord\data\caddy` | HTTPS certificate |
-| `C:\WorkRecord\logs` | Program and backup logs |
+| `C:\WorkRecord\logs` | Program, backup and update logs |
 | `C:\WorkRecord\backups` | Default backup location |
 | `C:\WorkRecord\tools` | Helper programs (Caddy, service manager) |
 

@@ -1,1 +1,3 @@
 *.ps1 text eol=crlf
+# GitHub 打 ZIP 时把里面的 $Format:...$ 换成提交号和日期：装好的系统靠它知道自己是哪个版本
+backend/app/version.txt export-subst

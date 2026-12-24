@@ -29,6 +29,7 @@ ALLOW_RAW = {
     "role not found",  # Roster account UI supplies a role from the loaded list.
     "unexpected /models response",  # AI connection settings diagnose an upstream endpoint.
     "unknown column {x}",  # The roster UI supplies column keys from the loaded schema.
+    "update: {x}",  # System update settings retain update diagnostics.
     "use team login",  # Login.vue switches to team login and shows localized guidance.
     "{name}: {chk['error']}",  # Storage settings pass through path-check diagnostics.
 }
@@ -49,6 +50,10 @@ RULES_DYNAMIC = {
     "rs_win": "backend/app/restore_service.py:78",
     "rs_task": "backend/app/restore_service.py:88",
     "rs_busy": "backend/app/restore_service.py:80",
+    "upd_net": "backend/app/update_service.py (check / request)",
+    "upd_new": "backend/app/update_service.py (request)",
+    "upd_win": "backend/app/update_service.py (request)",
+    "upd_task": "backend/app/update_service.py (request)",
     "win_only": "backend/app/storage_service.py:138",
     "no_task": "backend/app/storage_service.py:141",
     "no_tasks": "backend/app/analysis.py (AnalysisError, shown as the report's error)",

@@ -140,11 +140,13 @@ def get_restore(db: Session = Depends(get_db), _: User = Depends(require_admin))
 @router.post("/restore", status_code=202)
 def start_restore(body: RestoreIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     """用某一天的备份整体覆盖现在的数据（恢复前脚本会先自动备份一次）。要重新输入管理员密码。"""
-    from .. import restore_service as rs
+    from .. import restore_service as rs, update_service
     from ..security import verify_password
 
     if not verify_password(body.password, admin.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "wrong password")
+    if update_service.busy():  # 两个脚本都要停服务、动数据库，不能同时跑
+        raise HTTPException(status.HTTP_409_CONFLICT, "update: update or restore already running")
     try:
         rid = rs.request(body.file, admin, admin.full_name or admin.username)
     except ValueError as e:

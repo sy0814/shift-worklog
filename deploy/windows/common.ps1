@@ -23,12 +23,18 @@ $EnvFile   = Join-Path $Backend '.env'
 $SvcApp    = 'WorkRecordApp'
 $SvcCaddy  = 'WorkRecordCaddy'
 $TaskBackup = 'WorkRecordBackup'
-# update.ps1 -Online 从这里下载最新代码（GitHub 上 master 分支的 ZIP）。仓库改成私有后要换成别的下载方式
-$UpdateZipUrl = 'https://github.com/sy0814/shift-worklog/archive/refs/heads/master.zip'
+# 从这里下载最新代码：update.ps1 -Online 下载 master 分支的 ZIP，网页「系统更新」下载管理员确认的那个提交的 ZIP
+# （backend/app/update_service.py 的 REPO_API 是同一个仓库）。仓库改成私有后要换成别的下载方式
+$UpdateRepoUrl = 'https://github.com/sy0814/shift-worklog'
+$UpdateZipUrl = "$UpdateRepoUrl/archive/refs/heads/master.zip"
 if ($env:WORKRECORD_UPDATE_URL) { $UpdateZipUrl = $env:WORKRECORD_UPDATE_URL }
 $TaskWatchdog = 'WorkRecordWatchdog'
 # 安卓 App 安装包：GitHub Release「android-latest」（.github/workflows/android.yml 打包），update / install 时下载到 data\app
 $MobileReleaseUrl = 'https://github.com/sy0814/shift-worklog/releases/download/android-latest'
+$TaskUpdate = 'WorkRecordUpdate'   # 网页「系统设置 → 系统更新」由程序启动（没有定时触发），以 SYSTEM 运行 update.ps1 -FromFile
+$UpdateDir = Join-Path $Root 'update'         # 更新时下载、构建新版本用的临时目录，更新完删掉（路径要短，node_modules 里的路径很长）
+$PreviousDir = Join-Path $Root 'app-previous' # 更新前的程序，更新失败时自动退回用
+$UpdateStatusFile = Join-Path $DataDir 'update-status.json'   # 网页发起的更新的进度和结果
 $TaskRestore = 'WorkRecordRestore'   # 网页「系统设置 → 存储与备份 → 从备份恢复」由程序启动（没有定时触发），以 SYSTEM 运行 restore.ps1 -FromFile
 $TaskAddress = 'WorkRecordSetAddress'   # 网页「系统设置 → 访问地址」保存后由程序启动（没有定时触发），以 SYSTEM 运行 set-address.ps1 -FromFile   # 看门狗：每 5 分钟检查服务、备份、磁盘（watchdog.ps1）
 
@@ -189,8 +195,8 @@ function Copy-Source([string]$Source) {
     $global:LASTEXITCODE = 0
 }
 
-# 建 Python 虚拟环境、装依赖、构建前端
-function Build-App([string]$Python, [string]$Npm) {
+# 建 Python 虚拟环境、装依赖
+function Install-PythonDeps([string]$Python) {
     if (-not (Test-Path $VenvPy)) {
         Write-Ok '创建 Python 虚拟环境'
         Invoke-Native $Python @('-m', 'venv', (Join-Path $Backend '.venv')) '创建虚拟环境'
@@ -198,13 +204,30 @@ function Build-App([string]$Python, [string]$Npm) {
     Write-Ok '安装 Python 依赖（第一次要几分钟）'
     Invoke-Native $VenvPy @('-m', 'pip', 'install', '--upgrade', 'pip', '-q') '升级 pip'
     Invoke-Native $VenvPy @('-m', 'pip', 'install', '-r', (Join-Path $Backend 'requirements.txt'), '-q') '安装 Python 依赖'
+}
+
+# 构建网页：在 $SourceRoot\frontend 里构建，结果在 $SourceRoot\backend\static
+function Build-Frontend([string]$Npm, [string]$SourceRoot) {
     Write-Ok '构建网页（第一次要几分钟）'
-    Push-Location $Frontend
+    $env:Path = (Split-Path $Npm -Parent) + ';' + $env:Path   # 计划任务以 SYSTEM 运行时，PATH 里不一定有 node
+    Push-Location (Join-Path $SourceRoot 'frontend')
     try {
         Invoke-Native $Npm @('ci', '--no-audit', '--no-fund', '--loglevel=error') '安装前端依赖（npm ci）'
         Invoke-Native $Npm @('run', 'build') '构建前端（npm run build）'
     } finally { Pop-Location }
-    if (-not (Test-Path (Join-Path $Backend 'static\index.html'))) { throw '前端构建后没有找到 backend\static\index.html' }
+    if (-not (Test-Path (Join-Path $SourceRoot 'backend\static\index.html'))) { throw '前端构建后没有找到 backend\static\index.html' }
+}
+
+function Build-App([string]$Python, [string]$Npm) {
+    Install-PythonDeps $Python
+    Build-Frontend $Npm $AppDir
+}
+
+# 整个目录照搬（多余的删掉）；虚拟环境、node_modules、配置 .env 不动
+function Copy-Mirror([string]$From, [string]$To, [string]$What) {
+    & robocopy $From $To /MIR /XD .venv node_modules __pycache__ /XF .env /R:5 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "$What 失败（robocopy 退出码 $LASTEXITCODE）" }
+    $global:LASTEXITCODE = 0
 }
 
 # 数据库结构升级到最新版本（Alembic 迁移，数据保留）。单独执行，出错能直接在窗口里看到
@@ -215,6 +238,38 @@ function Invoke-Migrate {
         Invoke-Native $VenvPy @('-m', 'alembic', 'upgrade', 'head') '数据库升级'
         Write-Ok '数据库已是最新版本'
     } finally { Pop-Location }
+}
+
+# 数据库现在的结构版本（迁移号）；查不到返回空
+function Get-DbRevision {
+    $ErrorActionPreference = 'Continue'
+    Push-Location $Backend
+    try { $out = & $VenvPy -m alembic current } finally { Pop-Location }
+    $code = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
+    if ($code -eq 0 -and "$out" -match '(\w+)') { return $Matches[1] }
+    return ''
+}
+
+# 运行 backup.ps1，失败就停下
+function Invoke-Backup([switch]$DbOnly) {
+    $global:LASTEXITCODE = 0
+    & (Join-Path $PSScriptRoot 'backup.ps1') -DbOnly:$DbOnly
+    if ($LASTEXITCODE -ne 0) { throw '更新前的备份没有成功，为了安全没有更新。原因见 logs\backup.log（备份盘接上了吗？）' }
+}
+
+# ---------------- 网页发起的更新：进度 ----------------
+# update.ps1 -FromFile 设 WORKRECORD_UPDATE_WEB=1；在服务器上手动更新时不写
+function Write-UpdateStatus($Status) {
+    $Status.at = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+    Write-Utf8NoBom $UpdateStatusFile ($Status | ConvertTo-Json)
+}
+
+function Set-UpdateStep([string]$Step) {
+    if ($env:WORKRECORD_UPDATE_WEB -ne '1') { return }
+    $st = Get-Content -Path $UpdateStatusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $st.step = $Step
+    Write-UpdateStatus $st
 }
 
 # ---------------- 服务 ----------------
@@ -343,7 +398,17 @@ function Register-RestoreTask {
     Register-ScheduledTask -TaskName $TaskRestore -Action $action -Principal $principal -Settings $settings -Force | Out-Null
 }
 
-# 更新、卸载时先暂停看门狗，免得它把刚停下的服务又启动起来
+# 在线更新的计划任务：网页上确认后，程序用 schtasks /Run 启动它（程序不能一边运行一边替换自己）
+function Register-UpdateTask {
+    # 正在由这个任务更新时不重新注册自己（下次在服务器上运行 update.ps1 / install.ps1 时会更新设置）
+    if ($env:WORKRECORD_UPDATE_WEB -eq '1') { return }
+    $script = Join-Path $AppDir 'deploy\windows\update.ps1'
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -FromFile"
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+    Register-ScheduledTask -TaskName $TaskUpdate -Action $action -Principal $principal -Settings $settings -Force | Out-Null
+}
+
 function Update-MobileApk {
     # 下载最新的安卓 App 安装包到 data\app（workrecord.apk + version.txt），手机从 http://服务器地址/app.apk 下载安装。
     # 版本没变就跳过；下载失败只提示，不影响系统更新
@@ -376,8 +441,10 @@ function Update-MobileApk {
     }
 }
 
+# 更新、恢复、卸载时先暂停看门狗（正在检查的那一次也停掉），免得它把刚停下的服务又启动起来
 function Disable-Watchdog {
     Disable-ScheduledTask -TaskName $TaskWatchdog -ErrorAction SilentlyContinue | Out-Null
+    Stop-ScheduledTask -TaskName $TaskWatchdog -ErrorAction SilentlyContinue
 }
 
 function Wait-Health {
