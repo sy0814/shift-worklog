@@ -6,6 +6,7 @@
 """
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -365,10 +366,14 @@ def _notes_page(doc, fitz, font, notes) -> None:
 
 
 def main() -> None:
+    # PDF 稍有损坏时 MuPDF 会往标准输出写提示，混进结果里就读不出来了：那些都改走标准错误
+    result = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    os.dup2(2, 1)
     job = json.load(sys.stdin)
     out = extract(job["path"], job["max_pages"]) if job["do"] == "extract" else render(
         job["path"], job["target"], job["lang"], job["texts"], job["skip_pages"])
-    sys.stdout.write(json.dumps(out))
+    result.write(json.dumps(out))
+    result.close()
 
 
 if __name__ == "__main__":

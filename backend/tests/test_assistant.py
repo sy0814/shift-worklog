@@ -652,3 +652,18 @@ def test_industrial_cover_matching_and_partial_fields():
     assert row["kind"] == "drawing" and row["title_en"] == "C120 Starter"
     fields["targets"] = [2, 999]
     assert parse()["targets"] == [] and parse()["issues"]["targets"] == "unknownId"
+
+
+def test_equipment_history_gives_part_models(client, admin_h, equip):
+    """部件的型号、厂家要给到 AI（以前被同名的键盖掉了）。"""
+    from app import permissions
+    from app.models import User
+
+    r = client.post(f"/api/equipment/{equip['id']}/parts", headers=admin_h, json={
+        "name": {"en": "Motor"}, "lang": "en", "model": "1LE1001", "manufacturer": "Siemens"})
+    assert r.status_code == 201, r.text
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.role == "admin"))
+        ctx = assistant.Ctx(db, user, permissions.who(db, user), 1, "en")
+        got = assistant.tool_equipment_history(ctx, equip["code"])["equipment"][0]
+    assert got["parts"] == [{"name": "Motor", "model": "1LE1001", "manufacturer": "Siemens"}]

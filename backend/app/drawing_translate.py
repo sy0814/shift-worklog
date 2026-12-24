@@ -14,6 +14,7 @@
 import hashlib
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -113,7 +114,7 @@ def _store(row: DrawingText, answer: dict | None) -> None:
         row.status, row.full = "ok", full
         row.short = short if not CJK.search(short) and same_codes(row.text, short) else full
     elif row.attempts >= TRIES:
-        row.status = "failed"  # 图上保留原文
+        row.status = "ok" if row.full else "failed"  # 重新翻译没成功的用以前的译文；没有的图上保留原文
 
 
 _round = threading.Lock()
@@ -265,8 +266,10 @@ def twin_file(db: Session, doc: EquipmentDoc, pages: list[list[str]], lang: str)
 def _pdf(**job) -> dict:
     """在低优先级的子进程里处理 PDF：大图不会卡住网站，处理崩了也不影响服务。"""
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if sys.platform == "win32" else {}
+    # Windows 服务直接用基础 Python 跑（run_server.py），它自己找不到 .venv 里的包：把现在用的搜索路径带过去
+    env = os.environ | {"PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
     done = subprocess.run([sys.executable, "-m", "app.drawing_pdf"], input=json.dumps(job).encode(), capture_output=True,
-                          timeout=900, cwd=Path(__file__).resolve().parent.parent, **flags)
+                          timeout=900, cwd=Path(__file__).resolve().parent.parent, env=env, **flags)
     if done.returncode:
         raise RuntimeError(done.stderr.decode("utf-8", "replace")[-800:])
     return json.loads(done.stdout)
@@ -276,6 +279,8 @@ def _finish(tid: int, status: str, reason: str | None = None, info: dict | None 
     with SessionLocal() as db:
         row = db.get(DrawingTranslation, tid)
         old = row.path
+        if status == "failed" and old and (knowledge.root() / old).is_file():  # 重新翻译没成功：接着用以前那份
+            status, reason, info, path = "done", None, row.info | {"redo_failed": reason}, old
         row.status, row.reason, row.info = status, reason, info or {}
         row.path, row.redo = path, False
         db.commit()
@@ -293,9 +298,8 @@ def translate_doc(tid: int) -> None:
             db.commit()
             return
         if row.attempts >= TRIES:  # 做到一半服务就停了，连着三次：不再试
-            row.status, row.reason = "failed", "error"
-            db.commit()
-            return
+            db.rollback()
+            return _finish(tid, "failed", "error")
         row.status, row.attempts = "running", row.attempts + 1
         doc_id = doc.id
         lang, anyway, redo, source = row.lang, row.anyway, row.redo, knowledge.file_path(doc)
