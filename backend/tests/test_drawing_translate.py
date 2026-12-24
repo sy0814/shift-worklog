@@ -209,3 +209,37 @@ def test_small_rules():
     assert dt.language(["Glavni prekidač", "Termički relej", "Nulti provodnik"]) == "sr"
     assert dt.language(EN) == "en" and dt.language(TAGS) is None and dt.language(ZH + EN) is None
     assert drawing_pdf.has_words("Start") and not drawing_pdf.has_words("QF1 KVV-2 ABB")
+
+
+def test_failed_redo_keeps_old_translation(client, admin_h, equip, model):
+    doc = upload(client, admin_h, equip, "k.pdf", make_pdf(ZH))
+    path = f"/api/equipment/docs/{doc}/file?lang=en"
+    assert ask(client, admin_h, doc)["status"] == "done"
+    old = client.get(path, headers=admin_h).content
+    model["mode"] = "down"  # AI 接口不通
+    state = ask(client, admin_h, doc, redo=True)
+    assert (state["status"], state["info"]["redo_failed"], state["info"]["replaced"]) == ("done", "ai", 4)
+    assert client.get(path, headers=admin_h).content == old
+    model["mode"] = "wrong"  # 新译文编号不对：用以前的
+    state = ask(client, admin_h, doc, redo=True)
+    assert (state["status"], state["info"]["replaced"], state["info"]["kept"]) == ("done", 4, 0)
+    model["mode"] = "ok"
+    state = ask(client, admin_h, doc, redo=True)
+    assert state["status"] == "done" and "redo_failed" not in state["info"]
+
+
+def test_damaged_pdf(tmp_path):
+    """MuPDF 修复损坏的 PDF 时会输出提示，不能混进子进程的结果。"""
+    f = tmp_path / "damaged.pdf"
+    f.write_bytes(make_pdf(ZH)[:-400] + b"garbage")
+    assert "主断路器" in [t for t, _ in dt._pdf(do="extract", path=str(f), max_pages=60)["pages"][0]]
+
+
+def test_subprocess_gets_search_path(monkeypatch):
+    """Windows 服务用基础 Python 启动，.venv 是 run_server.py 加进 sys.path 的：子进程也要拿到。"""
+    monkeypatch.setattr(dt.sys, "path", [*dt.sys.path, "only-in-this-process"])
+    seen = {}
+    real = dt.subprocess.run
+    monkeypatch.setattr(dt.subprocess, "run", lambda *a, **k: seen.update(k["env"]) or real([dt.sys.executable, "-c", "print('{}')"], capture_output=True))
+    dt._pdf(do="extract")
+    assert "only-in-this-process" in seen["PYTHONPATH"].split(dt.os.pathsep)

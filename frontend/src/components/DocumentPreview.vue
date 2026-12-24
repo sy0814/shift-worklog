@@ -80,6 +80,7 @@ const message = computed(() => {
   const language = t('docs.tr.' + lang.value)
   if (!s || ['new', 'pending', 'running'].includes(s.status)) return t('docs.tr.working', { progress: progress.value })
   if (s.twin) return t('docs.tr.twin', { lang: language, name: s.twin['title_' + locale.value] || s.twin.title, page: s.twin.page })
+  if (s.status === 'done' && s.info?.redo_failed) return t('docs.tr.redoFail') + ' ' + t('docs.tr.fail.' + (['config', 'ai'].includes(s.info.redo_failed) ? s.info.redo_failed : 'error'))
   if (s.status === 'done') return t('docs.tr.done') + (count.value ? ' ' + t('docs.tr.kept', { n: count.value }) : '')
   if (s.status === 'skipped') return t('docs.tr.already', { lang: language })
   if (s.status === 'none') return t('docs.tr.none')
@@ -106,7 +107,7 @@ function pick(value, more = {}) {
   lang.value = value
   state.value = null
   progress.value = ''
-  options.value = more
+  options.value = { ...more } // 每次都是新的：「重试」时 cadAsk 才会重新算，不会还用已经作废的那次
   if (isCad(doc.value.filename) || !value) {
     if (!value && !shown.value && url.value && !failed.value) return // 译文还没做好或不用做：眼前一直就是原文
     shown.value = value

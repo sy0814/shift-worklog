@@ -861,3 +861,10 @@
   - PDF：译文还没做好、或提示「已有英语版」「没有中文」时点「原文」，取文件的语言参数成了一个空格，服务器拒绝。`DocumentPreview.vue`：这时眼前本来就是原文，不再重新取。
   - CAD：译文还没打开完就换回原文，两次打开撞在一起（组件是单例），误报「文件可能损坏」。`cad.js`：上一次完全关掉才开下一张，没打开完的也算。
   - 坑：换语言要来回点几次、还没好就点，光测「等翻译好再点」发现不了。
+- 2026-12-24 **检查图纸翻译，修 5 个问题**（用户：检查新功能，一起修 bug）。没有迁移，不增加服务器负担。
+  - **正式服务器上 PDF 图纸全都翻译失败**：Windows 服务用基础 Python 跑，`.venv` 是 `run_server.py` 加进 `sys.path` 的，`drawing_translate._pdf` 另开的子进程拿不到，找不到 PyMuPDF。现在用 `PYTHONPATH` 把搜索路径带过去。以前失败的，点一下「English」就会重做。
+  - 稍有损坏的 PDF 翻译失败：MuPDF 的修复提示写到标准输出，和结果混在一起。`drawing_pdf.main` 把提示改走标准错误。
+  - CAD 图翻译失败后点「重试」一直没用：`DocumentPreview.vue` 的 `options` 还是同一个对象，`cadAsk` 不重新算，用的是已经作废的那次。
+  - 重新翻译失败会把以前好的译文文件删掉：现在接着用以前的，并提示原因（`info.redo_failed`）；单条文字重翻不合格也用以前的。
+  - AI 问答拿不到设备部件的型号和厂家：`assistant.tool_equipment_history` 里 `parts` 写了两遍，后一个盖掉前一个。
+  - 坑：测试用 venv 的 Python 跑，发现不了第一条。以后另开 Python 子进程都要带 `PYTHONPATH`，并用基础 Python 跑 `run_server.py` 试一遍。
