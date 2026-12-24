@@ -3,7 +3,9 @@
 // 把它弹出来 → 我们给最上面的弹窗发 Esc（Element Plus 的弹窗、抽屉、确认框都按 Esc 关闭）。
 // 用户自己点 × 关掉弹窗时，把压进去的那条历史退掉，免得要多按一次返回。
 
-const isOpen = (el) => getComputedStyle(el).display !== 'none'
+// 看大图关掉后整个元素从页面移除，这时 display 是空字符串，不是 'none'，所以要先看还在不在页面上
+const isOpen = (el) => el.isConnected && getComputedStyle(el).display !== 'none'
+const closing = new WeakSet() // 已经发过 Esc、正在淡出的：连按两次返回时，第二次要关下面那一层
 
 function openOverlays() {
   // 看大图（.el-image-viewer__wrapper）不在 .el-overlay 里，也算一层
@@ -11,7 +13,7 @@ function openOverlays() {
 }
 
 function topOverlay() {
-  const list = openOverlays()
+  const list = openOverlays().filter((el) => !closing.has(el))
   return list.sort((a, b) => (Number(getComputedStyle(b).zIndex) || 0) - (Number(getComputedStyle(a).zIndex) || 0))[0]
 }
 
@@ -55,9 +57,13 @@ export function installBackClose() {
       pushed--
       const top = topOverlay()
       if (top) {
+        closing.add(top)
         sendEscape(top)
         // 有的弹窗不允许按 Esc 关（例如正在填的表单设了不能关）：还开着就把历史补回去，下次返回再试
-        setTimeout(() => { if (isOpen(top)) { history.pushState({ ...(history.state || {}), overlay: true }, ''); pushed++ } else count = openOverlays().length }, 400)
+        setTimeout(() => {
+          closing.delete(top)
+          if (isOpen(top)) { history.pushState({ ...(history.state || {}), overlay: true }, ''); pushed++ } else count = openOverlays().length
+        }, 400)
       }
     }
   })
