@@ -142,13 +142,17 @@ The large text on each task is in your current interface language. The smaller t
 1. When you have an exam, a notice appears at the top of Home; tap "Go to exam". You can also use "Training & exams" (under "More" on a phone). Log in with your own account.
 2. The clock starts when you tap "Start exam" and **does not stop if you leave or turn off the phone**. It changes colour when 5 minutes remain.
 3. Tap an option to answer. Where it says "more than one may be correct" you can choose several. For fill-in questions, type the answer. Change the language at the top right; tap a picture to enlarge it.
-4. Every answer is saved right away. The numbers below the question jump to any question; coloured ones are answered.
+4. Every answer is saved right away. Questions are ordered: single choice, true/false, multiple choice, fill in.
+   - **Phone**: swipe left or right to change question, or use "Previous" and "Next". The question numbers are at the top; slide the strip and tap a number to go there.
+   - **Computer**: after a single choice or true/false answer the next question opens by itself; the numbers are on the right. In fill-in questions Enter goes to the next blank.
+   - You can turn "Go to the next question after answering" on or off; on a phone it starts off.
+   - A coloured number is answered, half coloured means a fill-in is incomplete. If unsure, tap "For later" and the number gets an orange dot.
 5. Without a network you can continue; answers stay on the device and are sent when the connection returns. **You must be connected before time runs out**; answers that have not been sent do not count.
-6. Tap "Submit". After you confirm, nothing can be changed. When time runs out, the exam is submitted automatically.
+6. Tap "Submit". It lists the numbers of questions not answered, incomplete or marked for later; tap a number to go back. After you confirm, nothing can be changed. When time runs out, the exam is submitted automatically.
 
 If the phone breaks, log in on another one and tap "Continue exam"; the first one can then no longer be used to answer.
 
-**Results**: your score is shown right after you submit. "Awaiting review" means a person still has to mark a fill-in answer. In "Training & exams" tap "See result" for scores by category and the comment; **mistakes, correct answers and explanations are shown only after the exam ends for everyone**.
+**Results**: your score is shown right after you submit. "Awaiting review" means a person still has to mark a fill-in answer. In "Training & exams" tap "See result" for scores by category and the comment; **mistakes are shown only after the exam ends for everyone**. Whether correct answers and explanations are shown too is decided by whoever set the exam.
 
 ## 6. Team leaders and deputy leaders: assign and hand over work
 
@@ -651,7 +655,8 @@ Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to
 Open "Manage" → "Training & exams" → "Exams". It is visible to system administrators, workshop managers and people whose role has "Build and assign exams, see results". People without the question bank permission do not see answers.
 
 1. Click "New exam" and enter the name, opening time (empty = opens when published), closing time, time limit and pass mark.
-2. Questions: "Random pick" adds questions by category, type, difficulty and number, and can be used several times; "Pick questions" is for choosing by hand. Only checked questions can be used. Click "Remove" for one you do not want.
+   - "Show correct answers and explanations after the exam": if off, candidates still see which questions they got wrong, but not the correct answers. You can change it under "Open" after publishing and after the exam.
+2. Questions: "Random pick" adds questions by category, type, difficulty and number, and can be used several times; "Pick questions" is for choosing by hand. Only checked questions can be used. Click "Remove" for one you do not want. Questions are ordered automatically: single choice, true/false, multiple choice, fill in; "Move up" only moves within the same type.
 3. Candidates: tick a whole team or single people. People who can see the questions or have no account cannot be chosen.
 4. "Save draft" to continue later, or "Publish". **After publishing, questions, times and the list are fixed** and candidates see a notice on Home.
 5. After publishing, "Open" shows each person's progress. You can "Add people", "Withdraw" someone who has not started, or "End early".

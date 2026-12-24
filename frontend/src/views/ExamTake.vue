@@ -1,9 +1,10 @@
 <script setup>
-// 答题页（全屏，不带菜单）。计时以服务器为准；每改一题就保存，断网时先记在本机，连上后补传。
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+// 答题页（全屏，不带菜单）。手机题号在上面、左右滑换题；电脑题号在右边，单选 / 判断答完自动到下一题。
+// 计时以服务器为准；每改一题就保存，断网时先记在本机，连上后补传。
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { ElButton, ElDialog, ElImage, ElInput, ElRadioButton, ElRadioGroup, ElTag } from 'element-plus'
+import { ElButton, ElDialog, ElImage, ElInput, ElRadioButton, ElRadioGroup, ElSwitch, ElTag } from 'element-plus'
 import api from '../api'
 import { translateError } from '../apiErrors'
 import { useAuth } from '../stores/auth'
@@ -18,15 +19,78 @@ const seqs = {}
 let offset = 0, tick, retry, idle, sending = null, stopped = false
 const item = computed(() => paper.value?.items[at.value])
 const text = (v) => triText(v, lang.value)
-const filled = (it) => { const v = values[it.id]; return Array.isArray(v) ? v.some((x) => String(x || '').trim()) : v !== null && v !== undefined }
+// none 没答 / part 填空没填完 / full 答了
+function progress(it) {
+  const v = values[it.id]
+  if (!Array.isArray(v)) return v === null || v === undefined ? 'none' : 'full'
+  const n = v.filter((x) => String(x || '').trim()).length
+  return !n ? 'none' : it.type === 'blank' && n < v.length ? 'part' : 'full'
+}
+const filled = (it) => progress(it) === 'full'
 const answered = computed(() => paper.value?.items.filter(filled).length || 0)
-const blanksLeft = computed(() => (paper.value?.items.length || 0) - answered.value)
+// 待定记号和「自动下一题」只记在本机
+const MARKS = STORE + ':marks', AUTO = `exam-auto-next:${auth.user?.id}`
+const read = (k) => { try { return JSON.parse(localStorage.getItem(k)) } catch { return null } }
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* 存不了就只在这次有效 */ } }
+const marks = ref(new Set(read(MARKS) || []))
+function mark() { const s = new Set(marks.value), k = item.value.id; s.has(k) ? s.delete(k) : s.add(k); marks.value = s; write(MARKS, [...s]) }
+const autoNext = ref(read(AUTO) ?? window.matchMedia('(hover: hover) and (pointer: fine)').matches) // 默认电脑开、手机关
+function setAuto(v) { autoNext.value = v; clearTimeout(jump); write(AUTO, v) }
+const todo = computed(() => {
+  const list = (f) => (paper.value?.items || []).map((it, i) => ({ it, i })).filter((x) => f(x.it)).map((x) => x.i)
+  return [['todoNone', list((it) => progress(it) === 'none')], ['todoPart', list((it) => progress(it) === 'part')], ['todoMark', list((it) => marks.value.has(it.id))]].filter(([, l]) => l.length)
+})
+const finished = computed(() => answered.value === paper.value?.items.length)
+const map = ref(null), dir = ref('')
+let jump
+function go(i) {
+  clearTimeout(jump)
+  if (i < 0 || i >= paper.value.items.length || i === at.value) return
+  dir.value = i > at.value ? 'fwd' : 'back'
+  at.value = i
+}
+// 题号条把当前题移到中间；只滚题号条自己，页面不动
+function centre(smooth = true) {
+  const box = map.value, el = box?.children[at.value]
+  if (el) box.scrollTo({ left: el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2, top: el.offsetTop - (box.clientHeight - el.offsetHeight) / 2, behavior: smooth ? 'smooth' : 'auto' })
+}
+watch(at, () => nextTick(centre))
+// 左右滑换题：只认明显的横滑；屏幕边缘（系统返回手势）、输入框上不算
+let touch = null
+function down(e) {
+  const p = e.touches[0]
+  touch = e.touches.length > 1 || p.clientX < 24 || p.clientX > window.innerWidth - 24 || e.target.closest('input') ? null : { x: p.clientX, y: p.clientY, at: Date.now() }
+}
+/** 一开始就是横着的才归换题管：拦住浏览器的滚动，否则它会中断手势，或滑完后吞掉紧接着的一次点击 */
+function move(e) {
+  if (!touch) return
+  const dx = Math.abs(e.touches[0].clientX - touch.x), dy = Math.abs(e.touches[0].clientY - touch.y)
+  if (e.touches.length > 1 || (!touch.side && dy >= dx && dy > 0)) { touch = null; return }
+  touch.side = true
+  if (e.cancelable) e.preventDefault()
+}
+function up(e) {
+  const p = e.changedTouches[0], s = touch
+  touch = null
+  if (!s || e.touches.length || Date.now() - s.at > 800) return
+  const dx = p.clientX - s.x
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(p.clientY - s.y)) return
+  if (e.cancelable) e.preventDefault() // 滑动时手指落在选项上，不算点
+  go(at.value + (dx < 0 ? 1 : -1))
+}
+/** 填空按回车：下一个空，最后一空到下一题。输入法选字的回车不算 */
+function enter(e) {
+  if (e.isComposing || e.keyCode === 229) return
+  const all = [...e.target.closest('.xt-blanks').querySelectorAll('input')], next = all[all.indexOf(e.target) + 1]
+  if (next) next.focus()
+  else { e.target.blur(); go(at.value + 1) }
+}
 const unsaved = computed(() => Object.keys(pending).length)
 const offline = ref(false)
 
 const keep = () => { try { unsaved.value ? localStorage.setItem(STORE, JSON.stringify(pending)) : localStorage.removeItem(STORE) } catch { /* 存不了就只在内存里 */ } }
-const drop = () => { for (const k of Object.keys(pending)) delete pending[k]; try { localStorage.removeItem(STORE) } catch { /* 同上 */ } }
-function stop() { stopped = true; clearInterval(tick); clearTimeout(retry) }
+const drop = () => { for (const k of Object.keys(pending)) delete pending[k]; try { localStorage.removeItem(STORE); localStorage.removeItem(MARKS) } catch { /* 同上 */ } }
+function stop() { stopped = true; clearInterval(tick); clearTimeout(retry); clearTimeout(jump) }
 function fail(e) {
   stop()
   failed.value = translateError(String(e.response?.data?.detail || ''), locale.value, t) || t('common.requestFailed')
@@ -48,6 +112,7 @@ async function open() {
     paper.value = p
     lang.value = p.langs.includes(locale.value) ? locale.value : p.langs[0]
     at.value = Math.max(0, p.items.findIndex((it) => !filled(it)))
+    nextTick(() => centre(false))
     stopped = false
     tick = setInterval(count, 500)
     count()
@@ -74,8 +139,14 @@ function change(it, value, slow = false) {
   else flush()
 }
 function toggle(it, key) {
-  if (it.type === 'multi') { const v = values[it.id]; change(it, v.includes(key) ? v.filter((k) => k !== key) : [...v, key].sort()) } else change(it, values[it.id] === key ? null : key)
+  clearTimeout(jump)
+  if (it.type === 'multi') { const v = values[it.id]; change(it, v.includes(key) ? v.filter((k) => k !== key) : [...v, key].sort()); return }
+  const first = values[it.id] === null
+  change(it, first || values[it.id] !== key ? key : null)
+  // 只有第一次作答才跳，回头改答案不跳；停半秒让人看清选了什么
+  if (autoNext.value && first && at.value < paper.value.items.length - 1) jump = setTimeout(() => go(at.value + 1), 500)
 }
+function askSubmit() { clearTimeout(jump); confirming.value = true }
 /** 一题一题存；同时只跑一个。返回是否全部存好 */
 function flush() {
   if (!sending) sending = run().finally(() => { sending = null })
@@ -129,7 +200,7 @@ function back() { router.replace({ name: 'exams', query: { tab: 'mine' } }) }
 const wake = () => { if (!document.hidden && paper.value && !stopped) { count(); flush() } }
 const leave = (e) => { if (paper.value && !stopped && unsaved.value) e.preventDefault() }
 onMounted(() => { open(); document.addEventListener('visibilitychange', wake); window.addEventListener('online', wake); window.addEventListener('beforeunload', leave) })
-onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); window.removeEventListener('beforeunload', leave) })
+onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); clearTimeout(jump); document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); window.removeEventListener('beforeunload', leave) })
 </script>
 
 <template>
@@ -148,8 +219,12 @@ onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); document.r
           <el-radio-group v-if="paper.langs.length > 1" v-model="lang" size="small"><el-radio-button v-for="l in paper.langs" :key="l" :value="l">{{ { zh: '中文', sr: 'Srpski', en: 'English' }[l] }}</el-radio-button></el-radio-group>
         </div>
       </header>
-      <main :key="item.id" class="xt-main">
-        <p class="xt-no">{{ at + 1 }} / {{ paper.items.length }} · {{ t('exam.type.' + item.type) }}{{ item.type === 'multi' ? ' · ' + t('exam.multiHint') : '' }}</p>
+      <nav ref="map" class="xt-map" :aria-label="t('exam.question')">
+        <button v-for="(it, i) in paper.items" :key="it.id" type="button" :class="[progress(it), { here: i === at, mark: marks.has(it.id) }]" :aria-current="i === at" :title="marks.has(it.id) ? t('exam.todoMark') : null" @click="go(i)">{{ i + 1 }}</button>
+      </nav>
+      <main :key="item.id" :class="['xt-main', dir]" @touchstart.passive="down" @touchmove="move" @touchend="up" @touchcancel.passive="touch = null">
+       <div class="xt-page">
+        <div class="xt-row"><p class="xt-no">{{ at + 1 }} / {{ paper.items.length }} · {{ t('exam.type.' + item.type) }}{{ item.type === 'multi' ? ' · ' + t('exam.multiHint') : '' }}</p><button type="button" :class="['xt-flag', { on: marks.has(item.id) }]" :aria-pressed="marks.has(item.id)" @click="mark">⚑ {{ t('exam.mark') }}</button></div>
         <p class="xt-stem">{{ text(item.stem) }}</p>
         <el-image v-if="item.image_url" :src="item.image_url" :preview-src-list="[item.image_url]" fit="contain" class="xt-img" preview-teleported />
         <div v-if="item.options.length" class="xt-opts" :role="item.type === 'multi' ? 'group' : 'radiogroup'">
@@ -160,20 +235,20 @@ onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); document.r
           <button v-for="v in [true, false]" :key="String(v)" type="button" role="radio" :aria-checked="values[item.id] === v" :class="{ on: values[item.id] === v }" @click="toggle(item, v)"><b>{{ v ? '✓' : '✗' }}</b><span>{{ t(v ? 'exam.yes' : 'exam.no') }}</span></button>
         </div>
         <div v-else class="xt-blanks">
-          <label v-for="(_, i) in values[item.id]" :key="i"><span>{{ t('exam.accepted', { n: i + 1 }) }}</span><el-input :model-value="values[item.id][i]" size="large" maxlength="200" autocomplete="off" @update:model-value="(v) => change(item, values[item.id].map((x, j) => (j === i ? v : x)), true)" /></label>
+          <label v-for="(_, i) in values[item.id]" :key="i"><span>{{ t('exam.accepted', { n: i + 1 }) }}</span><el-input :model-value="values[item.id][i]" size="large" maxlength="200" autocomplete="off" enterkeyhint="next" @keydown.enter="enter" @update:model-value="(v) => change(item, values[item.id].map((x, j) => (j === i ? v : x)), true)" /></label>
         </div>
-        <div class="xt-map" :aria-label="t('exam.question')">
-          <button v-for="(it, i) in paper.items" :key="it.id" type="button" :class="{ on: filled(it), here: i === at }" :aria-current="i === at" @click="at = i">{{ i + 1 }}</button>
-        </div>
+        <label class="xt-auto"><el-switch :model-value="autoNext" @change="setAuto" /> <span>{{ t('exam.autoNext') }}</span></label>
+       </div>
       </main>
       <footer class="xt-foot">
-        <el-button size="large" :disabled="at === 0" @click="at--">{{ t('exam.prev') }}</el-button>
-        <el-button size="large" type="primary" plain :disabled="at === paper.items.length - 1" @click="at++">{{ t('exam.next') }}</el-button>
-        <el-button size="large" :type="at === paper.items.length - 1 ? 'primary' : ''" @click="confirming = true">{{ t('exam.submit') }}</el-button>
+        <el-button size="large" :disabled="at === 0" @click="go(at - 1)">{{ t('exam.prev') }}</el-button>
+        <el-button size="large" type="primary" plain :disabled="at === paper.items.length - 1" @click="go(at + 1)">{{ t('exam.next') }}</el-button>
+        <el-button size="large" :type="at === paper.items.length - 1 ? 'primary' : ''" @click="askSubmit">{{ t('exam.submit') }}</el-button>
       </footer>
     </template>
     <el-dialog v-model="confirming" :title="t('exam.submitTitle')" width="min(420px,92vw)" append-to-body align-center :lock-scroll="false">
-      <p>{{ blanksLeft ? t('exam.submitLeft', { n: blanksLeft }) : t('exam.submitAll') }}</p>
+      <p>{{ t(finished ? 'exam.submitAll' : 'exam.submitLeft') }}</p>
+      <div class="xt-todo"><div v-for="[k, list] in todo" :key="k"><b>{{ t('exam.' + k) }} ({{ list.length }})</b><div class="xt-todos"><button v-for="i in list" :key="i" type="button" @click="confirming = false; go(i)">{{ i + 1 }}</button></div></div></div>
       <p class="xt-warn">{{ unsaved ? t(offline ? 'exam.saveOffline' : 'exam.saving') : '' }}</p>
       <template #footer><el-button :disabled="submitting" @click="confirming = false">{{ t('exam.keepGoing') }}</el-button><el-button type="primary" :loading="submitting" @click="submit">{{ t('exam.submit') }}</el-button></template>
     </el-dialog>
@@ -181,8 +256,8 @@ onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); document.r
 </template>
 
 <style scoped>
-.exam-take { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: var(--el-bg-color); }
-.xt-top { position: sticky; top: 0; z-index: 5; background: #1f2d3d; color: #fff; padding: calc(8px + env(safe-area-inset-top)) 16px 8px; display: grid; gap: 6px; }
+.exam-take { height: 100vh; height: 100dvh; background: var(--el-bg-color); display: grid; grid-template: 'top' auto 'map' auto 'main' minmax(0, 1fr) 'foot' auto / minmax(0, 1fr); }
+.xt-top { grid-area: top; background: #1f2d3d; color: #fff; padding: calc(8px + env(safe-area-inset-top)) 16px 8px; display: grid; gap: 6px; }
 .xt-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 26px; }
 .xt-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .xt-clock { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -190,8 +265,16 @@ onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); document.r
 .xt-save { font-size: 13px; line-height: 17px; height: 34px; display: flex; align-items: center; min-width: 0; color: #cfd8e3; } /* 固定两行高：断网提示出现时页面不跳 */
 .xt-top .el-radio-group { flex-shrink: 0; flex-wrap: nowrap; }
 .xt-save.bad { color: #ffd27a; }
-.xt-main { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 14px 16px 24px; }
-.xt-no { color: var(--el-text-color-secondary); font-size: 14px; margin: 0 0 8px; }
+.xt-main { grid-area: main; overflow: hidden auto; overscroll-behavior: contain; }
+.xt-page { max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 14px 16px 24px; }
+.xt-main.fwd .xt-page { animation: xt-fwd 0.18s ease-out; } .xt-main.back .xt-page { animation: xt-back 0.18s ease-out; }
+@keyframes xt-fwd { from { transform: translateX(36px); opacity: 0.2; } }
+@keyframes xt-back { from { transform: translateX(-36px); opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .xt-main .xt-page { animation: none !important; } }
+.xt-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; min-height: 36px; }
+.xt-flag { flex: none; min-height: 36px; padding: 4px 12px; border: 1px solid var(--el-border-color); border-radius: 18px; background: none; color: var(--el-text-color-regular); font: inherit; font-size: 14px; cursor: pointer; }
+.xt-flag.on { border-color: var(--el-color-warning); background: var(--el-color-warning-light-9); color: var(--el-color-warning-dark-2); }
+.xt-no { color: var(--el-text-color-secondary); font-size: 14px; line-height: 1.45; margin: 0; padding-top: 7px; }
 .xt-stem { font-size: 18px; line-height: 1.55; margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .xt-img { display: block; height: min(360px, 40vh); margin-bottom: 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; background: #fff; }
 .xt-opts { display: grid; gap: 10px; }
@@ -203,14 +286,27 @@ onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); document.r
 .xt-opts button.on b { background: var(--el-color-primary); color: #fff; }
 .xt-blanks { display: grid; gap: 12px; }
 .xt-blanks label { display: grid; gap: 4px; }
-.xt-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; margin-top: 28px; }
-.xt-map button { height: 40px; border: 1px solid var(--el-border-color); border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
-.xt-map button.on { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); }
-.xt-map button.here { box-shadow: 0 0 0 2px var(--el-color-primary); }
-.xt-foot { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--el-bg-color); border-top: 1px solid var(--el-border-color); }
+/* 手机：题号在上面一条，可以横着滑。电脑：右边一块，一眼看全 */
+.xt-map { grid-area: map; position: relative; display: flex; gap: 6px; padding: 8px 16px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; border-bottom: 1px solid var(--el-border-color); }
+.xt-map::-webkit-scrollbar { display: none; }
+.xt-map button { position: relative; flex: 0 0 42px; height: 40px; border: 1px solid var(--el-border-color); border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.xt-map .full { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); }
+.xt-map .part { background: linear-gradient(to top, var(--el-color-primary-light-8) 50%, transparent 50%); border-color: var(--el-color-primary-light-5); }
+.xt-map .here { box-shadow: 0 0 0 2px var(--el-color-primary); font-weight: 700; }
+.xt-map .mark::after { content: ''; position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--el-color-warning); }
+@media (min-width: 900px) {
+  .exam-take { grid-template: 'top top' auto 'main map' minmax(0, 1fr) 'foot foot' auto / minmax(0, 1fr) 312px; }
+  .xt-map { display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 40px; align-content: start; gap: 8px; padding: 16px; overflow: hidden auto; border: 0; border-left: 1px solid var(--el-border-color); }
+}
+.xt-auto { display: inline-flex; align-items: center; gap: 10px; margin-top: 24px; font-size: 14px; line-height: 1.4; color: var(--el-text-color-regular); cursor: pointer; }
+.xt-auto .el-switch { flex: none; }
+.xt-todo { display: grid; gap: 12px; max-height: 45vh; overflow-y: auto; }
+.xt-todos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.xt-todos button { min-width: 42px; height: 38px; border: 1px solid var(--el-border-color); border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.xt-foot { grid-area: foot; display: flex; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--el-bg-color); border-top: 1px solid var(--el-border-color); }
 .xt-foot .el-button { flex: 1; margin: 0; min-width: 0; white-space: normal; }
 @media (min-width: 760px) { .xt-foot { justify-content: center; } .xt-foot .el-button { flex: 0 1 220px; } }
-.xt-end { margin: auto; padding: 24px; text-align: center; display: grid; gap: 12px; max-width: 460px; }
+.xt-end { grid-row: 1 / -1; grid-column: 1 / -1; margin: auto; padding: 24px; text-align: center; display: grid; gap: 12px; max-width: 460px; }
 .xt-end h1 { font-size: 22px; margin: 0; }
 .xt-score { display: flex; justify-content: center; align-items: center; gap: 12px; height: 48px; } .xt-score b { font-size: 38px; }
 .xt-end p { margin: 0; color: var(--el-text-color-regular); }

@@ -48,7 +48,7 @@ onNetworkRecovery(load)
       <el-button v-if="ready(r)" type="primary" size="large" class="xm-go" @click="start(r)">{{ t(r.status === 'in_progress' ? 'exam.resume' : 'exam.start') }}</el-button>
     </article>
     <el-dialog v-model="seen" :title="triText(result?.title, locale)" width="min(720px,96vw)" top="4vh" append-to-body>
-      <div class="xm-body"><exam-result v-if="result" :result="result" :comment="result.comment?.text" :notice="result.exam_status === 'closed' ? '' : t('exam.answersLater')" /></div>
+      <div class="xm-body"><exam-result v-if="result" :result="result" :comment="result.comment?.text" :notice="result.exam_status !== 'closed' ? t('exam.answersLater') : result.show_answers ? '' : t('exam.answersHidden')" /></div>
     </el-dialog>
   </div>
 </template>

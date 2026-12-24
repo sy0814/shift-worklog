@@ -92,7 +92,7 @@ def take(client, user, *values, submit=True):
 
 def test_review_key_and_late_submit(client, room, shop):
     r = room
-    url, d = publish(client, r, approved(client, shop, FILL)["id"], approved(client, shop)["id"])
+    url, d = publish(client, r, approved(client, shop, FILL)["id"], approved(client, shop, FILL | dict(code="fill2"))["id"])
     item = d["items"][0]["id"]
     key, review = f"{url}/items/{item}/key", url + "/review"
     one = take(client, r.one, ["VOLT"])
@@ -381,3 +381,39 @@ def test_comment_validation_and_sampling():
     mistakes = json.loads(comments.messages(sheet)[1]["content"])["mistakes"]
     assert len(mistakes) == 25 and sum(m["category"] == "small" for m in mistakes) == 5
     assert all(m["chosen"] == "no answer" and m["explanation"] == "Tekst" for m in mistakes)
+
+
+def test_show_answers(client, room, shop):
+    r = room
+    url, d = draft(client, r, approved(client, shop)["id"], approved(client, shop, FILL)["id"], show_answers=False)
+    switch = url + "/show-answers"
+    error(client.put(switch, headers=r.issuer, json=dict(show=True, revision=d["revision"])), "exam not open")
+    d = ok(client.post(url + "/publish", headers=r.issuer, json=dict(revision=d["revision"])))
+    assert d["show_answers"] is False
+    mine = take(client, r.one, "A", ["mW"])
+    open_ = get(client, mine, r.one)
+    assert open_["items"] is None and open_["show_answers"] is False
+    r.now += timedelta(hours=2)
+    hidden = get(client, mine, r.one)["items"]
+    assert [i["no"] for i in hidden] == [1, 2] and hidden[1]["state"] == "correct"
+    assert all(i["answer"] is None and i["explanation"] is None and i["stem"] and i["value"] for i in hidden)
+    assert get(client, f"{url}/results/{r.one_id}", r.manager)["items"][0]["answer"]
+    with SessionLocal() as db:
+        ident = int(mine.split("/")[-2])
+        sheet = grading.Batch(db, [d["id"]], [ident]).sheet(db.get(Exam, d["id"]), ident)
+    sheet.states = dict.fromkeys(sheet.states, "wrong")
+    for show in (True, False):
+        prompt, data = (m["content"] for m in comments.messages(sheet, show))
+        assert (comments.HIDDEN in prompt) is not show
+        assert all(("correct" in m) is ("explanation" in m) is show for m in json.loads(data)["mistakes"])
+    revision = get(client, url, r.issuer)["revision"]
+    error(client.put(switch, headers=r.issuer, json=dict(show=True, revision=revision - 1)), "exam paper changed")
+    assert client.put(switch, headers=r.one, json=dict(show=True, revision=revision)).status_code == 404
+    for _ in range(2):   # 第二次没有变化，不再留痕
+        d = ok(client.put(switch, headers=r.issuer, json=dict(show=True, revision=revision)))
+        revision = d["revision"]
+    assert all(i["answer"] is not None and i["explanation"] for i in get(client, mine, r.one)["items"])
+    with SessionLocal() as db:
+        logs = db.scalars(sa.select(AuditLog).where(AuditLog.entity == "exam_paper", AuditLog.entity_id == str(d["id"]),
+                                                    AuditLog.action == "answers")).all()
+        assert len(logs) == 1

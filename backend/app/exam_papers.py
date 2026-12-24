@@ -7,6 +7,9 @@ from .exam_bank import _utc
 from .models import Exam, ExamAnswer, ExamAssignment, ExamItem, Role, User, Worker, utcnow
 
 
+ORDER = ("single", "tf", "multi", "blank")   # 试卷里题型的先后
+
+
 def utc(value):
     return _utc(value) if value else None
 

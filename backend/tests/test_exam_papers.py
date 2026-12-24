@@ -8,9 +8,9 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from app import exam_papers, migrate, security, usage
+from app import exam_papers, migrate, security, translation_service, translator, usage
 from app.db import SessionLocal
-from app.models import AuditLog, ExamAnswer, ExamAssignment, Role, Team, User, Worker
+from app.models import AuditLog, ExamAnswer, ExamAssignment, ExamItem, Role, Team, User, Worker
 from .test_exam_bank import BASE, CHOICE, QUESTIONS, create, shop, upload
 from .test_migrations import engine
 
@@ -78,7 +78,7 @@ def room(client, shop, monkeypatch):
             db.flush()
             setattr(r, name, {"Authorization": "Bearer " + security.create_token(u)})
         db.commit()
-    r.body = dict(title={"en": "Quiz", "zh": "测试"}, duration_min=10, pass_percent=70,
+    r.body = dict(title={"en": "Quiz", "sr": "Kviz", "zh": "测试"}, duration_min=10, pass_percent=70,
                   closes_at=(NOW + timedelta(hours=1)).isoformat(), team_ids=[team.id], worker_ids=[r.one_id])
     return r
 
@@ -234,7 +234,7 @@ def test_mapping_freeze_session_and_submit(client, room, shop, monkeypatch):
     assert client.post(mine + "/start", headers=r.two).status_code == 404
     monkeypatch.setattr("app.routers.exam_mine.SystemRandom.shuffle", lambda self, keys: keys.reverse())
     p = ok(client.post(mine + "/start", headers=h))
-    one, many, judge, fill = p["items"]
+    one, judge, many, fill = p["items"]
     # 列表可用完整标题；开考响应只返回全卷都核对过的语言。
     title = ok(client.get(MINE, headers=h))[0]["title"]
     assert title["en"] == "Quiz" and title["zh"] == "测试"
@@ -269,7 +269,7 @@ def test_mapping_freeze_session_and_submit(client, room, shop, monkeypatch):
     again = ok(client.post(mine + "/start", headers=h))
     assert again["deadline_at"] == p["deadline_at"] and again["session"] != p["session"]
     assert again["items"][0]["options"] == one["options"]
-    assert [i["value"] for i in again["items"]] == ["A", ["B"], False, None]
+    assert [i["value"] for i in again["items"]] == ["A", False, ["B"], None]
     assert [i["seq"] for i in again["items"]] == [4, 1, 1, 2]
     error(put(one, "B", 5), "exam opened elsewhere")
     submit = mine + "/submit"
@@ -415,3 +415,43 @@ def test_close_and_timer_race(client, room, shop):
         assert db.get(ExamAssignment, p["id"]).submit_kind == "auto"
         assert db.scalar(sa.select(sa.func.count(AuditLog.id)).where(AuditLog.entity == "exam_paper",
                          AuditLog.entity_id == str(d["id"]), AuditLog.action == "submit")) == 1
+
+
+def test_publish_orders_types(client, room, shop):
+    make = lambda code, **kw: approved(client, shop, CHOICE | dict(code=code, **kw))["id"]
+    ids = [make("O1", type="blank", options=[], stem={"en": "a ___"}, answer=[["x"]]),
+           make("O2", type="multi", answer=["A"]), make("O3"),
+           make("O4", type="tf", options=[], answer=True), make("O5"),
+           make("O6", type="blank", options=[], stem={"en": "b ___"}, answer=[["x"]])]
+    url, d = draft(client, room, *ids)
+    assert [i["code"] for i in d["items"]] == ["O1", "O2", "O3", "O4", "O5", "O6"]
+    d = ok(client.post(url + "/publish", headers=room.issuer, json=dict(revision=d["revision"])))
+    assert [i["code"] for i in d["items"]] == ["O3", "O5", "O4", "O2", "O1", "O6"]
+    taken = ok(client.post(assignment(client, room.one) + "/start", headers=room.one))
+    assert [i["id"] for i in taken["items"]] == [i["id"] for i in d["items"]]
+    with SessionLocal() as db:
+        assert sorted(db.scalars(sa.select(ExamItem.position).where(ExamItem.exam_id == d["id"]))) == [1, 2, 3, 4, 5, 6]
+
+
+def test_title_translation(client, room, monkeypatch):
+    calls = []
+
+    def translate(text):
+        calls.append(text)
+        if len(calls) > 2:
+            raise translator.TranslationError("down")
+        return translator.Translation(source_lang="zh", zh="季度考试", sr="Kvartalni test", en="Quarterly exam")
+
+    monkeypatch.setattr(translation_service, "translate_text", translate)
+    url, d = draft(client, room, title={"zh": "电工考试"})
+    assert d["title"] == {"zh": "电工考试", "sr": "Kvartalni test", "en": "Quarterly exam"}
+
+    def edit(title):
+        nonlocal d
+        d = ok(client.put(url, headers=room.issuer, json=room.body | dict(title=title, revision=d["revision"])))
+        return d["title"]
+
+    # 填过的不动；全填了不调用；翻译不了就空着，不拿原文顶替
+    assert edit(d["title"] | {"sr": "Moj test", "en": ""}) == {"zh": "电工考试", "sr": "Moj test", "en": "Quarterly exam"}
+    assert edit(d["title"]) == d["title"] and len(calls) == 2
+    assert edit({"en": "Only"}) == {"zh": "", "sr": "", "en": "Only"}

@@ -1,6 +1,8 @@
 // 考试的状态颜色、时间显示
 import dayjs from 'dayjs'
 
+export const TYPE_ORDER = ['single', 'tf', 'multi', 'blank'] // 试卷里题型的先后，和后端 exam_papers.ORDER 一致
+export const byType = (items) => [...items].sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type))
 export const PAPER_TAG = { draft: 'info', scheduled: 'warning', open: 'success', closed: 'info' }
 export const PERSON_TAG = { assigned: 'info', in_progress: 'warning', submitted: 'success', absent: 'danger', withdrawn: 'info' }
 export const range = (a, b) => [a, b].map((x) => (x ? dayjs(x).format('MM-DD HH:mm') : '—')).join(' – ')

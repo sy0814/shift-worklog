@@ -60,6 +60,11 @@ async function close() {
   d.value = (await api.post(`/exams/papers/${d.value.id}/close`, { revision: d.value.revision })).data
   load()
 }
+const saving = ref(false)
+async function setShow(v) {
+  saving.value = true
+  try { sync((await api.put(`/exams/papers/${d.value.id}/show-answers`, { show: v, revision: d.value.revision })).data) } catch { /* 已提示 */ detail(d.value.id) } finally { saving.value = false }
+}
 async function openAdd() { groups.value = (await api.get('/exams/papers/people')).data.teams; more.value = []; adding.value = true }
 async function add() {
   busy.value = true
@@ -101,6 +106,7 @@ onNetworkRecovery(load)
         <div class="xl-head"><el-tag :type="PAPER_TAG[d.status]">{{ t('exam.paperStatus.' + d.status) }}</el-tag><span class="xl-muted">{{ range(d.opens_at, d.closes_at) }}</span></div>
         <p class="xl-muted">{{ t('exam.paperFacts', { n: d.item_count, m: d.duration_min, p: d.pass_percent }) }} · {{ t('exam.langsAll', { l: d.langs.map((l) => t('exam.langs.' + l)).join(', ') }) }}</p>
         <div class="toolbar"><el-button @click="detail(d.id)">{{ t('exam.refresh') }}</el-button><el-button @click="xlsx">{{ t('exam.exportBtn') }}</el-button><el-button v-if="retryable" @click="retry">{{ t('exam.cmtRetryAll') }}</el-button><template v-if="live(d) && d.can.assign"><el-button @click="openAdd">{{ t('exam.addPeople') }}</el-button><el-button type="danger" plain @click="close">{{ t('exam.closeEarly') }}</el-button></template></div>
+        <label class="xl-ai xl-show"><el-switch :model-value="d.show_answers" :disabled="!d.can.assign" :loading="saving" @change="setShow" /> {{ t('exam.showAnswers') }}</label>
         <p v-if="res?.summary.submitted" class="xl-sum">{{ t('exam.sumLine', { a: res.summary.average ?? '—', p: res.summary.passed, f: res.summary.failed, u: res.summary.undecided }) }}</p>
         <el-tabs v-model="tab"><el-tab-pane name="progress" :label="`${t('exam.progress')} (${d.people.submitted}/${d.people.total})`" /><el-tab-pane v-if="d.can.grade" name="review" :label="`${t('exam.review')} (${d.pending})`" /><el-tab-pane name="paper" :label="`${t('exam.paper')} (${d.items.length})`" /></el-tabs>
         <template v-if="tab === 'progress'">
@@ -145,6 +151,7 @@ onNetworkRecovery(load)
 .xl-pct { font-variant-numeric: tabular-nums; }
 .xl-sum { margin: 4px 0; }
 .xl-ai { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.xl-show { display: flex; margin-bottom: 8px; }
 .xl-stat { display: flex; align-items: center; gap: 12px; min-height: 24px; }
 .xl-muted.ok { color: var(--el-color-success-dark-2); font-weight: 600; }
 .xl-paper { padding-left: 22px; } .xl-paper li { margin-bottom: 14px; line-height: 1.5; }
