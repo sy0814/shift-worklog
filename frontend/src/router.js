@@ -31,6 +31,7 @@ const routes = [
       { path: 'assistant', name: 'assistant', component: () => import('./views/Assistant.vue'), meta: { perms: ['ai.ask'] } },
       { path: 'analysis', name: 'analysis', component: () => import('./views/Analysis.vue'), meta: { perms: ['analysis'] } },
       { path: 'settings', name: 'settings', component: () => import('./views/Settings.vue'), meta: { admin: true } },
+      { path: 'menus', name: 'menus', component: () => import('./views/Menus.vue'), meta: { perm: 'menu.manage' } },
       { path: 'audit', name: 'audit', component: () => import('./views/Audit.vue'), meta: { admin: true } },
     ],
   },

@@ -5,6 +5,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
 import api from '../api'
+import { MENU_NAMES, defaultMenuName } from '../branding'
 import { localName, personName } from '../i18n'
 import { fmtFull } from '../format'
 import { shortEntry } from '../cycle'
@@ -41,7 +42,7 @@ async function load(append = false) {
 watch(() => [filters.user, filters.entity, filters.dates, locale.value], () => load())
 onMounted(() => { loadUsers(); load() })
 
-const ENTITIES = ['task', 'user', 'worker', 'attendance', 'overtime', 'inspection', 'glossary', 'holiday', 'shift_config', 'team', 'setting', 'ai_report', 'topology', 'camera_topology', 'export', 'system']
+const ENTITIES = ['task', 'user', 'worker', 'attendance', 'overtime', 'inspection', 'glossary', 'holiday', 'shift_config', 'team', 'setting', 'menu', 'ai_report', 'topology', 'camera_topology', 'export', 'system']
 
 // ---- 把同一次操作（同一人、同一对象、同一动作、2 秒内）的多条字段改动合成一句 ----
 const entries = computed(() => {
@@ -108,6 +109,11 @@ function target(e) {
   if (['login', 'change_password', 'seed', 'retry_failed', 'swap'].includes(e.action)) return ''
   if (e.action === 'locked') return `${t('log.ent.user')} ${e.label || ''}`
   const noun = te(`log.ent.${e.entity}`) ? t(`log.ent.${e.entity}`) : e.entity
+  if (e.entity === 'menu') { // entity_id = 车间编号/菜单键
+    const [code, key] = e.entity_id.split('/')
+    const dept = auth.multiDept ? auth.departments.find((d) => d.code === code) : null
+    return `${noun} ${Q.value[0]}${MENU_NAMES[key] ? defaultMenuName(key) : key}${Q.value[1]}${dept ? `（${localName(dept)}）` : ''}`
+  }
   const name = e.label ? `${Q.value[0]}${e.label}${Q.value[1]}` : ''
   const id = /^\d+$/.test(e.entity_id) && e.entity !== 'holiday' ? ` #${e.entity_id}` : (e.label ? '' : ` ${e.entity_id}`)
   return `${noun}${id} ${name}`.trim()

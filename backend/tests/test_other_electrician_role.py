@@ -1,4 +1,4 @@
-"""The other-electrician role starts with member settings but stays independent."""
+"""「其他电工」：0034 建成内置角色，0062 起是普通自定义角色。"""
 import importlib.util
 
 from alembic import command
@@ -9,7 +9,8 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app import migrate
-from app.models import Role, Worker
+from app.db import SessionLocal
+from app.models import Department, Role, Worker
 from app.permissions import MEMBER_PERMS, ensure_builtin_roles
 from .test_migrations import engine
 
@@ -20,48 +21,6 @@ def _roles(db):
 
 def _snapshot(role):
     return {column.name: getattr(role, column.name) for column in role.__table__.columns}
-
-
-def test_fresh_builtin_roles_are_separate_and_reruns_preserve_customizations(engine):
-    Role.__table__.create(engine)
-    with Session(engine) as db:
-        ensure_builtin_roles(db)
-        roles = _roles(db)
-        member, other = roles["member"], roles["other_electrician"]
-        assert other.name_zh == "其他电工" and other.name_sr and other.name_en
-        assert other.is_builtin and other.login_mode == "pin" and not other.show_on_top
-        assert other.permissions == member.permissions == MEMBER_PERMS
-        assert other.permissions is not member.permissions
-        before = _snapshot(member)
-        other.permissions = other.permissions | {"task.create": "team"}
-        other.name_zh, other.login_mode, other.show_on_top = "现场其他电工", "password", True
-        expected = _snapshot(other)
-        db.commit()
-        ensure_builtin_roles(db)
-        assert _snapshot(member) == before
-        assert _snapshot(other) == expected
-        member.permissions = member.permissions | {"spare.stock": "dept"}
-        db.commit()
-        ensure_builtin_roles(db)
-        assert _snapshot(other) == expected  # No live coupling after the initial copy.
-        assert db.scalar(sa.select(sa.func.count()).select_from(Role).where(Role.code == "other_electrician")) == 1
-
-
-def test_startup_fallback_copies_existing_member_settings_without_resetting_roles(engine):
-    Role.__table__.create(engine)
-    with Session(engine) as db:
-        member = Role(code="member", name_zh="普通电工", name_sr="Električar", name_en="Electrician",
-                      permissions=MEMBER_PERMS | {"task.create": "team", "spare.manage": "dept"},
-                      login_mode="password", show_on_top=True, sort_order=9, is_builtin=True)
-        db.add(member)
-        db.commit()
-        before = _snapshot(member)
-        ensure_builtin_roles(db)
-        other = _roles(db)["other_electrician"]
-        assert other.permissions == member.permissions and other.permissions is not member.permissions
-        assert other.login_mode == "password" and other.show_on_top
-        assert other.sort_order > member.sort_order
-        assert _snapshot(member) == before
 
 
 @pytest.mark.parametrize("already_present", [False, True])
@@ -115,55 +74,64 @@ def test_0034_preserves_existing_roles_workers_and_independent_settings(engine, 
         assert list(db.execute(sa.select(Worker.id, Worker.role_id))) == workers
 
 
-def test_0034_missing_member_uses_frozen_defaults(engine):
+def _upgrade(engine, revision):
     cfg = migrate.alembic_config()
     with engine.begin() as connection:
         cfg.attributes["connection"] = connection
-        command.upgrade(cfg, "0033")
-        connection.execute(sa.delete(Role).where(Role.code == "member"))
+        command.upgrade(cfg, revision)
+
+
+OTHER = sa.text("SELECT id, name_zh, login_mode, is_builtin FROM roles WHERE code = 'other_electrician'")
+
+
+def test_0062_keeps_the_role_and_people_but_makes_it_custom(engine):
+    """用着的系统：角色、名称、权限、人员都不变，只是不再是内置；拓扑图菜单名称复制到车间。"""
+    _upgrade(engine, "0061")
+    with engine.begin() as c:
+        roles = sa.Table("roles", sa.MetaData(), autoload_with=c)
+        settings = sa.Table("app_settings", sa.MetaData(), autoload_with=c)
+        c.execute(roles.update().where(roles.c.code == "other_electrician").values(name_zh="现场其他电工", login_mode="password"))
+        c.execute(settings.insert().values(key="menu_names", value={
+            "topology": {"zh": "全厂网络图", "sr": "", "en": ""}, "topo_menu": {"zh": "", "sr": "", "en": ""}}))
+        role_id = c.execute(OTHER).one().id
+        c.execute(sa.text("INSERT INTO workers (name, role_id, department_id, is_active, extra, created_at) "
+                          "VALUES ('Synthetic', :r, 1, true, '{}', CURRENT_TIMESTAMP)"), {"r": role_id})
+        perms = dict(c.execute(sa.select(roles.c.code, roles.c.permissions)).all())
+    migrate.upgrade(engine)
+    with engine.connect() as c:
+        row = c.execute(OTHER).one()
+        assert (row.id, row.name_zh, row.login_mode, bool(row.is_builtin)) == (role_id, "现场其他电工", "password", False)
+        assert c.scalar(sa.text("SELECT role_id FROM workers WHERE name = 'Synthetic'")) == role_id
+        after = dict(c.execute(sa.select(roles.c.code, roles.c.permissions)).all())
+        assert after == {k: v | {"menu.manage": "dept" if k == "dept_admin" else "none"} for k, v in perms.items()}
+        assert c.scalar(sa.select(Department.menu).limit(1)) == {"topology": {"zh": "全厂网络图", "sr": "", "en": ""}}
+        assert c.scalar(sa.select(settings.c.key).where(settings.c.key == "menu_names")) is None
+    cfg = migrate.alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0061")
+        assert c.execute(OTHER).one().is_builtin
+        assert dict(c.execute(sa.select(roles.c.code, roles.c.permissions)).all()) == perms
+        assert c.scalar(sa.select(settings.c.value).where(settings.c.key == "menu_names"))["topology"]["zh"] == "全厂网络图"
+
+
+def test_fresh_install_has_no_other_electrician(engine):
     migrate.upgrade(engine)
     with Session(engine) as db:
-        other = _roles(db)["other_electrician"]
-        assert other.permissions == MEMBER_PERMS
-        assert other.login_mode == "pin" and not other.show_on_top and other.is_builtin
+        ensure_builtin_roles(db)
+        assert {r.code for r in db.scalars(sa.select(Role))} == {"leader", "deputy", "member", "dept_admin"}
 
 
-def test_other_electrician_is_available_to_roster_login_and_role_editor(client, admin_h):
-    roles = {role["code"]: role for role in client.get("/api/roles", headers=admin_h).json()}
-    other, member = roles["other_electrician"], roles["member"]
-    assert other["permissions"] == member["permissions"]
-    assert other["login_mode"] == member["login_mode"] == "pin"
-    assert other["is_builtin"] and not other["show_on_top"]
-    before_workers = {worker["id"]: worker["role_id"] for worker in client.get("/api/workers", headers=admin_h).json()}
-    team_id = client.get("/api/teams", headers=admin_h).json()[0]["id"]
-    created = client.post("/api/workers", headers=admin_h, json={
-        "name": "Synthetic other electrician", "team_id": team_id,
-    })
-    assert created.status_code == 201, created.text
-    assigned = client.patch(f"/api/workers/{created.json()['id']}", headers=admin_h, json={"role_id": other["id"]})
-    assert assigned.status_code == 200, assigned.text
-    worker = assigned.json()
-    assert worker["role_id"] == other["id"]
-    account = client.put(f"/api/workers/{worker['id']}/account", headers=admin_h, json={"password": "Other2026"}).json()
-    assert account["login_mode"] == "pin"
-    response = client.post("/api/auth/pin", json={"user_id": account["user_id"], "pin": "Other2026"})
-    assert response.status_code == 200, response.text
-    assert response.json()["user"]["role_info"]["code"] == "other_electrician"
-    assert response.json()["user"]["perms"] == other["permissions"]
-    try:
-        changed = client.patch(f"/api/roles/{other['id']}", headers=admin_h, json=other | {
-            "permissions": other["permissions"] | {"task.create": "team"},
-            "login_mode": "password", "show_on_top": True,
-        })
-        assert changed.status_code == 200, changed.text
-        fresh = {role["code"]: role for role in client.get("/api/roles", headers=admin_h).json()}
-        assert fresh["member"] == member
-        assert fresh["other_electrician"]["permissions"]["task.create"] == "team"
-        assert fresh["other_electrician"]["login_mode"] == "password"
-        assert fresh["other_electrician"]["show_on_top"] is True
-        workers = {entry["id"]: entry["role_id"] for entry in client.get("/api/workers", headers=admin_h).json()}
-        assert all(workers[ident] == role_id for ident, role_id in before_workers.items())
-        assert workers[worker["id"]] == other["id"]
-    finally:
-        restored = client.patch(f"/api/roles/{other['id']}", headers=admin_h, json=other | {"revision": changed.json()["revision"]})
-        assert restored.status_code == 200
+def test_former_builtin_can_be_renamed_and_deleted_for_good(client, admin_h):
+    with SessionLocal() as db:
+        db.add(Role(code="other_electrician", name_zh="其他电工", name_sr="Ostali električari", name_en="Other electricians",
+                    permissions=dict(MEMBER_PERMS), login_mode="pin", sort_order=9, is_builtin=False))
+        db.commit()
+    role = next(r for r in client.get("/api/roles", headers=admin_h).json() if r["code"] == "other_electrician")
+    url = f"/api/roles/{role['id']}"
+    names = {"name_zh": "外协电工", "name_sr": "Spoljni", "name_en": "Contractors"}
+    assert client.patch(url, headers=admin_h, json=names | {"revision": role["revision"]}).json()["name_zh"] == "外协电工"
+    assert client.delete(url, headers=admin_h).status_code == 204
+    with SessionLocal() as db:
+        ensure_builtin_roles(db)  # 重启时不会又补回来
+        assert db.scalar(sa.select(Role).where(Role.code == "other_electrician")) is None

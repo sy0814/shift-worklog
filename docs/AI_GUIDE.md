@@ -98,7 +98,7 @@ frontend/src/
   components/SegmentDialog.vue  任务详情「各段」里修改一段：起止时间、人员、每人单独的时间（PUT /tasks/{id}/segment）
   dtParse.js              数字快速输入的识别（11300810 → 11-30 08:10，年份、月日 / 日月规则见文件开头）
   cycle.js                排班写法显示（「7-12 14-17」、休息时间）
-  branding.js             系统名称、能改的菜单名称（menuName）
+  branding.js             系统名称；顶部菜单的名称和显示（menuName / menuHidden，每车间一份）
   stores/auth.js          当前用户、权限、班组列表（allTeams = 全厂，teams = 当前车间）、车间（dept / departments）
   dept.js                 本机记住的当前车间（api.js 每个请求带 X-Department）
   views/                  页面
@@ -142,7 +142,7 @@ deploy/Caddyfile, deploy/install/install.html
 - 员工属于哪个班组、跟班组排班还是个人循环，按**变更记录** `worker_schedules` 的生效日期算（`worker_history.Timelines`），所以换班组不影响历史出勤。
 - **角色** `roles`：权限表 `{权限: none/self/team/dept/all}`（dept = 本车间，all = 全厂）+ 登录方式（`password` 管理账号 / `pin` 个人账号点头像）+「首页单独显示」。
 - 新员工自动开账号、默认密码、第一次登录强制改密码（`must_change_password`，后端拦截）。
-- 内置角色：班长、副班长、成员、**车间管理员**（`dept_admin`，`DEPT_ADMIN_PERMS` = 每项都是 dept）。按车间的权限 `worker.manage`（名册资料）、`worker.assign_role`（分配角色）、`worker.account`（账号）、`worker.schedule`（个人长期排班）、`team.manage`（班组管理）、`analysis`（AI 分析）用 `who.dept_ok(perm, dept_id)` 判断。范围不是 all 的人不能给别人设含 all 的角色、不能改含 all 角色的人（防止越权）。
+- 内置角色：班长、副班长、成员、**车间管理员**（`dept_admin`，`DEPT_ADMIN_PERMS` = 每项都是 dept）。按车间的权限 `worker.manage`（名册资料）、`worker.assign_role`（分配角色）、`worker.account`（账号）、`worker.schedule`（个人长期排班）、`team.manage`（班组管理）、`menu.manage`（菜单设置）、`analysis`（AI 分析）用 `who.dept_ok(perm, dept_id)` 判断。范围不是 all 的人不能给别人设含 all 的角色、不能改含 all 角色的人（防止越权）。
 
 ### 3.3 出勤（`attendance_service.effective`）
 - **默认不存库**，按当天有效的排班推算；`attendance` 表只存例外（请假 / 病假 / 缺勤 / 休息 / 调班 / 顶班）。
@@ -308,7 +308,7 @@ npm run build    # 输出到 backend/static
 | 班次日志 | `GET/POST /tasks/{id}/logs`、`DELETE /task-logs/{id}` |
 | 设备统计 | `GET /equipment-stats?start&end`、`GET /equipment-stats/{id}/timeline`、`GET /equipment-stats/{id}/breakdown`（按部件统计和故障类别次数）、`GET /equipment-stats/xlsx` |
 | 报警 | `GET /alerts`（管理员：备份失败 / 太久没备份 / 磁盘快满，`app/alerts.py`）；服务停了由 `deploy/windows/watchdog.ps1` 检查 |
-| 设置 | `GET/PUT /settings`（警示阈值）、`/branding`、`/settings/llm`（AI 接口，含 `/test`、`/models`）、`/users/default-password`（`{password, show_on_login}`）、`/storage`（`/check`、`/backup-now`、`/archive-now`、`GET/POST /restore`：列备份 + 上次恢复结果；POST 要 `{file, password}`，重新校验管理员密码，只认备份位置 `db` 里的 `workrecord-YYYYMMDD-HHMM.dump` → 写 `data\restore-request.json` → `schtasks /Run /TN WorkRecordRestore`（`common.ps1` 的 `Register-RestoreTask`，install / update 注册）；`restore.ps1` 把进度和结果写进 `data\restore-status.json`，程序启动时和查状态时 `restore_service.audit_finished` 补一条 `restore` 操作记录（恢复会把 audit_log 也换成备份里的））、`/audit` |
+| 设置 | `GET/PUT /settings`（警示阈值）、`/branding`、`GET /branding/menu`、`PUT /branding/menu/{key}`（当前车间的顶部菜单，`menu.manage`）、`/settings/llm`（AI 接口，含 `/test`、`/models`）、`/users/default-password`（`{password, show_on_login}`）、`/storage`（`/check`、`/backup-now`、`/archive-now`、`GET/POST /restore`：列备份 + 上次恢复结果；POST 要 `{file, password}`，重新校验管理员密码，只认备份位置 `db` 里的 `workrecord-YYYYMMDD-HHMM.dump` → 写 `data\restore-request.json` → `schtasks /Run /TN WorkRecordRestore`（`common.ps1` 的 `Register-RestoreTask`，install / update 注册）；`restore.ps1` 把进度和结果写进 `data\restore-status.json`，程序启动时和查状态时 `restore_service.audit_finished` 补一条 `restore` 操作记录（恢复会把 audit_log 也换成备份里的））、`/audit` |
 
 人员状态接口 `GET /duty`：`DutyWorker.tasks` 为人员在本卡片班次及适用的加班／跨班出勤班次中的可见未完成任务（最多 5 条）。有进行中的任务为 `busy`，只有未开始的任务为 `assigned`，没有为 `idle`。`off_hours` 等出勤状态优先。`leftover_count` 是早于最早在上班次的可见未完成任务总数，`leftover` 返回其中最多 5 条。未来班次及在上班次之间的其他班次忽略。`DutyCounts` 增加 `assigned` 和 `managers_assigned`，员工和管理人员各自的在岗人数均为忙碌、已安排、空闲之和。
 
@@ -358,4 +358,4 @@ npm run build    # 输出到 backend/static
 
 - 首页栏目折叠仅改变展示，保留内容DOM、勾选及弹窗状态；本机按账号和车间隔离保存。上个班完成按所查看班次的前一时间班次，半开区间筛完成时刻，并逐项应用既有任务/项目可见权限。
 - 巡检 ten_day 按工厂本地每月1、11、21日和at_time触发，start_date仍是最早派发日期，不按10天滚动。open_items允许可选sub_items，每次派发复制固定项；空列表保持空文件夹，编辑不回写历史派发项目。
-- 迁移0034增加other_electrician内置角色，仅在不存在时复制当前member权限/登录设置；新安装走内置角色种子。复制后独立保存，已有同code角色或人员角色不被覆盖。
+- 迁移0034增加other_electrician内置角色，仅在不存在时复制当前member权限/登录设置。迁移0062把它转成普通自定义角色（`is_builtin=false`），全新安装（没有账号和员工）直接去掉，启动时不再补。

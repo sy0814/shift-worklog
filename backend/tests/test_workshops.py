@@ -240,3 +240,34 @@ def test_inspection_task_not_transferable(client, admin_h):
     with SessionLocal() as db:
         assert db.get(Task, run["task_id"]).transferable is False
     assert client.get(f"/api/tasks/{run['task_id']}", headers=admin_h).json()["perms"]["handover"] is False
+
+
+def test_each_workshop_edits_its_own_menu(client, admin_h, leader_h, d2, roles):
+    """顶部菜单（用户 2026-12-24）：每个车间各自改名、删除、恢复，车间管理员就能改。"""
+    URL, EMPTY = "/api/branding/menu", {"zh": "", "sr": "", "en": "", "hidden": False}
+    deps = {d["id"]: d["code"] for d in client.get("/api/departments").json()["departments"]}
+    d1, code, in2 = min(deps), deps[d2["id"]], d2["h"]
+    _, boss = _mk_person(client, admin_h, "Menu Manager", roles["dept_admin"]["id"], "menu_boss", d2["teams"][0], d2["h"])
+
+    assert client.get(URL).status_code == 401
+    before = client.get(URL, headers=leader_h).json()
+    assert set(before) >= {"home", "tasks", "spares", "admin"} and all(v == EMPTY for v in before.values())
+    assert client.put(f"{URL}/tasks", headers=leader_h, json={"hidden": True}).status_code == 403
+
+    r = client.put(f"{URL}/tasks", headers=boss, json={"zh": " 工单 ", "en": "Jobs"})
+    assert r.status_code == 200 and r.json()["tasks"] == {"zh": "工单", "sr": "工单", "en": "Jobs", "hidden": False}
+    r = client.put(f"{URL}/spares", headers=boss, json={"hidden": True}).json()
+    assert r["spares"] == EMPTY | {"hidden": True} and r["tasks"]["zh"] == "工单"
+    assert client.get(URL, headers=in2).json() == r
+    assert client.get(URL, headers=leader_h).json() == before  # 别的车间不受影响
+    # 车间管理员带别的车间的请求头也只改得到自己的
+    client.put(f"{URL}/tasks", headers=boss | {"X-Department": str(d1)}, json={"zh": "a", "sr": "b", "en": "c"})
+    assert client.get(URL, headers=leader_h).json() == before
+    assert client.get(URL, headers=in2).json()["tasks"]["zh"] == "a"
+
+    rows = client.get("/api/audit", headers=admin_h, params={"entity": "menu"}).json()["items"]
+    assert {(x["entity_id"], x["field"]) for x in rows if x["entity_id"].startswith(code)} == {(f"{code}/tasks", "menu_names"), (f"{code}/spares", "menu_hidden")}
+
+    assert client.put(f"{URL}/spares", headers=boss, json={}).json()["spares"] == EMPTY  # 恢复
+    client.put(f"{URL}/tasks", headers=boss, json={})
+    assert client.get(URL, headers=in2).json() == before

@@ -596,7 +596,7 @@ Ovde su svi nalozi za prijavu. Ovde se prave nalozi **administratora sistema**. 
 
 ### 11.4 Podešavanja
 - **„Naziv sistema".** Prikazuje se u gornjoj traci, na strani za prijavu, na kartici pregledača i kao naziv aplikacije instalirane na radnu površinu računara ili početni ekran telefona. Kada je naziv MICA, kartica pregledača i naslov prozora aplikacije prikazuju puni naziv i slogan na jeziku interfejsa. Već instaliranu aplikaciju pregledač obično sam ažurira (novi naziv i ikona) u roku od nekoliko dana, ponekad uz potvrdu; ako se to ne desi, deinstalirajte je i instalirajte ponovo. Unesite naziv na jednom jeziku i sistem će ga automatski prevesti.
-- **„Nazivi u meniju".** Možete da promenite nazive „Topologija", „Topologija mreže" i „Topologija video-nadzora". Unesite naziv na jednom jeziku, ostali se prevode automatski; prazno polje znači podrazumevani naziv. Drugi vide izmenu kad osveže stranicu. U „Uloge i prava" ostaju prvobitni nazivi.
+- Nazivi i sakrivanje stavki gornjeg menija: „Upravljanje" → „Podešavanje menija", vidite odeljak 12.3.
 - **„Podešavanje upozorenja".** Podesite „Nezavršeno duže od (sati)" i „Nezavršeno posle broja predaja".
 - **„Podrazumevana lozinka za nove radnike"** (najmanje 6 znakova). Pre puštanja u rad promenite `123456`. „Prikaži podrazumevanu lozinku na stranici za prijavu" olakšava prvu prijavu novim radnicima. Lozinku može videti svako na fabričkoj mreži. Isključite prikaz kad svi promene lozinku.
 - **„AI servis".** Podesite „Adresa servisa", „API ključ" (vide se samo poslednja 4 znaka) i „Model za prevod". Koristite „Testiraj vezu".
@@ -687,6 +687,10 @@ Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje 
 - Može da upravlja svim zadacima, predajama, prisustvom, promenama smena, prekovremenim radom, projektima, obilascima, opremom i izvozom u svom pogonu. Može da koristi **„Radnici"** (dodavanje radnika, izmena podataka, promena ekipe, podešavanje uloga, otvaranje naloga, lični raspored, uvoz i izvoz) i **„Ekipe"**. Pri kreiranju zadatka može da izabere ekipu i dodeli ga bilo kome u pogonu.
 - Ne može da upravlja drugim pogonima ni da dodeli ulogu obima „cela fabrika". Upravljanje pogonima, uloge i prava, nalozi, rečnik, podešavanja i evidencija radnji dostupni su administratoru sistema.
 - Samo administrator sistema može da dodaje ili uklanja prilagođene kolone u spisku radnika.
+- **„Podešavanje menija"** („Upravljanje" → „Podešavanje menija"): stavke gornjeg menija svog pogona mogu da se preimenuju, sakriju i ponovo prikažu. Drugi pogoni se ne menjaju.
+  - „Izmeni" menja naziv. Unesite naziv na jednom jeziku, ostali se prevode automatski; sve prazno znači podrazumevani naziv.
+  - „Sakrij" sklanja stavku iz menija; podaci ostaju. „Prikaži" je vraća u meni. „Početna" i „Upravljanje" mogu samo da se preimenuju.
+  - Drugi vide izmenu kad osveže stranicu. U „Uloge i prava" ostaju prvobitni nazivi.
 
 ### 12.4 Rad između pogona
 - **Predaja drugom pogonu.** Pri predaji izaberite ekipu pod „Drugi pogoni". Pogon koji prima vidi zadatak na početnoj strani pod „Predato od prethodne smene". Na kartici piše odakle je stigao, na primer „← Elektroodržavanje · Smena 3". Posle predaje šef smene prvobitnog pogona ne vidi novi zadatak, osim ako u njemu učestvuje.
