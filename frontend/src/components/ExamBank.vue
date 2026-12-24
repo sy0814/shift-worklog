@@ -8,6 +8,7 @@ import { useAuth } from '../stores/auth'
 import { onNetworkRecovery } from '../net'
 import { colWidth, useActionsWidth, useNarrow } from '../rowActions'
 import RowActions from './RowActions.vue'
+import ExamApproveDialog from './ExamApproveDialog.vue'
 import ExamImportDialog from './ExamImportDialog.vue'
 import ExamQuestionDialog from './ExamQuestionDialog.vue'
 
@@ -42,9 +43,29 @@ async function load() {
     if (!d.items.length && page.value > 1) { page.value = Math.max(1, Math.ceil(d.total / SIZE)); load() }
   } finally { if (n === seq) loading.value = false }
 }
-const reload = () => { page.value = 1; load() }
+// 勾选的题（id → 版本），翻页保留，换筛选条件就清空，免得核对到看不见的题
+const picked = ref(new Map()), approveOpen = ref(false), picking = ref(false)
+const pickedList = computed(() => [...picked.value].map(([id, version]) => ({ id, version })))
+const onPage = computed(() => rows.value.filter((r) => picked.value.has(r.id)).length)
+function pick(list, on) { const m = new Map(picked.value); for (const r of list) on ? m.set(r.id, r.version) : m.delete(r.id); picked.value = m }
+const toggle = (r) => pick([r], !picked.value.has(r.id))
+async function pickAll() {
+  picking.value = true
+  const n = seq
+  try {
+    const all = []
+    for (let p = 1; p === 1 || all.length < total.value; p++) {
+      const d = (await api.get('/exams/questions', { params: { ...params(), page: p, size: 500 }, timeout: 60000 })).data
+      all.push(...d.items)
+      if (d.items.length < 500) break
+    }
+    if (n === seq) pick(all, true)
+  } finally { picking.value = false }
+}
+const reload = () => { page.value = 1; picked.value = new Map(); load() }
 let timer
 const search = () => { clearTimeout(timer); timer = setTimeout(reload, 250) }
+function rowClick(row, column) { column?.columnKey === 'pick' ? toggle(row) : view(row) }
 function view(row) { ids.value = rows.value.map((r) => r.id); current.value = row; open.value = true }
 function add() { ids.value = []; current.value = null; open.value = true }
 let changed = false
@@ -52,6 +73,7 @@ function onChanged(item) {
   changed = true
   const i = rows.value.findIndex((r) => r.id === item.id)
   if (i >= 0) rows.value[i] = item
+  if (picked.value.has(item.id)) pick([item], true) // 自己刚改过，按新版本算
 }
 // 核对时列表不重新读（否则正在核对的题会从「待核对」里消失，上一题 / 下一题就乱了），关掉窗口再刷新
 watch(open, (v) => { if (!v && changed) { changed = false; load() } })
@@ -73,21 +95,31 @@ onNetworkRecovery(() => { if (!open.value) load() })
       <el-select v-model="difficulty" clearable :placeholder="t('exam.allDifficulty')" class="xb-sel" @change="reload"><el-option v-for="k in LEVELS" :key="k" :value="k" :label="t('exam.difficulty.' + k)" /></el-select>
       <el-checkbox v-model="image" @change="reload">{{ t('exam.withImage') }}</el-checkbox>
       <el-checkbox v-model="warn" @change="reload">{{ t('exam.withWarn') }}</el-checkbox>
-      <el-button @click="importOpen = true">{{ t('exam.importBtn') }}</el-button>
-      <el-button :disabled="!total" @click="download('/exams/export', params(), 'exam-questions.xlsx')">{{ t('exam.exportBtn') }}</el-button>
-      <el-button type="primary" @click="add">+ {{ t('exam.add') }}</el-button>
+    </div>
+    <div class="xb-acts">
+      <el-checkbox v-if="narrow" :model-value="rows.length > 0 && onPage === rows.length" :indeterminate="onPage > 0 && onPage < rows.length" :disabled="!rows.length" @change="(v) => pick(rows, v)">{{ t('exam.pickPage') }}</el-checkbox>
+      <el-button type="success" :disabled="!picked.size" @click="approveOpen = true">{{ t('exam.bulkBtn') }} ({{ picked.size }})</el-button>
+      <el-button :loading="picking" :disabled="!total || picked.size >= total" @click="pickAll">{{ t('exam.pickAll', { n: total }) }}</el-button>
+      <el-button :disabled="!picked.size" @click="picked = new Map()">{{ t('exam.pickNone') }}</el-button>
+      <span class="xb-files">
+        <el-button @click="importOpen = true">{{ t('exam.importBtn') }}</el-button>
+        <el-button :disabled="!total" @click="download('/exams/export', params(), 'exam-questions.xlsx')">{{ t('exam.exportBtn') }}</el-button>
+        <el-button type="primary" @click="add">+ {{ t('exam.add') }}</el-button>
+      </span>
     </div>
 
     <div v-if="narrow" v-loading="loading" class="xb-cards">
       <p v-if="loaded && !rows.length" class="xb-hint">{{ t(counts.all ? 'exam.empty' : 'exam.emptyBank') }}</p>
       <article v-for="r in rows" :key="r.id" class="xb-card" @click="view(r)">
-        <div class="xb-head"><b>{{ r.code }}</b><el-tag size="small" :type="TAG[r.status]">{{ t('exam.status.' + r.status) }}</el-tag></div>
+        <div class="xb-head"><el-checkbox :model-value="picked.has(r.id)" :aria-label="r.code" @click.stop @change="toggle(r)" /><b class="xb-code">{{ r.code }}</b><el-tag size="small" :type="TAG[r.status]">{{ t('exam.status.' + r.status) }}</el-tag></div>
         <div class="xb-text"><img v-if="r.image_url" :src="r.image_url" alt="" loading="lazy" /><span>{{ tri(r.stem) }}</span></div>
         <div class="xb-muted">{{ [t('exam.type.' + r.type), t('exam.difficulty.' + (r.difficulty || 'none')), tri(r.category)].filter(Boolean).join(' · ') }}</div>
         <div v-for="w in flags(r)" :key="w" class="xb-warn">{{ t('exam.warn.' + w) }}</div>
       </article>
     </div>
-    <el-table v-else v-loading="loading" :data="rows" border size="small" class="xb-table" :empty-text="loaded ? t(counts.all ? 'exam.empty' : 'exam.emptyBank') : ' '" @row-click="view">
+    <el-table v-else v-loading="loading" :data="rows" border size="small" class="xb-table" :empty-text="loaded ? t(counts.all ? 'exam.empty' : 'exam.emptyBank') : ' '" @row-click="rowClick">
+      <el-table-column column-key="pick" width="44" align="center"><template #header><el-checkbox :model-value="rows.length > 0 && onPage === rows.length" :indeterminate="onPage > 0 && onPage < rows.length" :disabled="!rows.length" :aria-label="t('exam.pickPage')" @change="(v) => pick(rows, v)" /></template>
+        <template #default="{ row }"><el-checkbox :model-value="picked.has(row.id)" :aria-label="row.code" @click.stop @change="toggle(row)" /></template></el-table-column>
       <el-table-column :label="t('exam.code')" width="100"><template #default="{ row }"><b>{{ row.code }}</b></template></el-table-column>
       <el-table-column :label="t('exam.question')" min-width="320"><template #default="{ row }">
         <div class="xb-text"><img v-if="row.image_url" :src="row.image_url" alt="" loading="lazy" /><span>{{ tri(row.stem) }}</span></div>
@@ -101,6 +133,7 @@ onNetworkRecovery(() => { if (!open.value) load() })
     <el-pagination v-model:current-page="page" class="xb-page" :page-size="SIZE" :total="total" layout="total,prev,pager,next" :pager-count="5" @current-change="load" />
 
     <exam-import-dialog v-model="importOpen" @saved="reload" />
+    <exam-approve-dialog v-model="approveOpen" :questions="pickedList" @saved="picked = new Map(); load()" />
     <exam-question-dialog v-model="open" :question="current" :ids="ids" :categories="categories" @changed="onChanged" />
   </div>
 </template>
@@ -113,6 +146,9 @@ onNetworkRecovery(() => { if (!open.value) load() })
 .xb-counts b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .xb-counts span { font-size: 12px; text-align: center; overflow-wrap: anywhere; }
 .xb-q { width: 220px; } .xb-cat { width: 220px; } .xb-sel { width: 150px; }
+.xb-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.xb-acts .el-button { margin: 0; font-variant-numeric: tabular-nums; }
+.xb-files { display: flex; gap: 8px; margin-left: auto; } /* 导入、导出、新增总在一行 */
 .xb-table :deep(.el-table__row) { cursor: pointer; }
 .xb-text { display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
 .xb-text img { width: 64px; height: 44px; object-fit: contain; background: #fff; border: 1px solid var(--el-border-color-lighter); border-radius: 4px; flex: none; }
@@ -121,6 +157,14 @@ onNetworkRecovery(() => { if (!open.value) load() })
 .xb-page { margin-top: 12px; flex-wrap: wrap; }
 .xb-cards { display: grid; gap: 8px; min-height: 120px; }
 .xb-card { border: 1px solid var(--el-border-color); border-radius: 8px; padding: 10px 12px; background: var(--el-bg-color); display: grid; gap: 6px; }
-.xb-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-@media (max-width: 767px) { .xb-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.xb-head { display: flex; align-items: center; gap: 10px; }
+.xb-code { flex: 1; }
+@media (max-width: 767px) {
+  .xb-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .xb-acts > .el-button { flex: 1 1 calc(50% - 8px); }
+  .xb-acts > .el-checkbox { flex: 1 1 calc(50% - 8px); margin: 0; }
+  .xb-files { width: 100%; margin: 0; }
+  .xb-files .el-button { flex: 1 1 0; min-width: 0; height: auto; min-height: 32px; padding: 6px 8px; }
+  .xb-files :deep(.el-button > span) { white-space: normal; line-height: 1.3; }
+}
 </style>

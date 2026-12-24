@@ -816,3 +816,5 @@
   - 网络拓扑图搜索：结果按钮用 `pointerdown` 直接选中，手指一碰就跳走，列表划不了。改成 `mousedown` 只防输入框失焦（手指划动不产生 mousedown），`click` 才选中（`topology-app/viz.js` 的 `bindSearch`）。
   - 只改静态前端，没有迁移、没有新的定时任务，服务器负担不变。
   - 坑：Playwright 的 `frame.$().boundingBox()` 已经是整页坐标，不要再加 iframe 的偏移；用 CDP 发触摸时选的点别落在 sticky 工具栏下面。
+
+- 2026-12-24 **题库：勾选、一键核对、按钮排成一行**（用户：题目前面加选择框、表头能全选、加一键核对按钮；中文界面导入和导出放在一行）。`POST /api/exams/questions/approve`（一次事务，不合格的跳过并说明原因）、`ExamApproveDialog.vue`、`ExamBank.vue`。没有迁移，不增加服务器负担。
