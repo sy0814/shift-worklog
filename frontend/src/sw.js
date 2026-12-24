@@ -22,7 +22,8 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { deny
 // 资料预览由浏览器处理 Range 和临时凭据，不能从离线缓存返回旧文件。
 // 两张拓扑图：保存要对版本号，离线时拿旧数据来改会冲突，页面自己提示连不上
 // 题库和考试：答案不能留在共用手机的离线缓存里
-const NO_CACHE = [/^\/api\/exams(?:\/|$)/, /^\/api\/(?:camera-)?topology(?:\/|$)/, /^\/api\/equipment\/docs\/\d+\/(?:preview|file)$/, /^\/api\/assistant\/imports(?:\/|$)/, /^\/api\/analysis\/\d+\/html$/, /^\/api\/auth\/login/, /^\/api\/auth\/teams/, /^\/api\/export\//, /^\/api\/attendance\/template/, /^\/api\/glossary\/export/]
+// 意见反馈：共用手机，换人后不能看到上一个人的
+const NO_CACHE = [/^\/api\/feedback(?:\/|$)/, /^\/api\/exams(?:\/|$)/, /^\/api\/(?:camera-)?topology(?:\/|$)/, /^\/api\/equipment\/docs\/\d+\/(?:preview|file)$/, /^\/api\/assistant\/imports(?:\/|$)/, /^\/api\/analysis\/\d+\/html$/, /^\/api\/auth\/login/, /^\/api\/auth\/teams/, /^\/api\/export\//, /^\/api\/attendance\/template/, /^\/api\/glossary\/export/]
 
 // img 请求没有登录头，只能沿用该页面最近一次带登录头的读取上下文。
 const photoScopes = new Map()

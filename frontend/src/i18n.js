@@ -7,6 +7,7 @@ import workPlanningMessages from './workPlanningMessages'
 import spareMessages from './spareMessages'
 import roleMessages from './roleMessages'
 import examMessages from './examMessages'
+import feedbackMessages from './feedbackMessages'
 import homeInspectionMessages from './homeInspectionMessages'
 
 // 塞尔维亚语一律用拉丁字母（sr-Latn）。塞语文案请塞方同事校对。
@@ -15,6 +16,7 @@ const messages = {
     workPlan: workPlanningMessages.zh,
     spare: spareMessages.zh,
     exam: examMessages.zh,
+    fb: feedbackMessages.zh,
     app: { title: '工作记录系统', tagline: '矿智协同AI — 让语言无障碍，让协作更高效，让管理更智能' },
     dept: { title: '车间', portal: '全厂导航', choose: '请选择车间', onDuty: '此刻在班', teams: '{n} 个班组', noTeams: '还没有班组',
       defaultCategory: '默认故障类别', noDefault: '不预选', defaultCategoryHint: '这个车间的人把设备检查结果设成「有问题」、或给故障维修任务加设备时，先选上这个类别，人可以改。空着就不预选。',
@@ -413,6 +415,7 @@ const messages = {
     workPlan: workPlanningMessages.sr,
     spare: spareMessages.sr,
     exam: examMessages.sr,
+    fb: feedbackMessages.sr,
     app: { title: 'Radni dnevnik', tagline: 'Rudarska inteligencija i kolaborativna AI — Bez jezičkih barijera, bolja saradnja, pametnije upravljanje' },
     dept: { title: 'Pogon', portal: 'Pogoni fabrike', choose: 'Izaberite pogon', onDuty: 'Sada u smeni', teams: '{n} ekipa', noTeams: 'Još nema ekipa',
       defaultCategory: 'Podrazumevana kategorija kvara', noDefault: 'Bez predizbora', defaultCategoryHint: 'Kad ljudi iz ovog pogona označe uređaj kao „problem” ili dodaju uređaj zadatku popravke kvara, ova kategorija je unapred izabrana i može se promeniti. Prazno = bez predizbora.',
@@ -811,6 +814,7 @@ const messages = {
     workPlan: workPlanningMessages.en,
     spare: spareMessages.en,
     exam: examMessages.en,
+    fb: feedbackMessages.en,
     app: { title: 'Work Log', tagline: 'Mining Intelligence and Collaborative AI — Breaking Language Barriers, Enhancing Collaboration, Enabling Smarter Management' },
     dept: { title: 'Workshop', portal: 'Plant overview', choose: 'Choose a workshop', onDuty: 'On shift now', teams: '{n} teams', noTeams: 'No teams yet',
       defaultCategory: 'Default fault category', noDefault: 'No preselection', defaultCategoryHint: 'When people in this workshop mark a device as a problem or add a device to a fault repair task, this category is preselected and can be changed. Empty = no preselection.',
@@ -1231,6 +1235,8 @@ for (const lang of ['zh', 'sr', 'en']) {
   Object.assign(messages[lang].log.verb, examMessages[lang].verbs)
   Object.assign(messages[lang].log.ent, { exam_question: examMessages[lang].entQuestion, exam_import: examMessages[lang].entImport, exam_paper: examMessages[lang].entPaper, exam_settings: examMessages[lang].entSettings })
   Object.assign(messages[lang].log.ent, { spare: spareMessages[lang].title, spare_part: spareMessages[lang].title, spare_issue: spareMessages[lang].issues, spare_usage: spareMessages[lang].usageTitle, spare_movement: spareMessages[lang].records, spare_import: spareMessages[lang].excel })
+  Object.assign(messages[lang].log.ent, { feedback: feedbackMessages[lang].title })
+  Object.assign(messages[lang].log.field, { reply: feedbackMessages[lang].reply })
   Object.assign(messages[lang].log.verb, { self_check: { zh: '检查了', sr: 'proverio', en: 'checked' }[lang] })
   Object.assign(messages[lang].log.field, { technical_parameters: spareMessages[lang].technicalParameters, manufacturer: spareMessages[lang].manufacturer })
 }

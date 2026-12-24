@@ -32,6 +32,7 @@ const routes = [
       { path: 'analysis', name: 'analysis', component: () => import('./views/Analysis.vue'), meta: { perms: ['analysis'] } },
       { path: 'settings', name: 'settings', component: () => import('./views/Settings.vue'), meta: { admin: true } },
       { path: 'menus', name: 'menus', component: () => import('./views/Menus.vue'), meta: { perm: 'menu.manage' } },
+      { path: 'feedback', name: 'feedback', component: () => import('./views/Feedback.vue'), meta: { admin: true } },
       { path: 'audit', name: 'audit', component: () => import('./views/Audit.vue'), meta: { admin: true } },
     ],
   },

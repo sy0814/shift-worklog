@@ -149,6 +149,21 @@ def verify_camera_photo_token(token: str, photo_id: str) -> bool:
     return value.get("camera") == photo_id
 
 
+# 意见反馈的截图：同样单独的签名用途
+def feedback_photo_url(photo_id: int) -> str:
+    exp = datetime.now(timezone.utc) + timedelta(hours=FILE_TOKEN_HOURS)
+    token = jwt.encode({"feedback": photo_id, "exp": exp}, get_settings().secret_key + ":feedback-photo", algorithm=ALGORITHM)
+    return f"/api/feedback/photos/{photo_id}?t={token}"
+
+
+def verify_feedback_photo_token(token: str, photo_id: int) -> bool:
+    try:
+        value = jwt.decode(token, get_settings().secret_key + ":feedback-photo", algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        return False
+    return value.get("feedback") == photo_id
+
+
 # 浏览器内置阅读器无法加 Authorization。只签发指定文档的短期预览凭据。
 PREVIEW_SECONDS = 1800
 
