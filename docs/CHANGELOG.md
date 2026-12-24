@@ -840,3 +840,6 @@
   - `CadReader.vue`、`src/cad.js`（`@mlightcad/cad-simple-viewer` 1.8.8 + `libredwg-converter` 3.16.21，版本互相锁死）；`PdfReader.vue` 重写缩放和拖动；`DocumentPreview.vue` 加全屏；后端只是允许预览 DXF / DWG，加 `/cad` 静态目录。没有迁移。
   - 坑：组件写死了外网字体地址，刚启动就去取，构建时换成本机的；Droid Sans Fallback 没有拉丁字母，要配 Liberation Sans；坏文件也会「打开成功」，要看有没有图形；文字特别多的图等文字排完要一分多钟，改成线条出来就能看；App 外壳里 `requestFullscreen` 会马上退出，用铺满页面的方式；`html` 的 `scrollbar-gutter` 会让全屏右边留一条黑边。
   - 负担：服务器只发文件，不解析、不调 AI、没有定时任务。程序多约 19 MB 硬盘；第一次看 CAD 图每台设备要下载十几 MB。
+
+- 2026-12-24 **答题页更顺手；考完给不给答案可选**（用户提出，和 GPT 讨论后定）。手机题号在上、左右滑换题；电脑单选 / 判断答完自动下一题、题号在右；题目按单选 → 判断 → 多选 → 填空排（发布时写 `position`，已发布的不动）；待定记号、交卷前查漏；多空填空只填一部分显示「没填完」。`exams.show_answers`（迁移 0063）、`PUT /api/exams/papers/{id}/show-answers`。文件：`ExamTake.vue`、`ExamPaperEditor.vue`、`ExamPapers.vue`、`routers/exam_papers.py`、`exam_mine.py`、`exam_comments.py`。不增加服务器负担。
+  - 坑：横滑不能用 `touch-action: pan-y`，Chrome 滑完会吞掉紧接着的一次点击；改成在 `touchmove` 里判定为横滑就 `preventDefault`。

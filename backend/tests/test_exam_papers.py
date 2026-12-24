@@ -10,7 +10,7 @@ from alembic import command
 
 from app import exam_papers, migrate, security, usage
 from app.db import SessionLocal
-from app.models import AuditLog, ExamAnswer, ExamAssignment, Role, Team, User, Worker
+from app.models import AuditLog, ExamAnswer, ExamAssignment, ExamItem, Role, Team, User, Worker
 from .test_exam_bank import BASE, CHOICE, QUESTIONS, create, shop, upload
 from .test_migrations import engine
 
@@ -234,7 +234,7 @@ def test_mapping_freeze_session_and_submit(client, room, shop, monkeypatch):
     assert client.post(mine + "/start", headers=r.two).status_code == 404
     monkeypatch.setattr("app.routers.exam_mine.SystemRandom.shuffle", lambda self, keys: keys.reverse())
     p = ok(client.post(mine + "/start", headers=h))
-    one, many, judge, fill = p["items"]
+    one, judge, many, fill = p["items"]
     # 列表可用完整标题；开考响应只返回全卷都核对过的语言。
     title = ok(client.get(MINE, headers=h))[0]["title"]
     assert title["en"] == "Quiz" and title["zh"] == "测试"
@@ -269,7 +269,7 @@ def test_mapping_freeze_session_and_submit(client, room, shop, monkeypatch):
     again = ok(client.post(mine + "/start", headers=h))
     assert again["deadline_at"] == p["deadline_at"] and again["session"] != p["session"]
     assert again["items"][0]["options"] == one["options"]
-    assert [i["value"] for i in again["items"]] == ["A", ["B"], False, None]
+    assert [i["value"] for i in again["items"]] == ["A", False, ["B"], None]
     assert [i["seq"] for i in again["items"]] == [4, 1, 1, 2]
     error(put(one, "B", 5), "exam opened elsewhere")
     submit = mine + "/submit"
@@ -415,3 +415,19 @@ def test_close_and_timer_race(client, room, shop):
         assert db.get(ExamAssignment, p["id"]).submit_kind == "auto"
         assert db.scalar(sa.select(sa.func.count(AuditLog.id)).where(AuditLog.entity == "exam_paper",
                          AuditLog.entity_id == str(d["id"]), AuditLog.action == "submit")) == 1
+
+
+def test_publish_orders_types(client, room, shop):
+    make = lambda code, **kw: approved(client, shop, CHOICE | dict(code=code, **kw))["id"]
+    ids = [make("O1", type="blank", options=[], stem={"en": "a ___"}, answer=[["x"]]),
+           make("O2", type="multi", answer=["A"]), make("O3"),
+           make("O4", type="tf", options=[], answer=True), make("O5"),
+           make("O6", type="blank", options=[], stem={"en": "b ___"}, answer=[["x"]])]
+    url, d = draft(client, room, *ids)
+    assert [i["code"] for i in d["items"]] == ["O1", "O2", "O3", "O4", "O5", "O6"]
+    d = ok(client.post(url + "/publish", headers=room.issuer, json=dict(revision=d["revision"])))
+    assert [i["code"] for i in d["items"]] == ["O3", "O5", "O4", "O2", "O1", "O6"]
+    taken = ok(client.post(assignment(client, room.one) + "/start", headers=room.one))
+    assert [i["id"] for i in taken["items"]] == [i["id"] for i in d["items"]]
+    with SessionLocal() as db:
+        assert sorted(db.scalars(sa.select(ExamItem.position).where(ExamItem.exam_id == d["id"]))) == [1, 2, 3, 4, 5, 6]

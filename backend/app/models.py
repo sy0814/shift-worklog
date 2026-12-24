@@ -1066,6 +1066,7 @@ class Exam(Base):
     team_ids: Mapped[list] = mapped_column(JSON)
     worker_ids: Mapped[list] = mapped_column(JSON)
     langs: Mapped[list] = mapped_column(JSON, default=list)
+    show_answers: Mapped[bool] = mapped_column(default=True, server_default=true())  # 考完给不给考生看答案和解析
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

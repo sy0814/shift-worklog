@@ -100,12 +100,13 @@ def item_out(a, ident, v, value, langs, uid):
                 value=translate(value, data["type"], display))
 
 
-def result_item(a, q, sheet, langs, uid):
+def result_item(a, q, sheet, langs, uid, show=True):
     item = item_out(a, q.id, q.version, sheet.values.get(q.id), langs, uid)
     display = dict(zip(a.option_order[str(q.id)], ascii_uppercase))
     return dict(item, no=q.no, code=q.data["code"], state=sheet.states[q.id],
-                answer=translate(q.answer, q.kind, display), category=localized(q.data["category"], langs),
-                explanation=localized(q.data["explanation"], langs))
+                answer=translate(q.answer, q.kind, display) if show else None,
+                category=localized(q.data["category"], langs),
+                explanation=localized(q.data["explanation"], langs) if show else None)
 
 
 @router.get("/{ident}/result")
@@ -123,10 +124,10 @@ def result(ident: int, db: Session = Depends(get_db), user: User = Depends(get_c
     state = papers.status(exam, now)
     items, comment = None, dict(text=None, source=None)
     if state == "closed":
-        items = [result_item(a, q, sheet, exam.langs, user.id) for q in sheet.questions]
+        items = [result_item(a, q, sheet, exam.langs, user.id, exam.show_answers) for q in sheet.questions]
         comment = comments.visible(comments.describe(db.get(ExamComment, a.id), sheet, comments.available(db)))
     return dict(id=a.id, title=exam.title, langs=exam.langs, pass_percent=exam.pass_percent, exam_status=state,
-                submitted_at=progress["submitted_at"], submit_kind=progress["submit_kind"], score=sheet.score,
+                show_answers=exam.show_answers, submitted_at=progress["submitted_at"], submit_kind=progress["submit_kind"], score=sheet.score,
                 by_category=sheet.by_category, comment=comment, items=items)
 
 

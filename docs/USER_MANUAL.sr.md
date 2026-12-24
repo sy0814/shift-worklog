@@ -142,13 +142,17 @@ Veliki tekst zadatka je na jeziku koji trenutno koristite u sistemu. Ispod je si
 1. Kad imate test, na vrhu početne strane stoji obaveštenje; kliknite „Na test”. Može i preko „Obuka i testovi” (na telefonu pod „Još”). Prijavite se svojim nalogom.
 2. Vreme teče čim kliknete „Počni test” i **ne zaustavlja se ako izađete ili ugasite telefon**. Kad ostane 5 minuta, sat menja boju.
 3. Dodirnite odgovor. Gde piše „može biti više tačnih”, možete označiti više njih. Kod dopune upišite tekst. Gore desno se menja jezik, a slika se uvećava dodirom.
-4. Svaki odgovor se odmah čuva. Brojevi ispod pitanja vode na bilo koje pitanje; obojeni su odgovoreni.
+4. Svaki odgovor se odmah čuva. Redosled pitanja: jedan odgovor, tačno/netačno, više odgovora, dopuna.
+   - **Telefon**: prevucite levo ili desno za drugo pitanje, ili „Prethodno” i „Sledeće”. Brojevi pitanja su gore; traka se prevlači, a dodir vodi na to pitanje.
+   - **Računar**: posle odgovora (jedan odgovor, tačno/netačno) test sam prelazi na sledeće pitanje; brojevi su desno. Kod dopune Enter vodi na sledeću prazninu.
+   - Prekidač „Posle odgovora odmah na sledeće” možete sami da uključite ili isključite; na telefonu je na početku isključen.
+   - Obojen broj = odgovoreno, dopola obojen = dopuna nije cela. Ako niste sigurni, dodirnite „Za kasnije” i broj dobija narandžastu tačku.
 5. Bez mreže možete da nastavite; odgovori ostaju na uređaju i šalju se kad se veza vrati. **Morate se povezati pre isteka vremena**, inače se neposlati odgovori ne računaju.
-6. Kliknite „Predaj”. Posle potvrde nema izmena. Kad vreme istekne, test se predaje sam.
+6. Kliknite „Predaj”. Prikazuju se brojevi pitanja bez odgovora, nepotpunih i ostavljenih za kasnije; dodir na broj vraća na pitanje. Posle potvrde nema izmena. Kad vreme istekne, test se predaje sam.
 
 Ako se telefon pokvari, prijavite se na drugom i kliknite „Nastavi test”; na prvom tada više ne može da se odgovara.
 
-**Rezultat**: bodovi se vide odmah posle predaje. „Čeka proveru” znači da neku dopunu još treba da oceni čovek. U „Obuka i testovi” kliknite „Rezultat” za bodove po oblastima i komentar; **greške, tačni odgovori i objašnjenja vide se tek kad se test završi za sve**.
+**Rezultat**: bodovi se vide odmah posle predaje. „Čeka proveru” znači da neku dopunu još treba da oceni čovek. U „Obuka i testovi” kliknite „Rezultat” za bodove po oblastima i komentar; **greške se vide tek kad se test završi za sve**. Da li se vide i tačni odgovori i objašnjenja, odlučuje onaj ko je sastavio test.
 
 ## 6. Šefovi smena i zamenici: raspodela posla i primopredaja
 
@@ -651,7 +655,8 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 „Upravljanje” → „Obuka i testovi” → „Testovi”. Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Sastavljanje i dodela testova, rezultati”. Ko nema pravo na bazu pitanja, ne vidi odgovore.
 
 1. Kliknite „Novi test” i unesite naziv, početak (prazno = odmah po objavljivanju), rok, vreme i prolaz.
-2. Pitanja: „Nasumičan izbor” dodaje po oblasti, vrsti, težini i broju, i može više puta; „Izaberi pitanja” je za ručni izbor. Mogu se izabrati samo proverena pitanja. Nepotrebno pitanje sklonite sa „Ukloni”.
+   - „Posle testa prikaži tačne odgovore i objašnjenja”: ako je isključeno, kandidat vidi u kojim pitanjima je pogrešio, ali ne i tačne odgovore. Može se promeniti preko „Otvori” i posle objavljivanja i posle testa.
+2. Pitanja: „Nasumičan izbor” dodaje po oblasti, vrsti, težini i broju, i može više puta; „Izaberi pitanja” je za ručni izbor. Mogu se izabrati samo proverena pitanja. Nepotrebno pitanje sklonite sa „Ukloni”. Pitanja se sama ređaju: jedan odgovor, tačno/netačno, više odgovora, dopuna; „Gore” pomera samo unutar iste vrste.
 3. Ko polaže: označite celu ekipu ili pojedinačne ljude. Ko može da vidi pitanja ili nema nalog, ne može da se izabere.
 4. „Sačuvaj nacrt” za kasnije ili „Objavi”. **Posle objavljivanja pitanja, vreme i spisak su zaključani**, a kandidati vide obaveštenje na početnoj strani.
 5. Posle objavljivanja „Otvori” prikazuje tok za svakog čoveka. Možete „Dodaj ljude”, „Povuci” nekoga ko nije počeo ili „Završi ranije”.

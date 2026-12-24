@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from random import SystemRandom
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, defer
 
@@ -135,7 +135,7 @@ def summary(ctx, exam, creator, count, counts, now, pending):
         people["assigned"] = 0
     people["total"] = sum(people.values())
     return dict(id=exam.id, status=status, created_by=creator, revision=exam.revision,
-                can=ctx.can, pending=pending, people=people, **papers.info(exam, count))
+                can=ctx.can, pending=pending, show_answers=exam.show_answers, people=people, **papers.info(exam, count))
 
 
 @router.get("")
@@ -198,7 +198,7 @@ def detail(ctx, exam):
     return dict(info, items=items, team_ids=exam.team_ids, worker_ids=exam.worker_ids, people_list=people_list)
 
 
-def get(ctx, ident, *, draft=False, revision=None):
+def get(ctx, ident, *, draft=False, revision=None, ended=False):
     exam = papers.lock_exam(ctx.db, ident, Exam.department_id == ctx.dept)
     if not exam:
         raise HTTPException(404, "exam not found")
@@ -206,7 +206,8 @@ def get(ctx, ident, *, draft=False, revision=None):
         raise HTTPException(409, "exam already published")
     if revision is not None and revision != exam.revision:
         raise HTTPException(409, "exam paper changed")
-    if not draft and papers.status(exam, papers.utcnow()) not in ("scheduled", "open"):
+    allow = ("scheduled", "open", "closed") if ended else ("scheduled", "open")
+    if not draft and papers.status(exam, papers.utcnow()) not in allow:
         raise HTTPException(409, "exam not open")
     return exam
 
@@ -229,6 +230,7 @@ class Draft(BaseModel):
     closes_at: datetime | None = None
     duration_min: int = Field(ge=1, le=600)
     pass_percent: int = Field(ge=0, le=100)
+    show_answers: StrictBool = True
     question_ids: list[int] = []
     team_ids: list[int] = []
     worker_ids: list[int] = []
@@ -272,6 +274,7 @@ def save(ctx, body, exam=None):
     exam.title = body.title.model_dump()
     exam.opens_at, exam.closes_at = papers.utc(body.opens_at), papers.utc(body.closes_at)
     exam.duration_min, exam.pass_percent = body.duration_min, body.pass_percent
+    exam.show_answers = body.show_answers
     exam.team_ids, exam.worker_ids = list(dict.fromkeys(body.team_ids)), list(dict.fromkeys(body.worker_ids))
     db.flush()
     db.add_all(ExamItem(exam_id=exam.id, position=i, question_id=q) for i, q in enumerate(body.question_ids, 1))
@@ -344,8 +347,27 @@ def publish(ident: int, body: Revision, ctx: Context = Depends(scope)):
     if not added:
         raise HTTPException(400, "exam needs people")
     exam.langs = [lang for lang in bank.LANGS if lang in common]
+    # 单选、判断、多选、填空；同题型保持出卷的先后。先挪开再编号，不碰 (exam_id, position) 唯一约束。
+    items = [item for _, _, _, _, item in sorted(rows, key=lambda r: papers.ORDER.index(r[1].content["type"]))]
+    for start in (-len(items), 1):
+        for i, item in enumerate(items, start):
+            item.position = i
+        ctx.db.flush()
     exam.status, exam.published_at = "published", now
     return finish(ctx, exam, "publish", worker_ids=added) | dict(skipped=skipped)
+
+
+class ShowAnswers(Revision):
+    show: StrictBool
+
+
+@router.put("/{ident}/show-answers")
+def show_answers(ident: int, body: ShowAnswers, ctx: Context = Depends(scope)):
+    exam = get(ctx, ident, revision=body.revision, ended=True)
+    if exam.show_answers == body.show:
+        return detail(ctx, exam)
+    exam.show_answers = body.show
+    return finish(ctx, exam, "answers", show=body.show)
 
 
 class People(BaseModel):
