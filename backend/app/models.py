@@ -874,6 +874,7 @@ class EquipmentDocChunk(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     doc_id: Mapped[int] = mapped_column(ForeignKey("equipment_docs.id"), index=True)
+    lang: Mapped[str | None] = mapped_column(String(2))  # NULL 原文，en / sr 译文
     page: Mapped[int | None] = mapped_column(Integer)
     seq: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
@@ -893,6 +894,7 @@ class DrawingTranslation(Base):
     status: Mapped[str] = mapped_column(String(8), default="pending", server_default="pending", index=True)
     reason: Mapped[str | None] = mapped_column(String(20))  # 失败原因的代码，界面翻成三语
     path: Mapped[str | None] = mapped_column(String(300))  # 译文文件，相对 upload_dir
+    indexed_path: Mapped[str | None] = mapped_column(String(300))  # 已尝试读文字的译文，换文件后才重读
     anyway: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 已有外文版也照样翻译
     redo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 重新翻译：不用以前存的译文
     info: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")  # 换了几条、保留几条、哪几页已有外文版……

@@ -33,7 +33,7 @@ def test_search_text_and_names(client, admin_h, equip):
     assert search("频")["items"] and not search("20__")["items"] and not search("20%ak")["items"]
     assert not search("motor 变频器")["items"]  # 名称和正文不能凑词
     assert search("原图 drawing sema pump") == {"items": [
-        {"doc_id": image["id"], "name_match": True, "total_pages_matched": 0, "hits": []}], "truncated": False}
+        {"doc_id": image["id"], "name_match": True, "total_pages_matched": 0, "hits": []}], "truncated": False, "pending": False}
     assert not search("pump", doc_id=doc["id"])["items"]
     assert search(words)["items"] and not search(words + " missing")["items"]
     assert search("  " + "x" * 100 + "  ")["items"]
@@ -85,3 +85,32 @@ def test_search_pages_and_limits(client, admin_h, equip):
         db.commit()
     result = client.get(root + "/search?q=sheet", headers=admin_h).json()
     assert result["truncated"] and len(result["items"]) == 50
+
+
+def test_search_languages(client, admin_h, equip):
+    root = f"/api/equipment/{equip['id']}/docs"
+    doc = client.post(root, headers=admin_h, files={"file": ("table.pdf", b"fake")}).json()
+    with SessionLocal() as db:
+        for lang, pages in [(None, [4, 2]), ("sr", [4, 3, 2, 1]), ("en", [1, 2, 3, 4])]:
+            for seq, page in enumerate(pages):
+                db.add(knowledge.EquipmentDocChunk(doc_id=doc["id"], lang=lang, page=page, seq=seq,
+                                                   text="Relay " + (lang or "source")))
+        db.commit()
+
+    def hits(expected, **params):
+        result = client.get(root + "/search", headers=admin_h, params={"q": "relay", **params}).json()
+        item, = result["items"]
+        assert item["total_pages_matched"] == len(expected)
+        limit = 500 if "doc_id" in params else 5
+        assert result["truncated"] == (len(expected) > limit)
+        assert [(h["lang"], h["page"]) for h in item["hits"]] == expected[:limit]
+
+    original = [(None, 2), (None, 4)]
+    all_hits = original + [("en", 1), ("en", 3), ("sr", 1), ("sr", 3)]
+    hits(all_hits)
+    hits(all_hits, doc_id=doc["id"])
+    hits(original, lang="original")
+    for lang in ("en", "sr"):
+        hits([(lang, n) for n in range(1, 5)], lang=lang)
+    assert not client.get(root + "/search?q=source+sr", headers=admin_h).json()["items"]
+    assert client.get(root + "/search?q=relay&lang=zh", headers=admin_h).status_code == 422

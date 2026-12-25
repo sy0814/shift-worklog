@@ -18,9 +18,10 @@ const open = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
 const displayTitle = row => row['title_' + locale.value] || row.title
 const preview = ref(null)
-function showPreview(row, page) {
+function showPreview(row, hit) {
   const search = result.value && isPdf(row.filename) && hitsOf(row).total_pages_matched ? result.value.query : ''
-  preview.value.show({ ...row, title: displayTitle(row), can_manage: canManage.value, search, page: page || (search && hitsOf(row).hits[0]?.page) })
+  const to = hit || (search && hitsOf(row).hits[0]) || {}
+  preview.value.show({ ...row, title: displayTitle(row), can_manage: canManage.value, search, page: to.page, lang: to.lang })
 }
 
 // ---- 搜索（用户 2026-12-25）：标题、文件名、正文；按回车或点「搜索」才查，不调 AI ----
@@ -236,9 +237,9 @@ async function remove(row) {
         </div>
         <div v-if="hitsOf(row).hits.length" class="eqdocs-hits">
           <component :is="isPdf(row.filename) ? 'button' : 'div'" v-for="(hit, n) in hitsOf(row).hits" :key="n"
-            :type="isPdf(row.filename) ? 'button' : null" class="eqdocs-hit" @click="isPdf(row.filename) && showPreview(row, hit.page)">
+            :type="isPdf(row.filename) ? 'button' : null" class="eqdocs-hit" @click="isPdf(row.filename) && showPreview(row, hit)">
             <b v-if="hit.page">{{ t('docs.find.page', { n: hit.page }) }}</b>
-            <span><component :is="p.hit ? 'mark' : 'span'" v-for="(p, i) in parts(hit.snippet)" :key="i">{{ p.text }}</component></span>
+            <span><em v-if="hit.lang">{{ hit.lang === 'en' ? 'English' : 'Srpski' }}</em><component :is="p.hit ? 'mark' : 'span'" v-for="(p, i) in parts(hit.snippet)" :key="i">{{ p.text }}</component></span>
           </component>
           <div v-if="hitsOf(row).total_pages_matched > hitsOf(row).hits.length" class="eqdocs-more">
             {{ t('docs.find.more', { n: hitsOf(row).total_pages_matched - hitsOf(row).hits.length }) }}</div>
@@ -266,6 +267,7 @@ button.eqdocs-hit { cursor:pointer; }
 button.eqdocs-hit:hover { background:var(--el-color-primary-light-9); }
 .eqdocs-hit b { flex:none; color:var(--el-color-primary); font-weight:500; }
 .eqdocs-hit > span { min-width:0; }
+.eqdocs-hit em { margin-right:6px; padding:0 5px; border:1px solid var(--el-border-color); border-radius:4px; font-style:normal; font-size:12px; color:var(--el-text-color-secondary); }
 .eqdocs-more { font-size:12px; color:var(--el-text-color-secondary); padding:0 8px; }
 .eqdocs-row mark { background:#ffe58f; color:inherit; padding:0; }
 .eqdocs-empty { color: #909399; padding: 24px 0; text-align: center; }

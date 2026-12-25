@@ -64,7 +64,11 @@ def list_docs(eid: int, db: Session = Depends(get_db), user: User = Depends(get_
     return DocList(items=[_out(d, who.dept_ok("equipment.docs_delete", e.department_id)) for d in rows], can_upload=can)
 
 
+Lang = Literal["en", "sr"]
+
+
 class DocHit(BaseModel):
+    lang: Lang | None
     page: int | None
     snippet: str
 
@@ -79,10 +83,12 @@ class DocMatch(BaseModel):
 class DocSearch(BaseModel):
     items: list[DocMatch]
     truncated: bool
+    pending: bool = False  # 只查一份译文时：译文刚做好，文字还没存完
 
 
 @router.get("/{eid}/docs/search", response_model=DocSearch)
-def search_docs(eid: int, q: str, doc_id: int | None = None, db: Session = Depends(get_db),
+def search_docs(eid: int, q: str, doc_id: int | None = None,
+                lang: Literal["original", "en", "sr"] | None = None, db: Session = Depends(get_db),
                 user: User = Depends(get_current_user)):
     _equipment(db, eid)
     if not 1 <= len(q.strip()) <= 100:
@@ -91,7 +97,10 @@ def search_docs(eid: int, q: str, doc_id: int | None = None, db: Session = Depen
         doc = db.get(EquipmentDoc, doc_id)
         if not doc or doc.equipment_id != eid or not doc.is_active:
             raise HTTPException(404)
-    return knowledge.search_docs(db, eid, q, doc_id)
+    # 先看存完没有再查：反过来的话，中间正好存完会漏掉
+    row = _translation(db, doc_id, lang) if doc_id is not None and lang in ("en", "sr") else None
+    pending = bool(row and row.status == "done" and row.path and row.indexed_path != row.path)
+    return knowledge.search_docs(db, eid, q, doc_id, lang) | {"pending": pending}
 
 
 @router.post("/{eid}/docs", response_model=DocOut, status_code=201)
@@ -128,9 +137,6 @@ def _previewable(db, doc_id):
     } or not knowledge.file_path(doc).is_file():
         raise HTTPException(404)
     return doc
-
-
-Lang = Literal["en", "sr"]
 
 
 def _translation(db: Session, doc_id: int, lang: str) -> DrawingTranslation | None:
