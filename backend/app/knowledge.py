@@ -2,28 +2,35 @@
 
 - 文件存 upload_dir/docs/<设备 id>/<uuid>.<扩展名>，跟照片一起备份
 - PDF / Word(.docx) / 文本：上传时抽出文字，按页分段（每段 ≤ CHUNK 字）存 equipment_doc_chunks，给 AI 问答按关键词查
-- 图片、CAD 图纸、扫描版 PDF：只存文件（text_status = none），AI 读不了里面的内容（不做 OCR：服务器没有显卡，太慢）
+- CAD 图纸：浏览器读出原文，服务器按已有短语拼译文
+- 图片、扫描版 PDF：只存文件（text_status = none），AI 读不了里面的内容（不做 OCR：服务器没有显卡，太慢）
 """
 
 import hashlib
+import logging
 import re
+import subprocess
 import threading
+import time
 import unicodedata
 import uuid
 from itertools import chain, groupby
 from pathlib import Path
 from typing import BinaryIO
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .db import SessionLocal
-from .models import Equipment, EquipmentDoc, EquipmentDocChunk
+from .models import DrawingTranslation, Equipment, EquipmentDoc, EquipmentDocChunk
+
+log = logging.getLogger(__name__)
 
 MAX_BYTES = 200 * 1024 * 1024  # 一个文件最多 200 MB
 CHUNK = 1500
 MAX_CHARS = 2_000_000  # 一个文件最多存 200 万字文字（约 1000 页）
+CAD_TYPES = ("application/acad", "application/dxf")
 KINDS = ("manual", "drawing", "other")
 # 能上传的文件；能抽文字的是 pdf / docx / txt
 EXTS = {
@@ -61,24 +68,17 @@ def _clean(text: str) -> str:
     return re.sub(r"\n\s*\n+", "\n", text).strip()
 
 
-def extract(src: Path, ext: str, *, max_pages: int | None = None) -> tuple[list[tuple[int | None, str]], int | None]:
+def extract(src: Path, ext: str, *, max_pages: int | None = None,
+            timeout: float | None = None) -> tuple[list[tuple[int | None, str]], int | None]:
     """抽文字（从硬盘上的文件读，大文件不整个放进内存）：返回 ([(页码, 文字)], 页数)。读不出文字返回 ([], 页数)。出错抛异常。"""
     if ext == ".pdf":
-        from pypdf import PdfReader
+        from .drawing_translate import _pdf  # 在子进程里读：大文件不卡网站
 
-        reader = PdfReader(str(src))
-        pages, total = [], 0
-        for i, p in enumerate(reader.pages, 1):
-            if (max_pages and i > max_pages) or total >= MAX_CHARS:  # 字够多了，后面的页不再读（省时间）
-                break
-            try:
-                t = _clean(p.extract_text() or "")
-            except Exception:  # 个别页坏了，跳过
-                t = ""
-            if t:
-                pages.append((i, t))
-                total += len(t)
-        return pages, len(reader.pages)
+        got = _pdf(do="text", path=str(Path(src).resolve()), first=max_pages, max_chars=MAX_CHARS, timeout=timeout)
+        if "error" in got:
+            raise DocError(got["error"])
+        pages = [(n, t) for n, raw in got["pages"] if (t := _clean(raw))]
+        return pages, got["count"]
     if ext == ".docx":
         import docx
 
@@ -106,13 +106,17 @@ def chunks(pages: list[tuple[int | None, str]]) -> list[tuple[int | None, str]]:
     """按页再切成 ≤ CHUNK 字的段，尽量在换行处断开。"""
     out, total = [], 0
     for page, text in pages:
-        while text and total < MAX_CHARS:
-            if len(text) <= CHUNK:
-                piece, text = text, ""
-            else:
-                cut = text.rfind("\n", CHUNK // 2, CHUNK)
-                cut = cut if cut > 0 else CHUNK
-                piece, text = text[:cut], text[cut:].lstrip()
+        start = 0  # 大图的文字都在一页，避免每切一段就复制整个余下的字符串
+        while start < len(text) and total < MAX_CHARS:
+            end = start + CHUNK
+            if end < len(text):
+                cut = text.rfind("\n", start + CHUNK // 2, end)
+                if cut > 0:
+                    end = cut
+            piece = text[start:end]
+            start = end
+            while start < len(text) and text[start].isspace():
+                start += 1
             out.append((page, piece))
             total += len(piece)
     return out
@@ -155,32 +159,160 @@ def _existing(db: Session, size: int, digest: str, eid: int) -> tuple[EquipmentD
 
 
 def _extract(db: Session, doc: EquipmentDoc) -> None:
+    had = doc.text_chars or 0  # 以前读过（重新读一遍，或者 OCR 识别的）
     try:
-        texts, doc.pages = extract(file_path(doc), ext_of(doc.filename))
+        texts, pages = extract(file_path(doc), ext_of(doc.filename))
         parts = chunks(texts)
     except Exception:  # 损坏或加密的文档也允许下载
-        doc.text_status = "failed"
+        doc.text_status = "ok" if had else "failed"
         return
+    if had and sum(len(t) for _, t in parts) * 2 < had:  # 扫描件的 OCR 文字比文件里的多：留着原来的
+        doc.text_status = "ok"
+        return
+    doc.pages = pages
     _add_chunks(db, doc, parts)
 
 
 def _add_chunks(db, doc, parts):
+    if doc.text_chars:
+        clear_chunks(db, doc.id, None)
     doc.text_status = "ok" if parts else "none"
     doc.text_chars = sum(len(t) for _, t in parts)
+    _store_chunks(db, doc.id, None, parts)
+
+
+def clear_chunks(db: Session, doc_id: int, lang: str | None) -> None:
+    db.execute(delete(EquipmentDocChunk).where(EquipmentDocChunk.doc_id == doc_id, EquipmentDocChunk.lang == lang))
+
+
+def _store_chunks(db, doc_id, lang, parts):
     for i, (page, text) in enumerate(parts):
-        db.add(EquipmentDocChunk(doc_id=doc.id, page=page, seq=i, text=text))
+        db.add(EquipmentDocChunk(doc_id=doc_id, lang=lang, page=page, seq=i, text=text))
+
+
+def index_cad(db: Session, doc: EquipmentDoc, items: list[tuple[str, str]]) -> list[str]:
+    """原文只收一次。以后同一张图再打开时可以补齐译文，或更新重新翻译的文字。"""
+    from . import drawing_translate as dt
+
+    saved = {}
+    c = EquipmentDocChunk
+    for lang, text in db.execute(select(c.lang, c.text).where(c.doc_id == doc.id).order_by(c.seq)):
+        saved.setdefault(lang, []).append((None, text))
+    db.commit()  # 读完就还连接，拼全文、切段时不占事务
+    original = chunks([(None, _clean("\n".join(t for t, _ in items)))])
+    if doc.text_status != "unread" and original != saved.get(None, []):
+        return sorted(lang for lang in saved if lang)
+
+    # 太长的不会拿去翻译，译文里保留原文，不用等它
+    chinese = [item for item in items if len(item[0]) <= dt.MAX_TEXT and dt.CJK.search(item[0])]
+    updates = {}
+    for lang in dt.LANGS:
+        rows = dt.fetch(db, lang, chinese)
+        db.commit()
+        if len(rows) != len(chinese) or any(r.status == "pending" for r in rows.values()):
+            continue
+        if not any(r.status == "ok" for r in rows.values()):
+            continue
+        lines = []
+        for item in items:
+            row = rows.get(item)
+            if row and row.status == "ok":
+                lines.append(row.full)
+                if row.short and row.short != row.full:
+                    lines.append(row.short)
+            else:
+                lines.append(item[0])
+        parts = chunks([(None, _clean("\n".join(lines)))])
+        if parts and parts != saved.get(lang):
+            updates[lang] = parts
+
+    if doc.text_status == "unread":
+        _add_chunks(db, doc, original)
+    for lang, parts in updates.items():
+        clear_chunks(db, doc.id, lang)
+        _store_chunks(db, doc.id, lang, parts)
+    return [lang for lang in dt.LANGS if lang in saved or lang in updates]
+
+
+# Windows 不让删正在读的 PDF。值为 True 表示读完后还要删掉已被替换的文件。
+_reading_translations: dict[str, bool] = {}
+
+
+def remove_translation_file(path: str) -> None:
+    """调用者持有翻译队列锁。"""
+    if path in _reading_translations:
+        _reading_translations[path] = True
+        return
+    try:
+        (root() / path).unlink(missing_ok=True)
+    except OSError:
+        log.warning("无法删除旧译文 %s", path, exc_info=True)
+
+
+def index_translation(tid: int | None = None, *, until: float | None = None, first: bool = False) -> bool:
+    """翻译线程读刚做好的文件，定时任务补一份旧译文。只在领文件、写回时锁队列。"""
+    from .drawing_translate import queue_lock
+
+    t = DrawingTranslation
+    with queue_lock, SessionLocal() as db:
+        query = select(t.id, t.path).join(EquipmentDoc).where(
+            EquipmentDoc.is_active.is_(True), t.status == "done", t.path.is_not(None),
+            t.indexed_path.is_distinct_from(t.path), t.path.not_in(list(_reading_translations)))
+        if tid is not None:
+            query = query.where(t.id == tid)
+        job = db.execute(query.order_by(t.id).limit(1)).first()
+        if not job:
+            return False
+        tid, path = job
+        timeout = until - time.monotonic() if until is not None else None
+        if timeout is not None and timeout < 1:
+            return False
+        _reading_translations[path] = False
+    try:
+        try:
+            pages, _ = extract(root() / path, ".pdf", timeout=timeout)
+            parts = chunks(pages)
+        except Exception as exc:
+            # 只剩一部分时间时超时，留到下一轮。给足一轮还读不了的文件不反复试。
+            if isinstance(exc, subprocess.TimeoutExpired) and until is not None and not first:
+                return False
+            log.warning("无法读取译文 %s 的文字：%s", path, exc)
+            parts = []
+        with queue_lock, SessionLocal() as db:
+            row = db.get(t, tid)
+            # 每次重译都有新文件名。读旧文件期间可能已换版，甚至已删掉译文。
+            if row and row.path == path and row.status == "done" and row.indexed_path != path:
+                clear_chunks(db, row.doc_id, row.lang)
+                _store_chunks(db, row.doc_id, row.lang, parts)
+                row.indexed_path = path
+                db.commit()
+        return True
+    finally:
+        with queue_lock:
+            if _reading_translations.pop(path):
+                remove_translation_file(path)
 
 
 def index_pending(doc_id: int | None = None) -> None:
-    """后台串行提取，重启后定时任务接续未完成的文件。"""
-    with _index_lock, SessionLocal() as db:
-        query = select(EquipmentDoc).where(EquipmentDoc.is_active.is_(True), EquipmentDoc.text_status == "pending")
-        if doc_id is not None:
-            query = query.where(EquipmentDoc.id == doc_id)
-        doc = db.scalar(query.order_by(EquipmentDoc.id).limit(1).with_for_update())
-        if doc is not None:
-            _extract(db, doc)
-            db.commit()
+    """后台串行提取，重启后定时任务接续未完成的文件。定时的一次最多做 45 秒，剩下的下一分钟接着。"""
+    until = time.monotonic() + 45
+    # 先给一份译文完整的时间，避免大文件每次都只分到几秒、永远补不完。
+    backfill = doc_id is None and index_translation(until=until, first=True)
+    while doc_id is not None or time.monotonic() < until:
+        with _index_lock, SessionLocal() as db:
+            query = select(EquipmentDoc).where(EquipmentDoc.is_active.is_(True), EquipmentDoc.text_status == "pending")
+            if doc_id is not None:
+                query = query.where(EquipmentDoc.id == doc_id)
+            doc = db.scalar(query.order_by(EquipmentDoc.id.desc()).limit(1).with_for_update())  # 新上传的先做
+            if doc is not None:
+                _extract(db, doc)
+                db.commit()
+        if doc_id is not None or time.monotonic() >= until:
+            return
+        if doc is None:
+            break
+    while backfill and time.monotonic() < until:
+        backfill = index_translation(until=until)
 
 
 def save(db: Session, equipment: Equipment, *, title: str, kind: str, filename: str, stream: BinaryIO,
@@ -212,11 +344,14 @@ def save(db: Session, equipment: Equipment, *, title: str, kind: str, filename: 
             path.unlink()
         if existing:
             return existing, True
+        status = "unread" if EXTS[ext] in CAD_TYPES else "pending"
         doc = EquipmentDoc(equipment_id=equipment.id, title=(title or Path(filename).stem)[:200], kind=kind,
                            filename=Path(filename).name[:255], path=shared or rel.as_posix(), content_type=EXTS[ext],
-                           size=size, sha256=digest, text_status="pending", created_by=user_id)
+                           size=size, sha256=digest, text_status=status, created_by=user_id)
         db.add(doc)
         db.flush()
+        if status == "unread":
+            return doc, False
         if ocr_pages:
             doc.pages = len(ocr_pages)
             _add_chunks(db, doc, chunks(list(enumerate(ocr_pages, 1))))
@@ -237,8 +372,12 @@ _HAN_SPACE = re.compile(r"(?<=[㐀-鿿])\s+(?=[㐀-鿿])")
 _ACCENTS = re.compile(r"[\u0300-\u036f]")
 
 
+# PDF 里的连字符有好几种写法，看着都是「-」：KVV-1 要都能搜到（前端 docSearch.js 一样）
+_DASHES = dict.fromkeys(map(ord, "\u00ad\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "-")
+
+
 def _fold(text: str) -> str:
-    return _ACCENTS.sub("", unicodedata.normalize("NFKD", text)).lower().replace("đ", "d")
+    return _ACCENTS.sub("", unicodedata.normalize("NFKD", text)).lower().replace("đ", "d").translate(_DASHES)
 
 
 def _original_spans(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -256,7 +395,7 @@ def _original_spans(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, 
 
 
 def _snippet(text: str, terms: list[str]) -> str | None:
-    text = unicodedata.normalize("NFC", " ".join(text.split()))
+    text = unicodedata.normalize("NFC", " ".join(text.split())).replace("\u00ad", "-")  # 软连字符网页上不显示
     if " " in text and not text.isascii():
         text = _HAN_SPACE.sub("", text)
     low = _fold(text)
@@ -283,15 +422,19 @@ def _snippet(text: str, terms: list[str]) -> str | None:
     return "…".join(text[a:b] for a, b in parts)[:200]
 
 
-def search_docs(db: Session, eid: int, query: str, doc_id: int | None = None) -> dict:
+def search_docs(db: Session, eid: int, query: str, doc_id: int | None = None,
+                lang: str | None = None) -> dict:
     terms = list(dict.fromkeys(filter(None, map(_fold, query.split()))))
     if not terms:
         return {"items": [], "truncated": False}
     limit = 500 if doc_id is not None else 5
     d, c = EquipmentDoc, EquipmentDocChunk
-    stmt = (select(d.id, d.title, d.title_zh, d.title_en, d.title_sr, d.filename, c.page, c.text)
-            .outerjoin(c, c.doc_id == d.id).where(d.equipment_id == eid, d.is_active.is_(True))
-            .order_by(d.id, c.seq))
+    join = c.doc_id == d.id
+    if lang is not None:
+        join &= c.lang.is_(None) if lang == "original" else c.lang == lang
+    stmt = (select(d.id, d.title, d.title_zh, d.title_en, d.title_sr, d.filename, c.lang, c.page, c.text)
+            .outerjoin(c, join).where(d.equipment_id == eid, d.is_active.is_(True))
+            .order_by(d.id, c.lang.nulls_first(), c.page, c.seq))
     if doc_id is not None:
         stmt = stmt.where(d.id == doc_id)
     items, truncated = [], False
@@ -303,12 +446,18 @@ def search_docs(db: Session, eid: int, query: str, doc_id: int | None = None) ->
         names = _fold(unicodedata.normalize("NFC", names))
         name_match = all(t in names for t in terms)
         hits, count = [], 0
-        for page, pieces in groupby(chain([first], chunks_for_doc), key=lambda r: r.page):
+        # 原文先到，只记这一份资料命中的原文页码。超过展示上限的页也要参与去重。
+        originals = set()
+        for (code, page), pieces in groupby(chain([first], chunks_for_doc), key=lambda r: (r.lang, r.page)):
+            if page in originals:
+                continue
             snippet = _snippet("".join(p.text or "" for p in pieces), terms)
             if snippet is not None:
+                if code is None:
+                    originals.add(page)
                 count += 1
                 if len(hits) < limit:
-                    hits.append({"page": page, "snippet": snippet})
+                    hits.append({"lang": code, "page": page, "snippet": snippet})
                 else:
                     truncated = True
         if name_match or count:
@@ -344,7 +493,8 @@ def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int 
     if not terms:
         return []
     q = (select(EquipmentDocChunk, EquipmentDoc).join(EquipmentDoc, EquipmentDoc.id == EquipmentDocChunk.doc_id)
-         .where(EquipmentDoc.is_active.is_(True), or_(*[EquipmentDocChunk.text.ilike(f"%{t}%") for t in terms])))
+         .where(EquipmentDoc.is_active.is_(True), EquipmentDocChunk.lang.is_(None),
+                or_(*[EquipmentDocChunk.text.ilike(f"%{t}%") for t in terms])))
     if equipment_ids is not None:
         q = q.where(EquipmentDoc.equipment_id.in_(equipment_ids or [-1]))
     scored = []

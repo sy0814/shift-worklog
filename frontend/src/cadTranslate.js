@@ -1,8 +1,8 @@
 // CAD 图纸（DXF / DWG）换成译文：图读进来以后、画出来以前，把中文文字换掉（cad.js 调用）。只改浏览器里这一份，原文件不动。
 // 译文比中文长：先用旁边的空地方，再压窄，再缩小。文字的真实宽度这时还不知道，按字数估。
-import { AcDbBlockReference, AcDbLine, AcDbMLeader, AcDbMText, AcDbPolyline, AcDbTable, AcDbText } from '@mlightcad/data-model'
+import { AcDbAttributeDefinition, AcDbBlockReference, AcDbDimension, AcDbLine, AcDbMLeader, AcDbMText, AcDbPolyline, AcDbTable, AcDbText } from '@mlightcad/data-model'
 
-const CJK = /[㐀-鿿]/
+export const CJK = /[㐀-鿿]/
 const MAX_SEGMENTS = 60000 // 线条太多的图不逐条看，只避开文字
 
 // 有没有真正的外文单词，和后端 drawing_pdf.has_words 一致
@@ -80,34 +80,58 @@ function ofMText(e) {
   })
 }
 
-function* blocks(db) {
+export function* blocks(db) {
   for (const block of db.tables.blockTable.newIterator()) yield block
 }
 
+// 表格里一格的四个角：从左上角往右、往下数
+function cellCorners(e, row, col) {
+  const sum = (n, size) => Array.from({ length: n }, (_, i) => size(i)).reduce((a, b) => a + b, 0)
+  const x = sum(col, i => e.columnWidth(i)), y = -sum(row, i => e.rowHeight(i)), w = e.columnWidth(col), h = e.rowHeight(row)
+  const cos = Math.cos(e.rotation || 0), sin = Math.sin(e.rotation || 0)
+  return [[x, y], [x + w, y], [x, y - h], [x + w, y - h]].map(([a, b]) => [e.position.x + a * cos - b * sin, e.position.y + a * sin + b * cos])
+}
+
 // 一个块（模型空间、布局、图块）里的文字和线条
-function read(block) {
-  const slots = [], extra = [], segments = []
+export function read(block, db = block.database) {
+  const slots = [], extra = [], segments = [], refs = [] // refs：里面插入的图块和标注（cadSearch.js 顺着找）
   const add = s => { if (s && Number.isFinite(s.u0 + s.v1 + s.w)) slots.push(s) }
   const line = (a, b) => segments.push([Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)])
   for (const e of block.newIterator()) {
-    if (e instanceof AcDbText) add(ofText(e)) // 属性定义也在这里
+    if (e instanceof AcDbText) {
+      const s = ofText(e) // 属性定义也在这里
+      // 插入后显示的是属性的值，不是定义；固定不变的属性除外
+      if (s && e instanceof AcDbAttributeDefinition) {
+        s.unseen = e.isInvisible
+        s.hidden = !(e.isConst || e.isConstMTextAttribute)
+      }
+      add(s)
+    }
     else if (e instanceof AcDbMText) add(ofMText(e))
     else if (e instanceof AcDbBlockReference) {
       if (e instanceof AcDbTable) {
         for (let r = 0; r < e.numRows; r++) {
           for (let c = 0; c < e.numColumns; c++) {
             const cell = e.cell(r * e.numColumns + c)
-            if (cell?.text) extra.push({ text: plainMText(cell.text), write: (full, short) => { cell.text = escapeMText(short) } })
+            if (cell?.text) extra.push({ entity: e, key: cell, corners: cellCorners(e, r, c), text: plainMText(cell.text), write: (full, short) => { cell.text = escapeMText(short) } })
           }
         }
-      } else for (const a of e.attributeIterator()) {
-        const s = ofText(a)
-        if (s) s.tight = true // 图块自己的线在另一个块里，这里看不到：不往外多占
-        add(s)
+      } else {
+        // 一次插入可能是一排排的阵列，也可能镜像：用组件自己画图时的算法，每个都算（组件没公开这个方法，升级时留意）
+        const all = e.getFullInsertionTransforms?.() || [e.blockTransform]
+        for (const { elements: t } of all) refs.push({ block: e.drawableBlockTableRecord, matrix: [t[0], t[1], t[4], t[5], t[12], t[13]] })
+        for (const a of e.attributeIterator()) {
+          const s = ofText(a)
+          if (s) s.unseen = a.isInvisible
+          if (s) s.tight = true // 图块自己的线在另一个块里，这里看不到：不往外多占
+          add(s)
+        }
       }
+    } else if (e instanceof AcDbDimension) {
+      if (e.dimBlockId) refs.push({ block: db.tables.blockTable.getIdAt(e.dimBlockId) }) // 标注的块直接按图上的坐标画
     } else if (e instanceof AcDbMLeader) {
       const content = e.mtextContent
-      if (content?.text) extra.push({ text: plainMText(content.text), write: full => { e.mtextContent = { ...content, text: escapeMText(full) } } })
+      if (content?.text) extra.push({ entity: e, text: plainMText(content.text), write: full => { e.mtextContent = { ...content, text: escapeMText(full) } } })
     } else if (segments.length <= MAX_SEGMENTS) {
       if (e instanceof AcDbLine) line(e.startPoint, e.endPoint)
       else if (e instanceof AcDbPolyline) {
@@ -116,7 +140,7 @@ function read(block) {
       }
     }
   }
-  return { slots, extra, segments: segments.length > MAX_SEGMENTS ? [] : segments }
+  return { slots, extra, refs, segments: segments.length > MAX_SEGMENTS ? [] : segments }
 }
 
 const sameWay = (a, b) => Math.abs(a.angle - b.angle) < 0.01
@@ -154,14 +178,23 @@ function roomFor(s, slots, segments) {
   return s.w + Math.max(0, s.tight ? Math.min(more, s.w * 0.15) : more)
 }
 
+// 这一块里某条文字旁边的外文
+export function nearOf(part) {
+  const foreign = part.slots.filter(s => !CJK.test(s.text) && hasWords(s.text))
+  return s => foreign.filter(o => beside(s, o)).map(o => o.text.replace(/\n/g, ' ')).join(' | ').slice(0, 300)
+}
+
+// 换成译文的文字 → 完整版和缩写版。图上放不下时写的是缩写，搜完整的词也要能找到
+export const translations = new WeakMap()
+
 // ask(items)：[[原文, 旁边的外文]] → 同样多的 [状态, 译文, 短译文]。返回 {found 中文几条, replaced, already 已有外文, kept 保留原文}
 export async function translateDrawing(db, ask) {
-  const parts = [...blocks(db)].map(read)
+  const parts = [...blocks(db)].map(block => read(block, db))
   const wanted = []
   for (const part of parts) {
-    const foreign = part.slots.filter(s => !CJK.test(s.text) && hasWords(s.text))
+    const near = nearOf(part)
     for (const s of part.slots) {
-      if (CJK.test(s.text)) wanted.push({ s, part, near: foreign.filter(o => beside(s, o)).map(o => o.text.replace(/\n/g, ' ')).join(' | ').slice(0, 300) })
+      if (CJK.test(s.text)) wanted.push({ s, part, near: near(s) })
     }
     for (const s of part.extra) if (CJK.test(s.text)) wanted.push({ s, near: '' })
   }
@@ -175,7 +208,11 @@ export async function translateDrawing(db, ask) {
   const todo = usable.map(w => ({ ...w, answer: table.get(w.s.text + '\0' + w.near) }))
   for (const w of todo) if (w.answer?.[0] === 'ok' && w.part) w.room = roomFor(w.s, w.part.slots, w.part.segments)
   for (const { s, answer, room } of todo) {
-    if (answer?.[0] === 'ok') { s.write(answer[1], answer[2], room); info.replaced++ }
+    if (answer?.[0] === 'ok') {
+      s.write(answer[1], answer[2], room)
+      translations.set(s.key || s.entity, answer[1] + '\n' + answer[2])
+      info.replaced++
+    }
     else if (answer?.[0] === 'skip') info.already++
     else info.kept++
   }

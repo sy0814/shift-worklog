@@ -3,6 +3,7 @@ import json
 import re
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pymupdf
@@ -51,6 +52,8 @@ def model(monkeypatch):
         for it in items:
             tags = " ".join(re.findall(r"[A-Za-z0-9.:-]*\d[\w.:-]*", it["text"]))
             text = f"Word{uuid.uuid4().hex[:4].translate(str.maketrans('0123456789', 'ghijklmnop'))} {tags}".strip()
+            if "word" in state:
+                text = f"{state['word']} {tags}".strip()
             if state["mode"] == "wrong":
                 text += " 999"
             rows.append({"id": it["id"], "skip": bool(it.get("near")), "full": text, "short": text})
@@ -433,3 +436,233 @@ def test_render_timeout_keeps_old_file(client, admin_h, equip, model, monkeypatc
     state = ask(client, admin_h, doc, redo=True)
     assert state["status"] == "done" and state["info"]["redo_failed"] == "error"
     assert not targets[0].exists() and state["progress"] is None
+
+
+def find(client, h, equip, word):
+    items = client.get(f"/api/equipment/{equip['id']}/docs/search", headers=h, params={"q": word}).json()["items"]
+    return sum(i["total_pages_matched"] for i in items)
+
+
+def test_search_reads_chinese_fonts_and_comments(client, admin_h, equip, model):
+    """标准中文字体（国产 CAD、WPS 常用）以前读成乱码；SHX 字常在批注里；连字符有几种写法。"""
+    doc = pymupdf.open(stream=make_pdf(["主断路器", "急停按钮", "KM1"], rotate=90))
+    doc[0].add_rect_annot((50, 200, 150, 230)).set_info(content="热继电器 FR9 KVV\u00ad7")
+    upload(client, admin_h, equip, "gb.pdf", doc.tobytes())
+    for word in ("主断路器", "急停按钮", "km1", "KVV-7", "热继电器", "FR9"):
+        assert find(client, admin_h, equip, word) == 1, word
+    items = client.get(f"/api/equipment/{equip['id']}/docs/search", headers=admin_h, params={"q": "FR9"}).json()["items"]
+    assert "KVV-7" in items[0]["hits"][0]["snippet"]
+
+
+def test_reread_pdf(client, admin_h, equip, model):
+    """升级后重新读一遍：乱码换掉；扫描件的 OCR 文字、读不了的文件保留原来的。"""
+    good = upload(client, admin_h, equip, "good.pdf", make_pdf(ZH))
+    scan = upload(client, admin_h, equip, "scan.pdf", make_pdf([]))
+    gone = upload(client, admin_h, equip, "gone.pdf", make_pdf(TAGS))
+    old = {good: "N;e乱码", scan: "识别的文字 " * 20, gone: "原来的文字"}
+    with SessionLocal() as db:
+        for doc_id, text in old.items():
+            db.query(knowledge.EquipmentDocChunk).filter_by(doc_id=doc_id).delete()
+            row = db.get(EquipmentDoc, doc_id)
+            row.text_chars = 0
+            knowledge._add_chunks(db, row, [(1, text)])
+            row.text_status = "pending"
+        knowledge.file_path(db.get(EquipmentDoc, gone)).unlink()
+        db.commit()
+    assert find(client, admin_h, equip, "识别的文字") == 1  # 还没重新读到时照样能搜
+    knowledge.index_pending()
+    assert find(client, admin_h, equip, "主断路器") == 1 and find(client, admin_h, equip, "乱码") == 0
+    assert find(client, admin_h, equip, "识别的文字") == 1 and find(client, admin_h, equip, "原来的文字") == 1
+    with SessionLocal() as db:
+        assert {db.get(EquipmentDoc, d).text_status for d in old} == {"ok"}
+
+
+def test_translation_search_and_redo(client, admin_h, equip, model):
+    doc = upload(client, admin_h, equip, "switch.pdf", make_pdf(["主断路器"]))
+    model["word"] = "Breaker"
+    assert ask(client, admin_h, doc)["status"] == "done"
+    assert find(client, admin_h, equip, "breaker") == 1
+    with SessionLocal() as db:
+        assert not knowledge.search(db, "breaker", [equip["id"]], lang="en")
+        assert knowledge.search(db, "主断路器", [equip["id"]])
+        row = db.get(EquipmentDoc, doc)
+        row.text_status = "pending"
+        db.commit()
+    knowledge.index_pending(doc)
+    assert find(client, admin_h, equip, "breaker") == 1
+    model["mode"] = "down"
+    assert ask(client, admin_h, doc, redo=True)["status"] == "done"
+    assert find(client, admin_h, equip, "breaker") == 1
+    model.update(mode="ok", word="Contactor")
+    assert ask(client, admin_h, doc, redo=True)["status"] == "done"
+    assert find(client, admin_h, equip, "breaker") == 0
+    assert find(client, admin_h, equip, "contactor") == 1
+    with SessionLocal() as db:
+        tid = db.query(DrawingTranslation).filter_by(doc_id=doc).one().id
+    dt._finish(tid, "skipped")
+    assert find(client, admin_h, equip, "contactor") == 0
+    assert find(client, admin_h, equip, "主断路器") == 1
+
+
+def test_backfill_translations(client, admin_h, equip, model, monkeypatch):
+    doc = upload(client, admin_h, equip, "before.pdf", make_pdf(ZH))
+    with SessionLocal() as db:
+        for lang, text in [("en", "Breaker"), ("sr", "Prekidac")]:
+            path = f"{uuid.uuid4().hex}.pdf"
+            (knowledge.root() / path).write_bytes(make_pdf([text]))
+            db.add(DrawingTranslation(doc_id=doc, lang=lang, path=path, status="done"))
+        db.commit()
+    real = knowledge.extract
+    reads = []
+
+    def read(src, ext, **kwargs):
+        reads.append(src)
+        return real(src, ext, **kwargs)
+
+    monkeypatch.setattr(knowledge, "extract", read)
+
+    def pending():
+        return client.get(f"/api/equipment/{equip['id']}/docs/search", headers=admin_h,
+                          params={"q": "breaker", "doc_id": doc, "lang": "en"}).json()["pending"]
+
+    assert pending()  # 页面据此提示「还在提取文字」并自动再找
+    knowledge.index_pending()
+    knowledge.index_pending()
+    assert not pending()
+    assert len(reads) == 2 and not model["calls"]
+    for word in ("breaker", "prekidac"):
+        assert find(client, admin_h, equip, word) == 1
+
+
+def test_translation_read_failure(client, admin_h, equip, model, monkeypatch):
+    doc = upload(client, admin_h, equip, "unreadable.pdf", make_pdf(ZH))
+    reads = []
+
+    def broken(src, ext, **kwargs):
+        reads.append(src)
+        raise knowledge.DocError("bad PDF")
+
+    monkeypatch.setattr(knowledge, "extract", broken)
+    assert ask(client, admin_h, doc)["status"] == "done"
+    knowledge.index_pending()
+    knowledge.index_pending()
+    assert len(reads) == 1
+    assert client.get(f"/api/equipment/docs/{doc}/file?lang=en", headers=admin_h).status_code == 200
+
+
+def test_replaced_during_backfill(client, admin_h, equip, model, monkeypatch):
+    doc = upload(client, admin_h, equip, "race.pdf", make_pdf(ZH))
+    old, new = [f"{uuid.uuid4().hex}.pdf" for _ in range(2)]
+    (knowledge.root() / old).touch()
+    with SessionLocal() as db:
+        row = DrawingTranslation(doc_id=doc, lang="en", path=old, status="done")
+        db.add(row)
+        db.commit()
+
+    def read(src, ext, **kwargs):
+        if src.name == old:
+            # 模拟补读旧版未结束时，翻译线程已经提交并读完新版。
+            assert not knowledge.index_translation(row.id)
+            dt._finish(row.id, "done", path=new)
+            assert src.exists()
+            return [(1, "obsolete")], 1
+        assert src.name == new
+        return [(1, "latest")], 1
+
+    monkeypatch.setattr(knowledge, "extract", read)
+    knowledge.index_pending()
+    assert not (knowledge.root() / old).exists()
+    assert find(client, admin_h, equip, "obsolete") == 0
+    assert find(client, admin_h, equip, "latest") == 1
+
+
+def test_backfill_shares_time_budget(client, admin_h, equip, model, monkeypatch):
+    doc = upload(client, admin_h, equip, "slow.pdf", make_pdf(ZH))
+    with SessionLocal() as db:
+        for lang in ("en", "sr"):
+            db.add(DrawingTranslation(doc_id=doc, lang=lang, path=f"{lang}.pdf", status="done"))
+        db.commit()
+    now, reads = 0, []
+
+    def read(src, ext, *, timeout):
+        nonlocal now
+        reads.append((src.name, timeout))
+        if src.name == "en.pdf":
+            now += 42
+            return [(1, "motor")], 1
+        now += timeout
+        raise dt.subprocess.TimeoutExpired("pdf", timeout)
+
+    # 不改其他模块用的系统时钟。
+    monkeypatch.setattr(knowledge, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(knowledge, "extract", read)
+    knowledge.index_pending()
+    assert reads == [("en.pdf", 45), ("sr.pdf", 3)]
+    knowledge.index_pending()
+    knowledge.index_pending()
+    assert reads == [("en.pdf", 45), ("sr.pdf", 3), ("sr.pdf", 45)]
+
+
+def test_cad_search_translations(client, admin_h, equip, model, monkeypatch):
+    from app.models import EquipmentDocChunk
+
+    doc = upload(client, admin_h, equip, "pump.dxf", uuid.uuid4().hex.encode())
+    items = [("水泵", ""), ("编号", "No."), ("接线", ""), ("P-398", "")]
+    url = f"/api/equipment/docs/{doc}/cad-text"
+
+    def submit(data=items):
+        r = client.put(url, headers=admin_h, json={"items": data, "en": "FakeTranslation"})
+        assert r.status_code == 200 and r.json()["text_status"] == "ok"
+        return r.json()["langs"]
+
+    def search(q, **params):
+        result = client.get(f"/api/equipment/{equip['id']}/docs/search", headers=admin_h,
+                            params={"q": q, "doc_id": doc, **params}).json()
+        assert result["pending"] is False
+        return [(h["lang"], h["page"]) for item in result["items"] for h in item["hits"]]
+
+    def set_text(lang, i, status, full="", short=""):
+        text, near = items[i]
+        with SessionLocal() as db:
+            row = dt.fetch(db, lang, [items[i]]).get(items[i])
+            if not row:
+                row = DrawingText(lang=lang, key=dt.key_of(text, near), text=text, near=near)
+                db.add(row)
+            row.status, row.full, row.short = status, full, short
+            db.commit()
+
+    for lang in ("en", "sr"):
+        set_text(lang, 1, "skip")
+        set_text(lang, 2, "failed")
+    set_text("en", 0, "ok", "Water pump", "WP")
+    set_text("sr", 0, "pending")
+    assert submit() == ["en"]
+    assert search("WP") == search("Water pump") == [("en", None)]
+    assert search("P-398") == [(None, None)]
+    assert not search("FakeTranslation") and not search("pump", lang="sr")
+    with SessionLocal() as db:
+        part = db.query(EquipmentDocChunk).filter_by(doc_id=doc, lang="en").one()
+        assert part.text == "Water pump\nWP\n编号\n接线\nP-398"
+        assert not knowledge.search(db, "Water", [equip["id"]])
+    with monkeypatch.context() as m:
+        m.setattr(knowledge, "_store_chunks", lambda *_: pytest.fail("相同的原文和译文不重写"))
+        assert submit() == ["en"]
+
+    set_text("sr", 0, "failed")
+    assert submit() == ["en"]  # 没有一条 ok
+    set_text("sr", 0, "ok", "Pumpa", "Pumpa")
+    set_text("en", 0, "ok", "SparePump", "SparePump")
+    assert submit(items[:-1]) == ["en"] and search("WP")  # 原文不同，连译文也不更新
+    set_text("en", 2, "pending")
+    assert submit() == ["en", "sr"] and search("WP") and not search("SparePump")
+    assert search("Pumpa") == [("sr", None)]
+    set_text("en", 2, "failed")
+    assert submit() == ["en", "sr"] and not search("WP")
+    assert search("SparePump") == [("en", None)]
+    with SessionLocal() as db:
+        assert db.query(EquipmentDocChunk).filter_by(doc_id=doc, lang="en").one().text == "SparePump\n编号\n接线\nP-398"
+        db.delete(dt.fetch(db, "en", items)[items[2]])
+        db.commit()
+    set_text("en", 0, "ok", "Incomplete")
+    assert submit() == ["en", "sr"] and search("SparePump") and not search("Incomplete")
+    assert not model["calls"]

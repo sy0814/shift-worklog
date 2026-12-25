@@ -107,6 +107,31 @@ def extract(path: str, max_pages: int) -> dict:
         return {"pages": pages}
 
 
+def read_text(path: str, max_pages: int | None, max_chars: int) -> dict:
+    """给资料搜索、AI 问答用的整页文字（knowledge.extract）。批注、表单里的字也要：CAD 导出的 PDF 常把 SHX 字放在批注里。"""
+    import pymupdf as fitz
+
+    with fitz.open(path) as doc:
+        if doc.needs_pass:
+            return {"error": "locked"}
+        pages, total = [], 0
+        for page in doc:
+            if (max_pages and page.number >= max_pages) or total >= max_chars:  # 字够多了，后面的页不再读
+                break
+            parts = []
+            try:
+                parts.append(page.get_text(clip=fitz.INFINITE_RECT()))  # 伸出页面边界的字也要
+                parts += [a.info.get("content") or "" for a in page.annots() or ()]
+                parts += [str(w.field_value or "") for w in page.widgets() or ()]
+            except Exception as e:  # noqa: BLE001  个别页坏了，能读多少算多少
+                print(f"page {page.number + 1}: {e}", file=sys.stderr)
+            text = "\n".join(p for p in parts if p.strip()).encode("utf-8", "ignore").decode()
+            if text:
+                pages.append([page.number + 1, text])
+                total += len(text)
+        return {"pages": pages, "count": doc.page_count}
+
+
 # ---------------- 换字 ----------------
 class Obstacles:
     """线条和文字的外框，按格子存，排版时只看附近的。"""
@@ -370,8 +395,12 @@ def main() -> None:
     result = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)
     job = json.load(sys.stdin)
-    out = extract(job["path"], job["max_pages"]) if job["do"] == "extract" else render(
-        job["path"], job["target"], job["lang"], job["texts"], job["skip_pages"])
+    if job["do"] == "extract":
+        out = extract(job["path"], job["max_pages"])
+    elif job["do"] == "text":
+        out = read_text(job["path"], job["first"], job["max_chars"])
+    else:
+        out = render(job["path"], job["target"], job["lang"], job["texts"], job["skip_pages"])
     result.write(json.dumps(out))
     result.close()
 

@@ -290,12 +290,12 @@ def twin_file(db: Session, doc: EquipmentDoc, pages: list[list[str]], lang: str)
 
 
 # ---------------- PDF ----------------
-def _pdf(*, page_count: int | None = None, **job) -> dict:
+def _pdf(*, page_count: int | None = None, timeout: float | None = None, **job) -> dict:
     """在低优先级的子进程里处理 PDF：大图不会卡住网站，处理崩了也不影响服务。"""
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if sys.platform == "win32" else {}
     # Windows 服务直接用基础 Python 跑（run_server.py），它自己找不到 .venv 里的包：把现在用的搜索路径带过去
     env = os.environ | {"PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
-    timeout = max(900, 8 * (page_count or job.get("max_pages", AUTO_PAGES)))
+    timeout = timeout or max(900, 8 * (page_count or job.get("max_pages", AUTO_PAGES)))
     done = subprocess.run([sys.executable, "-m", "app.drawing_pdf"], input=json.dumps(job).encode(), capture_output=True,
                           timeout=timeout, cwd=Path(__file__).resolve().parent.parent, env=env, **flags)
     if done.returncode:
@@ -314,9 +314,18 @@ def _finish(tid: int, status: str, reason: str | None = None, info: dict | None 
             status, reason, info, path = "done", None, row.info | {"redo_failed": reason}, old
         row.status, row.reason, row.info = status, reason, info or {}
         row.path, row.redo = path, False
+        if old != path:
+            # 换文件和撤下旧文字一起提交，重启后也不会搜到上一版。
+            knowledge.clear_chunks(db, row.doc_id, row.lang)
+            row.indexed_path = None
         db.commit()
-    if old and old != path:
-        (knowledge.root() / old).unlink(missing_ok=True)
+        if old and old != path:
+            knowledge.remove_translation_file(old)
+    if status == "done" and path:
+        try:
+            knowledge.index_translation(tid)
+        except Exception:  # 译文已提交，索引写库失败由定时任务接着做
+            log.exception("译文 %s 文字存储失败", tid)
 
 
 # 单进程，只在内存里报进度。重启后按已经存好的词条重新算。

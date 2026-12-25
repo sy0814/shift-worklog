@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElButton, ElDialog } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import PdfReader from './PdfReader.vue'
@@ -8,13 +8,15 @@ import { isCad, isPdf } from '../docPreview'
 import { inApp } from '../nativeApp'
 import api, { download } from '../api'
 import { cadTexts } from '../docTranslate'
+import { sendTexts } from '../cadIndex'
 import { termsOf } from '../docSearch'
 
+const emit = defineEmits(['read']) // CAD 图的文字存好了：资料列表上改成「可检索」
 const { t, locale } = useI18n()
 const doc = ref(null)
 const url = ref('')
 const failed = ref(false)
-let requestId = 0
+let loadId = 0 // 预览只认最后一次请求
 
 // 全屏：浏览器支持就用真正的全屏；iPhone 网页和安卓 App 外壳不支持，改成铺满整个页面
 const box = ref(null)
@@ -48,10 +50,11 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', onFullChange)
 
 function close() {
   leaveFull()
-  requestId++
+  loadId++
+  cadOpen.value = cadBroken.value = false
   turn++
   clearSearch()
-  query.value = ''
+  query.value = wanted = ''
   lang.value = shown.value = progress.value = ''
   state.value = null
   options.value = {}
@@ -61,50 +64,93 @@ function close() {
 }
 onUnmounted(close)
 
-// row.search：从资料搜索结果点进来的，接着在这一份里找
+// row.search：从资料搜索结果点进来的，接着在这一份里找；row.lang：命中的是译文，直接打开那种语言的
 async function show(row) {
   close()
   doc.value = { ...row } // 跳页时要改 page，别动别人的数据
-  if (row.search && searchable.value) {
-    query.value = row.search
-    find(row.page)
+  const search = searchable.value && row.search
+  if (search) query.value = search
+  if (isCad(row.filename)) {
+    if (row.lang) pick(row.lang)
+    else load()
+    wanted = search || '' // 图读完再找，见 cadReady
+    return
   }
+  if (row.lang) {
+    const opening = pick(row.lang), current = turn
+    wanted = search
+    await opening
+    // 等的时候换了语言、关掉了或自己搜过了：不再跳回去
+    if (current === turn && search && query.value === search && !found.value && !searching.value) find(row.page)
+    return
+  }
+  if (search) find(row.page)
   await load()
 }
 
-// ---- 在这份 PDF 里找关键词（用户 2026-12-25）：服务器给出哪几页有，逐页看，页面上标黄 ----
-const searchable = computed(() => !!doc.value?.equipment_id && isPdf(doc.value.filename))
+// ---- 在这份 PDF 里找关键词（用户 2026-12-25）：服务器给出哪几页有，逐页看，页面上标黄。正在看哪种语言就搜哪种 ----
+const searchable = computed(() => !!doc.value?.equipment_id && (isPdf(doc.value.filename) || isCad(doc.value.filename)))
 const reader = ref(null)
 const query = ref('')
 const found = ref(null) // {query, pages, total, at}；at = 正在看第几个命中页
 const searching = ref(false)
 const terms = ref([])
-let searchId = 0
+let searchId = 0, again, wanted = '' // wanted：从译文的搜索结果点进来、还没开始找的词
 function clearSearch() {
   searchId++
+  clearTimeout(again)
   searching.value = false
   found.value = null
   terms.value = []
+  if (cadOpen.value) reader.value?.find([]) // 去掉图上的框
 }
 async function find(page) {
   const text = query.value.trim()
   if (!text) return clearSearch()
   if (found.value?.query === text && found.value.pages.length && !page) return step(1) // 再按一次回车 = 下一处
   clearSearch()
+  if (isCad(doc.value.filename)) return findCad(text)
   const current = searchId, id = doc.value.id
   searching.value = true
   try {
-    const { data } = await api.get(`/equipment/${doc.value.equipment_id}/docs/search`, { params: { q: text, doc_id: id } })
+    const { data } = await api.get(`/equipment/${doc.value.equipment_id}/docs/search`, { params: { q: text, doc_id: id, lang: shown.value || 'original' } })
     if (current !== searchId) return
     const hit = data.items[0]
     const pages = (hit?.hits || []).map(h => h.page).filter(Boolean)
-    const at = page ? Math.max(0, pages.indexOf(page)) : 0
-    found.value = { query: text, pages, total: hit?.total_pages_matched || 0, at }
+    const at = page ? Math.max(0, pages.findIndex(p => p >= page)) : 0
+    found.value = { query: text, pages, total: hit?.total_pages_matched || 0, at, pending: data.pending }
+    if (data.pending) again = setTimeout(() => { if (current === searchId && query.value.trim() === text) find(page || 1) }, 3000) // 译文刚做好，文字还在存：过一会儿再找
     terms.value = termsOf(text)
     if (pages.length) jump(pages[at])
   } catch { /* api.js 已提示 */ } finally {
     if (current === searchId) searching.value = false
   }
+}
+// CAD 图在浏览器里找：正在显示的原文或译文，逐处放大过去
+const cadOpen = ref(false)
+const cadBroken = ref(false) // 打不开：没法找
+function findCad(text) {
+  if (cadBroken.value || failed.value) return
+  if (!cadOpen.value) { wanted = text; searching.value = true; return } // 图还没读完：读完再找
+  const words = termsOf(text), n = reader.value.find(words)
+  found.value = { query: text, pages: Array.from({ length: n }, (_, i) => i), total: n, at: 0 }
+  if (n) jump(0)
+}
+function cadReady(texts) {
+  cadOpen.value = true
+  cadBroken.value = searching.value = false
+  const id = doc.value.id
+  if (texts && doc.value.equipment_id && (doc.value.text_status === 'unread' || shown.value)) {
+    sendTexts(id, texts).then(saved => emit('read', id, saved.text_status)).catch(() => {}) // 没存上不影响看图，下次打开再交
+  }
+  const text = wanted
+  wanted = ''
+  if (text && query.value.trim() === text) findCad(text)
+}
+function cadFailed() {
+  cadBroken.value = true
+  searching.value = false
+  wanted = ''
 }
 function step(by) {
   const f = found.value
@@ -113,6 +159,7 @@ function step(by) {
   jump(f.pages[f.at])
 }
 function jump(page) {
+  if (isCad(doc.value.filename)) return reader.value?.locate(page)
   doc.value.page = page // 图还没打开完、换语言重新打开时也到这一页
   reader.value?.go(page)
 }
@@ -120,7 +167,8 @@ const findState = computed(() => {
   const f = found.value
   if (searching.value) return t('docs.find.searching')
   if (!f) return ''
-  if (!f.pages.length) return t(doc.value.text_status === 'pending' ? 'docs.find.pending' : 'docs.find.nothing')
+  if (isCad(doc.value.filename)) return f.total ? t('docs.find.atCad', { n: f.at + 1, total: f.total }) : t('docs.find.nothing')
+  if (!f.pages.length) return t((shown.value ? f.pending : doc.value.text_status === 'pending') ? 'docs.find.pending' : 'docs.find.nothing')
   return t('docs.find.at', { page: f.pages[f.at], n: f.at + 1, total: f.total }) + (f.total > f.pages.length ? ' ' + t('docs.find.truncated') : '')
 })
 
@@ -130,6 +178,8 @@ const lang = ref('') // 选中的语言；shown 是正在显示的（PDF 翻译�
 const shown = ref('')
 const round = ref(0)
 const state = ref(null) // {status, reason, info, twin}，和后端 translation 接口一致
+const refind = () => { if (doc.value && !isCad(doc.value.filename) && (found.value || searching.value)) find(doc.value.page || 1) }
+watch(shown, refind) // 换了语言：同一个词在这种语言里重新找
 const progress = ref('')
 const options = ref({})
 const translatable = computed(() => !!doc.value && (isPdf(doc.value.filename) || isCad(doc.value.filename)))
@@ -148,15 +198,18 @@ const message = computed(() => {
 })
 
 async function load() {
-  const current = requestId, row = doc.value, showing = shown.value
+  const current = ++loadId, row = doc.value, showing = shown.value
   failed.value = false
   try {
     const query = showing && isPdf(row.filename) ? '?lang=' + showing : ''
     const { data } = await api.post('/equipment/docs/' + row.id + '/preview' + query)
-    if (current !== requestId || showing !== shown.value) return
+    if (current !== loadId || !doc.value || showing !== shown.value) return
     url.value = data.url + (query && '&v=' + turn) + (Number.isInteger(row.page) && row.page > 0 ? '#page=' + row.page : '')
   } catch {
-    if (current === requestId && showing === shown.value) failed.value = true
+    if (current === loadId && doc.value && showing === shown.value) {
+      failed.value = true
+      if (isCad(row.filename)) searching.value = false
+    }
   }
 }
 
@@ -167,23 +220,36 @@ function pick(value, more = {}) {
   lang.value = value
   state.value = null
   progress.value = ''
+  const cad = isCad(doc.value.filename), again = cad ? found.value?.query || wanted : ''
+  if (!cad && !value && wanted && query.value === wanted && !found.value && !searching.value) find(doc.value.page) // 译文还没打开就切回原文：在原文里找
+  wanted = ''
   options.value = { ...more } // 每次都是新的：「重试」时 cadAsk 才会重新算，不会还用已经作废的那次
-  if (isCad(doc.value.filename) || !value) {
+  if (cad) { // 图要重新打开，打开后接着找原来的词
+    clearSearch()
+    url.value = '' // 先关掉现在这张，等新的预览凭证来了再开
+    cadOpen.value = cadBroken.value = false
+    wanted = again
+    searching.value = !!again
+  }
+  if (cad || !value) {
     if (!value && !shown.value && url.value && !failed.value) return // 译文还没做好或不用做：眼前一直就是原文
     shown.value = value
     round.value++ // 同一种语言重新来时，CAD 图也要重新打开
     return load()
   }
-  translatePdf(value, more, current)
+  return translatePdf(value, more, current)
 }
 async function translatePdf(value, more, current) {
   const path = '/equipment/docs/' + doc.value.id + '/translation'
   const mine = () => current === turn && doc.value
   try {
-    let { data } = await api.post(path, { lang: value, ...more }), lost = 0
+    let { data } = await api.post(path, { lang: value, ...more }), lost = 0, first = true
+    if (!mine()) return
     options.value = {} // 服务器已经记下了：以后点「重试」只是接着问，不会又从头翻一遍
     while (mine() && ['pending', 'running'].includes(data.status)) {
       state.value = data
+      if (first && !url.value) load() // 从搜索结果直接打开译文、正好在重新翻译：先看原文
+      first = false
       await new Promise(done => setTimeout(done, 3000))
       if (!mine()) return
       try {
@@ -195,10 +261,14 @@ async function translatePdf(value, more, current) {
     }
     if (!mine()) return
     state.value = data
+    const before = shown.value
     shown.value = data.status === 'done' ? value : ''
+    if (shown.value && before === shown.value) refind() // 重新翻译过：词可能换了页
     await load()
   } catch {
-    if (mine()) state.value = { status: 'failed', reason: 'error' }
+    if (!mine()) return
+    state.value = { status: 'failed', reason: 'error' }
+    if (!url.value) load()
   }
 }
 // CadReader 读完图来要译文；要不到就按原文显示，上面一行说明原因
@@ -253,7 +323,7 @@ defineExpose({ show, close })
         </div>
       </div>
       <form v-if="searchable" class="preview-find" :class="{ active: found }" @submit.prevent="find()">
-        <input v-model="query" type="search" maxlength="100" enterkeyhint="search" :placeholder="t(shown ? 'docs.find.inOriginal' : 'docs.find.inDoc')" :aria-label="t(shown ? 'docs.find.inOriginal' : 'docs.find.inDoc')"
+        <input v-model="query" type="search" maxlength="100" enterkeyhint="search" :placeholder="t(shown ? 'docs.find.inTranslation' : 'docs.find.inDoc')" :aria-label="t(shown ? 'docs.find.inTranslation' : 'docs.find.inDoc')"
           @input="!query && clearSearch()">
         <button type="submit">{{ t('docs.find.go') }}</button>
         <button type="button" :aria-label="t('docs.find.prev')" :title="t('docs.find.prev')" :disabled="!found?.pages.length" @click="step(-1)">↑</button>
@@ -264,7 +334,7 @@ defineExpose({ show, close })
         <el-button v-if="failed" @click="load">{{ t('docs.retryPreview') }}</el-button>
         <template v-else-if="url">
           <PdfReader v-if="isPdf(doc.filename)" ref="reader" :key="url" :src="url" :terms="terms" :hits="found?.pages" @failed="failed = true" />
-          <CadReader v-else-if="isCad(doc.filename)" :key="'cad' + url + round" :src="url" :name="doc.filename" :ask="cadAsk" @translated="onTranslated" />
+          <CadReader v-else-if="isCad(doc.filename)" ref="reader" :key="'cad' + url + round" :src="url" :name="doc.filename" :ask="cadAsk" @translated="onTranslated" @ready="cadReady" @failed="cadFailed" />
           <img v-else :src="url" :alt="doc.title" @error="failed = true">
         </template>
       </div>

@@ -9,7 +9,8 @@ import {
 import api, { download } from '../api'
 import DocumentPreview from './DocumentPreview.vue'
 import { localText } from '../i18n'
-import { canPreview, isPdf } from '../docPreview'
+import { canPreview, isCad, isPdf } from '../docPreview'
+import { readUnread } from '../cadIndex'
 import { splitHits, termsOf } from '../docSearch'
 
 const props = defineProps({ equipment: { type: Object, default: null } })
@@ -18,9 +19,11 @@ const open = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
 const displayTitle = row => row['title_' + locale.value] || row.title
 const preview = ref(null)
-function showPreview(row, page) {
-  const search = result.value && isPdf(row.filename) && hitsOf(row).total_pages_matched ? result.value.query : ''
-  preview.value.show({ ...row, title: displayTitle(row), can_manage: canManage.value, search, page: page || (search && hitsOf(row).hits[0]?.page) })
+const findable = name => isPdf(name) || isCad(name) // 预览里能接着找
+function showPreview(row, hit) {
+  const search = result.value && findable(row.filename) && hitsOf(row).total_pages_matched ? result.value.query : ''
+  const to = hit || (search && hitsOf(row).hits[0]) || {}
+  preview.value.show({ ...row, title: displayTitle(row), can_manage: canManage.value, search, page: to.page, lang: to.lang })
 }
 
 // ---- 搜索（用户 2026-12-25）：标题、文件名、正文；按回车或点「搜索」才查，不调 AI ----
@@ -96,6 +99,21 @@ const fileInput = ref(null)
 const ACCEPT = '.pdf,.docx,.doc,.xlsx,.xls,.txt,.png,.jpg,.jpeg,.webp,.dwg,.dxf,.zip'
 const label = computed(() => props.equipment ? `${props.equipment.code} · ${localText(props.equipment.name, props.equipment.source_lang).text}` : '')
 
+// 后台补读 CAD 图上的文字：列表会反复刷新，补读只跟着窗口走，关掉或换设备才停
+let session = 0, reading = -1
+function textRead(id, status) {
+  const row = rows.value.find(r => r.id === id)
+  if (row) row.text_status = status
+}
+async function readCads() {
+  const mine = session
+  if (reading === mine) return
+  reading = mine
+  await readUnread(() => rows.value, () => mine === session && open.value, textRead)
+  if (reading === mine) reading = -1
+}
+onUnmounted(() => { session++ })
+
 async function load(retries = 12, silent = false) {
   stopPolling()
   if (!props.equipment || !open.value) return
@@ -109,11 +127,13 @@ async function load(retries = 12, silent = false) {
       timer = setTimeout(() => load(retries - 1, true).catch(() => {}), 5000)
     }
     canManage.value = data.can_upload
+    readCads()
   } finally {
     if (generation === current) loading.value = false
   }
 }
 watch([open, () => props.equipment?.id], ([v]) => {
+  session++
   stopPolling()
   preview.value?.close()
   canManage.value = false
@@ -167,7 +187,7 @@ async function uploadFiles(input) {
         saved = true
         if (data.duplicate) ElMessage.info(f.name + ' · ' + t('docs.duplicate'))
         else if (data.text_status === 'pending') ElMessage.success(t('docs.text.pending'))
-        else ElMessage.success(data.text_status === 'ok' ? t('docs.uploadedText') : t('docs.uploadedNoText'))
+        else ElMessage.success(t({ ok: 'docs.uploadedText', unread: 'docs.uploadedCad' }[data.text_status] || 'docs.uploadedNoText'))
       } catch { /* api.js 已提示错误，继续下一份 */ }
     }
     if (saved && open.value && eid === props.equipment?.id) {
@@ -235,10 +255,10 @@ async function remove(row) {
           <el-button v-if="row.can_delete" size="small" type="danger" plain @click="remove(row)">{{ t('common.delete') }}</el-button>
         </div>
         <div v-if="hitsOf(row).hits.length" class="eqdocs-hits">
-          <component :is="isPdf(row.filename) ? 'button' : 'div'" v-for="(hit, n) in hitsOf(row).hits" :key="n"
-            :type="isPdf(row.filename) ? 'button' : null" class="eqdocs-hit" @click="isPdf(row.filename) && showPreview(row, hit.page)">
+          <component :is="findable(row.filename) ? 'button' : 'div'" v-for="(hit, n) in hitsOf(row).hits" :key="n"
+            :type="findable(row.filename) ? 'button' : null" class="eqdocs-hit" @click="findable(row.filename) && showPreview(row, hit)">
             <b v-if="hit.page">{{ t('docs.find.page', { n: hit.page }) }}</b>
-            <span><component :is="p.hit ? 'mark' : 'span'" v-for="(p, i) in parts(hit.snippet)" :key="i">{{ p.text }}</component></span>
+            <span><em v-if="hit.lang">{{ hit.lang === 'en' ? 'English' : 'Srpski' }}</em><component :is="p.hit ? 'mark' : 'span'" v-for="(p, i) in parts(hit.snippet)" :key="i">{{ p.text }}</component></span>
           </component>
           <div v-if="hitsOf(row).total_pages_matched > hitsOf(row).hits.length" class="eqdocs-more">
             {{ t('docs.find.more', { n: hitsOf(row).total_pages_matched - hitsOf(row).hits.length }) }}</div>
@@ -246,7 +266,7 @@ async function remove(row) {
       </div>
     </div>
   </el-drawer>
-  <DocumentPreview ref="preview" />
+  <DocumentPreview ref="preview" @read="textRead" />
 </template>
 
 <style scoped>
@@ -266,6 +286,7 @@ button.eqdocs-hit { cursor:pointer; }
 button.eqdocs-hit:hover { background:var(--el-color-primary-light-9); }
 .eqdocs-hit b { flex:none; color:var(--el-color-primary); font-weight:500; }
 .eqdocs-hit > span { min-width:0; }
+.eqdocs-hit em { margin-right:6px; padding:0 5px; border:1px solid var(--el-border-color); border-radius:4px; font-style:normal; font-size:12px; color:var(--el-text-color-secondary); }
 .eqdocs-more { font-size:12px; color:var(--el-text-color-secondary); padding:0 8px; }
 .eqdocs-row mark { background:#ffe58f; color:inherit; padding:0; }
 .eqdocs-empty { color: #909399; padding: 24px 0; text-align: center; }

@@ -840,7 +840,7 @@ class DocumentReview(Base):
 
 class EquipmentDoc(Base):
     """设备资料：图纸、说明书等文件（用户 2026-12-15）。PDF / Word / 文本抽出文字分段存在 equipment_doc_chunks，
-    给 AI 问答查；图片、CAD 图纸只存文件。文件在 upload_dir/docs/ 下。"""
+    给 AI 问答查；图片只存文件，CAD 原文由浏览器读出。文件在 upload_dir/docs/ 下。"""
 
     __tablename__ = "equipment_docs"
 
@@ -857,7 +857,7 @@ class EquipmentDoc(Base):
     content_type: Mapped[str] = mapped_column(String(120))
     size: Mapped[int] = mapped_column(Integer)
     pages: Mapped[int | None] = mapped_column(Integer)
-    # ok = 抽到了文字 / none = 没有文字（图片、CAD、扫描件）/ failed = 读文件出错
+    # ok = 抽到了文字 / unread = CAD 等浏览器读 / pending = 等后台读 / none = 没有文字 / failed = 读文件出错
     text_status: Mapped[str] = mapped_column(String(8), default="none", server_default="none")
     text_chars: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), index=True)
@@ -874,6 +874,7 @@ class EquipmentDocChunk(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     doc_id: Mapped[int] = mapped_column(ForeignKey("equipment_docs.id"), index=True)
+    lang: Mapped[str | None] = mapped_column(String(2))  # NULL 原文，en / sr 译文
     page: Mapped[int | None] = mapped_column(Integer)
     seq: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
@@ -893,6 +894,7 @@ class DrawingTranslation(Base):
     status: Mapped[str] = mapped_column(String(8), default="pending", server_default="pending", index=True)
     reason: Mapped[str | None] = mapped_column(String(20))  # 失败原因的代码，界面翻成三语
     path: Mapped[str | None] = mapped_column(String(300))  # 译文文件，相对 upload_dir
+    indexed_path: Mapped[str | None] = mapped_column(String(300))  # 已尝试读文字的译文，换文件后才重读
     anyway: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 已有外文版也照样翻译
     redo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 重新翻译：不用以前存的译文
     info: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")  # 换了几条、保留几条、哪几页已有外文版……
