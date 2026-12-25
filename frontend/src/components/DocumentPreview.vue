@@ -64,7 +64,7 @@ onUnmounted(close)
 // row.search：从资料搜索结果点进来的，接着在这一份里找
 async function show(row) {
   close()
-  doc.value = row
+  doc.value = { ...row } // 跳页时要改 page，别动别人的数据
   if (row.search && searchable.value) {
     query.value = row.search
     find(row.page)

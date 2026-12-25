@@ -213,7 +213,7 @@ function resized() {
   if (stageW) { x *= w / stageW; y *= w / stageW }
   stageW = w
   stageH = area.value.clientHeight
-  place()
+  if (wanted) { go(wanted); wanted = 0 } else place()
 }
 
 // 以 (px, py) 为中心缩放，那一点保持不动
@@ -233,7 +233,9 @@ function fit() {
   x = 0
   go(page)
 }
+let wanted = 0 // 还没打开完就要跳的页
 function go(number) {
+  if (!stageW) { wanted = number; return }
   stopGlide()
   const page = Math.max(1, Math.min(total.value, Math.trunc(number) || 1))
   y = -pages[page - 1].top * scale()
@@ -332,7 +334,7 @@ onMounted(async () => {
     total.value = pdf.numPages
     stageW = area.value.clientWidth
     stageH = area.value.clientHeight
-    if (stageW) go(start || 1)
+    if (stageW) go(wanted || start || 1)
     observer = new ResizeObserver(resized)
     observer.observe(area.value)
   } catch {
