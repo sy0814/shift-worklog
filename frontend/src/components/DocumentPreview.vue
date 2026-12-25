@@ -89,7 +89,7 @@ function clearSearch() {
 async function find(page) {
   const text = query.value.trim()
   if (!text) return clearSearch()
-  if (found.value?.query === text && !page) return step(1) // 再按一次回车 = 下一处
+  if (found.value?.query === text && found.value.pages.length && !page) return step(1) // 再按一次回车 = 下一处
   clearSearch()
   const current = searchId, id = doc.value.id
   searching.value = true
@@ -121,7 +121,7 @@ const findState = computed(() => {
   if (searching.value) return t('docs.find.searching')
   if (!f) return ''
   if (!f.pages.length) return t(doc.value.text_status === 'pending' ? 'docs.find.pending' : 'docs.find.nothing')
-  return t('docs.find.at', { page: f.pages[f.at], n: f.at + 1, total: f.total })
+  return t('docs.find.at', { page: f.pages[f.at], n: f.at + 1, total: f.total }) + (f.total > f.pages.length ? ' ' + t('docs.find.truncated') : '')
 })
 
 // ---- 看原文还是译文（用户 2026-12-24）：PDF 看服务器做好的译文文件；CAD 在浏览器里换字 ----
@@ -180,12 +180,18 @@ async function translatePdf(value, more, current) {
   const path = '/equipment/docs/' + doc.value.id + '/translation'
   const mine = () => current === turn && doc.value
   try {
-    let { data } = await api.post(path, { lang: value, ...more })
+    let { data } = await api.post(path, { lang: value, ...more }), lost = 0
+    options.value = {} // 服务器已经记下了：以后点「重试」只是接着问，不会又从头翻一遍
     while (mine() && ['pending', 'running'].includes(data.status)) {
       state.value = data
       await new Promise(done => setTimeout(done, 3000))
       if (!mine()) return
-      data = (await api.get(path, { params: { lang: value } })).data
+      try {
+        data = (await api.get(path, { params: { lang: value } })).data
+        lost = 0
+      } catch (error) {
+        if (++lost >= 5) throw error // 网络断一下不算失败，服务器还在翻
+      }
     }
     if (!mine()) return
     state.value = data
@@ -247,7 +253,7 @@ defineExpose({ show, close })
         </div>
       </div>
       <form v-if="searchable" class="preview-find" :class="{ active: found }" @submit.prevent="find()">
-        <input v-model="query" type="search" maxlength="100" enterkeyhint="search" :placeholder="t('docs.find.inDoc')" :aria-label="t('docs.find.inDoc')"
+        <input v-model="query" type="search" maxlength="100" enterkeyhint="search" :placeholder="t(shown ? 'docs.find.inOriginal' : 'docs.find.inDoc')" :aria-label="t(shown ? 'docs.find.inOriginal' : 'docs.find.inDoc')"
           @input="!query && clearSearch()">
         <button type="submit">{{ t('docs.find.go') }}</button>
         <button type="button" :aria-label="t('docs.find.prev')" :title="t('docs.find.prev')" :disabled="!found?.pages.length" @click="step(-1)">↑</button>
@@ -257,7 +263,7 @@ defineExpose({ show, close })
       <div class="preview-body" v-loading="!url && !failed">
         <el-button v-if="failed" @click="load">{{ t('docs.retryPreview') }}</el-button>
         <template v-else-if="url">
-          <PdfReader v-if="isPdf(doc.filename)" ref="reader" :key="url" :src="url" :terms="terms" @failed="failed = true" />
+          <PdfReader v-if="isPdf(doc.filename)" ref="reader" :key="url" :src="url" :terms="terms" :hits="found?.pages" @failed="failed = true" />
           <CadReader v-else-if="isCad(doc.filename)" :key="'cad' + url + round" :src="url" :name="doc.filename" :ask="cadAsk" @translated="onTranslated" />
           <img v-else :src="url" :alt="doc.title" @error="failed = true">
         </template>

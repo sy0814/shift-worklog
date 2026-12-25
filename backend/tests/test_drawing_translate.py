@@ -339,6 +339,33 @@ def test_small_jobs_between_rounds(client, admin_h, equip, model, monkeypatch):
         assert rows[0].info["replaced"] == 61
 
 
+@pytest.mark.parametrize("successes, outages, expected", [(0, 1, "failed"), (1, 3, "done"), (1, 4, "failed")])
+def test_pdf_retries_same_round(client, admin_h, equip, model, monkeypatch, successes, outages, expected):
+    doc = upload(client, admin_h, equip, "retry.pdf", make_pdf(ZH))
+    monkeypatch.setattr(dt, "BATCH", 1)
+    monkeypatch.setattr(dt, "PARALLEL", 1)
+    monkeypatch.setattr(dt, "RETRY_DELAY", 0)
+    original, calls = dt.translate_round, []
+
+    def intermittent(lang, ids):
+        calls.append(tuple(ids))
+        if successes < len(calls) <= successes + outages:
+            raise dt.Unavailable
+        return original(lang, ids)
+
+    monkeypatch.setattr(dt, "translate_round", intermittent)
+    state = ask(client, admin_h, doc)
+    assert state["status"] == expected
+    if not successes:
+        assert len(calls) == 1
+    else:
+        assert len(calls) >= 5 and calls[1:5] == [calls[1]] * 4
+    if expected == "done":
+        assert state["info"]["replaced"] == len(ZH) == len(set(calls))
+    else:
+        assert state["reason"] == "ai"
+
+
 def test_twin_scores_and_ties():
     # 同分时取第一张外文页，同一外文页可以是多张中文页的最佳匹配。
     pages = [ZH + TAGS, ZH + TAGS, ZH + TAGS[:6], ZH + TAGS[:3], ZH + TAGS + ["X2"]]
@@ -368,6 +395,24 @@ def test_twin_file_budget(monkeypatch):
     with SessionLocal() as db:
         assert dt.twin_file(db, doc, [ZH + TAGS] * 500, "en") == (others[-1].id, 500)
     assert tried == [500, None]
+
+
+@pytest.mark.parametrize("pages, limit", [(1, 60), (40, 80), (300, 500)])
+def test_twin_file_page_limit(monkeypatch, pages, limit):
+    doc = EquipmentDoc(id=1, filename="drawing.pdf")
+    others = [EquipmentDoc(id=i, filename=f"{i}.pdf", path=f"{i}.pdf", content_type="application/pdf", pages=n)
+              for i, n in enumerate([limit, limit + 1, None], 2)]
+    monkeypatch.setattr(dt, "_siblings", lambda *_: others)
+    tried = []
+
+    def extract(path, max_pages, **kwargs):
+        tried.append((Path(path).name, max_pages))
+        return {"error": "tooManyPages"}
+
+    monkeypatch.setattr(dt, "_pdf", extract)
+    with SessionLocal() as db:
+        assert dt.twin_file(db, doc, [ZH] + [EN] * (pages - 1), "en") is None
+    assert tried == [("2.pdf", limit), ("4.pdf", limit)]
 
 
 def test_render_timeout_keeps_old_file(client, admin_h, equip, model, monkeypatch):

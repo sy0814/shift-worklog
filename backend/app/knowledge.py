@@ -234,14 +234,25 @@ def file_path(doc: EquipmentDoc) -> Path:
 
 # ---------------- 资料抽屉：逐页按字面查，和 AI 问答的分词、打分分开 ----------------
 _HAN_SPACE = re.compile(r"(?<=[㐀-鿿])\s+(?=[㐀-鿿])")
+_ACCENTS = re.compile(r"[\u0300-\u036f]")
 
 
 def _fold(text: str) -> str:
-    # 大段非 ASCII 正文用 replace 比逐字 translate 快。保持字符数，片段可按原文位置截取。
-    text = text.replace("İ", "i").lower()
-    for src, dst in zip("čćđšž", "ccdsz"):
-        text = text.replace(src, dst)
-    return text
+    return _ACCENTS.sub("", unicodedata.normalize("NFKD", text)).lower().replace("đ", "d")
+
+
+def _original_spans(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    # 连字可能展开，音标可能消失。只记录命中首尾的位置，不为整份 TXT 建下标表。
+    wanted = {i for a, b in spans for i in (a, b - 1)}
+    at, pos = {}, 0
+    for n, ch in enumerate(text):
+        for _ in _fold(ch):
+            if pos in wanted:
+                at[pos] = n
+            pos += 1
+        if len(at) == len(wanted):
+            break
+    return [(at[a], at[b - 1] + 1) for a, b in spans]
 
 
 def _snippet(text: str, terms: list[str]) -> str | None:
@@ -257,8 +268,11 @@ def _snippet(text: str, terms: list[str]) -> str | None:
         spans.append((pos, pos + len(term)))
     if len(text) <= 200:
         return text
+    if not text.isascii() and low != text.lower():
+        spans = _original_spans(text, spans)
     # 词相隔很远时也都留在片段里，剩下的长度平分给上下文，重叠的合并。
-    pad = (200 - sum(map(len, terms)) - len(terms) + 1) // (2 * len(terms))
+    space = 200 - sum(b - a for a, b in spans) - len(spans) + 1
+    pad = max(0, space // (2 * len(spans)))
     parts = []
     for start, end in sorted(spans):
         start, end = max(0, start - pad), min(len(text), end + pad)
@@ -266,11 +280,13 @@ def _snippet(text: str, terms: list[str]) -> str | None:
             parts[-1] = (parts[-1][0], max(parts[-1][1], end))
         else:
             parts.append((start, end))
-    return "…".join(text[a:b] for a, b in parts)
+    return "…".join(text[a:b] for a, b in parts)[:200]
 
 
 def search_docs(db: Session, eid: int, query: str, doc_id: int | None = None) -> dict:
-    terms = list(dict.fromkeys(_fold(w) for w in unicodedata.normalize("NFC", query).split()))
+    terms = list(dict.fromkeys(filter(None, map(_fold, query.split()))))
+    if not terms:
+        return {"items": [], "truncated": False}
     limit = 500 if doc_id is not None else 5
     d, c = EquipmentDoc, EquipmentDocChunk
     stmt = (select(d.id, d.title, d.title_zh, d.title_en, d.title_sr, d.filename, c.page, c.text)

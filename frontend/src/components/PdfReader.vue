@@ -6,6 +6,7 @@ import { findTerms } from '../docSearch'
 const props = defineProps({
   src: { type: String, required: true },
   terms: { type: Array, default: () => [] }, // 搜索的关键词，在页面上标黄
+  hits: { type: Array, default: () => [] }, // 只标这些页（几个词都有的）
 })
 const emit = defineEmits(['failed'])
 const { t } = useI18n()
@@ -83,7 +84,7 @@ function nextJob() {
       if (!p.bad && p.detail?.view !== view()) return { i, run: drawDetail }
     }
   }
-  if (props.terms.length) for (let i = first; i <= last; i++) if (pages[i].base && !pages[i].marks) return { i, run: drawMarks }
+  if (props.terms.length) for (let i = first; i <= last; i++) if (pages[i].base && !pages[i].marks && props.hits.includes(i + 1)) return { i, run: drawMarks }
   for (const i of [last + 1, first - 1]) if (stale(i)) return { i, run: drawBase }
 }
 const view = () => [x, y, zoom.value, stageW, stageH].join()
@@ -114,42 +115,49 @@ async function drawDetail(i) {
 }
 // 搜索命中的字标黄。位置按百分比记，缩放时跟着页面走；读不出文字的页（扫描件）就不标
 async function drawMarks(i) {
-  const p = pages[i], terms = props.terms
+  await load(i)
+  const p = pages[i], { proxy } = p, { terms } = props
   const layer = document.createElement('div')
   layer.className = 'pdf-marks'
   try {
-    await load(i)
-    const { items } = await p.proxy.getTextContent()
-    const page = p.proxy.getViewport({ scale: 1 })
+    const { items, styles } = await proxy.getTextContent()
+    const page = proxy.getViewport({ scale: 1 })
     let text = ''
     const spans = []
     for (const item of items) {
       if (item.str) spans.push({ item, from: text.length, to: text.length + item.str.length })
       text += (item.str || '') + (item.hasEOL ? '\n' : '')
     }
-    // 一小段文字里只知道总宽，每个字占多少按普通字体的比例估
+    // 一小段文字里只知道总长，每个字占多少按普通字体的比例估（竖排的字一样高）
     const pen = document.createElement('canvas').getContext('2d')
     pen.font = '100px Arial, sans-serif'
-    const wide = part => pen.measureText(part).width
+    let first = 0 // 命中和文字块都按先后排，前面用完的不再看
     for (const [from, to] of findTerms(text, terms)) {
-      for (const { item, from: a, to: b } of spans) {
-        if (b <= from || a >= to || !item.width) continue
+      while (first < spans.length && spans[first].to <= from) first++
+      for (let n = first; n < spans.length && spans[n].from < to; n++) {
+        const span = spans[n], { item } = span, { vertical } = styles[item.fontName] || {}
+        const wide = part => (vertical ? part.length : pen.measureText(part).width)
+        const all = (span.all ??= wide(item.str))
+        const length = (vertical ? item.height : item.width) * (proxy.userUnit || 1)
+        if (!all || !length) continue
         const [m0, m1, m2, m3, left, base] = lib.Util.transform(page.transform, item.transform)
-        const h = Math.hypot(m2, m3), angle = Math.atan2(m1, m0), all = wide(item.str) || 1
-        const start = item.width * wide(item.str.slice(0, Math.max(0, from - a))) / all
-        const size = item.width * wide(item.str.slice(Math.max(0, from - a), to - a)) / all
+        const h = Math.hypot(m2, m3), angle = Math.atan2(m1, m0) + (vertical ? Math.PI / 2 : 0)
+        const a = Math.max(0, from - span.from), b = to - span.from
+        const start = length * wide(item.str.slice(0, a)) / all
+        const size = length * wide(item.str.slice(a, b)) / all
+        const up = h * (vertical ? 0.5 : 0.95) // 竖排的字以中线为准
         const mark = document.createElement('i')
-        const mx = left + Math.cos(angle) * start + Math.sin(angle) * h * 0.95
-        const my = base + Math.sin(angle) * start - Math.cos(angle) * h * 0.95
+        const mx = left + Math.cos(angle) * start + Math.sin(angle) * up
+        const my = base + Math.sin(angle) * start - Math.cos(angle) * up
         Object.assign(mark.style, { left: 100 * mx / page.width + '%', top: 100 * my / page.height + '%',
-          width: 100 * size / page.width + '%', height: 100 * h * 1.2 / page.height + '%', transform: `rotate(${angle}rad)` })
+          width: 100 * size / page.width + '%', height: 100 * h * (vertical ? 1 : 1.2) / page.height + '%', transform: `rotate(${angle}rad)` })
         layer.append(mark)
       }
     }
   } catch (error) {
-    if (!closed) console.warn('PDF text', error)
+    if (!closed && p.proxy === proxy) console.warn('PDF text', error)
   }
-  if (terms === props.terms) p.marks = { canvas: layer }
+  if (!closed && p.proxy === proxy && terms === props.terms) p.marks = { canvas: layer } // 等的时候翻走了、换词了：作废，回来再画
 }
 watch(() => props.terms, () => {
   for (const p of pages) { p.marks?.canvas.remove(); p.marks = null }
@@ -185,7 +193,7 @@ function place(moved = true) {
   const first = pageAt(0) - 1, last = pageAt(stageH) + 1
   pages.forEach((p, i) => {
     if (i < first || i > last) {
-      if (!p.el && !p.base && !p.proxy) return
+      if (!p.el && !p.base && !p.proxy && !p.marks) return
       p.el?.remove()
       p.proxy?.cleanup()
       p.el = p.base = p.detail = p.marks = p.proxy = null

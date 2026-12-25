@@ -44,6 +44,7 @@ BATCH = 40  # 一次给模型几条
 BATCH_CHARS = 2500
 PARALLEL = 3  # 同时几个请求
 TRIES = 3
+RETRY_DELAY = 20  # 已经开翻的 PDF 遇到接口暂时不通，等几秒再试
 AUTO_DELAY = timedelta(minutes=3)  # 等同一批的外文版也传上来，再判断要不要翻译
 
 
@@ -260,8 +261,10 @@ def twin_file(db: Session, doc: EquipmentDoc, pages: list[list[str]], lang: str)
     chinese = [n for n, p in enumerate(pages) if any(CJK.search(t) for t in p)]
     if named := twin_by_name(db, doc, lang):
         return named.id, 1
+    # 小图纸查重时别把同设备的整本说明书都读一遍。
+    max_pages = min(MAX_PAGES, max(AUTO_PAGES, 2 * len(pages)))
     others = [(o.id, knowledge.file_path(o), o.pages) for o in _siblings(db, doc)
-              if o.content_type == "application/pdf" and (o.pages is None or len(chinese) <= o.pages <= MAX_PAGES)]
+              if o.content_type == "application/pdf" and (o.pages is None or len(chinese) <= o.pages <= max_pages)]
     others.sort(key=lambda o: o[2] - len(chinese) if o[2] is not None else MAX_PAGES)
     db.rollback()  # 下面要读文件，不占着数据库
     budget = 1000
@@ -270,7 +273,7 @@ def twin_file(db: Session, doc: EquipmentDoc, pages: list[list[str]], lang: str)
             break
         if page_count and page_count > budget:
             continue
-        limit = min(MAX_PAGES, budget)
+        limit = min(max_pages, budget)
         try:
             got = _pdf(do="extract", path=str(path), max_pages=limit, page_count=page_count)
         except (OSError, RuntimeError, subprocess.SubprocessError):
@@ -392,10 +395,21 @@ def translate_doc(tid: int, seen: set[int] | None = None) -> None:
         db.execute(update(DrawingTranslation).where(DrawingTranslation.id == tid).values(redo=False))
         db.commit()
     _report(tid, "translating", len(items) - len(waiting), len(items))
+    succeeded = False
     while waiting:
         # 只查本轮的词条，浏览器或插队的小文件也可能已经翻好一部分。
         ids = [waiting.popleft() for _ in range(min(len(waiting), BATCH * PARALLEL))]
-        translate_round(lang, ids)
+        # 第一轮就不通立即报错。中途断网，保留本轮的 id，最多重试三次。
+        for retry in range(TRIES + 1):
+            try:
+                if translate_round(lang, ids):
+                    succeeded = True
+                break
+            except Unavailable:
+                if not succeeded or retry == TRIES:
+                    raise
+                if _stop.wait(RETRY_DELAY):
+                    return  # 保持 running，重启时接着做
         with SessionLocal() as db:
             waiting.extend(db.scalars(select(DrawingText.id).where(
                 DrawingText.id.in_(ids), DrawingText.status == "pending")))

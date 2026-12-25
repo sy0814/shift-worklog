@@ -51,6 +51,20 @@ def test_search_text_and_names(client, admin_h, equip):
     assert client.get(root + "/search", headers=member, params=params).status_code == 404
 
 
+def test_search_fold_and_offsets(client, admin_h, equip):
+    root = f"/api/equipment/{equip['id']}/docs"
+    # 前面的连字展开，后面的组合符号消失。折叠前后总长度相同，命中位置仍然会变。
+    text = "ﬃ" * 100 + " Lez\u030caj ＱＦ１ Đak " + "x\u030c" * 200 + " fin"
+    client.post(root, headers=admin_h, files={"file": ("ＱＦ１-Ležaj.txt", text.encode())})
+    for q in ("lezaj qf1", "LEZ\u030cAJ ＱＦ１"):
+        item, = client.get(root + "/search", headers=admin_h, params={"q": q}).json()["items"]
+        assert item["name_match"] and "Ležaj ＱＦ１" in item["hits"][0]["snippet"]
+    item, = client.get(root + "/search", headers=admin_h, params={"q": "qf1 dak ﬁn"}).json()["items"]
+    snippet = item["hits"][0]["snippet"]
+    assert "ＱＦ１ Đak" in snippet and "fin" in snippet and len(snippet) <= 200
+    assert not client.get(root + "/search", headers=admin_h, params={"q": "\u030c"}).json()["items"]
+
+
 def test_search_pages_and_limits(client, admin_h, equip):
     root = f"/api/equipment/{equip['id']}/docs"
     doc = client.post(root, headers=admin_h, files={"file": ("table.pdf", b"fake")}).json()

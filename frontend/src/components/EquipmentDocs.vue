@@ -56,7 +56,7 @@ const searchState = computed(() => {
   if (searching.value) return t('docs.find.searching')
   if (!result.value) return t('docs.find.hint')
   const unread = rows.value.filter(r => r.text_status !== 'ok').length
-  return [t('docs.find.count', { n: shownRows.value.length }), result.value.items.length >= 50 && t('docs.find.truncated'),
+  return [t('docs.find.count', { n: shownRows.value.length }), result.value.truncated && result.value.items.length >= 50 && t('docs.find.truncated'),
     unread && t('docs.find.unread', { n: unread })].filter(Boolean).join(' ')
 })
 const progress = ref(0)
