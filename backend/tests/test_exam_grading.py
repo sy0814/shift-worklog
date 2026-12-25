@@ -265,7 +265,16 @@ def test_draft_and_cutoff(client, room, shop):
         error(client.get(url + path, headers=shop), "exam not open")
     url, _ = publish(client, r, q["id"])
     take(client, r.one, ["different"])
-    r.now += timedelta(days=61)
+    r.now += timedelta(days=1)
+    assert get(client, PAPERS, shop)[0]["pending"] == 1
+    # 隐藏后列表不再提醒待复核，打开仍然看得到
+    d = get(client, url, shop)
+    assert client.put(url + "/hidden", headers=shop, json=dict(hidden=True, revision=d["revision"])).status_code == 200
+    assert get(client, PAPERS, shop)[0]["pending"] == 0 and get(client, url, shop)["pending"] == 1
+    d = get(client, url, shop)
+    assert client.put(url + "/hidden", headers=shop, json=dict(hidden=False, revision=d["revision"])).status_code == 200
+    assert get(client, PAPERS, shop)[0]["pending"] == 1
+    r.now += timedelta(days=60)
     assert get(client, PAPERS, shop)[0]["pending"] == 0
     assert get(client, url, shop)["pending"] == 1
     error(client.post(url + "/comments/retry", headers=shop, json={}), "exam comments off")

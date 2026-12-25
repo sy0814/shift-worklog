@@ -691,6 +691,10 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 3. Ko polaže: označite celu ekipu ili pojedinačne ljude. Ko može da vidi pitanja ili nema nalog, ne može da se izabere.
 4. „Sačuvaj nacrt” za kasnije ili „Objavi”. **Posle objavljivanja pitanja, vreme i spisak su zaključani**, a kandidati vide obaveštenje na početnoj strani.
 5. Posle objavljivanja „Otvori” prikazuje tok za svakog čoveka. Možete „Dodaj ljude”, „Povuci” nekoga ko nije počeo ili „Završi ranije”.
+6. Test koji ne želite na spisku (i nacrt) sklonite sa „Sakrij”. Da ga vratite, uključite „Prikaži sakrivene” i kliknite „Vrati”.
+   - Test se samo sklanja sa spiska „Testovi” i ne briše se: kandidati i dalje vide svoje rezultate, a uz „Prikaži sakrivene” rezultati mogu da se pregledaju i izvezu kao i pre.
+   - Test koji nije završen ne može da se sakrije: prvo „Završi ranije” ili sačekajte rok.
+   - Ako neki odgovori čekaju proveru, pojavljuje se upozorenje; za sakriven test na spisku više nema podsetnika.
 
 - Jezici testa su oni na kojima su proverena sva pitanja; vide se pri izmeni.
 - Svi imaju ista pitanja. Kad je mešanje uključeno, brojevi pitanja ili slova A, B, C, D mogu da se razlikuju od tuđih. Redosled se određuje na početku testa i ne menja se ako kandidat izađe i vrati se.

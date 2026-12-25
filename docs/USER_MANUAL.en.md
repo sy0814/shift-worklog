@@ -691,6 +691,10 @@ Open "Manage" → "Training & exams" → "Exams". It is visible to system admini
 3. Candidates: tick a whole team or single people. People who can see the questions or have no account cannot be chosen.
 4. "Save draft" to continue later, or "Publish". **After publishing, questions, times and the list are fixed** and candidates see a notice on Home.
 5. After publishing, "Open" shows each person's progress. You can "Add people", "Withdraw" someone who has not started, or "End early".
+6. Click "Hide" for an exam (or draft) you no longer want in the list. To get it back, tick "Show hidden" and click "Restore".
+   - It only leaves the "Exams" list and is not deleted: candidates still see their results, and with "Show hidden" ticked you can still view and export the results.
+   - An exam that has not ended cannot be hidden: click "End early" first, or wait for the closing time.
+   - You are warned if answers are still awaiting review; hidden exams give no reminder in the list.
 
 - The exam languages are those in which every question has been checked; the editor shows them.
 - Everyone gets the same questions. When shuffling is on, question numbers or letters A, B, C, D may not match other people's. The order is set when a person starts and stays the same if they leave and come back.

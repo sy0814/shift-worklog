@@ -917,3 +917,8 @@
   - 迁移 0067（`system_updates`）；`update_service.py` 的 `sync_history`、`fetch_commits`，`routers/system_update.py`；`SystemUpdateHistory.vue`、`SystemUpdateCard.vue`。以前在网页上做过的更新从操作记录补进来。
   - 坑：新版本第一次启动时更新还没确认成功（可能自动退回），状态是 running 时先不记，等 `update-status.json` 写了 done 再记；第一条记录没有上一条可比，从 `app-previous` 的 `version.txt` 找更新前的版本。
   - 负担：没有定时任务，每次更新后多访问一次 GitHub，每次多存几 KB。
+
+- 2026-12-25 **考试可以隐藏、恢复，取代删除草稿**（用户：每场考试都要有删除按钮，但是是隐藏；Claude 和 Codex 讨论的方案，用户定考生仍能看到）。规则见 `RULES.md`「培训考核」。
+  - 迁移 0068（`exams.hidden_at`）；`routers/exam_papers.py` 的 `hide`（`DELETE /api/exams/papers/{id}` 去掉了）；`ExamPapers.vue`、`examMessages.js`。
+  - 坑：考试到了截止时间，库里可能还是 `published`（每分钟才改），能不能隐藏要按 `papers.status` 现算；页面上的状态和待复核数可能是旧的（60 天前的考试列表不算待复核），点「隐藏」时先重新读这一场。
+  - 负担：不增加服务器负担。

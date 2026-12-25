@@ -136,7 +136,7 @@ def summary(ctx, exam, creator, count, counts, now, pending):
     people["total"] = sum(people.values())
     return dict(id=exam.id, status=status, created_by=creator, revision=exam.revision,
                 shuffle_options=exam.shuffle_options, shuffle_questions=exam.shuffle_questions,
-                can=ctx.can, pending=pending, show_answers=exam.show_answers, people=people, **papers.info(exam, count))
+                can=ctx.can, pending=pending, hidden=exam.hidden_at is not None, show_answers=exam.show_answers, people=people, **papers.info(exam, count))
 
 
 @router.get("")
@@ -153,8 +153,8 @@ def listing(ctx: Context = Depends(readable)):
         counts[ident][state] += total - expired
         counts[ident]["submitted"] += expired
     cutoff = now - timedelta(days=60)
-    recent = [e.id for e, _, _ in rows if papers.status(e, now) == "open" or
-              (papers.status(e, now) == "closed" and papers.utc(e.closed_at or e.closes_at) >= cutoff)]
+    recent = [e.id for e, _, _ in rows if not e.hidden_at and (papers.status(e, now) == "open" or
+              (papers.status(e, now) == "closed" and papers.utc(e.closed_at or e.closes_at) >= cutoff))]
     pending = grading.pending_counts(ctx.db, recent, now)
     return [summary(ctx, e, name, count, counts[e.id], now, pending[e.id]) for e, name, count in rows]
 
@@ -304,14 +304,24 @@ def edit(ident: int, body: Edit, ctx: Context = Depends(scope)):
     return save(ctx, body, title, get(ctx, ident, draft=True, revision=body.revision))
 
 
-@router.delete("/{ident}")
-def remove(ident: int, revision: int, ctx: Context = Depends(scope)):
-    exam = get(ctx, ident, draft=True, revision=revision)
-    ctx.db.execute(delete(ExamItem).where(ExamItem.exam_id == ident))
-    ctx.db.delete(exam)
-    papers.log(ctx.db, ident, ctx.user.id, "delete")
-    ctx.db.commit()
-    return {"ok": True}
+class Hidden(Revision):
+    hidden: StrictBool
+
+
+@router.put("/{ident}/hidden")
+def hide(ident: int, body: Hidden, ctx: Context = Depends(scope)):
+    """只影响考试管理列表；考生、成绩、导出、AI 评语都不变。没结束的不能隐藏，免得漏管。"""
+    exam = papers.lock_exam(ctx.db, ident, Exam.department_id == ctx.dept)
+    if not exam:
+        raise HTTPException(404, "exam not found")
+    if body.revision != exam.revision:
+        raise HTTPException(409, "exam paper changed")
+    if body.hidden and papers.status(exam, papers.utcnow()) in ("scheduled", "open"):
+        raise HTTPException(409, "exam not closed")
+    if body.hidden == (exam.hidden_at is not None):
+        return detail(ctx, exam)
+    exam.hidden_at = papers.utcnow() if body.hidden else None
+    return finish(ctx, exam, "hide" if body.hidden else "unhide")
 
 
 def assign(ctx, exam, worker_ids, team_ids=()):
@@ -367,7 +377,7 @@ def publish(ident: int, body: Revision, ctx: Context = Depends(scope)):
         for i, item in enumerate(items, start):
             item.position = i
         ctx.db.flush()
-    exam.status, exam.published_at = "published", now
+    exam.status, exam.published_at, exam.hidden_at = "published", now, None  # 隐藏的草稿发布后要看得见
     return finish(ctx, exam, "publish", worker_ids=added) | dict(skipped=skipped)
 
 
