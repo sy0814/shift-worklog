@@ -62,7 +62,7 @@ async function editFromCompare(id) {
   if (id !== draft.value?.id) pick(roles.value.find((r) => r.id === id))
   view.value = 'edit'
 }
-onBeforeRouteLeave(mayLeave)
+onBeforeRouteLeave(() => !auth.user || mayLeave()) // 切标签、切车间、去别的页面都先问；已经退出登录就不拦
 const beforeUnload = (e) => { if (count.value) e.preventDefault() }
 window.addEventListener('beforeunload', beforeUnload)
 onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
@@ -172,7 +172,6 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
 <template>
   <div class="page roles-page">
     <div class="rp-head">
-      <h1 class="page-title">{{ t('rp.title') }}</h1>
       <el-radio-group v-if="!narrow" v-model="view" size="small">
         <el-radio-button value="edit">{{ t('rp.edit') }}</el-radio-button>
         <el-radio-button value="compare">{{ t('rp.compare') }}</el-radio-button>
@@ -329,7 +328,6 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
 
 <style scoped>
 .rp-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.rp-head .page-title { margin: 0; }
 .sp, .grow { flex: 1; min-width: 0; }
 .muted { color: #909399; }
 .small { font-size: 12px; }

@@ -1,6 +1,7 @@
 <script setup>
 // 账号（管理员）：列出所有登录账号；这里只新建系统管理员账号。
 // 名册里的人（班长、成员……）的账号在「员工名册 → 账号」里开，姓名、班组、角色以名册为准。
+import AccountDialog from '../components/AccountDialog.vue'
 import RowActions from '../components/RowActions.vue'
 import { colWidth, tagsWidth, useActionsWidth, useNarrow } from '../rowActions'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
@@ -57,14 +58,21 @@ const W = computed(() => ({
 const adminActions = (row) => [{ label: t('users.resetPassword'), type: 'primary', onClick: () => resetPassword(row) },
   ...(row.id !== auth.user?.id ? [{ label: toggleLabel(row), type: row.is_active ? 'danger' : 'success', onClick: () => toggleActive(row) },
     { label: t('common.delete'), type: 'danger', onClick: () => removeUser(row) }] : [])]
-const staffActions = (row) => [{ label: t('users.resetPassword'), type: 'primary', onClick: () => resetPassword(row) },
+// 名册里的人的账号：和「员工名册 → 账号」同一个弹窗（用户名、密码、位数规则都在里面）
+const accOpen = ref(false)
+const accWorker = ref(null)
+function openAccount(u) {
+  accWorker.value = workers.value.find((w) => w.id === u.worker_id) || { id: u.worker_id, name: u.full_name }
+  accOpen.value = true
+}
+const staffActions = (row) => [{ label: t('acc.btn'), type: 'primary', onClick: () => openAccount(row) },
   ...(isLocked(row) ? [{ label: t('acc.unlock'), type: 'warning', onClick: () => unlock(row) }] : []),
   { label: t('users.relink'), onClick: () => openRelink(row) },
   { label: toggleLabel(row), type: row.is_active ? 'danger' : 'success', onClick: () => toggleActive(row) }]
 // 系统管理员表：重置密码、停用
 const adminActW = useActionsWidth(() => [t('users.resetPassword'), longer(t('acc.disable'), t('acc.enable')), t('common.delete')])
-// 名册账号表：重置密码、（解锁）、改关联、停用；放不下就把最后的「停用」收进「⋯」
-const staffLabels = () => [t('users.resetPassword'), ...(staff.value.some(isLocked) ? [t('acc.unlock')] : []),
+// 名册账号表：账号、（解锁）、改关联、停用；放不下就把最后的「停用」收进「⋯」
+const staffLabels = () => [t('acc.btn'), ...(staff.value.some(isLocked) ? [t('acc.unlock')] : []),
   t('users.relink'), longer(t('acc.disable'), t('acc.enable'))]
 const fullActW = useActionsWidth(staffLabels)
 const staffMax = computed(() => {
@@ -99,9 +107,9 @@ async function toggleActive(u) {
   await api.patch(`/users/${u.id}`, { is_active: !u.is_active })
   load()
 }
-async function resetPassword(u) {
+async function resetPassword(u) { // 系统管理员账号：至少 6 位，和服务器一致
   const { value } = await ElMessageBox.prompt(t('users.newPassword'), `${t('users.resetPassword')} · ${u.full_name}`, {
-    inputType: 'password', inputPattern: /^.{4,}$/, inputErrorMessage: '≥ 4',
+    inputType: 'password', inputPattern: /^.{6,}$/, inputErrorMessage: '≥ 6',
   })
   await api.post(`/users/${u.id}/reset-password`, { password: value })
   ElMessage.success(t('common.saved'))
@@ -131,10 +139,9 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
 <template>
   <div ref="pageEl" class="page">
     <div class="toolbar">
-      <h1 class="page-title" style="margin: 0; flex: 1">{{ t('nav.users') }}</h1>
+      <p class="muted small hint" :title="t('users.hint')">{{ t('users.hint') }}</p>
       <el-button type="primary" @click="openCreate">{{ t('users.addAdmin') }}</el-button>
     </div>
-    <p class="muted small hint" :title="t('users.hint')">{{ t('users.hint') }}</p>
 
     <h3>{{ t('users.admins') }}</h3>
     <template v-if="narrow">
@@ -209,6 +216,8 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
       </template>
     </el-dialog>
 
+    <AccountDialog v-model="accOpen" :worker="accWorker" @saved="load" />
+
     <el-dialog v-model="relinkOpen" :title="t('users.relink')" width="min(420px, 94vw)" append-to-body>
       <p class="muted small">{{ t('users.relinkHint') }}</p>
       <el-select v-model="relink.worker_id" filterable style="width: 100%">
@@ -224,6 +233,8 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
 
 <style scoped>
 .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.hint { flex: 1; min-width: 0; margin: 0; line-height: 1.6; }
+@media (max-width: 767px) { .hint { flex: 1 1 100%; } }
 .muted { color: #909399; }
 .small { font-size: 12px; }
 h3 { margin: 16px 0 8px; font-size: 15px; }

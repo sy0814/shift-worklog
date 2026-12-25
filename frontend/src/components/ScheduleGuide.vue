@@ -18,10 +18,10 @@ function toggle() {
 }
 
 const cells = computed(() => [
-  { key: 'teamLong', to: { path: '/schedule', query: { tab: 'teams' } }, ok: auth.deptOk('team.manage') },
-  { key: 'teamDay', to: { path: '/schedule', query: { tab: 'calendar' } }, ok: auth.can('schedule.team_shift') },
-  { key: 'personLong', to: { path: '/workers' }, ok: auth.deptOk('worker.schedule') },
-  { key: 'personDay', to: { path: '/attendance' }, ok: auth.can('attendance.edit') },
+  { key: 'teamLong', to: { name: 'schedule-teams' }, ok: auth.deptOk('team.manage') },
+  { key: 'teamDay', to: { name: 'schedule' }, ok: auth.can('schedule.team_shift') },
+  { key: 'personLong', to: { name: 'workers' }, ok: auth.deptOk('worker.schedule') },
+  { key: 'personDay', to: { name: 'attendance' }, ok: auth.can('attendance.edit') },
 ])
 </script>
 

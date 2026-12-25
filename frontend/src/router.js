@@ -1,7 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import api from './api'
+import { ensureMenus } from './branding'
 import { getDept } from './dept'
+import { ROSTER_PERMS, peopleTabs } from './people'
 import { useAuth } from './stores/auth'
+
+// 「排班」以前是一个页面带 ?tab=，现在每个标签一个地址；旧链接按标签转过去，其余参数照带
+const SCHEDULE_TABS = { teams: 'schedule-teams', config: 'schedule-config', holidays: 'schedule-holidays' }
+function oldSchedule({ query: { tab, ...query } }) {
+  return { name: Object.hasOwn(SCHEDULE_TABS, tab ?? '') ? SCHEDULE_TABS[tab] : 'schedule', query }
+}
 
 const routes = [
   { path: '/login', name: 'login', component: () => import('./views/Login.vue'), meta: { public: true } },
@@ -21,11 +29,30 @@ const routes = [
       { path: 'topology', name: 'topology', component: () => import('./views/Topology.vue'), meta: { perm: 'topology.view' } },
       { path: 'camera-topology', name: 'camera-topology', component: () => import('./views/CameraTopology.vue'), meta: { perm: 'camera.view' } },
       { path: 'exams', name: 'exams', component: () => import('./views/Exams.vue') },
-      { path: 'attendance', name: 'attendance', component: () => import('./views/Attendance.vue') },
-      { path: 'schedule', name: 'schedule', component: () => import('./views/Schedule.vue') },
-      { path: 'users', name: 'users', component: () => import('./views/Users.vue'), meta: { admin: true } },
-      { path: 'workers', name: 'workers', component: () => import('./views/Workers.vue'), meta: { perms: ['worker.pin', 'worker.manage', 'worker.assign_role', 'worker.account', 'worker.schedule'] } },
-      { path: 'roles', name: 'roles', component: () => import('./views/Roles.vue'), meta: { admin: true } },
+      { // 人员与排班：meta.tab = 所在的标签；meta.back = 没权限时退回哪里（默认首页）
+        path: 'people', name: 'people', component: () => import('./views/People.vue'),
+        children: [
+          { path: 'attendance', name: 'attendance', component: () => import('./views/Attendance.vue'), meta: { tab: 'attendance' } },
+          { path: 'schedule', name: 'schedule', component: () => import('./views/Schedule.vue'), meta: { tab: 'schedule' } },
+          { path: 'schedule/teams', name: 'schedule-teams', component: () => import('./views/ScheduleTeams.vue'), meta: { tab: 'schedule', deptPerm: 'team.manage', back: 'schedule' } },
+          { path: 'schedule/times', name: 'schedule-config', component: () => import('./views/ScheduleConfig.vue'), meta: { tab: 'schedule', admin: true, back: 'schedule' } },
+          { path: 'schedule/holidays', name: 'schedule-holidays', component: () => import('./views/ScheduleHolidays.vue'), meta: { tab: 'schedule', admin: true, back: 'schedule' } },
+          { path: 'workers', name: 'workers', component: () => import('./views/Workers.vue'), meta: { tab: 'workers', perms: ROSTER_PERMS } },
+        ],
+      },
+      { // 账号与权限
+        path: 'accounts', name: 'accounts', component: () => import('./views/Accounts.vue'), meta: { admin: true },
+        children: [
+          { path: 'users', name: 'users', component: () => import('./views/Users.vue'), meta: { tab: 'users' } },
+          { path: 'roles', name: 'roles', component: () => import('./views/Roles.vue'), meta: { tab: 'roles' } },
+        ],
+      },
+      // 合并前的地址（收藏、发给别人的链接）：转到对应的标签，参数照带
+      { path: 'attendance', redirect: (to) => ({ name: 'attendance', query: to.query }) },
+      { path: 'schedule', redirect: oldSchedule },
+      { path: 'workers', redirect: (to) => ({ name: 'workers', query: to.query }) },
+      { path: 'users', redirect: { name: 'users' } },
+      { path: 'roles', redirect: { name: 'roles' } },
       { path: 'glossary', name: 'glossary', component: () => import('./views/Glossary.vue'), meta: { admin: true } },
       { path: 'inspections', redirect: { name: 'projects', query: { tab: 'inspections' } } }, // 定期巡查已并入「项目」页
       { path: 'assistant', name: 'assistant', component: () => import('./views/Assistant.vue'), meta: { perms: ['ai.ask'] } },
@@ -64,9 +91,17 @@ router.beforeEach(async (to) => {
   // 用默认密码 / 别人重设的密码登录：先改密码
   if (auth.user?.must_change_password && to.name !== 'change-password') return { name: 'change-password', query: { next: to.fullPath } }
   if (to.name === 'change-password' && !auth.user?.must_change_password) return { name: 'home' }
-  if (to.meta.admin && !auth.isAdmin) return { name: 'home' }
-  if (to.meta.perm && !auth.can(to.meta.perm)) return { name: 'home' }
-  if (to.meta.perms && !to.meta.perms.some((p) => auth.can(p))) return { name: 'home' }
+  const back = { name: to.meta.back || 'home' }
+  if (to.meta.admin && !auth.isAdmin) return back
+  if (to.meta.perm && !auth.can(to.meta.perm)) return back
+  if (to.meta.perms && !to.meta.perms.some((p) => auth.can(p))) return back
+  if (to.meta.deptPerm && !auth.deptOk(to.meta.deptPerm)) return back
+  // 一组标签的总入口：打开第一个能看到的标签
+  if (to.name === 'accounts') return { name: 'users' }
+  if (to.name === 'people') {
+    await ensureMenus(auth.dept) // 刚打开网页时还不知道本车间隐藏了哪个标签
+    return { name: peopleTabs(auth)[0]?.name || 'attendance' }
+  }
   return true
 })
 

@@ -181,7 +181,7 @@ const sections = computed(() => board.value && [
     </div>
 
     <el-empty v-if="noTeams" :description="t('board.noTeams')" :image-size="80">
-      <el-button v-if="auth.isAdmin" type="primary" @click="router.push('/schedule?tab=teams')">{{ t('board.addTeams') }}</el-button>
+      <el-button v-if="auth.isAdmin" type="primary" @click="router.push({ name: 'schedule-teams' })">{{ t('board.addTeams') }}</el-button>
     </el-empty>
     <div v-else v-loading="loading">
       <template v-for="sec in sections" :key="sec.key">

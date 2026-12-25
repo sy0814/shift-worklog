@@ -218,15 +218,15 @@ The menu language can be switched at the top right (中文 / Srpski / English).
 
 ### 7.3 Settings you must do first
 
-After logging in, open the **Admin** menu at the top and do the following:
+After logging in, use **People & schedule** (steps 1 and 2) and the **Admin** menu at the top to do the following:
 
-1. **Schedule → Teams:** a new installation has **no teams and no team leader accounts**; add your own.
+1. **People & schedule → Schedule → Settings → Teams:** a new installation has **no teams and no team leader accounts**; add your own.
    - Click "New team": for rotating teams 1–4 use "Quick fill → Four-team rotation (8 days)", tick "Main team" and set "First day of cycle"; for the day team use "Mon–Fri day shift" and tick "Off on holidays".
-   - Then compare the "Shift calendar" with the factory attendance sheet (a night shift counts on the day it ends: "3" = 23:00 the day before until 07:00). Enter public holidays under "Holidays / make-up workdays".
-2. **Workers:** click "Bulk add", choose a team, paste one name per line, and save. Do this for each team.
+   - Then click "← Back to schedule" and compare the calendar with the factory attendance sheet (a night shift counts on the day it ends: "3" = 23:00 the day before until 07:00). Enter public holidays under "Settings → Holidays / make-up workdays".
+2. **People & schedule → Workers:** click "Bulk add", choose a team, paste one name per line, and save. Do this for each team.
    - Fill in the **employee no.** (the Sap No. in the attendance sheet): attendance import and sign-in use it.
    - In the "Role" column choose the right role for team leaders and deputies. Adding a person **opens an account automatically**: leaders sign in with username + password, the username is the employee no. (either works); members use the "Personal account" (choose team → tap own photo → personal password). The password is "Settings → Default password for new workers" (default `123456`) and **must be changed at first sign-in**.
-   - What each role may do is set under "Admin → Roles & permissions". "Admin → Accounts" is only for creating system administrator accounts.
+   - What each role may do is set under "Admin → Accounts & permissions → Roles & permissions". The "Accounts" tab next to it is only for creating system administrator accounts.
 3. **Settings → Default password for new workers:** change it from `123456` before adding people.
 4. **Settings:**
    - If you did not enter the DeepSeek key during installation, enter it under "API key", click "**Test connection**", and when you see the green "Works" with sample translations, click "**Save**".

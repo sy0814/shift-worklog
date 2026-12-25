@@ -220,15 +220,15 @@ Jezik se menja gore desno (中文 / Srpski / English).
 
 ### 7.3 Podešavanja koja prvo treba uraditi
 
-Posle prijave otvorite meni **Upravljanje** gore i uradite redom:
+Posle prijave u gornjem meniju otvorite **Ljudi i raspored** (koraci 1 i 2) i **Upravljanje** i uradite redom:
 
-1. **Raspored → Ekipe:** nova instalacija **nema ekipa ni naloga šefova smena**; dodajte ih sami.
+1. **Ljudi i raspored → Raspored → Podešavanja → Ekipe:** nova instalacija **nema ekipa ni naloga šefova smena**; dodajte ih sami.
    - Kliknite „Nova ekipa”: za smenske ekipe 1–4 koristite „Brzo → Četiri ekipe (8 dana)”, označite „Glavna ekipa” i podesite „Prvi dan ciklusa”; za dnevnu smenu „Pon–pet prva smena” i označite „Praznicima slobodno”.
-   - Zatim uporedite „Kalendar smena” sa fabričkom tabelom prisustva (treća smena se računa na dan kada se završava: „3” = od 23:00 prethodnog dana do 07:00). Državne praznike unesite u „Praznici / radne subote”.
-2. **Radnici:** kliknite „Dodaj više”, izaberite ekipu, nalepite jedno ime po redu i sačuvajte. Uradite to za svaku ekipu.
+   - Zatim kliknite „← Nazad na raspored” i uporedite kalendar sa fabričkom tabelom prisustva (treća smena se računa na dan kada se završava: „3” = od 23:00 prethodnog dana do 07:00). Državne praznike unesite u „Podešavanja → Praznici / radne subote”.
+2. **Ljudi i raspored → Radnici:** kliknite „Dodaj više”, izaberite ekipu, nalepite jedno ime po redu i sačuvajte. Uradite to za svaku ekipu.
    - Unesite **matični broj** (Sap No. iz tabele prisustva): koristi se za uvoz prisustva i za prijavu.
    - U koloni „Uloga” izaberite pravu ulogu za šefove i zamenike. Dodavanjem osobe **nalog se otvara automatski**: šefovi se prijavljuju korisničkim imenom + lozinkom, korisničko ime je matični broj (radi i jedno i drugo); članovi koriste „Lični nalog” (ekipa → svoja slika → lična lozinka). Lozinka je „Podešavanja → Podrazumevana lozinka za nove radnike” (podrazumevano `123456`) i **mora se promeniti pri prvoj prijavi**.
-   - Šta koja uloga sme podešava se u „Upravljanje → Uloge i prava”. „Upravljanje → Nalozi” služi samo za nove administratorske naloge.
+   - Šta koja uloga sme podešava se u „Upravljanje → Nalozi i prava → Uloge i prava”. Kartica „Nalozi” pored nje služi samo za nove administratorske naloge.
 3. **Podešavanja → Podrazumevana lozinka za nove radnike:** promenite `123456` pre dodavanja ljudi.
 4. **Podešavanja:**
    - Ako DeepSeek ključ niste uneli tokom instalacije, unesite ga u polje „API ključ”, kliknite „**Testiraj vezu**”, i kada se pojavi zeleno „Veza radi” sa primerima prevoda, kliknite „**Sačuvaj**”.

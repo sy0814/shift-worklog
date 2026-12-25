@@ -72,19 +72,18 @@ There are two ways to sign in.
 
 ## 4. Pages at a glance
 
-On a computer, use the top navigation bar. The top bar order is Home, Tasks, Projects, Equipment, Spare parts…, with Attendance and Schedule at the end (you only see what you have permission for). On a phone, the bottom tabs are "Home" / "Tasks" / "Projects" / "Equipment". The other pages (spare parts, attendance, schedule…) are in "More".
+On a computer, use the top navigation bar. The top bar order is Home, Tasks, Projects, Equipment, Spare parts…, with People & schedule at the end (you only see what you have permission for). On a phone, the bottom tabs are "Home" / "Tasks" / "Projects" / "Equipment". The other pages (spare parts, people & schedule…) are in "More".
 
 | Page | What it shows | Who can see it |
 |---|---|---|
 | "Home" | Overdue warnings, current and next shifts, who's on shift and handover | Everyone |
 | "Tasks" | Task list, search, filters and task creation | Everyone (members only see their team's tasks and tasks they take part in) |
-| "Attendance" | Each person's shift by day, leave, shift changes and overtime | Everyone |
-| "Schedule" | "Shift calendar", "Team shift change", "Teams", "Shift times", holidays | Everyone (permissions determine what you can change) |
+| "People & schedule" | Three tabs: **"Attendance"** (who works which shift each day, leave, cover, overtime), **"Schedule"** ("Team shift change"; "Teams", "Shift times" and holidays are under "Settings" on the right) and **"Workers"** | Everyone can view "Attendance" and "Schedule" (permissions determine what you can change); "Workers" needs a roster permission (team leaders reset members' passwords there) |
 | "Projects" | "Projects" / "Scheduled inspections" / "Shutdown planning" | Everyone |
 | "Equipment" | Equipment list and tasks for each piece of equipment | Everyone |
 | "Spare parts" | Parts catalog, pending material, stock records, issues and Excel | Users with spare viewing permission, in the current workshop |
 | "Topology" (drop-down) | "Network topology": network devices, connections and fibre routes of the whole plant; "Camera topology": cameras, switches, IPs and photos | Everyone can view; editing needs a separate permission |
-| "Admin" (drop-down) | "Workers", "Glossary", "Roles & permissions", "Accounts", "Audit log", "Feedback", "Settings" | System administrators (workshop administrators have access to the roster; team leaders can open the roster to reset members' passwords) |
+| "Admin" (drop-down) | "Glossary", "Accounts & permissions" ("Accounts" / "Roles & permissions"), "Audit log", "Feedback", "Menu settings", "Settings"… | System administrators (workshop managers see only the items they can use) |
 
 > With multiple workshops, the current workshop appears beside the system name in the top bar. Home, handover, tasks, attendance, schedule, projects, inspections and equipment show only the current workshop (see section 12).
 
@@ -359,12 +358,12 @@ Expand "How to change the schedule?" at the top of "Schedule" or "Attendance" to
 
 | | Long-term (continues to apply) | On specific days (applies only to those days) |
 |---|---|---|
-| **Team** | Team cycle: "Schedule" → "Teams" | Change a whole team's shift or swap two teams: "Schedule" → "Shift calendar" → "Team shift change" |
+| **Team** | Team cycle: "Schedule" → "Settings" → "Teams" | Change a whole team's shift or swap two teams: "Schedule" → "Team shift change" |
 | **Person** | Move to another team or set a personal cycle: "Workers" → "Long-term schedule" | Leave, cover another team, change shift, batch assign or swap two people: "Attendance" |
 
 **Priority:** person on a day > personal long-term schedule > team on a day > team long-term schedule. For example, if the day team is changed to Off, people on personal cycles still work their own schedules. If a person's attendance is edited, that record takes priority.
 
-On "Schedule":
+In "People & schedule" → "Schedule":
 
 ### 9.1 Shift calendar
 See which shift each team works each day. Warnings for the month appear at the top, for example if a shift has no team or two main teams are on the same shift.
@@ -386,6 +385,8 @@ See which shift each team works each day. Warnings for the month appear at the t
 - Team leaders can change their own team. For a swap, one of the two teams must be their own.
 
 ### 9.3 Teams (administrators)
+Open "Settings" → "Teams" on the right of "Schedule". "← Back to schedule" returns to the calendar.
+
 - **Set a cycle for each team.** Set its length in days, the shift for each day and which date is day 1.
   - Quick fill options: "Four-team rotation (8 days)" (Day Day Middle Middle Off Night Night Off, with a day off after Middle and Night counted on the day it ends), "Mon–Fri day shift" and "One day off per week".
   - Use ⏱ in the top right of any day to set specific hours. Split them into periods if needed (for example, morning 7–12, afternoon 14–17). A period crossing midnight (for example, 22:00–06:00) counts as the Night shift that starts the previous evening. Put it first.
@@ -400,11 +401,13 @@ See which shift each team works each day. Warnings for the month appear at the t
 Some people work a different schedule from their team (for example, their days off differ). Go to "Workers" → "Long-term schedule" for that person. Set a "Personal cycle" or move the person to another team from a chosen date. Earlier attendance stays the same. Team shift changes do not affect people on a personal cycle.
 
 ### 9.5 Shift times and holidays (administrators)
+These are also under "Settings" in "Schedule".
+
 - "Shift times" sets the starting times for the three shifts (default 07:00 / 15:00 / 23:00). Night runs from the previous day's "Night shift starts" to the current day's "Day shift starts".
 - "Holidays / make-up workdays (day team)" applies to teams that take holidays off, such as the day team.
 
 ### 9.6 Why? (How a shift was worked out)
-Access to "Why?" comes from **"See why a shift is scheduled (“Why?”)"** under "Admin" → "Roles & permissions". Choose "own team" / "own workshop" / "whole plant" / "no". By default, team leaders, deputy leaders and workshop administrators have workshop access. Members do not have access.
+Access to "Why?" comes from **"See why a shift is scheduled (“Why?”)"** under "Admin" → "Accounts & permissions" → "Roles & permissions". Choose "own team" / "own workshop" / "whole plant" / "no". By default, team leaders, deputy leaders and workshop administrators have workshop access. Members do not have access.
 
 Several things can affect the shift a person works on a given day: team cycle, holidays, team shift changes, personal schedules, moving teams and edits in Attendance (leave or covering a team).
 
@@ -428,7 +431,7 @@ If a result is unclear, tap "Why?". It lists each step **in the order it applies
 - **"Add equipment".** Equipment codes must be unique. Name, area and note can be entered in just one language. The system translates the other two after saving. Editing a translation keeps your edit. Editing the original triggers translation again.
 - When you create or edit a task, you can select equipment (more than one if needed). The task card shows the first piece of equipment as "⚙ Code Name", followed by a count such as "+2" when there are more; task details list all of them. A task counts for every piece of equipment it is linked to.
 - Under “Actions”, open **“Components” → “Add part”**. Enter a name in one language. The system translates empty fields after saving. You can also enter a “Model” (saved as typed, not translated), a “Manufacturer” (used with the model to find the matching spare, see “Spare parts → Alerts”), tick “No spare needed” and add one “Photo” (on a phone you can take it directly); click the small photo in the table to enlarge it, and the model is also shown when you pick a part in a task. Use “Edit part” to edit the names, model and photo and clear any fields you want translated again. Use “Move up” and “Move down” under “⋯”. Use “Deactivate” for a part linked to a task and “Delete” for an unused part.
-- **Documents (drawings, manuals).** Under “Actions”, click **“Documents”**. Everyone can view and download; uploading needs the role permission “Upload equipment documents” and deleting needs “Delete equipment documents” (the administrator assigns them under “Admin → Roles & permissions”). Choose the type (Manual / Drawing / Other), optionally a title, then “Upload” and pick the file (PDF, Word, Excel, text, image, DWG / DXF, ZIP, max 200 MB). The system reads the text from PDF, Word and text files (“Searchable”); images and scanned PDFs are only stored (“Not searchable”).
+- **Documents (drawings, manuals).** Under “Actions”, click **“Documents”**. Everyone can view and download; uploading needs the role permission “Upload equipment documents” and deleting needs “Delete equipment documents” (the administrator assigns them under “Admin → Accounts & permissions → Roles & permissions”). Choose the type (Manual / Drawing / Other), optionally a title, then “Upload” and pick the file (PDF, Word, Excel, text, image, DWG / DXF, ZIP, max 200 MB). The system reads the text from PDF, Word and text files (“Searchable”); images and scanned PDFs are only stored (“Not searchable”).
   “Preview” opens PDFs, images and CAD drawings (DXF / DWG) right in the browser. **Computer**: zoom with the mouse wheel, hold the button and drag to move. **Phone**: zoom with two fingers, move with one. The + and − buttons work too. “Full screen” fills the screen; return with “Exit full screen” or the back key.
   PDF: pages run one below the other; swipe up and down on the phone or use the mouse wheel on the computer. For a PDF with several pages, hold Ctrl and turn the wheel to zoom (a single-page drawing zooms with the wheel alone). You can also use the arrows or enter a page number, and click the percentage to fit the page width. CAD drawings: “Fit to window” shows the whole drawing, “Layers” hides layers you do not need, and the drop-down switches between the model and layouts. CAD drawings are view-only; fonts and line widths may differ slightly from CAD software and the original file prevails. If a drawing is larger than 60 MB or cannot be opened, download it and use CAD software, or save it as DXF / PDF and upload it again. With translation enabled, the system fills in missing Chinese, English and Serbian titles for new and existing documents in batches. File names and contents stay unchanged.
   **Drawing translation**: above a PDF or CAD drawing there are the buttons “Original / English / Srpski”. Choose a language and the Chinese text is replaced in place; the original file is not changed and you can switch back to “Original” at any time. The first time takes a while (a few minutes for drawings with a lot of text; you can close the preview), after that it opens at once for everyone. For PDFs of type “Drawing” the English version is made automatically a few minutes after upload.
@@ -557,7 +560,7 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 - **Someone saved first**: a red bar appears. Choose "Download my changes", then "Load the latest version". Offline changes stay on this computer and are saved when the connection returns.
 - **Moving to another system**: "Export data" in the import / export menu, then "Import data" on the other system. Map, photos and names in all three languages come along. If the other system already has data, you are warned that it will be replaced. For first use you can also pick the old stand-alone HTML.
 
-**Who can edit.** By default everyone can view and only system administrators can edit and import. People without the permission do not see the edit buttons, and the server refuses their changes. To let others edit, a system administrator opens "Admin" → "Roles & permissions":
+**Who can edit.** By default everyone can view and only system administrators can edit and import. People without the permission do not see the edit buttons, and the server refuses their changes. To let others edit, a system administrator opens "Admin" → "Accounts & permissions" → "Roles & permissions":
 
 - **Managers**: choose "Workshop manager", open "Topology", set "Camera topology: edit, import" to "whole plant" and click "Review & save". There is one map for the plant, so every workshop manager can then edit all of it.
 - **Selected people**: create a new role, set "Camera topology: edit, import" to the whole plant, save it, then give that role to the person in the worker roster. Each person has one role only, so choose their present role under "Starting permissions" when you create the new one, then set the same sign-in method.
@@ -576,6 +579,8 @@ The exported files (the downloaded HTML too) contain real IP addresses and site 
 Open "Admin".
 
 ### 11.1 Worker roster
+Open "People & schedule" → "Workers".
+
 - **Click a cell to edit it**, as in a spreadsheet. Press Enter or click elsewhere to save.
 - Use "Add row" to add a person. New people get **an account automatically**:
   - Roles with personal accounts sign in with the default password.
@@ -591,6 +596,8 @@ Open "Admin".
 - In the "Role" column, choose "Shift leader", "Deputy leader", "Team member" or a custom role.
 
 ### 11.2 Roles & permissions
+Open "Admin" → "Accounts & permissions" → "Roles & permissions".
+
 You set up one role at a time, in the same way on a phone and a computer.
 
 1. Choose the role: on the left on a computer, in the list at the top on a phone.
@@ -617,7 +624,7 @@ Scopes:
 - The roster has four separate permissions: details, assigning roles, accounts and personal long-term schedules. They can go to different people.
 
 ### 11.3 Accounts
-This page lists all sign-in accounts. Create **system administrator** accounts here. Open other accounts in the worker roster. You can reset passwords, unlock and disable accounts. Use "Relink" to link an account to the right person in the roster. For example, link an old team leader account such as t1_leader1 to the actual team leader. The username, password and history stay the same. If the account automatically opened when that person became a team leader has never been used to sign in, it is automatically deleted. Then delete or disable the old roster entry (the person with the same name as the account). You can **delete** administrator accounts that have never signed in. Accounts linked to roster entries are deleted together with the person in the roster.
+Open "Admin" → "Accounts & permissions" → "Accounts". This page lists all sign-in accounts. Create **system administrator** accounts here. Open other accounts in the worker roster. Click "Account" to change the username or password (the same window as in the roster); you can also unlock and disable accounts. Use "Relink" to link an account to the right person in the roster. For example, link an old team leader account such as t1_leader1 to the actual team leader. The username, password and history stay the same. If the account automatically opened when that person became a team leader has never been used to sign in, it is automatically deleted. Then delete or disable the old roster entry (the person with the same name as the account). You can **delete** administrator accounts that have never signed in. Accounts linked to roster entries are deleted together with the person in the roster.
 
 ### 11.4 Settings
 - **"System name".** Shown in the top bar, on the sign-in page, in the browser tab and as the name of the app installed on the desktop or the phone home screen. When the name is MICA, the browser tab and the desktop app window title show the full name and slogan in the interface language. The browser usually updates an installed app (new name and icon) by itself within a few days, sometimes after asking you to confirm; if it doesn't, uninstall it and install it again. Enter it in any language and the system translates it automatically.
@@ -714,7 +721,7 @@ Open "Settings" → "Workshops". Add a workshop (enter its name in one language 
 ### 12.2 Add teams and workers to a new workshop
 1. Click the workshop name in the top bar and switch to the new workshop. System administrators can switch. "Plant overview" is also in this menu.
 2. Add that workshop's teams under "Schedule" → "Teams" (for example, four rotating main teams and a day team). Each workshop has its own main teams, handover order and schedule checks.
-3. Add people under "Admin" → "Workers". New people belong to the current workshop. Set the person in charge to "Workshop manager".
+3. Add people under "People & schedule" → "Workers". New people belong to the current workshop. Set the person in charge to "Workshop manager".
 
 ### 12.3 Workshop administrators
 The built-in "Workshop manager" role has all permissions set to "own workshop". It uses a management account.
@@ -724,6 +731,7 @@ The built-in "Workshop manager" role has all permissions set to "own workshop". 
 - **"Menu settings"** ("Admin" → "Menu settings"): rename, hide and show items in your workshop's top menu. Other workshops are not affected.
   - "Edit" changes the name. Enter one language and the others are translated automatically; all empty means the default name.
   - "Hide" takes the item out of the menu; no data is lost. "Show" brings it back. Home and Admin can only be renamed.
+  - "Attendance" and "Schedule" are tabs inside "People & schedule" and can be renamed or hidden separately. If you hide "People & schedule" itself, people with a roster permission still open the roster from "Admin" (team leaders from the top menu).
   - Others see the change after they refresh the page. "Roles & permissions" keeps the original names.
 
 ### 12.4 Work between workshops
@@ -770,7 +778,7 @@ It usually takes a few seconds. If the server cannot reach the internet or the A
 Only administrators can edit completed tasks. Handed-over or discarded tasks cannot be edited. Members can only start or finish tasks they take part in.
 
 **Does the home page show the wrong team?**
-Check that day's entry in "Schedule" → "Shift calendar" for a shift change or holiday setting. Administrators should check the cycle and "First day of cycle" under "Teams".
+Check that day's entry in "People & schedule" → "Schedule" for a shift change or holiday setting. Administrators should check the cycle and "First day of cycle" under "Teams".
 
 **Does someone who works in separate morning and afternoon periods appear on both shifts?**
 The shift with the most overlap applies (7–12 and 14–17 count as Day). Attendance and handover are recorded on Day. During the break, the system shows "On break" and the return time. They do not count as on duty during the break, but you can assign tasks to them. They still work from 15–17, so they also appear in the preview for the next shift (Middle) with "until 17:00" and count as on duty there.

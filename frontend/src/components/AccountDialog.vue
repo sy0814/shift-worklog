@@ -17,7 +17,12 @@ const acc = ref(null)
 const form = reactive({ username: '', password: '' })
 
 async function load() {
-  acc.value = (await api.get(`/workers/${props.worker.id}/account`)).data
+  // 先清空：换一个人时，在读到他的账号之前不能还显示（更不能保存到）上一个人的
+  acc.value = null
+  const id = props.worker.id
+  const { data } = await api.get(`/workers/${id}/account`)
+  if (id !== props.worker?.id) return // 读的时候又换人了
+  acc.value = data
   form.username = acc.value.username || ''
   form.password = ''
 }
@@ -30,20 +35,26 @@ const canSave = computed(() => {
   const needName = !pin.value && !acc.value.user_id
   if (needName && !form.username.trim()) return false
   if (!acc.value.user_id && !form.password) return false
-  return !form.password || form.password.length >= minLen.value || form.username !== (acc.value.username || '')
+  return !form.password || form.password.length >= minLen.value // 填了密码就要够长，不管有没有同时改用户名
 })
 async function save(extra = {}) {
   const body = { ...extra }
   if (form.password) body.password = form.password
   if (!pin.value && form.username.trim() && form.username !== acc.value.username) body.username = form.username.trim()
-  acc.value = (await api.put(`/workers/${props.worker.id}/account`, body)).data
-  form.password = ''
+  const id = props.worker.id
+  const { data } = await api.put(`/workers/${id}/account`, body)
+  if (id === props.worker?.id) {
+    acc.value = data
+    form.password = ''
+  }
   ElMessage.success(t('common.saved'))
   emit('saved')
 }
 async function unlock() {
+  const id = props.worker.id
   await api.post(`/users/${acc.value.user_id}/unlock`)
-  load()
+  emit('saved')
+  if (id === props.worker?.id) await load()
 }
 </script>
 
