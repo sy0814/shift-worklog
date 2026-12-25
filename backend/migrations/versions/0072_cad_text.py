@@ -1,8 +1,8 @@
 """CAD 等浏览器读出文字，原文和译文按资料存分段。"""
 from alembic import op
 
-revision = "0070"
-down_revision = "0069"
+revision = "0072"
+down_revision = "0071"
 branch_labels = depends_on = None
 
 CAD = "content_type IN ('application/acad', 'application/dxf')"

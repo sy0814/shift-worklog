@@ -245,7 +245,7 @@ Za zadatak koji više ne treba raditi u detaljima zadatka u „Još ▾" izaberi
 - Raspored: koristi „Promena smene ekipe" za svoju ekipu ili je menja sa drugom ekipom (vidi odeljak 9).
 - Projekti i periodični obilasci: pravi ih za svoju ekipu (vidi odeljak 7).
 - Oprema: dodaje ili menja opremu.
-- Spisak radnika: **resetuje lične lozinke** članovima svoje ekipe koji koriste lični nalog.
+- Spisak radnika: **resetuje lične lozinke** članovima svoje ekipe koji koriste lični nalog. Ako mu je to pravo dodeljeno, vidi i rezultate testova svoje ekipe.
 - Izvoz u Excel: izvozi zadatke i prisustvo svoje ekipe.
 
 ## 7. Projekti i periodični obilasci
@@ -597,6 +597,11 @@ Otvorite „Ljudi i raspored" → „Radnici".
   - „Dugoročni raspored": podesite lični ciklus ili promenite ekipu.
   - **„Obriši"** (crveno i poslednje): sa nalogom briše samo osobu **čiji zapis nikada nije korišćen**, na primer greškom upisanu ili probnu osobu. Ako postoje zadaci, prisustvo, prekovremeni rad, prijave ili zapisi o radnjama, sistem pokazuje gde je zapis korišćen. Isključite „Aktivan" da sačuvate stare zapise.
 - U koloni „Uloga" izaberite „Šef smene", „Zamenik šefa", „Član ekipe" ili prilagođenu ulogu.
+- **„Rezultat testa"**: kolona pored imena prikazuje rezultat, na primer „85% (17/20)", i da li je test položen.
+  - U listi „Rezultat testa" iznad tabele izaberite koji test se prikazuje; na početku je to poslednji završen test. „Bez rezultata" sklanja kolonu. Izbor važi samo za vas i pamti se na ovom uređaju.
+  - U listi su samo završeni testovi koji nisu sakriveni. „—" znači da osobi test nije dodeljen; „Čeka proveru" znači da neke odgovore još treba proveriti.
+  - Ko sastavlja ili proverava testove može da klikne na rezultat i vidi odgovore i komentar.
+  - Ko vidi kolonu određuje pravo „Rezultati testova u spisku radnika"; vidi [11.2](#112-uloge-i-prava).
 
 ### 11.2 Uloge i prava
 Otvorite „Upravljanje" → „Nalozi i prava" → „Uloge i prava".
@@ -624,6 +629,7 @@ Obimi:
 - Na računaru **„Poređenje uloga"** prikazuje sve uloge u jednoj tabeli; označite „Samo razlike" da vidite po čemu se razlikuju. Tabela je samo za pregled.
 - Ako piše da je neko upravo izmenio ulogu, strana već prikazuje najnovije podatke; unesite izmene ponovo. Ako piše da je strana zastarela, osvežite je.
 - Administrator sistema nema ograničenja. Ugrađena uloga „Upravnik pogona" može da upravlja gotovo svim u svom pogonu, uključujući spisak radnika i ekipe. Vidi [12.3](#123-administratori-pogona).
+- **Rezultati testova u spisku radnika**: „ne" / „svoja ekipa" / „svoj pogon". Na početku ih vide samo administrator sistema i upravnik pogona; da bi ih video šef smene, izaberite „svoja ekipa". Vidi se samo rezultat, bez pitanja i odgovora.
 - Spisak radnika ima četiri odvojena prava: podaci, dodela uloga, nalozi i lični stalni raspored. Mogu se dati različitim ljudima.
 
 ### 11.3 Nalozi
@@ -693,6 +699,10 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 3. Ko polaže: označite celu ekipu ili pojedinačne ljude. Ko može da vidi pitanja ili nema nalog, ne može da se izabere.
 4. „Sačuvaj nacrt” za kasnije ili „Objavi”. **Posle objavljivanja pitanja, vreme i spisak su zaključani**, a kandidati vide obaveštenje na početnoj strani.
 5. Posle objavljivanja „Otvori” prikazuje tok za svakog čoveka. Možete „Dodaj ljude”, „Povuci” nekoga ko nije počeo ili „Završi ranije”.
+6. Test koji ne želite na spisku (i nacrt) sklonite sa „Sakrij”. Da ga vratite, uključite „Prikaži sakrivene” i kliknite „Vrati”.
+   - Test se samo sklanja sa spiska „Testovi” i ne briše se: kandidati i dalje vide svoje rezultate, a uz „Prikaži sakrivene” rezultati mogu da se pregledaju i izvezu kao i pre.
+   - Test koji nije završen ne može da se sakrije: prvo „Završi ranije” ili sačekajte rok.
+   - Ako neki odgovori čekaju proveru, pojavljuje se upozorenje; za sakriven test na spisku više nema podsetnika.
 
 - Jezici testa su oni na kojima su proverena sva pitanja; vide se pri izmeni.
 - Svi imaju ista pitanja. Kad je mešanje uključeno, brojevi pitanja ili slova A, B, C, D mogu da se razlikuju od tuđih. Redosled se određuje na početku testa i ne menja se ako kandidat izađe i vrati se.

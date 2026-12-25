@@ -57,7 +57,7 @@ const main = computed(() => [
   ...(topology.value.length ? [{ name: 'topo_menu', label: menuName('topo_menu'), children: topology.value }] : []), // 下拉（用户 2026-12-22：放在出勤前面）
   ...item('people', Calendar, peopleTabs(auth).length > 0), // 出勤 / 排班 / 员工名册
   ...(examTotal.value && !examAdmin.value ? [{ name: 'exams', label: t('exam.title'), icon: Reading }] : []), // 被安排过考试的人；管理的人在「管理」下拉里
-  ...(menuHidden('people') && !auth.isAdmin && !auth.canRoster && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers'), icon: User }] : []), // 班长：给成员重设个人密码
+  ...(menuHidden('people') && !auth.isAdmin && !auth.canRoster && canSeeRoster(auth) ? [{ name: 'workers', label: t('nav2.workers'), icon: User }] : []), // 班长：给成员重设个人密码、看成绩
 ])
 // 员工名册平时在「人员与排班」里；本车间把那个菜单隐藏了，能管名册的人从「管理」进
 const roster = computed(() => (menuHidden('people') && canSeeRoster(auth) && (auth.isAdmin || auth.canRoster) ? [{ name: 'workers', label: t('nav2.workers') }] : []))

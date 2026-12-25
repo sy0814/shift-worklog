@@ -1,8 +1,8 @@
 """以前用 pypdf 读 PDF，标准中文字体的字会读成乱码、批注里的字读不到：已有的 PDF 都重新读一遍（后台慢慢做）。"""
 from alembic import op
 
-revision = "0068"
-down_revision = "0067"
+revision = "0070"
+down_revision = "0069"
 branch_labels = depends_on = None
 
 

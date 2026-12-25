@@ -1114,6 +1114,7 @@ class Exam(Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 只在管理列表里收起，考生照样看得到
     revision: Mapped[int] = mapped_column(server_default="1")
     __mapper_args__ = {"version_id_col": revision}
 

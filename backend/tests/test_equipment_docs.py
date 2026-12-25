@@ -199,7 +199,7 @@ def test_cad_migration(engine):
     cfg = migrate.alembic_config()
     with engine.begin() as c:
         cfg.attributes["connection"] = c
-        command.upgrade(cfg, "0069")
+        command.upgrade(cfg, "0071")
         _seed(c)
         with Session(c) as db:
             db.add(Equipment(id=1, code="CAD", source_lang="en", created_by=1, updated_by=1))
@@ -208,7 +208,7 @@ def test_cad_migration(engine):
                 db.add(EquipmentDoc(id=i, equipment_id=1, title=ext, filename=ext, path=ext, size=1,
                                     content_type="application/" + ext, created_by=1))
             db.commit()
-        command.upgrade(cfg, "0070")
+        command.upgrade(cfg, "0072")
         assert c.execute(text("SELECT text_status FROM equipment_docs ORDER BY id")).scalars().all() == [
             "unread", "unread", "none"]
         c.execute(text("UPDATE equipment_docs SET text_status='ok', text_chars=3 WHERE id IN (1,3)"))
@@ -217,7 +217,7 @@ def test_cad_migration(engine):
                 for lang in (None, "en"):
                     db.add(EquipmentDocChunk(doc_id=did, seq=0, text="abc", lang=lang))
             db.commit()
-        command.downgrade(cfg, "0069")
+        command.downgrade(cfg, "0071")
         assert c.execute(text("SELECT text_status, text_chars FROM equipment_docs ORDER BY id")).all() == [
             ("none", 0), ("none", 0), ("ok", 3)]
         assert c.execute(text("SELECT doc_id FROM equipment_doc_chunks")).scalars().all() == [3, 3]

@@ -74,7 +74,8 @@ GROUPS = {
         "menu.manage": ("none", "dept", "all"),  # 菜单设置：本车间顶部菜单改名、隐藏 / 显示
     },
     "exam": {"exam.manage": ("none", "dept", "all"), "exam.assign": ("none", "dept", "all"),
-             "exam.grade": ("none", "dept", "all")},
+             "exam.grade": ("none", "dept", "all"),
+             "exam.scores": ("none", "team", "dept")},  # 在员工名册里看考试成绩（只有分数；有它照样能参加考试）
     "ai": {
         "ai.ask": ("none", "dept", "all"),  # AI 问答（查到的数据仍按「看任务」等权限过滤）
         "analysis": ("none", "dept", "all"),  # AI 工作量分析
@@ -98,7 +99,7 @@ def factory_wide(perms: dict | None, ignore: set[str] = NO_DEPT) -> bool:
 
 
 LEADER_PERMS = {
-    "exam.manage": "none", "exam.assign": "none", "exam.grade": "none",
+    "exam.manage": "none", "exam.assign": "none", "exam.grade": "none", "exam.scores": "none",
     "spare.view": "dept", "spare.request": "team", "spare.manage": "none", "spare.receive": "none", "spare.issue": "none", "spare.adjust": "none", "spare.import": "none", "spare.export": "none",
     "task.view": "dept", "task.create": "team", "task.edit": "team", "task.status": "team",
     "task.handover": "team", "task.discard": "team", "task.edit_done": "none",

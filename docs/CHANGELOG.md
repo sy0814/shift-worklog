@@ -920,19 +920,19 @@
 
 - 2026-12-25 **修：PDF 里有的字在系统里搜不到，下载后用别的软件能搜到**（用户报告）。
   - 原因：以前用 pypdf 读文字，国产 CAD、WPS 常用的标准中文字体（没有嵌入字体、用 UniGB 编码）会读成乱码；批注里的字（CAD 导出的 SHX 字常在这里）不读；PDF 里的连字符有几种写法，搜「KVV-1」对不上。
-  - 改用 PyMuPDF（图纸翻译已经在用），在子进程里读，去掉 pypdf。`drawing_pdf.read_text`、`knowledge.py`、`docSearch.js`，迁移 0068。AI 问答查资料用的是同一份文字，也一起好了。
+  - 改用 PyMuPDF（图纸翻译已经在用），在子进程里读，去掉 pypdf。`drawing_pdf.read_text`、`knowledge.py`、`docSearch.js`，迁移 0070。AI 问答查资料用的是同一份文字，也一起好了。
   - 已有的 PDF 更新后自动在后台重新读一遍，不用重新上传；读完以前原来的照样能搜。
   - 仍然搜不到：扫描件、文字变成线条的图、字体没有带文字对照表的 PDF（别的软件一般也搜不到）。
   - 负担：不调 AI、没有新的定时任务。更新后第一次重新读全部 PDF 时占一个 CPU 核心（低优先级），做完为止；以后只在上传时读。
 
 - 2026-12-25 **PDF 译文也能搜**（用户：搜不到的是翻译出来的译文；Codex 写后端，Claude 写前端，互相审查）。规则见 `RULES.md`「设备资料」。
-  - 以前只存了原文的文字。现在译文做好后把上面的字也存下来；以前做好的译文更新后在后台自动补存，不重新翻译。迁移 0069（`equipment_doc_chunks.lang`、`drawing_translations.indexed_path`）；`knowledge.py`、`drawing_translate.py`、`routers/equipment_docs.py`（搜索多了 `lang` 参数，命中带 `lang`）；`DocumentPreview.vue`、`EquipmentDocs.vue`。
+  - 以前只存了原文的文字。现在译文做好后把上面的字也存下来；以前做好的译文更新后在后台自动补存，不重新翻译。迁移 0071（`equipment_doc_chunks.lang`、`drawing_translations.indexed_path`）；`knowledge.py`、`drawing_translate.py`、`routers/equipment_docs.py`（搜索多了 `lang` 参数，命中带 `lang`）；`DocumentPreview.vue`、`EquipmentDocs.vue`。
   - 坑（互相审查时发现）：搜索还没返回就换语言，旧结果会盖到新语言上；直接打开译文时，等的时候用户自己翻走了不能再跳回去；译文刚做好、文字还没存完时会显示「没有找到」，现在接口带 `pending`，页面提示并自动再找；重新翻译后词可能换了页，要重新找。
   - 负担：不调 AI、没有新的定时任务。每份译文多读一次 PDF（低优先级子进程），数据库多存一份译文的文字，一张图纸几 KB，几百页的说明书最多几 MB。
 
 - 2026-12-25 **DXF / DWG 的原文和译文也能搜，点结果放大到图上那一处**（用户：DWG、DXF 一起做；Codex 写后端，Claude 写前端，互相审查）。规则见 `RULES.md`「设备资料」。
   - 服务器读不了 DWG，由浏览器读出图上的文字交上来存：打开预览时，或有人用电脑打开资料窗口时在后台一份份补读（10 MB 以内）。译文由服务器用存着的译文拼，以前翻译过的图读完就能搜，不再调 AI。
-  - 迁移 0070（CAD 的 `text_status` 改成 `unread`）；`knowledge.index_cad`、`PUT /api/equipment/docs/{id}/cad-text`；前端 `cadSearch.js`（取字、图块里的位置换算、找词）、`cadIndex.js`、`cad.js`（`find` / `locate`）、`CadReader.vue`、`DocumentPreview.vue`。
+  - 迁移 0072（CAD 的 `text_status` 改成 `unread`）；`knowledge.index_cad`、`PUT /api/equipment/docs/{id}/cad-text`；前端 `cadSearch.js`（取字、图块里的位置换算、找词）、`cadIndex.js`、`cad.js`（`find` / `locate`）、`CadReader.vue`、`DocumentPreview.vue`。
   - 坑：取字要在换成译文以前；只收布局里看得见的（没用到的图块定义、属性定义的标签不算）；CAD 组件同时只能开一张，后台补读也要排同一个队。
   - 副作用：AI 问答现在也能查到 CAD 图上的原文。
   - 负担：不调 AI、没有定时任务。读图在看图人的电脑上做，服务器只多发一次文件；数据库每张图多存原文和译文，一般几 KB 到几百 KB。
@@ -943,3 +943,12 @@
   - 顺带好了：打开时「适应窗口」以前没算上还没排好的字，图边上的标题会在画面外。
   - 负担：不增加服务器负担。网页打开后第一次看 CAD 图慢约半秒，以后不受影响。
   - 坑：换语言时旧图先卸掉，那一瞬间没有「正在打开」的提示，自动测试要等画布出现再判断，不然会误报打不开。
+- 2026-12-25 **考试可以隐藏、恢复，取代删除草稿**（用户：每场考试都要有删除按钮，但是是隐藏；Claude 和 Codex 讨论的方案，用户定考生仍能看到）。规则见 `RULES.md`「培训考核」。
+  - 迁移 0068（`exams.hidden_at`）；`routers/exam_papers.py` 的 `hide`（`DELETE /api/exams/papers/{id}` 去掉了）；`ExamPapers.vue`、`examMessages.js`。
+  - 坑：考试到了截止时间，库里可能还是 `published`（每分钟才改），能不能隐藏要按 `papers.status` 现算；页面上的状态和待复核数可能是旧的（60 天前的考试列表不算待复核），点「隐藏」时先重新读这一场。
+  - 负担：不增加服务器负担。
+
+- 2026-12-25 **员工名册旁边显示考试成绩，可以选哪一次；新权限「在员工名册里看考试成绩」**（用户提出；Claude 和 Codex 讨论的方案，用户定权限分禁止 / 本班组 / 本车间）。规则见 `RULES.md`「培训考核」。
+  - 迁移 0069（`exam.scores`）；`routers/exam_scores.py`、`permissions.py`；`Workers.vue`、`people.js`、`Layout.vue`。
+  - 坑：有考试权限的人不能被安排考试（`exam_papers.blocked` 以前直接用整个 `exam` 组），看成绩的权限不能算进去，不然班长开了就考不了试；现在单独列 `SEES_QUESTIONS`。
+  - 负担：没有定时任务，不调 AI；打开名册或换考试时把那一场的答案读一次现算。
