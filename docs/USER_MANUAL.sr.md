@@ -143,7 +143,7 @@ Veliki tekst zadatka je na jeziku koji trenutno koristite u sistemu. Ispod je si
 1. Kad imate test, na vrhu početne strane stoji obaveštenje; kliknite „Na test”. Može i preko „Obuka i testovi” (na telefonu pod „Još”). Prijavite se svojim nalogom.
 2. Vreme teče čim kliknete „Počni test” i **ne zaustavlja se ako izađete ili ugasite telefon**. Kad ostane 5 minuta, sat menja boju.
 3. Dodirnite odgovor. Gde piše „može biti više tačnih”, možete označiti više njih. Kod dopune upišite tekst. Gore desno se menja jezik, a slika se uvećava dodirom.
-4. Svaki odgovor se odmah čuva. Redosled pitanja: jedan odgovor, tačno/netačno, više odgovora, dopuna.
+4. Svaki odgovor se odmah čuva. Redosled pitanja: jedan odgovor, tačno/netačno, više odgovora, dopuna. Unutar iste vrste redosled može biti različit za svakoga.
    - **Telefon**: prevucite levo ili desno za drugo pitanje, ili „Prethodno” i „Sledeće”. Brojevi pitanja su gore; traka se prevlači, a dodir vodi na to pitanje.
    - **Računar**: posle odgovora (jedan odgovor, tačno/netačno) test sam prelazi na sledeće pitanje; brojevi su desno. Kod dopune Enter vodi na sledeću prazninu.
    - Prekidač „Posle odgovora odmah na sledeće” možete sami da uključite ili isključite; na telefonu je na početku isključen.
@@ -667,12 +667,16 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 1. Kliknite „Novi test” i unesite naziv, početak (prazno = odmah po objavljivanju), rok, vreme i prolaz.
    - „Posle testa prikaži tačne odgovore i objašnjenja”: ako je isključeno, kandidat vidi u kojim pitanjima je pogrešio, ali ne i tačne odgovore. Može se promeniti preko „Otvori” i posle objavljivanja i posle testa.
 2. Pitanja: „Nasumičan izbor” dodaje po oblasti, vrsti, težini i broju, i može više puta; „Izaberi pitanja” je za ručni izbor. Mogu se izabrati samo proverena pitanja. Nepotrebno pitanje sklonite sa „Ukloni”. Pitanja se sama ređaju: jedan odgovor, tačno/netačno, više odgovora, dopuna; „Gore” pomera samo unutar iste vrste.
+   - „Izmešaj pitanja” (isključeno na početku): za svakog kandidata pitanja se nasumično raspoređuju, ali samo unutar iste vrste.
+   - „Izmešaj ponuđene odgovore” (uključeno na početku): za svakog kandidata odgovori se nasumično raspoređuju. Isključite ako postoje odgovori kao „Sve navedeno” ili „A i B”; odgovori su prikazani ispod svakog pitanja.
+   - Posle objavljivanja ova dva podešavanja ne mogu da se promene.
 3. Ko polaže: označite celu ekipu ili pojedinačne ljude. Ko može da vidi pitanja ili nema nalog, ne može da se izabere.
 4. „Sačuvaj nacrt” za kasnije ili „Objavi”. **Posle objavljivanja pitanja, vreme i spisak su zaključani**, a kandidati vide obaveštenje na početnoj strani.
 5. Posle objavljivanja „Otvori” prikazuje tok za svakog čoveka. Možete „Dodaj ljude”, „Povuci” nekoga ko nije počeo ili „Završi ranije”.
 
 - Jezici testa su oni na kojima su proverena sva pitanja; vide se pri izmeni.
-- Svi imaju ista pitanja, ali je redosled opcija kod svakoga drugačiji, pa se slova A, B, C, D ne poklapaju.
+- Svi imaju ista pitanja. Kad je mešanje uključeno, brojevi pitanja ili slova A, B, C, D mogu da se razlikuju od tuđih. Redosled se određuje na početku testa i ne menja se ako kandidat izađe i vrati se.
+- „Pitanja” i „Pregled” prikazuju brojeve i slova iz testa; kandidat u svojim rezultatima vidi iste brojeve pitanja i slova odgovora kao na svom testu. Zato u komentaru navedite sadržaj pitanja, a ne broj.
 - Ko ne preda na vreme, test se predaje automatski; ko ne počne do roka, vodi se da nije polagao.
 
 **Rezultati, provera i komentari** (posle objavljivanja kliknite „Otvori”)

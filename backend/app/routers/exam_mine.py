@@ -50,7 +50,7 @@ def summary(db: Session = Depends(get_db), user: User = Depends(get_current_user
 def listing(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     a, now = ExamAssignment, papers.utcnow()
     stmt = (select(a, Exam, papers.item_count(a.exam_id), papers.answered(a.id))
-            .join(Exam).where(*mine(user)).options(defer(a.option_order)).order_by(a.id.desc()))
+            .join(Exam).where(*mine(user)).options(defer(a.option_order), defer(a.question_order)).order_by(a.id.desc()))
     rows = db.execute(stmt).all()
     done = {a.id: e for a, e, _, _ in rows if papers.progress(a, e, now)["status"] == "submitted"}
     batch = grading.Batch(db, [e.id for e in done.values()], list(done))
@@ -60,12 +60,15 @@ def listing(db: Session = Depends(get_db), user: User = Depends(get_current_user
                  answered=n, **papers.progress(row, exam, now)) for row, exam, count, n in rows]
 
 
-def locked(db, user, ident):
+def locked(db, user, ident, *, starting=False):
     a = ExamAssignment
     scope = (a.id == ident, *mine(user))
     # 开考、续答、保存、交卷都先锁同一行；排队等锁的时间也算在限时里。
     db.execute(update(a).where(*scope).values(status=a.status))
-    row = db.scalar(select(a).where(*scope))
+    stmt = select(a).where(*scope)
+    if not starting:
+        stmt = stmt.options(defer(a.question_order))
+    row = db.scalar(stmt)
     if not row:
         raise HTTPException(404, "exam not found")
     exam = db.get(Exam, row.exam_id)
@@ -88,6 +91,14 @@ def localized(text, langs):
     return {lang: text[lang] for lang in langs}
 
 
+def ordered_items(a, items):
+    # 只排考生看到的输出，判分和评语依据仍按试卷顺序。
+    if a.question_order is None:
+        return items
+    by_id = {item["id"]: item for item in items}
+    return [by_id[i] for i in a.question_order]
+
+
 def item_out(a, ident, v, value, langs, uid):
     data = v.content
     order = a.option_order[str(ident)]
@@ -103,7 +114,7 @@ def item_out(a, ident, v, value, langs, uid):
 def result_item(a, q, sheet, langs, uid, show=True):
     item = item_out(a, q.id, q.version, sheet.values.get(q.id), langs, uid)
     display = dict(zip(a.option_order[str(q.id)], ascii_uppercase))
-    return dict(item, no=q.no, code=q.data["code"], state=sheet.states[q.id],
+    return dict(item, code=q.data["code"], state=sheet.states[q.id],
                 answer=translate(q.answer, q.kind, display) if show else None,
                 category=localized(q.data["category"], langs),
                 explanation=localized(q.data["explanation"], langs) if show else None)
@@ -125,6 +136,9 @@ def result(ident: int, db: Session = Depends(get_db), user: User = Depends(get_c
     items, comment = None, dict(text=None, source=None)
     if state == "closed":
         items = [result_item(a, q, sheet, exam.langs, user.id, exam.show_answers) for q in sheet.questions]
+        items = ordered_items(a, items)
+        for no, item in enumerate(items, 1):
+            item["no"] = no
         comment = comments.visible(comments.describe(db.get(ExamComment, a.id), sheet, comments.available(db)))
     return dict(id=a.id, title=exam.title, langs=exam.langs, pass_percent=exam.pass_percent, exam_status=state,
                 show_answers=exam.show_answers, submitted_at=progress["submitted_at"], submit_kind=progress["submit_kind"], score=sheet.score,
@@ -133,7 +147,7 @@ def result(ident: int, db: Session = Depends(get_db), user: User = Depends(get_c
 
 @router.post("/{ident}/start")
 def start(ident: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    a, exam, now = locked(db, user, ident)
+    a, exam, now = locked(db, user, ident, starting=True)
     state = papers.status(exam, now)
     if state == "scheduled":
         raise HTTPException(409, "exam not open")
@@ -154,12 +168,21 @@ def start(ident: int, db: Session = Depends(get_db), user: User = Depends(get_cu
         rng = SystemRandom()
         for item, v, _ in rows:
             keys = [o["key"] for o in v.content["options"]]
-            rng.shuffle(keys)
+            if exam.shuffle_options:
+                rng.shuffle(keys)
             a.option_order[str(item)] = keys
+        if exam.shuffle_questions:
+            groups = {kind: [] for kind in papers.ORDER}
+            for item, v, _ in rows:
+                groups[v.content["type"]].append(item)
+            for ids in groups.values():
+                rng.shuffle(ids)
+            a.question_order = [i for ids in groups.values() for i in ids]
     a.session = uuid4().hex
     items = [dict(item_out(a, item, v, answer.value if answer else None, exam.langs, user.id),
                   blanks=len(v.content["answer"]) if v.content["type"] == "blank" else 0,
                   seq=answer.seq if answer else 0) for item, v, answer in rows]
+    items = ordered_items(a, items)
     papers.log(db, exam.id, user.id, "start", assignment_id=a.id, resume=not first)
     db.commit()
     return dict(id=a.id, title=exam.title, langs=exam.langs,

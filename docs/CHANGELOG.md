@@ -868,3 +868,7 @@
   - 重新翻译失败会把以前好的译文文件删掉：现在接着用以前的，并提示原因（`info.redo_failed`）；单条文字重翻不合格也用以前的。
   - AI 问答拿不到设备部件的型号和厂家：`assistant.tool_equipment_history` 里 `parts` 写了两遍，后一个盖掉前一个。
   - 坑：测试用 venv 的 Python 跑，发现不了第一条。以后另开 Python 子进程都要带 `PYTHONPATH`，并用基础 Python 跑 `run_server.py` 试一遍。
+- 2026-12-25 **考试的选项随机、题目顺序随机**（用户提出，位置让 Claude 和 GPT 定；GPT 写后端，Claude 写前端，互相审查）。出卷页「题目」下面两个开关：「选项随机」默认开（以前就一直随机，但关不掉，「以上都对」这类题会出问题）、「题目顺序随机」默认关，只在同一题型里打乱。发布后不能改。规则见 `RULES.md`「培训考核」。
+  - 迁移 0066（`exams.shuffle_options`、`shuffle_questions`，`exam_assignments.question_order`）；`routers/exam_papers.py`、`exam_mine.py`（`ordered_items`）、`exam_results.py`；`ExamPaperEditor.vue`、`ExamPapers.vue`、`ExamPersonResult.vue`、`examTime.js`。已选题目下面列出选项，出卷时就能看出哪些题不能随机。
+  - 坑：题目顺序只能在给考生的输出上重排，`Sheet.questions` 不能动，否则 `basis` 变了，AI 评语会误标过期。保存草稿要等标题翻译几秒，这时改开关会被返回的数据盖掉，所以保存时整个表单锁住（以前其他字段也有这个问题）；只给 `el-form` 设 `disabled` 不够，自己写了 `:disabled` 的按钮和勾选框不受它管，要加 `inert`。
+  - 负担：没有定时任务，不调 AI；每人每场多存一小段题目顺序（100 题不到 1 KB）。

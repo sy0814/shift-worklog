@@ -143,7 +143,7 @@ The large text on each task is in your current interface language. The smaller t
 1. When you have an exam, a notice appears at the top of Home; tap "Go to exam". You can also use "Training & exams" (under "More" on a phone). Log in with your own account.
 2. The clock starts when you tap "Start exam" and **does not stop if you leave or turn off the phone**. It changes colour when 5 minutes remain.
 3. Tap an option to answer. Where it says "more than one may be correct" you can choose several. For fill-in questions, type the answer. Change the language at the top right; tap a picture to enlarge it.
-4. Every answer is saved right away. Questions are ordered: single choice, true/false, multiple choice, fill in.
+4. Every answer is saved right away. Questions are ordered: single choice, true/false, multiple choice, fill in. Within a type, the order may differ per person.
    - **Phone**: swipe left or right to change question, or use "Previous" and "Next". The question numbers are at the top; slide the strip and tap a number to go there.
    - **Computer**: after a single choice or true/false answer the next question opens by itself; the numbers are on the right. In fill-in questions Enter goes to the next blank.
    - You can turn "Go to the next question after answering" on or off; on a phone it starts off.
@@ -667,12 +667,16 @@ Open "Manage" → "Training & exams" → "Exams". It is visible to system admini
 1. Click "New exam" and enter the name, opening time (empty = opens when published), closing time, time limit and pass mark.
    - "Show correct answers and explanations after the exam": if off, candidates still see which questions they got wrong, but not the correct answers. You can change it under "Open" after publishing and after the exam.
 2. Questions: "Random pick" adds questions by category, type, difficulty and number, and can be used several times; "Pick questions" is for choosing by hand. Only checked questions can be used. Click "Remove" for one you do not want. Questions are ordered automatically: single choice, true/false, multiple choice, fill in; "Move up" only moves within the same type.
+   - "Shuffle questions" (off by default): questions are shuffled for each candidate, but only within the same question type.
+   - "Shuffle options" (on by default): options are shuffled for each candidate. Turn it off if there are options like "All of the above" or "A and B"; the options are listed under each question.
+   - These two settings cannot be changed after publishing.
 3. Candidates: tick a whole team or single people. People who can see the questions or have no account cannot be chosen.
 4. "Save draft" to continue later, or "Publish". **After publishing, questions, times and the list are fixed** and candidates see a notice on Home.
 5. After publishing, "Open" shows each person's progress. You can "Add people", "Withdraw" someone who has not started, or "End early".
 
 - The exam languages are those in which every question has been checked; the editor shows them.
-- Everyone gets the same questions, but the option order differs per person, so letters A, B, C, D do not match.
+- Everyone gets the same questions. When shuffling is on, question numbers or letters A, B, C, D may not match other people's. The order is set when a person starts and stays the same if they leave and come back.
+- "Paper" and "View" show the numbers and letters of the paper; candidates see the same question numbers and option letters they saw during the exam. In comments, describe the question instead of giving its number.
 - Exams not submitted in time are submitted automatically; people who have not started by the closing time are marked absent.
 
 **Results, review and comments** (after publishing, click "Open")

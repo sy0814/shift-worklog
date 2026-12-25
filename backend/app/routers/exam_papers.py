@@ -135,6 +135,7 @@ def summary(ctx, exam, creator, count, counts, now, pending):
         people["assigned"] = 0
     people["total"] = sum(people.values())
     return dict(id=exam.id, status=status, created_by=creator, revision=exam.revision,
+                shuffle_options=exam.shuffle_options, shuffle_questions=exam.shuffle_questions,
                 can=ctx.can, pending=pending, show_answers=exam.show_answers, people=people, **papers.info(exam, count))
 
 
@@ -189,7 +190,7 @@ def detail(ctx, exam):
         items.append(out)
     a = ExamAssignment
     stmt = (select(a, Worker, Team, papers.answered(a.id)).select_from(a).join(Worker).outerjoin(Team)
-            .where(a.exam_id == exam.id).options(defer(a.option_order)).order_by(a.id))
+            .where(a.exam_id == exam.id).options(defer(a.option_order), defer(a.question_order)).order_by(a.id))
     people_list = [dict(worker_id=w.id, name=w.name, team_id=w.team_id, team=team_name(t), answered=n,
                         started_at=papers.utc(row.started_at), withdraw_reason=row.withdraw_reason,
                         **papers.progress(row, exam, now)) for row, w, t, n in db.execute(stmt)]
@@ -231,6 +232,8 @@ class Draft(BaseModel):
     duration_min: int = Field(ge=1, le=600)
     pass_percent: int = Field(ge=0, le=100)
     show_answers: StrictBool = True
+    shuffle_options: StrictBool = True
+    shuffle_questions: StrictBool = False
     question_ids: list[int] = []
     team_ids: list[int] = []
     worker_ids: list[int] = []
@@ -283,6 +286,7 @@ def save(ctx, body, title, exam=None):
     exam.opens_at, exam.closes_at = papers.utc(body.opens_at), papers.utc(body.closes_at)
     exam.duration_min, exam.pass_percent = body.duration_min, body.pass_percent
     exam.show_answers = body.show_answers
+    exam.shuffle_options, exam.shuffle_questions = body.shuffle_options, body.shuffle_questions
     exam.team_ids, exam.worker_ids = list(dict.fromkeys(body.team_ids)), list(dict.fromkeys(body.worker_ids))
     db.flush()
     db.add_all(ExamItem(exam_id=exam.id, position=i, question_id=q) for i, q in enumerate(body.question_ids, 1))
@@ -315,7 +319,8 @@ def assign(ctx, exam, worker_ids, team_ids=()):
     target = Worker.id.in_(worker_ids) | Worker.team_id.in_(team_ids)
     rows = papers.roster(db, Worker.department_id == ctx.dept, Worker.is_active, target)
     a = ExamAssignment
-    stmt = select(a).where(a.exam_id == exam.id, a.worker_id.in_(worker_ids)).options(defer(a.option_order))
+    stmt = (select(a).where(a.exam_id == exam.id, a.worker_id.in_(worker_ids))
+            .options(defer(a.option_order), defer(a.question_order)))
     existing = {row.worker_id: row for row in db.scalars(stmt)}
     added, skipped = [], []
     for w, u, perms in rows:

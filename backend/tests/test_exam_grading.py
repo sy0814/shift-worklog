@@ -90,6 +90,63 @@ def take(client, user, *values, submit=True):
     return mine + "/result"
 
 
+def test_resume_without_question_order(client, room, shop, monkeypatch):
+    ids = [approved(client, shop, CHOICE | dict(code=code))["id"] for code in ("S1", "S2")]
+    _, d = publish(client, room, *ids)
+    paper = [i["id"] for i in d["items"]]
+    mine = assignment(client, room.one)
+    with SessionLocal() as db:
+        a = db.get(ExamAssignment, int(mine.split("/")[-1]))
+        a.status, a.started_at, a.deadline_at = "in_progress", room.now, room.now + timedelta(minutes=10)
+        a.option_order = {str(i): ["B", "A"] for i in paper}
+        db.commit()
+        assert db.scalar(sa.select(ExamAssignment.question_order.is_(None)).where(ExamAssignment.id == a.id))
+    monkeypatch.setattr("app.routers.exam_mine.SystemRandom.shuffle", lambda self, keys: pytest.fail("reshuffled"))
+    resumed = ok(client.post(mine + "/start", headers=room.one))
+    assert [i["id"] for i in resumed["items"]] == paper
+    room.now += timedelta(hours=1)
+    items = get(client, mine + "/result", room.one)["items"]
+    assert [(i["id"], i["no"], i["answer"]) for i in items] == [(paper[0], 1, "A"), (paper[1], 2, "A")]
+
+
+def test_shuffled_result_and_basis(client, room, shop, monkeypatch, ai):
+    r = room
+    first = CHOICE | dict(options=[dict(o, key=k) for o, k in zip(CHOICE["options"], "XZ")], answer="Z")
+    questions = [first, CHOICE | dict(code="S2", category={"en": "Other"}), FILL, FILL | dict(code="F2")]
+    url, d = publish(client, r, *(approved(client, shop, q)["id"] for q in questions), shuffle_questions=True)
+    s1, s2, f1, f2 = [i["id"] for i in d["items"]]
+    monkeypatch.setattr("app.routers.exam_mine.SystemRandom.shuffle", lambda self, keys: keys.reverse())
+    mine = take(client, r.one, "B", "A", ["other"], ["mW"])
+    group, = get(client, url + "/review", r.manager)["items"]
+    assert (group["item_id"], group["no"]) == (f2, 4)
+    rule = dict(item_id=f2, value=["other"], correct=False)
+    assert client.post(url + "/review", headers=r.manager, json=rule).status_code == 200
+    r.now += timedelta(hours=1)
+    assert comments.run_due() == 1
+    result = get(client, mine, r.one)
+    person = get(client, f"{url}/results/{r.one_id}", r.manager)
+    assert result["score"] == person["score"] and result["score"]["correct"] == 2
+    assert result["by_category"] == person["by_category"]
+    assert [g["category"]["en"] for g in result["by_category"]] == ["Shapes", "Other", ""]
+    assert result["comment"]["source"] == "ai" and person["comment_status"] == "done"
+    assert "question_order" not in str((result, person))
+    assert [(i["id"], i["no"], i["value"], i["state"]) for i in result["items"]] == [
+        (s2, 1, "B", "wrong"), (s1, 2, "A", "correct"), (f2, 3, ["other"], "wrong"), (f1, 4, ["mW"], "correct")]
+    assert [(i["id"], i["no"], i["value"]) for i in person["items"]] == [
+        (s1, 1, "Z"), (s2, 2, "A"), (f1, 3, ["mW"]), (f2, 4, ["other"])]
+    assert result["items"][1]["answer"] == "A" and person["items"][0]["answer"] == "Z"
+    stats = get(client, url + "/results", r.manager)["items"]
+    assert [(i["id"], i["correct"]) for i in stats] == [(s1, 1), (s2, 0), (f1, 1), (f2, 0)]
+    book = load_workbook(BytesIO(client.get(url + "/results.xlsx?lang=en", headers=r.manager).content))
+    assert [cell.value for cell in book.worksheets[2]["A"][1:]] == [q["code"] for q in questions]
+    with SessionLocal() as db:
+        ident = result["id"]
+        sheet = grading.Batch(db, [d["id"]], [ident]).sheet(db.get(Exam, d["id"]), ident)
+        expected = grading.digest([(s1, "correct", "Z"), (s2, "wrong", "B"),
+                                   (f1, "correct", FILL["answer"]), (f2, "wrong", FILL["answer"])])
+        assert sheet.basis == db.get(ExamComment, ident).basis == expected
+
+
 def test_review_key_and_late_submit(client, room, shop):
     r = room
     url, d = publish(client, r, approved(client, shop, FILL)["id"], approved(client, shop, FILL | dict(code="fill2"))["id"])

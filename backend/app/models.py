@@ -1107,6 +1107,8 @@ class Exam(Base):
     worker_ids: Mapped[list] = mapped_column(JSON)
     langs: Mapped[list] = mapped_column(JSON, default=list)
     show_answers: Mapped[bool] = mapped_column(default=True, server_default=true())  # 考完给不给考生看答案和解析
+    shuffle_options: Mapped[bool] = mapped_column(default=True, server_default=true())
+    shuffle_questions: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -1152,6 +1154,7 @@ class ExamAssignment(Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     submit_kind: Mapped[str | None] = mapped_column(String(6))
     option_order: Mapped[dict | None] = mapped_column(JSON)
+    question_order: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True))  # ExamItem.id，空则按试卷顺序
     session: Mapped[str | None] = mapped_column(String(36))
     withdraw_reason: Mapped[str | None] = mapped_column(Text)
 
