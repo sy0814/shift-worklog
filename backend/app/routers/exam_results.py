@@ -49,7 +49,8 @@ def results(ctx, exam, worker_id=None, export=False):
     a, c = ExamAssignment, ExamComment
     stmt = (select(a, Worker, Team, c, User.full_name).select_from(a).join(Worker).outerjoin(Team)
             .outerjoin(c, c.assignment_id == a.id).outerjoin(User, User.id == c.edited_by)
-            .where(a.exam_id == exam.id, a.status != "withdrawn").options(defer(a.option_order)).order_by(a.id))
+            .where(a.exam_id == exam.id, a.status != "withdrawn")
+            .options(defer(a.option_order), defer(a.question_order)).order_by(a.id))
     if worker_id is not None:
         stmt = stmt.where(a.worker_id == worker_id)
     rows = db.execute(stmt).all()

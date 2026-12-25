@@ -10,9 +10,9 @@ from alembic import command
 
 from app import exam_papers, migrate, security, translation_service, translator, usage
 from app.db import SessionLocal
-from app.models import AuditLog, ExamAnswer, ExamAssignment, ExamItem, Role, Team, User, Worker
+from app.models import AuditLog, Exam, ExamAnswer, ExamAssignment, ExamItem, Role, Team, User, Worker
 from .test_exam_bank import BASE, CHOICE, QUESTIONS, create, shop, upload
-from .test_migrations import engine
+from .test_migrations import _seed, engine
 
 PAPERS, MINE = BASE + "/papers", BASE + "/mine"
 NOW = datetime(2031, 4, 1, 12, tzinfo=timezone.utc)
@@ -20,7 +20,8 @@ NOW = datetime(2031, 4, 1, 12, tzinfo=timezone.utc)
 
 def clean(value):
     if isinstance(value, dict):
-        assert not value.keys() & {"answer", "explanation", "note", "warnings", "option_order", "answer_in_options"}
+        assert not value.keys() & {"answer", "explanation", "note", "warnings", "option_order", "question_order",
+                                   "answer_in_options"}
         for v in value.values():
             clean(v)
     elif isinstance(value, list):
@@ -116,6 +117,43 @@ def test_migration(engine):
         command.downgrade(cfg, "0058")
         assert "exams" not in sa.inspect(db).get_table_names()
         assert before == dict(db.execute(stmt).all())
+
+
+def test_shuffle_migration(engine):
+    cfg = migrate.alembic_config()
+    with engine.begin() as db:
+        cfg.attributes["connection"] = db
+        command.upgrade(cfg, "0065")
+        _seed(db)
+        db.execute(sa.text("INSERT INTO exams (id, department_id, title, status, duration_min, pass_percent, "
+                           "team_ids, worker_ids, langs, created_by) VALUES (1, 1, '{}', 'published', 10, 70, "
+                           "'[]', '[1]', '[\"en\"]', 1)"))
+        db.execute(sa.text("INSERT INTO exam_assignments (exam_id, worker_id, status, option_order) "
+                           """VALUES (1, 1, 'in_progress', '{"3":["B","A"]}')"""))
+        command.upgrade(cfg, "0066")
+        assert db.execute(sa.select(Exam.shuffle_options, Exam.shuffle_questions)).one() == (True, False)
+        a = ExamAssignment
+        assert db.execute(sa.select(a.option_order, a.question_order)).one() == ({"3": ["B", "A"]}, None)
+        command.downgrade(cfg, "0065")
+        assert not {"shuffle_options", "shuffle_questions"} & {c["name"] for c in sa.inspect(db).get_columns("exams")}
+        assert "question_order" not in {c["name"] for c in sa.inspect(db).get_columns("exam_assignments")}
+        assert db.scalar(sa.select(a.option_order)) == {"3": ["B", "A"]}
+
+
+def test_shuffle_draft(client, room, shop):
+    r, h = room, room.issuer
+    q = approved(client, shop)
+    url, d = draft(client, r, q["id"])
+    assert d["shuffle_options"] is True and d["shuffle_questions"] is False
+    body = r.body | dict(question_ids=[q["id"]], revision=d["revision"])
+    for key in ("shuffle_options", "shuffle_questions"):
+        assert client.post(PAPERS, headers=h, json=r.body | {key: 1}).status_code == 422
+        assert client.put(url, headers=h, json=body | {key: "false"}).status_code == 422
+    edited = ok(client.put(url, headers=h, json=dict(body, shuffle_options=False, shuffle_questions=True)))
+    published = ok(client.post(url + "/publish", headers=h, json=dict(revision=edited["revision"])))
+    error(client.put(url, headers=h, json=dict(body, revision=published["revision"])), "exam already published")
+    for row in (edited, published, ok(client.get(PAPERS, headers=h))[0], ok(client.get(url, headers=h))):
+        assert row["shuffle_options"] is False and row["shuffle_questions"] is True
 
 
 def test_scope_filters_and_draft(client, room, shop, admin_h):
@@ -417,19 +455,36 @@ def test_close_and_timer_race(client, room, shop):
                          AuditLog.entity_id == str(d["id"]), AuditLog.action == "submit")) == 1
 
 
-def test_publish_orders_types(client, room, shop):
+@pytest.mark.parametrize("options,questions", [(True, False), (False, False), (True, True), (False, True)])
+def test_publish_orders_types(client, room, shop, monkeypatch, options, questions):
     make = lambda code, **kw: approved(client, shop, CHOICE | dict(code=code, **kw))["id"]
     ids = [make("O1", type="blank", options=[], stem={"en": "a ___"}, answer=[["x"]]),
            make("O2", type="multi", answer=["A"]), make("O3"),
            make("O4", type="tf", options=[], answer=True), make("O5"),
            make("O6", type="blank", options=[], stem={"en": "b ___"}, answer=[["x"]])]
-    url, d = draft(client, room, *ids)
+    url, d = draft(client, room, *ids, shuffle_options=options, shuffle_questions=questions)
     assert [i["code"] for i in d["items"]] == ["O1", "O2", "O3", "O4", "O5", "O6"]
     d = ok(client.post(url + "/publish", headers=room.issuer, json=dict(revision=d["revision"])))
     assert [i["code"] for i in d["items"]] == ["O3", "O5", "O4", "O2", "O1", "O6"]
-    taken = ok(client.post(assignment(client, room.one) + "/start", headers=room.one))
-    assert [i["id"] for i in taken["items"]] == [i["id"] for i in d["items"]]
+    paper = [i["id"] for i in d["items"]]
+    expected = [paper[i] for i in (1, 0, 2, 3, 5, 4)] if questions else paper
+    shuffle = "app.routers.exam_mine.SystemRandom.shuffle"
+    monkeypatch.setattr(shuffle, lambda self, keys: keys.reverse())
+    start = assignment(client, room.one) + "/start"
+    taken = ok(client.post(start, headers=room.one))
+    assert [i["id"] for i in taken["items"]] == expected
+    for i in (0, 1, 3):
+        assert [o["en"] for o in taken["items"][i]["options"]] == (["Two", "One"] if options else ["One", "Two"])
+    monkeypatch.setattr(shuffle, lambda self, keys: None)
+    other = ok(client.post(assignment(client, room.two) + "/start", headers=room.two))
+    assert [i["id"] for i in other["items"]] == paper
+    monkeypatch.setattr(shuffle, lambda self, keys: pytest.fail("reshuffled"))
+    again = ok(client.post(start, headers=room.one))
+    assert again["session"] != taken["session"] and again["items"] == taken["items"]
+    assert [i["id"] for i in ok(client.get(url, headers=room.issuer))["items"]] == paper
     with SessionLocal() as db:
+        assert db.get(ExamAssignment, taken["id"]).question_order == (expected if questions else None)
+        assert db.get(ExamAssignment, other["id"]).question_order == (paper if questions else None)
         assert sorted(db.scalars(sa.select(ExamItem.position).where(ExamItem.exam_id == d["id"]))) == [1, 2, 3, 4, 5, 6]
 
 

@@ -4,6 +4,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElButton, ElDialog, ElInput, ElMessage, ElTag } from 'element-plus'
 import api from '../api'
+import { shuffled } from '../examTime'
 import { fmtFull } from '../format'
 import ExamResult from './ExamResult.vue'
 
@@ -48,7 +49,7 @@ const again = () => run(async () => { await api.post(`/exams/papers/${props.pape
 <template>
   <el-dialog v-model="visible" :title="r ? $pn(r.name) : ' '" width="min(760px,96vw)" top="4vh" append-to-body>
     <div v-loading="!r" class="xs-body">
-      <exam-result v-if="r" :result="r" :comment="text">
+      <exam-result v-if="r" :result="r" :comment="text" :notice="shuffled(paper) === 'none' ? '' : t('exam.paperOrder')">
         <template v-if="editing" #comment>
           <p class="xs-hint">{{ t('exam.cmtHint') }}</p>
           <label v-for="l in LANGS" :key="l" class="xs-lang">{{ t('exam.langs.' + l) }}<el-input v-model="form[l]" type="textarea" :rows="5" maxlength="4000" /></label>

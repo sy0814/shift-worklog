@@ -7,7 +7,7 @@ import dayjs from 'dayjs'
 import api, { download } from '../api'
 import { onNetworkRecovery } from '../net'
 import { useAuth } from '../stores/auth'
-import { PAPER_TAG, PERSON_TAG, SCORE_TAG, range, scoreKey, triText } from '../examTime'
+import { PAPER_TAG, PERSON_TAG, SCORE_TAG, range, scoreKey, shuffled, triText } from '../examTime'
 import ExamKeyDialog from './ExamKeyDialog.vue'
 import ExamPaperEditor from './ExamPaperEditor.vue'
 import ExamPeople from './ExamPeople.vue'
@@ -119,13 +119,16 @@ onNetworkRecovery(load)
           </div>
         </template>
         <exam-review v-else-if="tab === 'review'" ref="review" :paper-id="d.id" @changed="detail(d.id)" />
-        <ol v-else class="xl-paper">
+        <template v-else>
+        <p class="xl-muted">{{ t('exam.shuffleFacts.' + shuffled(d)) }} {{ shuffled(d) === 'none' ? '' : t('exam.paperOrder') }}</p>
+        <ol class="xl-paper">
           <li v-for="it in d.items" :key="it.question_id"><b>{{ it.code }}</b> {{ tri(it.stem) }} <el-tag v-if="it.override" size="small" type="warning">{{ t('exam.override.' + it.override) }}</el-tag><img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" />
             <div v-for="o in it.options" :key="o.key" :class="['xl-muted', { ok: d.can.answers && [it.answer].flat().includes(o.key) }]">{{ o.key }}. {{ tri(o) }}</div>
             <div v-if="d.can.answers && !it.options.length" class="xl-muted ok">{{ t('exam.rightAnswer') }}: {{ it.type === 'tf' ? t(it.answer ? 'exam.yes' : 'exam.no') : it.answer.map((g) => g.join(' / ')).join(' | ') }}</div>
             <div v-if="it.override_reason" class="xl-muted">{{ it.override_reason }}</div>
             <div class="xl-stat"><span v-if="statOf.get(it.id)" class="xl-muted">{{ t('exam.rateOf', { r: rate(statOf.get(it.id)) }) }}</span><el-button v-if="d.can.grade" link type="primary" @click="openKey(it)">{{ t('exam.fixKey') }}</el-button></div></li>
         </ol>
+        </template>
       </template>
     </el-drawer>
     <el-dialog v-model="adding" :title="t('exam.addPeople')" width="min(640px,96vw)" append-to-body>
