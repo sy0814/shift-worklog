@@ -27,7 +27,7 @@ export function windowTitle(lang = i18n.global.locale.value) {
 // 键 → 默认名称，和后端 branding.MENUS 一致
 export const MENU_NAMES = {
   home: 'nav.home', tasks: 'nav2.tasks', projects: 'proj.title', equipment: 'eq.title', spares: 'spare.title', assistant: 'asst.title',
-  topo_menu: 'topo.menu', topology: 'topo.network', camera_topology: 'topo.camera', attendance: 'att.title', schedule: 'nav.schedule', admin: 'menu.admin',
+  topo_menu: 'topo.menu', topology: 'topo.network', camera_topology: 'topo.camera', people: 'people.title', attendance: 'att.title', schedule: 'nav.schedule', admin: 'menu.admin',
 }
 const EMPTY = { zh: '', sr: '', en: '', hidden: false }
 export const menus = reactive(Object.fromEntries(Object.keys(MENU_NAMES).map((k) => [k, { ...EMPTY }])))
@@ -42,7 +42,13 @@ export function setMenus(data, dept) {
   try { localStorage.setItem(cacheKey(dept), JSON.stringify(data)) } catch { /* 存不了就下次再读 */ }
 }
 let loading = 0
-export async function loadMenus(dept) {
+let reading = null // 正在读 / 读过的那一次
+let readingDept
+export function loadMenus(dept) {
+  readingDept = dept
+  return (reading = readMenus(dept))
+}
+async function readMenus(dept) {
   const mine = ++loading
   let cached = null
   try { cached = JSON.parse(localStorage.getItem(cacheKey(dept))) } catch { /* 坏了就当没有 */ }
@@ -52,6 +58,8 @@ export async function loadMenus(dept) {
     if (mine === loading) setMenus(data, dept) // 期间切换了车间：旧车间的结果不要
   } catch { /* 断网时用上次的 */ }
 }
+/** 本车间的菜单还没读过就先读（直接打开「人员与排班」的地址时） */
+export const ensureMenus = (dept) => (reading && readingDept === dept ? reading : loadMenus(dept))
 export const defaultMenuName = (key, lang = i18n.global.locale.value) => i18n.global.t(MENU_NAMES[key], {}, { locale: lang })
 /** 菜单在当前语言下的名称：改过用改的，没改用默认 */
 export function menuName(key, lang = i18n.global.locale.value) {

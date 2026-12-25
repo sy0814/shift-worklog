@@ -87,22 +87,22 @@ function text(s) {
 function link(s) {
   if (props.hide.includes(s.code)) return null
   const wid = props.type === 'worker' ? props.id : null
-  const go = (path, query, label) => ({ to: { path, query }, label })
+  const go = (name, query, label) => ({ to: { name, query }, label })
   switch (s.code) {
     case 'membership': // 个人循环也在这里改（personal_cycle 那一步不重复给链接）
-      return wid && auth.deptOk('worker.schedule') ? go('/workers', { schedule: wid }, 'person') : null
+      return wid && auth.deptOk('worker.schedule') ? go('workers', { schedule: wid }, 'person') : null
     case 'team_cycle': case 'inactive':
-      return auth.deptOk('team.manage') ? go('/schedule', { tab: 'teams', team: s.team_id }, 'team') : null
+      return auth.deptOk('team.manage') ? go('schedule-teams', { team: s.team_id }, 'team') : null
     case 'holiday': case 'workday':
-      return auth.isAdmin ? go('/schedule', { tab: 'holidays' }, 'holiday') : null
+      return auth.isAdmin ? go('schedule-holidays', {}, 'holiday') : null
     case 'team_override':
-      return auth.teamOk('schedule.team_shift', s.team_id) ? go('/schedule', { tab: 'calendar', shift: s.team_id, day: props.day }, 'override') : null
+      return auth.teamOk('schedule.team_shift', s.team_id) ? go('schedule', { shift: s.team_id, day: props.day }, 'override') : null
     case 'attendance':
-      return wid && auth.can('attendance.edit') ? go('/attendance', { worker: wid, day: props.day }, 'attendance') : null
+      return wid && auth.can('attendance.edit') ? go('attendance', { worker: wid, day: props.day }, 'attendance') : null
     case 'member_shift': case 'member_ignored':
-      return auth.can('attendance.edit') ? go('/attendance', { team: s.team_id, month: props.day.slice(0, 7) }, 'members') : null
+      return auth.can('attendance.edit') ? go('attendance', { team: s.team_id, month: props.day.slice(0, 7) }, 'members') : null
     case 'overtime':
-      return wid && auth.can('overtime.edit') ? go('/attendance', { worker: wid, day: props.day }, 'overtime') : null
+      return wid && auth.can('overtime.edit') ? go('attendance', { worker: wid, day: props.day }, 'overtime') : null
     default: return null
   }
 }

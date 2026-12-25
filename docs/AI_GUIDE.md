@@ -244,7 +244,7 @@ deploy/Caddyfile, deploy/install/install.html
 3. 权限：`PERMS` + 默认值 + 迁移补默认值 + 前端权限名称。
 4. 留痕：每个写操作 `audit.log` / `log_changes`；`i18n.js` 的 `ent` 里加对象名称（操作记录页显示用）。
 5. 有用户输入的文字 → 三语列 + 翻译队列（参考 `translate_equipment` / `translate_project`，队列项是元组 `("kind", id)`，在 `_work()` 里分发，`retry_pending` 里补定时重试）。
-6. 前端：`views/Xxx.vue`、`router.js` 加路由（`meta.admin` / `meta.perm`）、`Layout.vue` 加菜单、`i18n.js` 三语、`apiErrors.js` 错误提示。
+6. 前端：`views/Xxx.vue`、`router.js` 加路由（`meta.admin` / `meta.perm`）、`Layout.vue` 加菜单（几个页面合成一组标签：子路由 + `PageTabs.vue`，照 `People.vue`、`Accounts.vue`，`meta.tab` = 所在标签，`meta.back` = 没权限时退回哪里）、`i18n.js` 三语、`apiErrors.js` 错误提示。
 7. 测试：`backend/tests/test_xxx.py`。
 8. 跑测试、`npm run build`、用 Playwright 在浏览器里点一遍（检查有没有跳动、控制台有没有报错）。
 9. 在 [CHANGELOG.md](CHANGELOG.md) 末尾记一条（做了什么、关键文件 / 接口、迁移号、坑）；规则变了改 CLAUDE.md 对应段落（只写现在的规则）。用户可见的变化同步到 [USER_MANUAL.md](USER_MANUAL.md)。改了排班 / 出勤判定，在 [SCHEDULE_SCENARIOS.md](SCHEDULE_SCENARIOS.md) 加场景。

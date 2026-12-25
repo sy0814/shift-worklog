@@ -40,7 +40,7 @@ onMounted(async () => {
   const id = Number(route.query.schedule)
   const w = id && canSchedule.value && rows.value.find((x) => x.id === id)
   if (w) openSchedule(w)
-  if (route.query.schedule) router.replace({ query: {} })
+  if (route.name === 'workers' && route.query.schedule) router.replace({ query: {} })
 })
 // 别人改了也能看到：没在编辑时每 30 秒刷新一次
 const timer = setInterval(() => { if (!editing.key && !draft.value) load() }, 30000)
@@ -244,7 +244,6 @@ async function saveBulk() {
 <template>
   <div class="page">
     <div class="toolbar">
-      <h1 class="page-title" style="margin: 0; flex: 1">{{ t('nav2.workers') }}</h1>
       <el-select v-model="teamFilter" clearable :placeholder="t('task.allTeams')" style="width: 130px">
         <el-option v-for="tm in auth.teams" :key="tm.id" :label="localName(tm)" :value="tm.id" />
       </el-select>

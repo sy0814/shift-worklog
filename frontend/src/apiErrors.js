@@ -159,7 +159,7 @@ const T = {
   dept_used: ['车间里已经有班组、员工或设备，不能删除，请改为停用', 'Pogon ima ekipe, radnike ili opremu; označite ga kao neaktivan', 'The workshop is in use; deactivate it instead'],
   dept_keep: ['至少要保留一个在用的车间', 'Mora ostati bar jedan aktivan pogon', 'Keep at least one active workshop'],
   dept_404: ['车间不存在', 'Pogon ne postoji', 'Workshop not found'],
-  dept_noteams: ['这个车间还没有班组，请先在「排班 → 班组管理」里添加', 'Pogon još nema ekipa; dodajte ih u „Raspored → Ekipe”', 'This workshop has no teams yet; add them under “Schedule → Teams”'],
+  dept_noteams: ['这个车间还没有班组，请先在「排班 → 设置 → 班组管理」里添加', 'Pogon još nema ekipa; dodajte ih u „Raspored → Podešavanja → Ekipe”', 'This workshop has no teams yet; add them under “Schedule → Settings → Teams”'],
   wide_role: ['不能设置「全厂」范围的角色，请找系统管理员', 'Ne možete dodeliti ulogu za celu fabriku; obratite se administratoru', 'You cannot assign a plant-wide role; ask the system administrator'],
   wide_acc: ['这个人的角色是「全厂」范围的，只有系统管理员能改', 'Ova osoba ima ulogu za celu fabriku; menja je samo administrator', 'This person has a plant-wide role; only the system administrator can change it'],
   other_dept: ['{x} 属于别的车间', '{x} pripada drugom pogonu', '{x} belongs to another workshop'],

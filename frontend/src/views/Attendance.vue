@@ -3,7 +3,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ScheduleGuide from '../components/ScheduleGuide.vue'
 import WhyPanel from '../components/WhyPanel.vue'
 // 出勤表：按月、按班组；点格子看此人当天做了什么，并可修改出勤
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElDatePicker, ElDialog, ElEmpty, ElForm,
@@ -29,8 +29,10 @@ const { t, locale } = useI18n()
 const auth = useAuth()
 const route = useRoute()
 const router = useRouter()
-const month = ref(dayjs().format('YYYY-MM'))
-const teamId = ref(auth.user?.team_id ?? auth.teams[0]?.id)
+const people = inject('peopleState')
+const month = ref(people.month || dayjs().format('YYYY-MM'))
+const teamId = ref(auth.teams.find((x) => x.id === people.team)?.id ?? auth.user?.team_id ?? auth.teams[0]?.id)
+watch([month, teamId], ([m, id]) => Object.assign(people, { month: m, team: id }), { flush: 'sync' }) // 换标签再回来时还在这里
 const data = ref(null)
 const loading = ref(false)
 const todayStr = dayjs().format('YYYY-MM-DD')
@@ -91,10 +93,10 @@ async function applyQuery(q) {
     const w = data.value?.workers.find((x) => x.id === Number(q.worker))
     if (w && data.value.cells[w.id]?.[q.day]) openCell(w, q.day)
   }
-  if (q.worker || q.team || q.month) router.replace({ query: {} }) // 刷新页面时不再自动弹出
+  if (route.query === q && (q.worker || q.team || q.month)) router.replace({ query: {} }) // 刷新页面时不再自动弹出
 }
 onMounted(() => applyQuery(route.query))
-watch(() => route.query, (q) => { if (q.worker || q.team || q.month) applyQuery(q) })
+watch(() => route.query, (q) => { if (route.name === 'attendance' && (q.worker || q.team || q.month)) applyQuery(q) }) // 正在离开时别处理下一页的参数
 
 function code(c) {
   if (!c || c.status == null) return ''

@@ -897,3 +897,10 @@
   - 迁移 0066（`exams.shuffle_options`、`shuffle_questions`，`exam_assignments.question_order`）；`routers/exam_papers.py`、`exam_mine.py`（`ordered_items`）、`exam_results.py`；`ExamPaperEditor.vue`、`ExamPapers.vue`、`ExamPersonResult.vue`、`examTime.js`。已选题目下面列出选项，出卷时就能看出哪些题不能随机。
   - 坑：题目顺序只能在给考生的输出上重排，`Sheet.questions` 不能动，否则 `basis` 变了，AI 评语会误标过期。保存草稿要等标题翻译几秒，这时改开关会被返回的数据盖掉，所以保存时整个表单锁住（以前其他字段也有这个问题）；只给 `el-form` 设 `disabled` 不够，自己写了 `:disabled` 的按钮和勾选框不受它管，要加 `inert`。
   - 负担：没有定时任务，不调 AI；每人每场多存一小段题目顺序（100 题不到 1 KB）。
+
+- 2026-12-25 **出勤、排班、员工名册合成「人员与排班」；账号管理、角色权限合成「账号与权限」**（用户提出，Claude 和 GPT 讨论定的方案；GPT 写后端，Claude 写前端，互相审查）。只合并入口，权限和数据不动，无迁移。规则见 `RULES.md`「顶部菜单」。
+  - 后端：`routers/branding.py` 菜单加 `people` 键；`attendance`、`schedule` 键改作标签的改名 / 隐藏，各车间原来的设置不丢。
+  - 前端：`router.js` 子路由和旧地址转发，`people.js`、`PageTabs.vue`、`People.vue`、`Accounts.vue`；`Schedule.vue` 只留日历，拆出 `ScheduleTeams.vue`、`ScheduleConfig.vue`、`ScheduleHolidays.vue`。换标签再回来，月份和班组不变。
+  - 顺手修了：角色权限有没保存的改动时切换车间，页面直接重建、改动没提示就丢了（现在先离开页面、问过了才换车间）；账号页给管理账号重设密码提示「≥ 4」、实际要 6 位（名册里的人改用 `AccountDialog.vue`，按登录方式判断）。
+  - 坑：`watch(() => route.query)` 在离开页面的那一刻也会触发，拿到的是下一页的参数；要先判断 `route.name` 还是不是自己，不然会把下一页的参数清掉。
+  - 负担：不增加服务器负担。

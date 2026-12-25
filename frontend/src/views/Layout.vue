@@ -9,7 +9,7 @@ import {
   ElDropdownMenu, ElForm, ElFormItem, ElIcon, ElInput,
   ElLoading, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup,
 } from 'element-plus'
-import { ArrowDown, Box, Calendar, ChatDotRound, ChatLineSquare, Connection, Clock, Document, Folder, House, Menu, Reading, Setting, User, VideoCamera } from '@element-plus/icons-vue'
+import { ArrowDown, Box, Calendar, ChatDotRound, ChatLineSquare, Connection, Document, Folder, House, Menu, Reading, Setting, User, VideoCamera } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import api from '../api'
 import { LANGS, localName } from '../i18n'
@@ -17,6 +17,7 @@ import { net } from '../net'
 import { inApp, openAppSetup } from '../nativeApp'
 import AppUpdate from '../components/AppUpdate.vue'
 import FeedbackDialog from '../components/FeedbackDialog.vue'
+import { canSeeRoster, peopleTabs } from '../people'
 import { useAuth } from '../stores/auth'
 import { useOutbox, waitForSync } from '../stores/outbox'
 import LangSwitch from '../components/LangSwitch.vue'
@@ -54,23 +55,26 @@ const main = computed(() => [
   ...item('spares', Box, auth.can('spare.view')),
   ...item('assistant', ChatDotRound, auth.can('ai.ask')),
   ...(topology.value.length ? [{ name: 'topo_menu', label: menuName('topo_menu'), children: topology.value }] : []), // 下拉（用户 2026-12-22：放在出勤前面）
-  ...item('attendance', Calendar),
-  ...item('schedule', Clock),
+  ...item('people', Calendar, peopleTabs(auth).length > 0), // 出勤 / 排班 / 员工名册
   ...(examTotal.value && !examAdmin.value ? [{ name: 'exams', label: t('exam.title'), icon: Reading }] : []), // 被安排过考试的人；管理的人在「管理」下拉里
-  ...(!auth.isAdmin && !auth.canRoster && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers'), icon: User }] : []), // 班长：给成员重设个人密码
+  ...(menuHidden('people') && !auth.isAdmin && !auth.canRoster && auth.can('worker.pin') ? [{ name: 'workers', label: t('nav2.workers'), icon: User }] : []), // 班长：给成员重设个人密码
 ])
+// 员工名册平时在「人员与排班」里；本车间把那个菜单隐藏了，能管名册的人从「管理」进
+const roster = computed(() => (menuHidden('people') && canSeeRoster(auth) && (auth.isAdmin || auth.canRoster) ? [{ name: 'workers', label: t('nav2.workers') }] : []))
 const admin = computed(() => auth.isAdmin ? [
-  { name: 'workers', label: t('nav2.workers') }, { name: 'exams', label: t('exam.title') }, { name: 'glossary', label: t('nav2.glossary') },
-  { name: 'analysis', label: t('ai.title') }, { name: 'roles', label: t('rp.title') }, { name: 'users', label: t('nav.users') }, { name: 'audit', label: t('nav.audit') }, { name: 'feedback', label: t('fb.title') }, { name: 'menus', label: t('mm.title') }, { name: 'settings', label: t('sys.title') },
+  ...roster.value, { name: 'exams', label: t('exam.title') }, { name: 'glossary', label: t('nav2.glossary') },
+  { name: 'analysis', label: t('ai.title') }, { name: 'accounts', label: t('people.accounts') }, { name: 'audit', label: t('nav.audit') }, { name: 'feedback', label: t('fb.title') }, { name: 'menus', label: t('mm.title') }, { name: 'settings', label: t('sys.title') },
 ] : [ // 车间管理员：本车间的名册、AI 分析
-  ...(auth.canRoster ? [{ name: 'workers', label: t('nav2.workers') }] : []),
+  ...roster.value,
   ...(examAdmin.value ? [{ name: 'exams', label: t('exam.title') }] : []),
   ...(auth.can('analysis') ? [{ name: 'analysis', label: t('ai.title') }] : []),
   ...(auth.deptOk('menu.manage') ? [{ name: 'menus', label: t('mm.title') }] : []),
 ])
 const flat = computed(() => main.value.flatMap((m) => m.children || [m])) // 手机没有悬停：下拉里的直接列出来
 const tabs = computed(() => flat.value.slice(0, 4)) // 手机底部标签栏
-const adminActive = computed(() => admin.value.some((m) => m.name === route.name))
+// 正开着这个菜单（或者它里面的标签）
+const isOn = (name) => route.matched.some((r) => r.name === name)
+const adminActive = computed(() => admin.value.some((m) => isOn(m.name)))
 
 const drawerLinks = computed(() => [...flat.value, ...admin.value])
 
@@ -138,11 +142,15 @@ const roleName = computed(() => auth.roleName(locale.value))
 
 // 车间：多个车间时顶栏显示当前车间；能切换的人（系统管理员、全厂范围的角色）可以切换
 const activeDepts = computed(() => auth.departments.filter((d) => d.is_active || d.id === auth.dept))
-function switchDept(id) {
+async function switchDept(id) {
   if (id === 'portal') return router.push({ name: 'portal' })
   if (id === auth.dept) return
-  auth.setDept(id)
-  router.push({ name: 'home' })
+  // 先离开当前页面再换车间：页面有没保存的改动时会先问，取消就不换（以前先换车间，页面直接重建，改动没提示就丢了）
+  const off = router.afterEach((to, from, failure) => {
+    off()
+    if (to.name === 'home' && (!failure || from.name === 'home')) auth.setDept(id)
+  })
+  try { await router.push({ name: 'home' }) } finally { off() } // 首页没加载出来（断网）时也要取消，免得下次点别的才换
 }
 
 // 意见反馈：每个页面顶栏都有（用户 2026-12-24）
@@ -184,7 +192,7 @@ async function changePassword() {
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <router-link v-else :to="{ name: m.name }" class="nav-link">{{ m.label }}</router-link>
+          <router-link v-else :to="{ name: m.name }" :class="['nav-link', { active: isOn(m.name) }]">{{ m.label }}</router-link>
         </template>
         <el-dropdown v-if="admin.length" trigger="click" @command="go">
           <span :class="['nav-link', 'dd', { active: adminActive }]">{{ menuName('admin') }} <el-icon><ArrowDown /></el-icon></span>
@@ -228,7 +236,7 @@ async function changePassword() {
 
     <!-- 手机：底部标签栏 -->
     <nav v-if="narrow" class="tabbar">
-      <router-link v-for="m in tabs" :key="m.name" :to="{ name: m.name }" class="tab">
+      <router-link v-for="m in tabs" :key="m.name" :to="{ name: m.name }" :class="['tab', { on: isOn(m.name) }]">
         <el-icon :size="20"><component :is="m.icon" /></el-icon>
         <span>{{ m.label }}</span>
       </router-link>
@@ -250,7 +258,7 @@ async function changePassword() {
           </el-radio-group>
         </div>
         <div class="links">
-          <router-link v-for="m in drawerLinks" :key="m.name" :to="{ name: m.name }" class="dlink">{{ m.label }}</router-link>
+          <router-link v-for="m in drawerLinks" :key="m.name" :to="{ name: m.name }" :class="['dlink', { on: isOn(m.name) }]">{{ m.label }}</router-link>
         </div>
         <div class="links">
           <a v-if="!auth.isAdmin" class="dlink" @click="openFeedback">{{ t('fb.title') }}</a>
@@ -291,7 +299,7 @@ async function changePassword() {
 .brand { font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
 .nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; align-items: center; }
 .nav-link { color: #cfd8e3; text-decoration: none; padding: 6px 10px; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; font-size: 14px; }
-.nav-link.router-link-exact-active, .nav-link.active { background: #2f4a66; color: #fff; }
+.nav-link.active { background: #2f4a66; color: #fff; }
 .right { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .user { color: #fff; cursor: pointer; white-space: nowrap; }
 .user small { color: #9fb0c3; }
@@ -310,13 +318,13 @@ async function changePassword() {
   min-width: 0;
 }
 .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
-.tab.router-link-exact-active { color: #409eff; }
+.tab.on, .tab.router-link-exact-active { color: #409eff; }
 
 .drawer { display: flex; flex-direction: column; gap: 16px; padding-top: env(safe-area-inset-top); }
 .who { display: flex; flex-direction: column; gap: 2px; font-size: 16px; }
 .muted { color: #909399; font-size: 13px; }
 .links { display: flex; flex-direction: column; border-top: 1px solid #ebeef5; }
 .dlink { padding: 14px 4px; color: #303133; text-decoration: none; border-bottom: 1px solid #f2f3f5; font-size: 15px; cursor: pointer; }
-.dlink.router-link-exact-active { color: #409eff; font-weight: 600; }
+.dlink.on { color: #409eff; font-weight: 600; }
 .dlink.danger { color: #f56c6c; }
 </style>

@@ -72,19 +72,18 @@ Postoje dva načina prijave.
 
 ## 4. Pregled strana
 
-Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci, Projekti, Oprema, Rezervni delovi…, a „Prisustvo" i „Raspored" su na kraju (prikazuje se samo ono za šta imate pravo). Na telefonu su dole kartice „Početna" / „Zadaci" / „Projekti" / „Oprema". Ostale strane (rezervni delovi, prisustvo, raspored…) su u meniju „Još".
+Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci, Projekti, Oprema, Rezervni delovi…, a „Ljudi i raspored" je na kraju (prikazuje se samo ono za šta imate pravo). Na telefonu su dole kartice „Početna" / „Zadaci" / „Projekti" / „Oprema". Ostale strane (rezervni delovi, ljudi i raspored…) su u meniju „Još".
 
 | Strana | Šta prikazuje | Ko može da je vidi |
 |---|---|---|
 | „Početna" | Upozorenja o kašnjenju, trenutnu i sledeću smenu, stanje radnika i primopredaju | Svi |
 | „Zadaci" | Spisak zadataka, pretragu, filtere i dodavanje zadataka | Svi (članovi vide samo zadatke svoje ekipe i one u kojima učestvuju) |
-| „Prisustvo" | Dnevnu smenu svakog radnika, odsustva, promene smena i prekovremeni rad | Svi |
-| „Raspored" | „Kalendar smena", „Promena smene ekipe", „Ekipe", „Vreme smena", praznike | Svi (prava određuju šta mogu da menjaju) |
+| „Ljudi i raspored" | Tri kartice: **„Prisustvo"** (ko koju smenu radi kog dana, odsustva, zamene, prekovremeni rad), **„Raspored"** („Promena smene ekipe"; desno pod „Podešavanja" su „Ekipe", „Vreme smena" i praznici) i **„Radnici"** | „Prisustvo" i „Raspored" vide svi (prava određuju šta mogu da menjaju); „Radnici" samo uz pravo na spisak radnika (šef smene tu resetuje lozinke članova) |
 | „Projekti" | „Projekti" / „Periodični obilasci" / „Plan remonta" | Svi |
 | „Oprema" | Spisak opreme i zadatke po opremi | Svi |
 | „Rezervni delovi" | Delove, zahteve za potvrdu, promene zaliha, nepravilnosti i Excel | Osobe sa pravom pregleda, za trenutni pogon |
 | „Topologija" (padajući meni) | „Topologija mreže": mrežni uređaji, veze i trase optike cele fabrike; „Topologija video-nadzora": kamere, svičevi, IP adrese i fotografije | Svi mogu da gledaju; za izmene treba posebno pravo |
-| „Upravljanje" (padajući meni) | „Radnici", „Rečnik", „Uloge i prava", „Nalozi", „Evidencija izmena", „Povratne informacije", „Podešavanja" | Administratori sistema (administratori pogona imaju pristup spisku radnika; šefovi smena mogu da otvore spisak radnika radi resetovanja lozinki članova) |
+| „Upravljanje" (padajući meni) | „Rečnik", „Nalozi i prava" („Nalozi" / „Uloge i prava"), „Evidencija izmena", „Povratne informacije", „Podešavanje menija", „Podešavanja"… | Administratori sistema (upravnici pogona vide samo stavke koje mogu da koriste) |
 
 > Kad ima više pogona, trenutni pogon piše u gornjoj traci pored naziva sistema. Početna strana, primopredaja, zadaci, prisustvo, raspored, projekti, obilasci i oprema prikazuju podatke samo za trenutni pogon (vidi odeljak 12).
 
@@ -359,12 +358,12 @@ Na vrhu „Raspored" i „Prisustvo" otvorite „Kako promeniti raspored?" da vi
 
 | | Dugoročno (važi ubuduće) | Za određene dane (važi samo tih dana) |
 |---|---|---|
-| **Ekipa** | Ciklus ekipe: „Raspored" → „Ekipe" | Promena smene cele ekipe ili zamena dve ekipe: „Raspored" → „Kalendar smena" → „Promena smene ekipe" |
+| **Ekipa** | Ciklus ekipe: „Raspored" → „Podešavanja" → „Ekipe" | Promena smene cele ekipe ili zamena dve ekipe: „Raspored" → „Promena smene ekipe" |
 | **Osoba** | Promena ekipe ili lični ciklus: „Radnici" → „Dugoročni raspored" | Odsustvo, zamena ekipe, promena smene, grupni raspored ili zamena dve osobe: „Prisustvo" |
 
 **Šta ima prednost:** osoba određenog dana > dugoročni raspored osobe > ekipa određenog dana > dugoročni raspored ekipe. Na primer, ako je dnevna ekipa prebačena na slobodan dan, ljudi sa ličnim ciklusom i dalje rade po svom rasporedu. Ako nekome promenite prisustvo, važi taj unos.
 
-Na strani „Raspored":
+U „Ljudi i raspored" → „Raspored":
 
 ### 9.1 Kalendar smena
 Prikazuje koju smenu svaka ekipa radi svakog dana. Gore su upozorenja za mesec, na primer kada u nekoj smeni nema ekipe ili dve glavne ekipe rade istovremeno.
@@ -386,6 +385,8 @@ Prikazuje koju smenu svaka ekipa radi svakog dana. Gore su upozorenja za mesec, 
 - Šef smene može da menja smenu svoje ekipe. Za zamenu je dovoljno da je jedna od dve ekipe njegova.
 
 ### 9.3 Ekipe (administratori)
+Nalaze se desno u „Raspored" pod „Podešavanja" → „Ekipe". „← Nazad na raspored" vraća na kalendar.
+
 - **Podesite ciklus za svaku ekipu.** Odredite koliko dana traje, koja se smena radi svakog dana i koji je datum dan 1.
   - Za brzo popunjavanje koristite „Četiri ekipe (8 dana)" (prva, prva, druga, druga, slobodno, treća, treća, slobodno: posle druge smene je jedan slobodan dan, a treća se vodi na dan završetka), „Pon–pet prva smena" ili „Jedan slobodan dan nedeljno".
   - Pomoću ⏱ gore desno u polju dana podesite sate. Možete ih podeliti u više delova (na primer, pre podne 7–12, posle podne 14–17). Deo koji prelazi ponoć (na primer, 22:00–06:00) računa se kao treća smena koja je počela prethodne večeri. Upišite ga prvog.
@@ -400,11 +401,13 @@ Prikazuje koju smenu svaka ekipa radi svakog dana. Gore su upozorenja za mesec, 
 Neki ljudi rade po drugačijem rasporedu od ekipe (na primer, imaju različite slobodne dane). Otvorite „Radnici" → „Dugoročni raspored" za tu osobu. Podesite „Lični ciklus" ili prebacite osobu u drugu ekipu od određenog datuma. Ranije prisustvo ostaje isto. Promene smene ekipe ne utiču na osobe sa ličnim ciklusom.
 
 ### 9.5 Vreme smena i praznici (administratori)
+I ovo je u „Raspored" pod „Podešavanja".
+
 - „Vreme smena" određuje početke tri smene (podrazumevano 07:00 / 15:00 / 23:00). Treća traje od vremena „Početak treće smene" prethodnog dana do vremena „Početak prve smene" tog dana.
 - „Praznici / radne subote (dnevna smena)" važi za ekipe koje ne rade praznicima, kao što je dnevna ekipa.
 
 ### 9.6 Zašto? (Kako je određena smena)
-Ko vidi „Zašto?" određuje pravo **„Uzrok rasporeda („Zašto?”)"** u meniju „Upravljanje" → „Uloge i prava". Izbor je „svoja ekipa" / „svoj pogon" / „cela fabrika" / „ne". Podrazumevano šefovi smena, zamenici i administratori pogona imaju pristup za svoj pogon. Članovi nemaju pristup.
+Ko vidi „Zašto?" određuje pravo **„Uzrok rasporeda („Zašto?”)"** u meniju „Upravljanje" → „Nalozi i prava" → „Uloge i prava". Izbor je „svoja ekipa" / „svoj pogon" / „cela fabrika" / „ne". Podrazumevano šefovi smena, zamenici i administratori pogona imaju pristup za svoj pogon. Članovi nemaju pristup.
 
 Na smenu neke osobe određenog dana mogu da utiču ciklus ekipe, praznici, promena smene ekipe, lični raspored, promena ekipe i izmene na strani za prisustvo (odsustvo ili zamena ekipe).
 
@@ -428,7 +431,7 @@ Na strani „Oprema" su „Šifra opreme", „Naziv", „Lokacija", „Model / t
 - **„Nova oprema".** Šifra opreme mora biti jedinstvena. Naziv, oblast i napomenu unesite na jednom jeziku. Posle čuvanja sistem prevodi na druga dva. Ako promenite prevod, vaša izmena se čuva. Ako promenite original, sistem ponovo prevodi.
 - Pri kreiranju ili izmeni zadatka možete izabrati opremu (i više komada). Na kartici piše prva oprema „⚙ Šifra Naziv", a kada ih ima više, iza stoji broj, na primer „+2"; u detaljima zadatka vidi se sva oprema. Zadatak se računa kod svake opreme sa kojom je povezan.
 - U koloni „Radnje” otvorite **„Delovi opreme” → „Dodaj deo”**. Unesite naziv na jednom jeziku. Sistem posle čuvanja prevodi prazna polja. Možete upisati i „Model / tip” (čuva se kako je upisan, bez prevoda), „Proizvođač” (zajedno sa modelom služi da se nađe odgovarajući rezervni deo, vidi „Rezervni delovi → Upozorenja”), označiti „Nije potreban rezervni deo” i dodati jednu „Sliku” (na telefonu možete odmah fotografisati); kliknite malu sliku u tabeli da je uvećate, a model se prikazuje i kada birate deo u zadatku. „Izmeni deo” menja naziv, model i sliku. Ispraznite polja koja treba ponovo prevesti. U meniju „⋯” koristite „Pomeri gore” i „Pomeri dole”. Za deo sa zadacima izaberite „Deaktiviraj”, a za nekorišćeni deo „Obriši”.
-- **Dokumentacija (crteži, uputstva).** U koloni „Radnje” kliknite **„Dokumentacija”**. Svi mogu da gledaju i preuzimaju; za otpremanje je potrebno pravo „Otpremanje dokumentacije opreme”, a za brisanje „Brisanje dokumentacije opreme” (administrator ih dodeljuje u „Upravljanje → Uloge i prava”). Izaberite vrstu (Uputstvo / Crtež / Ostalo), po želji naslov, pa „Otpremi” i fajl (PDF, Word, Excel, tekst, slika, DWG / DXF, ZIP, najviše 200 MB). Tekst iz PDF, Word i tekstualnih fajlova sistem čita („Pretraživo”); slike i skenirani PDF se samo čuvaju („Nije pretraživo”).
+- **Dokumentacija (crteži, uputstva).** U koloni „Radnje” kliknite **„Dokumentacija”**. Svi mogu da gledaju i preuzimaju; za otpremanje je potrebno pravo „Otpremanje dokumentacije opreme”, a za brisanje „Brisanje dokumentacije opreme” (administrator ih dodeljuje u „Upravljanje → Nalozi i prava → Uloge i prava”). Izaberite vrstu (Uputstvo / Crtež / Ostalo), po želji naslov, pa „Otpremi” i fajl (PDF, Word, Excel, tekst, slika, DWG / DXF, ZIP, najviše 200 MB). Tekst iz PDF, Word i tekstualnih fajlova sistem čita („Pretraživo”); slike i skenirani PDF se samo čuvaju („Nije pretraživo”).
   Dugme „Pregled” otvara PDF, slike i CAD crteže (DXF / DWG) direktno u pregledaču. **Računar**: točkić miša uvećava i umanjuje, a crtež pomerate držeći taster miša. **Telefon**: uvećavate sa dva prsta, pomerate jednim. Možete koristiti i dugmad + i −. „Ceo ekran” prikazuje crtež preko celog ekrana; vraćate se dugmetom „Izađi iz celog ekrana” ili tasterom za nazad.
   PDF: strane su poređane jedna ispod druge; listate prevlačenjem nagore i nadole na telefonu, odnosno točkićem na računaru. Kod PDF-a sa više strana na računaru uvećavate točkićem uz pritisnut taster Ctrl (crtež od jedne strane uvećavate samo točkićem). Možete i strelicama da menjate stranu, unosom broja prelazite na željenu stranu, a dodirom na procenat prilagođavate prikaz širini. CAD crtež: „Uklopi” prikazuje ceo crtež, u „Slojevi” isključujete slojeve koji vam ne trebaju, a padajuća lista menja model i rasporede. CAD crtež se može samo gledati; fontovi i debljine linija mogu se malo razlikovati od CAD programa i merodavan je originalni fajl. Ako je crtež veći od 60 MB ili ne može da se otvori, preuzmite ga i otvorite u CAD programu, ili ga sačuvajte kao DXF / PDF i ponovo otpremite. Kada je prevod uključen, sistem postepeno dopunjava naslove novih i postojećih dokumenata na kineskom, engleskom i srpskom. Naziv i sadržaj datoteke ostaju isti.
   **Prevod crteža**: iznad PDF ili CAD crteža nalaze se dugmad „Original / English / Srpski”. Kada izaberete jezik, kineski tekst se na istom mestu zamenjuje prevodom; originalni fajl se ne menja i uvek možete da se vratite na „Original”. Prvi put sačekajte (crteži sa mnogo teksta traju nekoliko minuta, pregled možete zatvoriti); kasnije se prevod otvara odmah. Za PDF vrste „Crtež” engleska verzija se pravi automatski nekoliko minuta posle otpremanja.
@@ -557,7 +560,7 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 - **Neko je sačuvao pre vas**: pojavi se crvena traka. Izaberite „Preuzmi moje izmene“, pa „Učitaj najnoviju verziju“. Izmene bez mreže ostaju na računaru i čuvaju se kad se veza vrati.
 - **Prenos u drugi sistem**: „Izvezi podatke“ u meniju za uvoz / izvoz, pa „Uvezi podatke“ u drugom sistemu. Prenose se crtež, fotografije i nazivi na sva tri jezika. Ako tamo već ima podataka, sistem upozorava da će biti zamenjeni. Za prvi uvoz može i stari samostalni HTML.
 
-**Ko može da menja.** Podrazumevano svi mogu da gledaju, a samo administratori sistema mogu da menjaju i uvoze. Ko nema pravo, ne vidi dugmad za izmene, a server odbija njegove izmene. Da bi i drugi mogli da menjaju, administrator sistema otvara „Upravljanje" → „Uloge i prava":
+**Ko može da menja.** Podrazumevano svi mogu da gledaju, a samo administratori sistema mogu da menjaju i uvoze. Ko nema pravo, ne vidi dugmad za izmene, a server odbija njegove izmene. Da bi i drugi mogli da menjaju, administrator sistema otvara „Upravljanje" → „Nalozi i prava" → „Uloge i prava":
 
 - **Rukovodioci**: izaberite „Upravnik pogona", otvorite „Topologija", postavite „Topologija video-nadzora: izmena, uvoz" na „cela fabrika" i kliknite „Pregledaj i sačuvaj". Šema je jedna za celu fabriku, pa svaki upravnik pogona tada može da menja celu šemu.
 - **Određene osobe**: napravite novu ulogu, postavite „Topologija video-nadzora: izmena, uvoz" na celu fabriku i sačuvajte, pa u spisku radnika dodelite tu ulogu osobi. Svako ima samo jednu ulogu, zato pri pravljenju nove pod „Početna prava" izaberite dosadašnju ulogu te osobe, pa podesite isti način prijave.
@@ -576,6 +579,8 @@ Izvezene datoteke (i preuzeti HTML) sadrže stvarne IP adrese i fotografije sa t
 Otvorite meni „Upravljanje".
 
 ### 11.1 Spisak radnika
+Otvorite „Ljudi i raspored" → „Radnici".
+
 - **Dodirnite polje da ga direktno promenite**, kao u tabeli. Za čuvanje pritisnite Enter ili kliknite van polja.
 - Pomoću „Dodaj red" dodajte osobu. Novi radnici **automatski dobijaju nalog**:
   - Uloge sa ličnim nalogom prijavljuju se podrazumevanom lozinkom.
@@ -591,6 +596,8 @@ Otvorite meni „Upravljanje".
 - U koloni „Uloga" izaberite „Šef smene", „Zamenik šefa", „Član ekipe" ili prilagođenu ulogu.
 
 ### 11.2 Uloge i prava
+Otvorite „Upravljanje" → „Nalozi i prava" → „Uloge i prava".
+
 Podešava se jedna po jedna uloga, isto na telefonu i na računaru.
 
 1. Izaberite ulogu: na računaru levo, na telefonu u listi pri vrhu.
@@ -617,7 +624,7 @@ Obimi:
 - Spisak radnika ima četiri odvojena prava: podaci, dodela uloga, nalozi i lični stalni raspored. Mogu se dati različitim ljudima.
 
 ### 11.3 Nalozi
-Ovde su svi nalozi za prijavu. Ovde se prave nalozi **administratora sistema**. Ostali se otvaraju u spisku radnika. Možete da resetujete lozinku, otključate ili isključite nalog. Pomoću „Poveži drugačije" povežite nalog sa pravom osobom iz spiska. Na primer, povežite stari nalog šefa smene kao što je t1_leader1 sa stvarnom osobom. Korisničko ime, lozinka i prethodni zapisi ostaju isti. Ako nalog, koji je toj osobi automatski otvoren kada je postala šef smene, nikada nije korišćen za prijavu, automatski se briše. Zatim u spisku obrišite ili isključite stari unos (osobu istog imena kao nalog). Administratorski nalog bez prethodnih prijava možete da **obrišete**. Nalog osobe iz spiska briše se zajedno sa osobom u spisku.
+Otvorite „Upravljanje" → „Nalozi i prava" → „Nalozi". Ovde su svi nalozi za prijavu. Ovde se prave nalozi **administratora sistema**. Ostali se otvaraju u spisku radnika. Pod „Nalog" menjate korisničko ime i lozinku (isti prozor kao u spisku radnika); nalog možete i da otključate ili isključite. Pomoću „Poveži drugačije" povežite nalog sa pravom osobom iz spiska. Na primer, povežite stari nalog šefa smene kao što je t1_leader1 sa stvarnom osobom. Korisničko ime, lozinka i prethodni zapisi ostaju isti. Ako nalog, koji je toj osobi automatski otvoren kada je postala šef smene, nikada nije korišćen za prijavu, automatski se briše. Zatim u spisku obrišite ili isključite stari unos (osobu istog imena kao nalog). Administratorski nalog bez prethodnih prijava možete da **obrišete**. Nalog osobe iz spiska briše se zajedno sa osobom u spisku.
 
 ### 11.4 Podešavanja
 - **„Naziv sistema".** Prikazuje se u gornjoj traci, na strani za prijavu, na kartici pregledača i kao naziv aplikacije instalirane na radnu površinu računara ili početni ekran telefona. Kada je naziv MICA, kartica pregledača i naslov prozora aplikacije prikazuju puni naziv i slogan na jeziku interfejsa. Već instaliranu aplikaciju pregledač obično sam ažurira (novi naziv i ikona) u roku od nekoliko dana, ponekad uz potvrdu; ako se to ne desi, deinstalirajte je i instalirajte ponovo. Unesite naziv na jednom jeziku i sistem će ga automatski prevesti.
@@ -714,7 +721,7 @@ Otvorite „Podešavanja" → „Pogoni". Dodajte pogon (unesite naziv na jednom
 ### 12.2 Dodavanje ekipa i radnika novom pogonu
 1. U gornjoj traci dodirnite naziv pogona i pređite na novi pogon. Administratori sistema mogu da menjaju pogone. U tom meniju je i „Pogoni fabrike".
 2. Pod „Raspored" → „Ekipe" dodajte ekipe pogona (na primer, četiri glavne ekipe koje se smenjuju i dnevnu ekipu). Svaki pogon ima svoje glavne ekipe, redosled primopredaje i provere rasporeda.
-3. Pod „Upravljanje" → „Radnici" dodajte ljude. Novi ljudi pripadaju trenutnom pogonu. Odgovornoj osobi postavite ulogu „Upravnik pogona".
+3. Pod „Ljudi i raspored" → „Radnici" dodajte ljude. Novi ljudi pripadaju trenutnom pogonu. Odgovornoj osobi postavite ulogu „Upravnik pogona".
 
 ### 12.3 Administratori pogona
 Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje se nalogom za rukovodstvo.
@@ -724,6 +731,7 @@ Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje 
 - **„Podešavanje menija"** („Upravljanje" → „Podešavanje menija"): stavke gornjeg menija svog pogona mogu da se preimenuju, sakriju i ponovo prikažu. Drugi pogoni se ne menjaju.
   - „Izmeni" menja naziv. Unesite naziv na jednom jeziku, ostali se prevode automatski; sve prazno znači podrazumevani naziv.
   - „Sakrij" sklanja stavku iz menija; podaci ostaju. „Prikaži" je vraća u meni. „Početna" i „Upravljanje" mogu samo da se preimenuju.
+  - „Prisustvo" i „Raspored" su kartice u „Ljudi i raspored" i mogu posebno da se preimenuju ili sakriju. Ako sakrijete ceo „Ljudi i raspored", ko ima pravo na spisak radnika i dalje ga otvara iz „Upravljanje" (šef smene iz gornjeg menija).
   - Drugi vide izmenu kad osveže stranicu. U „Uloge i prava" ostaju prvobitni nazivi.
 
 ### 12.4 Rad između pogona
@@ -770,7 +778,7 @@ Prevod obično traje nekoliko sekundi. Ako server ne može na internet ili posto
 Završene zadatke može da menja samo administrator. Predati i odbačeni zadaci se ne mogu menjati. Članovi mogu samo da započnu ili završe zadatke u kojima učestvuju.
 
 **Na početnoj strani je pogrešna ekipa?**
-U „Raspored" → „Kalendar smena" proverite da li za taj dan postoji promena smene ili podešen praznik. Administrator treba da proveri ciklus i „Prvi dan ciklusa" pod „Ekipe".
+U „Ljudi i raspored" → „Raspored" proverite da li za taj dan postoji promena smene ili podešen praznik. Administrator treba da proveri ciklus i „Prvi dan ciklusa" pod „Ekipe".
 
 **Da li se radnik koji radi u dva dela, pre podne i posle podne, vidi u obe smene?**
 Računa se smena sa najvećim preklapanjem (7–12 i 14–17 računaju se kao prva smena). Prisustvo i primopredaja vode se u prvoj. Tokom pauze piše „Pauza" i vreme povratka. Tada se ne računa da radi, ali može da dobije zadatak. Pošto radi i od 15–17, pojavljuje se i u pregledu sledeće, druge smene sa oznakom „do 17:00" i tamo se računa kao prisutan.
