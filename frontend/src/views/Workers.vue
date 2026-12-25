@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElCheckbox, ElDialog, ElDropdown, ElDropdownItem,
   ElDropdownMenu, ElForm, ElFormItem, ElInput, ElMessage,
-  ElMessageBox, ElOption, ElSelect, ElSwitch, ElTooltip,
+  ElMessageBox, ElOption, ElSelect, ElSwitch, ElTag, ElTooltip,
 } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import api, { download } from '../api'
@@ -16,6 +16,9 @@ import { useAuth } from '../stores/auth'
 import WorkerAvatar from '../components/WorkerAvatar.vue'
 import WorkerScheduleDialog from '../components/WorkerScheduleDialog.vue'
 import AccountDialog from '../components/AccountDialog.vue'
+import ExamPersonResult from '../components/ExamPersonResult.vue'
+import dayjs from 'dayjs'
+import { SCORE_TAG, scoreKey, triText } from '../examTime'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
@@ -35,8 +38,9 @@ async function load() {
   fields.value = f.data
 }
 // 从「为什么？」的「改长期排班」进来：?schedule=员工 id，打开他的长期排班
+const ready = ref(false) // 名册和成绩都到了再画表格，免得成绩列后来才插进来
 onMounted(async () => {
-  await load()
+  try { await Promise.all([load(), loadScores()]) } finally { ready.value = true }
   const id = Number(route.query.schedule)
   const w = id && canSchedule.value && rows.value.find((x) => x.id === id)
   if (w) openSchedule(w)
@@ -51,7 +55,7 @@ const readonly = computed(() => !auth.deptOk('worker.manage')) // 不能改资�
 const canRole = computed(() => auth.deptOk('worker.assign_role'))
 const canAccounts = computed(() => auth.deptOk('worker.account'))
 const canSchedule = computed(() => auth.deptOk('worker.schedule'))
-const wide = computed(() => !readonly.value || canRole.value || canAccounts.value || canSchedule.value) // 有一项就看本车间全部的人
+const wide = computed(() => !readonly.value || canRole.value || canAccounts.value || canSchedule.value || auth.deptOk('exam.scores')) // 有一项就看本车间全部的人
 const shown = computed(() => rows.value.filter((w) => (!teamFilter.value || w.team_id === teamFilter.value)
   && (!auth.multiDept || w.department_id === auth.dept) // 多个车间时只列当前车间的人
   && (wide.value || auth.inGroup(w.team_id))))
@@ -81,6 +85,45 @@ async function setRole(w, roleId) {
   flash(w.id, 'role_id')
 }
 const teamName = (id) => (id ? localName(auth.teamById(id)) : t('workers.noTeam'))
+
+// ---------------- 考试成绩（全列同一场；每人自己选哪一场，记在本机）----------------
+const examKey = `roster-exam:${auth.user?.id}:${auth.dept}`
+const exams = ref([]), examId = ref(null), examCan = ref({}), scores = ref(new Map())
+const showScore = computed(() => !!examId.value)
+const examPaper = computed(() => { const e = exams.value.find((x) => x.id === examId.value); return e ? { ...e, can: examCan.value } : null })
+const examLabel = (e) => `${triText(e.title, locale.value)} · ${dayjs(e.closed_at).format('YYYY-MM-DD')}`
+let scoreCall = 0
+async function loadScores(pick) {
+  if (!auth.can('exam.scores')) return
+  const call = ++scoreCall
+  if (pick === undefined) { try { pick = localStorage.getItem(examKey) ?? undefined } catch { /* 不能存就用默认 */ } }
+  try {
+    const d = (await api.get('/exams/scores', { params: { exam: pick }, silent: true })).data
+    if (call !== scoreCall) return // 又换了一场，旧的结果不要
+    exams.value = d.options
+    examCan.value = d.can
+    examId.value = d.exam ?? 0
+    scores.value = new Map(d.scores.map((x) => [x.worker_id, x]))
+    if (pick !== undefined && Number(pick) !== examId.value) localStorage.removeItem(examKey) // 记着的那场隐藏了：以后跟着最近一场
+  } catch { /* 没拿到成绩，名册照常用 */ }
+}
+function pickExam(id) {
+  // 选的就是最近一场时不记，以后有新的考试自动换成新的
+  try { id === exams.value[0]?.id ? localStorage.removeItem(examKey) : localStorage.setItem(examKey, String(id)) } catch { /* 只在这次有效 */ }
+  loadScores(id)
+}
+const personOpen = ref(false), person = ref(null), personPaper = ref(null)
+// 打开的那一刻是哪场就是哪场：这时换考试，弹窗里的评语不能存到另一场去
+function openScore(w) { person.value = w.id; personPaper.value = examPaper.value; personOpen.value = true }
+// 只能看本班组的：人调走以后，名册自动刷新了，成绩也马上不显示
+const scoreOf = (w) => (auth.scope('exam.scores') !== 'team' || auth.inGroup(w.team_id) ? scores.value.get(w.id) : null)
+const canOpen = (w) => examCan.value.open && !!scoreOf(w)?.score
+const scoreState = (w) => (scoreOf(w).score.pending ? 'pending' : scoreKey(scoreOf(w).score)) // 还有没复核的，分数就还会变
+function scoreText(x) {
+  if (!x) return '—'
+  if (!x.score) return t('exam.person.' + x.status)
+  return `${x.score.percent}% (${x.score.correct}/${x.score.total})`
+}
 
 // ---------------- 逐格编辑 ----------------
 // 列：name / employee_no / team_id / is_active / x<列id>
@@ -247,6 +290,11 @@ async function saveBulk() {
       <el-select v-model="teamFilter" clearable :placeholder="t('task.allTeams')" style="width: 130px">
         <el-option v-for="tm in auth.teams" :key="tm.id" :label="localName(tm)" :value="tm.id" />
       </el-select>
+      <el-select v-if="exams.length" :model-value="examId" class="exam-pick" :aria-label="t('exam.rosterCol')" @change="pickExam">
+        <template #prefix>{{ t('exam.rosterCol') }}</template>
+        <el-option :value="0" :label="t('exam.rosterNone')" />
+        <el-option v-for="e in exams" :key="e.id" :value="e.id" :label="examLabel(e)" />
+      </el-select>
       <el-checkbox v-model="showInactive" @change="load">{{ t('workers.showInactive') }}</el-checkbox>
       <template v-if="!readonly">
         <el-button @click="download('/workers/export.xlsx', { lang: locale }, 'workers.xlsx')">{{ t('workers.export') }}</el-button>
@@ -259,14 +307,15 @@ async function saveBulk() {
       <el-button v-if="canAccounts" @click="openAll">{{ t('dp.openAll') }}</el-button>
       <el-button v-if="auth.isAdmin" :icon="Plus" @click="addCol">{{ t('workers.addCol') }}</el-button>
     </div>
-    <div class="muted small">{{ !readonly ? t('workers.editHint') : wide ? '' : t('workers.leaderHint') }}</div>
+    <div class="muted small">{{ !readonly ? t('workers.editHint') : wide || !auth.can('worker.pin') ? '' : t('workers.leaderHint') }}</div>
 
-    <div class="sheet-wrap">
+    <div v-if="ready" class="sheet-wrap">
       <table class="sheet">
         <thead>
           <tr>
             <th class="av" />
             <th class="c-name">{{ t('workers.name') }}</th>
+            <th v-if="showScore" class="c-score">{{ t('exam.rosterCol') }}</th>
             <th>{{ t('workers.no') }}</th>
             <th>{{ t('workers.team') }}</th>
             <th class="c-role">{{ t('workers.role') }}</th>
@@ -307,6 +356,15 @@ async function saveBulk() {
                           @blur="commit" @keydown="onKey" />
                 <span :class="{ ghost: isEditing(w, key) }">{{ w[key] }}</span>
               </td>
+              <td v-if="showScore && key === 'name'" class="c-score">
+                <component :is="canOpen(w) ? 'button' : 'span'" :class="{ 'score-btn': canOpen(w) }" @click="canOpen(w) && openScore(w)">
+                  <template v-if="scoreOf(w)?.score">
+                    <span class="pct">{{ scoreText(scoreOf(w)) }}</span>
+                    <el-tag size="small" :type="SCORE_TAG[scoreState(w)]">{{ t('exam.scoreState.' + scoreState(w)) }}</el-tag>
+                  </template>
+                  <span v-else class="muted">{{ scoreText(scoreOf(w)) }}</span>
+                </component>
+              </td>
             </template>
             <td :class="['cell', { on: isEditing(w, 'team_id'), ok: flashed === `${w.id}|team_id` }]" @click="startEdit(w, 'team_id')">
               <el-select v-if="isEditing(w, 'team_id')" v-model="editing.value" size="small" class="cell-editor" clearable
@@ -340,6 +398,7 @@ async function saveBulk() {
           <tr v-if="draft" class="draft">
             <td class="av" />
             <td class="cell c-name on"><el-input v-model="draft.name" size="small" :placeholder="t('workers.newName')" @keydown.enter="saveDraft" @keydown.esc="draft = null" /></td>
+            <td v-if="showScore" class="c-score" />
             <td class="cell on"><el-input v-model="draft.employee_no" size="small" @keydown.enter="saveDraft" /></td>
             <td class="cell on">
               <el-select v-model="draft.team_id" size="small" clearable :placeholder="t('workers.noTeam')">
@@ -357,6 +416,7 @@ async function saveBulk() {
     <el-button v-if="!readonly" class="addrow" :icon="Plus" @click="addRow">{{ t('workers.addRow') }}</el-button>
 
     <AccountDialog v-model="accOpen" :worker="accWorker" @saved="load" />
+    <ExamPersonResult v-model="personOpen" :paper="personPaper" :worker-id="person" closed @changed="loadScores(examId)" />
     <WorkerScheduleDialog v-model="wsOpen" :worker="wsWorker" @saved="load" />
     <input ref="avatarInput" type="file" accept="image/*,.heic,.heif" hidden @change="uploadAvatar" />
 
@@ -395,6 +455,11 @@ async function saveBulk() {
 .c-role.ok { background: #e1f3d8; }
 .rolesel { width: 110px; }
 .xcol { min-width: 110px; }
+.exam-pick { width: 340px; max-width: 100%; }
+.c-score { min-width: 210px; }
+.score-btn { border: 0; text-align: left; padding: 0; background: none; font: inherit; color: var(--el-color-primary); cursor: pointer; }
+.score-btn:hover .pct { text-decoration: underline; }
+.pct { display: inline-block; min-width: 92px; font-variant-numeric: tabular-nums; }
 .colhead { cursor: pointer; color: #303133; }
 .colhead:hover { color: #409eff; }
 .addcol { width: 1%; }

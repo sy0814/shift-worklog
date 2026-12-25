@@ -170,7 +170,7 @@ def test_shuffle_draft(client, room, shop):
 def test_scope_filters_and_draft(client, room, shop, admin_h):
     r, h = room, room.issuer
     presets = client.get("/api/roles/presets", headers=h).json()["exam"]
-    assert presets[1]["permissions"] == {"exam.manage": "none", "exam.assign": "dept", "exam.grade": "none"}
+    assert presets[1]["permissions"] == {"exam.manage": "none", "exam.assign": "dept", "exam.grade": "none", "exam.scores": "dept"}
     assert presets[2]["permissions"]["exam.grade"] == "dept"
     q = approved(client, shop, picture=True)
     q2 = approved(client, shop, CHOICE | dict(code="second", difficulty="hard"))

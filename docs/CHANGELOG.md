@@ -922,3 +922,8 @@
   - 迁移 0068（`exams.hidden_at`）；`routers/exam_papers.py` 的 `hide`（`DELETE /api/exams/papers/{id}` 去掉了）；`ExamPapers.vue`、`examMessages.js`。
   - 坑：考试到了截止时间，库里可能还是 `published`（每分钟才改），能不能隐藏要按 `papers.status` 现算；页面上的状态和待复核数可能是旧的（60 天前的考试列表不算待复核），点「隐藏」时先重新读这一场。
   - 负担：不增加服务器负担。
+
+- 2026-12-25 **员工名册旁边显示考试成绩，可以选哪一次；新权限「在员工名册里看考试成绩」**（用户提出；Claude 和 Codex 讨论的方案，用户定权限分禁止 / 本班组 / 本车间）。规则见 `RULES.md`「培训考核」。
+  - 迁移 0069（`exam.scores`）；`routers/exam_scores.py`、`permissions.py`；`Workers.vue`、`people.js`、`Layout.vue`。
+  - 坑：有考试权限的人不能被安排考试（`exam_papers.blocked` 以前直接用整个 `exam` 组），看成绩的权限不能算进去，不然班长开了就考不了试；现在单独列 `SEES_QUESTIONS`。
+  - 负担：没有定时任务，不调 AI；打开名册或换考试时把那一场的答案读一次现算。

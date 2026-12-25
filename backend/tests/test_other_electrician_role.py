@@ -103,7 +103,8 @@ def test_0062_keeps_the_role_and_people_but_makes_it_custom(engine):
         assert (row.id, row.name_zh, row.login_mode, bool(row.is_builtin)) == (role_id, "现场其他电工", "password", False)
         assert c.scalar(sa.text("SELECT role_id FROM workers WHERE name = 'Synthetic'")) == role_id
         after = dict(c.execute(sa.select(roles.c.code, roles.c.permissions)).all())
-        assert after == {k: v | {"menu.manage": "dept" if k == "dept_admin" else "none"} for k, v in perms.items()}
+        assert after == {k: v | dict.fromkeys(("menu.manage", "exam.scores"), "dept" if k == "dept_admin" else "none")
+                         for k, v in perms.items()}  # exam.scores 是 0069 加的
         assert c.scalar(sa.select(Department.menu).limit(1)) == {"topology": {"zh": "全厂网络图", "sr": "", "en": ""}}
         assert c.scalar(sa.select(settings.c.key).where(settings.c.key == "menu_names")) is None
     cfg = migrate.alembic_config()

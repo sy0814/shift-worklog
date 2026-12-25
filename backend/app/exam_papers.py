@@ -7,6 +7,7 @@ from .exam_bank import _utc
 from .models import Exam, ExamAnswer, ExamAssignment, ExamItem, Role, User, Worker, utcnow
 
 
+SEES_QUESTIONS = ("exam.manage", "exam.assign", "exam.grade")   # 能看到试题，不能参加考试（exam.scores 只看分数，不算）
 ORDER = ("single", "tf", "multi", "blank")   # 试卷里题型的先后
 
 
@@ -56,7 +57,7 @@ def blocked(dept, worker, user, perms):
     if not user or not user.is_active:
         return "no_account"
     who = permissions.Who(user, perms or {}, worker.id, None, worker.department_id)
-    if any(who.dept_ok(k, dept) for k in permissions.GROUPS["exam"]):
+    if any(who.dept_ok(k, dept) for k in SEES_QUESTIONS):
         return "answers"
     return None
 
