@@ -64,6 +64,36 @@ def list_docs(eid: int, db: Session = Depends(get_db), user: User = Depends(get_
     return DocList(items=[_out(d, who.dept_ok("equipment.docs_delete", e.department_id)) for d in rows], can_upload=can)
 
 
+class DocHit(BaseModel):
+    page: int | None
+    snippet: str
+
+
+class DocMatch(BaseModel):
+    doc_id: int
+    name_match: bool
+    total_pages_matched: int
+    hits: list[DocHit]
+
+
+class DocSearch(BaseModel):
+    items: list[DocMatch]
+    truncated: bool
+
+
+@router.get("/{eid}/docs/search", response_model=DocSearch)
+def search_docs(eid: int, q: str, doc_id: int | None = None, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    _equipment(db, eid)
+    if not 1 <= len(q.strip()) <= 100:
+        raise HTTPException(422)
+    if doc_id is not None:
+        doc = db.get(EquipmentDoc, doc_id)
+        if not doc or doc.equipment_id != eid or not doc.is_active:
+            raise HTTPException(404)
+    return knowledge.search_docs(db, eid, q, doc_id)
+
+
 @router.post("/{eid}/docs", response_model=DocOut, status_code=201)
 def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(...), title: str = Form(""), kind: str = Form("manual"),
                      db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -126,12 +156,15 @@ def _twin(db: Session, doc_id: int | None, page: int = 1) -> dict | None:
 
 def _state(db: Session, doc_id: int, lang: str) -> dict:
     row = _translation(db, doc_id, lang)
+    new = {"status": "new", "reason": None, "info": {}, "twin": None, "progress": None}
     if row is None:
-        return {"status": "new", "reason": None, "info": {}, "twin": None}
+        return new
     twin = _twin(db, row.info.get("twin"), row.info.get("page", 1))
     if row.status == "skipped" and row.info.get("twin") and twin is None:
-        return {"status": "new", "reason": None, "info": {}, "twin": None}  # 那一份外文版已经删了：重新来
-    return {"status": row.status, "reason": row.reason, "info": row.info, "twin": twin}
+        return new  # 那一份外文版已经删了：重新来
+    info = {k: v for k, v in row.info.items() if k != "auto"}
+    return {"status": row.status, "reason": row.reason, "info": info, "twin": twin,
+            "progress": drawing_translate.progress(row)}
 
 
 class TranslateIn(BaseModel):
@@ -160,16 +193,17 @@ def start_translation(doc_id: int, body: TranslateIn, background: BackgroundTask
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "unsupported file type")
     if body.redo:
         _may_redo(db, doc, user)
-    lost = _state(db, doc_id, body.lang)["status"] == "new"
-    row = drawing_translate.ask(db, doc, body.lang, anyway=body.anyway, redo=body.redo)
-    if lost and row.status == "skipped":
-        row.status, row.attempts = "pending", 0
-    if row.status == "pending":
-        audit.log(db, user_id=user.id, action="update", entity="equipment_doc", entity_id=doc.id, field="translation",
-                  new=body.lang, extra={"equipment_id": doc.equipment_id, "title": doc.title, "redo": body.redo})
-        background.add_task(drawing_translate.kick)
-    db.commit()
-    return _state(db, doc_id, body.lang)
+    with drawing_translate.queue_lock:
+        lost = _state(db, doc_id, body.lang)["status"] == "new"
+        row = drawing_translate.ask(db, doc, body.lang, anyway=body.anyway, redo=body.redo)
+        if lost and row.status == "skipped":
+            row.status, row.attempts = "pending", 0
+        if row.status == "pending":
+            audit.log(db, user_id=user.id, action="update", entity="equipment_doc", entity_id=doc.id, field="translation",
+                      new=body.lang, extra={"equipment_id": doc.equipment_id, "title": doc.title, "redo": body.redo})
+            background.add_task(drawing_translate.kick)
+        db.commit()
+        return _state(db, doc_id, body.lang)
 
 
 CadText = Annotated[str, StringConstraints(min_length=1, max_length=drawing_translate.MAX_TEXT)]

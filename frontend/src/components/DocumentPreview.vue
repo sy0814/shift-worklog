@@ -8,6 +8,7 @@ import { isCad, isPdf } from '../docPreview'
 import { inApp } from '../nativeApp'
 import api, { download } from '../api'
 import { cadTexts } from '../docTranslate'
+import { termsOf } from '../docSearch'
 
 const { t, locale } = useI18n()
 const doc = ref(null)
@@ -49,6 +50,8 @@ function close() {
   leaveFull()
   requestId++
   turn++
+  clearSearch()
+  query.value = ''
   lang.value = shown.value = progress.value = ''
   state.value = null
   options.value = {}
@@ -58,11 +61,68 @@ function close() {
 }
 onUnmounted(close)
 
+// row.search：从资料搜索结果点进来的，接着在这一份里找
 async function show(row) {
   close()
   doc.value = row
+  if (row.search && searchable.value) {
+    query.value = row.search
+    find(row.page)
+  }
   await load()
 }
+
+// ---- 在这份 PDF 里找关键词（用户 2026-12-25）：服务器给出哪几页有，逐页看，页面上标黄 ----
+const searchable = computed(() => !!doc.value?.equipment_id && isPdf(doc.value.filename))
+const reader = ref(null)
+const query = ref('')
+const found = ref(null) // {query, pages, total, at}；at = 正在看第几个命中页
+const searching = ref(false)
+const terms = ref([])
+let searchId = 0
+function clearSearch() {
+  searchId++
+  searching.value = false
+  found.value = null
+  terms.value = []
+}
+async function find(page) {
+  const text = query.value.trim()
+  if (!text) return clearSearch()
+  if (found.value?.query === text && !page) return step(1) // 再按一次回车 = 下一处
+  clearSearch()
+  const current = searchId, id = doc.value.id
+  searching.value = true
+  try {
+    const { data } = await api.get(`/equipment/${doc.value.equipment_id}/docs/search`, { params: { q: text, doc_id: id } })
+    if (current !== searchId) return
+    const hit = data.items[0]
+    const pages = (hit?.hits || []).map(h => h.page).filter(Boolean)
+    const at = page ? Math.max(0, pages.indexOf(page)) : 0
+    found.value = { query: text, pages, total: hit?.total_pages_matched || 0, at }
+    terms.value = termsOf(text)
+    if (pages.length) jump(pages[at])
+  } catch { /* api.js 已提示 */ } finally {
+    if (current === searchId) searching.value = false
+  }
+}
+function step(by) {
+  const f = found.value
+  if (!f?.pages.length) return
+  f.at = (f.at + by + f.pages.length) % f.pages.length
+  jump(f.pages[f.at])
+}
+function jump(page) {
+  doc.value.page = page // 图还没打开完、换语言重新打开时也到这一页
+  reader.value?.go(page)
+}
+const findState = computed(() => {
+  const f = found.value
+  if (searching.value) return t('docs.find.searching')
+  if (!f) return ''
+  if (!f.pages.length) return t(doc.value.text_status === 'pending' ? 'docs.find.pending' : 'docs.find.nothing')
+  return t('docs.find.at', { page: f.pages[f.at], n: f.at + 1, total: f.total })
+})
 
 // ---- 看原文还是译文（用户 2026-12-24）：PDF 看服务器做好的译文文件；CAD 在浏览器里换字 ----
 const LANGS = [['', 'docs.tr.original'], ['en', 'English'], ['sr', 'Srpski']]
@@ -78,7 +138,7 @@ const message = computed(() => {
   const s = state.value
   if (!lang.value) return t('docs.tr.hint')
   const language = t('docs.tr.' + lang.value)
-  if (!s || ['new', 'pending', 'running'].includes(s.status)) return t('docs.tr.working', { progress: progress.value })
+  if (!s || ['new', 'pending', 'running'].includes(s.status)) return t('docs.tr.working', { progress: s?.progress ? t('docs.tr.stage.' + s.progress.stage, s.progress) : progress.value })
   if (s.twin) return t('docs.tr.twin', { lang: language, name: s.twin['title_' + locale.value] || s.twin.title, page: s.twin.page })
   if (s.status === 'done' && s.info?.redo_failed) return t('docs.tr.redoFail') + ' ' + t('docs.tr.fail.' + (['config', 'ai'].includes(s.info.redo_failed) ? s.info.redo_failed : 'error'))
   if (s.status === 'done') return t('docs.tr.done') + (count.value ? ' ' + t('docs.tr.kept', { n: count.value }) : '')
@@ -179,17 +239,25 @@ defineExpose({ show, close })
         <div class="preview-state" role="status">
           <span>{{ message }}</span>
           <template v-if="lang && state">
-            <button v-if="state.twin" type="button" @click="show({ ...state.twin, title: state.twin['title_' + locale] || state.twin.title, can_manage: doc.can_manage })">{{ t('docs.tr.openTwin') }}</button>
+            <button v-if="state.twin" type="button" @click="show({ ...state.twin, title: state.twin['title_' + locale] || state.twin.title, can_manage: doc.can_manage, equipment_id: doc.equipment_id })">{{ t('docs.tr.openTwin') }}</button>
             <button v-if="state.twin" type="button" @click="pick(lang, { anyway: true })">{{ t('docs.tr.anyway') }}</button>
             <button v-if="state.status === 'failed'" type="button" @click="pick(lang, options)">{{ t('docs.tr.retry') }}</button>
             <button v-if="state.status === 'done' && doc.can_manage" type="button" @click="pick(lang, { ...options, redo: true })">{{ t('docs.tr.redo') }}</button>
           </template>
         </div>
       </div>
+      <form v-if="searchable" class="preview-find" :class="{ active: found }" @submit.prevent="find()">
+        <input v-model="query" type="search" maxlength="100" enterkeyhint="search" :placeholder="t('docs.find.inDoc')" :aria-label="t('docs.find.inDoc')"
+          @input="!query && clearSearch()">
+        <button type="submit">{{ t('docs.find.go') }}</button>
+        <button type="button" :aria-label="t('docs.find.prev')" :title="t('docs.find.prev')" :disabled="!found?.pages.length" @click="step(-1)">↑</button>
+        <button type="button" :aria-label="t('docs.find.next')" :title="t('docs.find.next')" :disabled="!found?.pages.length" @click="step(1)">↓</button>
+        <span role="status">{{ findState }}</span>
+      </form>
       <div class="preview-body" v-loading="!url && !failed">
         <el-button v-if="failed" @click="load">{{ t('docs.retryPreview') }}</el-button>
         <template v-else-if="url">
-          <PdfReader v-if="isPdf(doc.filename)" :key="url" :src="url" @failed="failed = true" />
+          <PdfReader v-if="isPdf(doc.filename)" ref="reader" :key="url" :src="url" :terms="terms" @failed="failed = true" />
           <CadReader v-else-if="isCad(doc.filename)" :key="'cad' + url + round" :src="url" :name="doc.filename" :ask="cadAsk" @translated="onTranslated" />
           <img v-else :src="url" :alt="doc.title" @error="failed = true">
         </template>
@@ -212,7 +280,14 @@ defineExpose({ show, close })
 .preview-state span { overflow-wrap:anywhere; }
 .preview-state button { border:0; padding:0; background:none; color:var(--el-color-primary); font-size:13px; line-height:19px; cursor:pointer; }
 @media (max-width:700px) { .preview-state { flex-basis:100%; height:76px; overflow:auto; } }
-.preview-box.full .preview-tr { display:none; }
+.preview-find { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+.preview-find input { flex:0 1 260px; min-width:120px; height:34px; box-sizing:border-box; padding:0 10px; border:1px solid var(--el-border-color); border-radius:6px; background:var(--el-bg-color); color:inherit; font-size:14px; }
+.preview-find button { height:34px; min-width:36px; padding:0 10px; border:1px solid var(--el-border-color); border-radius:6px; background:var(--el-bg-color); color:inherit; font-size:14px; cursor:pointer; }
+.preview-find button:disabled { opacity:.4; cursor:default; }
+.preview-find span { flex:1 1 200px; font-size:13px; line-height:19px; min-height:19px; color:var(--el-text-color-secondary); }
+@media (max-width:700px) { .preview-find input { flex:1 1 120px; font-size:16px; } .preview-find span { flex-basis:100%; } }
+.preview-box.full .preview-tr, .preview-box.full .preview-find:not(.active) { display:none; }
+.preview-box.full .preview-find { margin:0; padding:0 10px 6px; }
 .preview-body { display:grid; place-items:center; height:70vh; height:70dvh; background:var(--el-fill-color-light); }
 .preview-body { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .preview-body img { max-width:100%; max-height:100%; object-fit:contain; }
