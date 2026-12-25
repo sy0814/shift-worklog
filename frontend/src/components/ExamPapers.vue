@@ -2,7 +2,7 @@
 // 考试管理：列表；点开看进度、名单、试卷
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElButton, ElDialog, ElDrawer, ElMessage, ElMessageBox, ElSwitch, ElTabPane, ElTabs, ElTag } from 'element-plus'
+import { ElButton, ElCheckbox, ElDialog, ElDrawer, ElMessage, ElMessageBox, ElSwitch, ElTabPane, ElTabs, ElTag } from 'element-plus'
 import dayjs from 'dayjs'
 import api, { download } from '../api'
 import { onNetworkRecovery } from '../net'
@@ -20,9 +20,13 @@ const adding = ref(false), groups = ref([]), more = ref([])
 const tri = (v) => triText(v, locale.value)
 const at = (v) => (v ? dayjs(v).format('MM-DD HH:mm') : '—')
 const live = (p) => ['scheduled', 'open'].includes(p.status)
+// 隐藏：只在这个列表里收起，考生和成绩不受影响
+const showHidden = ref(false)
+const hiddenCount = computed(() => rows.value.filter((p) => p.hidden).length)
+const shown = computed(() => rows.value.filter((p) => showHidden.value || !p.hidden))
 async function load() { rows.value = (await api.get('/exams/papers')).data; loaded.value = true }
 // 列表里的人数跟着一起更新
-function sync(x) { d.value = x; const i = rows.value.findIndex((r) => r.id === x.id); if (i >= 0) rows.value[i] = { ...rows.value[i], status: x.status, people: x.people, revision: x.revision, pending: x.pending } }
+function sync(x) { d.value = x; const i = rows.value.findIndex((r) => r.id === x.id); if (i >= 0) rows.value[i] = { ...rows.value[i], status: x.status, people: x.people, revision: x.revision, pending: x.pending, hidden: x.hidden } }
 // 成绩：发布后才有
 const res = ref(null), review = ref(), person = ref(null), personOpen = ref(false), keyItem = ref(null), keyOpen = ref(false)
 const scoreOf = computed(() => new Map((res.value?.people || []).map((p) => [p.worker_id, p])))
@@ -50,10 +54,23 @@ async function view(p) {
   tab.value = p.pending && p.can.grade ? 'review' : 'progress'
   open.value = true
 }
-async function remove(p) {
-  try { await ElMessageBox.confirm(t('exam.deletePaper', { n: tri(p.title) }), t('common.confirm'), { type: 'warning', lockScroll: false }) } catch { return }
-  await api.delete(`/exams/papers/${p.id}`, { params: { revision: p.revision } })
-  load()
+async function hide(p, hidden) {
+  try {
+    if (hidden) {
+      // 列表可能是旧的，名称、状态和待复核数都取最新的
+      p = (await api.get(`/exams/papers/${p.id}`)).data
+      const n = tri(p.title)
+      if (live(p)) {
+        await ElMessageBox.confirm(t('exam.hideLive', { n }), t('exam.hide'), { type: 'warning', confirmButtonText: t('exam.opened'), lockScroll: false })
+        return await view(p)
+      }
+      const text = p.status === 'draft' ? t('exam.hideDraft', { n }) : t('exam.hideConfirm', { n }) + (p.pending ? ' ' + t('exam.hidePending', { n: p.pending }) : '')
+      await ElMessageBox.confirm(text, t('exam.hide'), { type: 'warning', confirmButtonText: t('exam.hide'), lockScroll: false })
+    }
+    const r = (await api.put(`/exams/papers/${p.id}/hidden`, { hidden, revision: p.revision })).data
+    rows.value = rows.value.map((x) => (x.id === r.id ? { ...x, title: r.title, status: r.status, people: r.people, revision: r.revision, pending: r.pending, hidden: r.hidden } : x))
+    ElMessage.success(t(hidden ? 'exam.hideDone' : 'exam.unhideDone'))
+  } catch (e) { if (e !== 'cancel' && e !== 'close') load().catch(() => {}) /* 错误已提示，换成最新的 */ }
 }
 async function close() {
   try { await ElMessageBox.confirm(t('exam.closeConfirm'), t('exam.closeEarly'), { type: 'warning', lockScroll: false }) } catch { return }
@@ -92,13 +109,13 @@ onNetworkRecovery(load)
 
 <template>
   <div class="exam-papers">
-    <div class="toolbar"><el-button v-if="auth.can('exam.assign')" type="primary" @click="create">+ {{ t('exam.newPaper') }}</el-button><el-button @click="load">{{ t('exam.refresh') }}</el-button><label v-if="ai" class="xl-ai"><el-switch :model-value="ai.on" @change="setAi" /> {{ t(ai.configured ? 'exam.aiSwitch' : 'exam.aiMissing') }}</label></div>
-    <p v-if="loaded && !rows.length" class="xl-muted">{{ t('exam.papersNone') }}</p>
-    <article v-for="p in rows" :key="p.id" class="xl-card">
-      <div class="xl-main"><div class="xl-head"><b>{{ tri(p.title) }}</b><el-tag size="small" :type="PAPER_TAG[p.status]">{{ t('exam.paperStatus.' + p.status) }}</el-tag><el-tag v-if="p.pending" size="small" type="warning">{{ t('exam.pendingN', { n: p.pending }) }}</el-tag></div>
+    <div class="toolbar"><el-button v-if="auth.can('exam.assign')" type="primary" @click="create">+ {{ t('exam.newPaper') }}</el-button><el-button @click="load">{{ t('exam.refresh') }}</el-button><el-checkbox v-model="showHidden" class="xl-hid">{{ t('exam.showHidden', { n: hiddenCount }) }}</el-checkbox><label v-if="ai" class="xl-ai"><el-switch :model-value="ai.on" @change="setAi" /> {{ t(ai.configured ? 'exam.aiSwitch' : 'exam.aiMissing') }}</label></div>
+    <p v-if="loaded && !shown.length" class="xl-muted">{{ t(rows.length ? 'exam.allHidden' : 'exam.papersNone') }}</p>
+    <article v-for="p in shown" :key="p.id" class="xl-card">
+      <div class="xl-main"><div class="xl-head"><b>{{ tri(p.title) }}</b><el-tag size="small" :type="PAPER_TAG[p.status]">{{ t('exam.paperStatus.' + p.status) }}</el-tag><el-tag v-if="p.hidden" size="small" type="info" effect="plain">{{ t('exam.hiddenTag') }}</el-tag><el-tag v-if="p.pending && !p.hidden" size="small" type="warning">{{ t('exam.pendingN', { n: p.pending }) }}</el-tag></div>
         <div class="xl-muted">{{ range(p.opens_at, p.closes_at) }} · {{ t('exam.paperFacts', { n: p.item_count, m: p.duration_min, p: p.pass_percent }) }}</div>
         <div v-if="p.status !== 'draft'" class="xl-muted">{{ t('exam.peopleN', { n: p.people.total }) }} · {{ ['submitted', 'in_progress', 'assigned', 'absent'].filter((k) => p.people[k]).map((k) => t('exam.person.' + k) + ' ' + p.people[k]).join(' · ') }}</div></div>
-      <div class="xl-btns"><el-button type="primary" plain @click="view(p)">{{ t(p.status === 'draft' ? 'common.edit' : 'exam.opened') }}</el-button><el-button v-if="p.status === 'draft'" @click="remove(p)">{{ t('common.delete') }}</el-button></div>
+      <div class="xl-btns"><el-button type="primary" plain @click="view(p)">{{ t(p.status === 'draft' ? 'common.edit' : 'exam.opened') }}</el-button><el-button v-if="p.can.assign" @click="hide(p, !p.hidden)">{{ t(p.hidden ? 'exam.unhide' : 'exam.hide') }}</el-button></div>
     </article>
 
     <el-drawer v-model="open" :title="tri(d?.title)" size="min(760px,100vw)" append-to-body>
@@ -154,6 +171,7 @@ onNetworkRecovery(load)
 .xl-pct { font-variant-numeric: tabular-nums; }
 .xl-sum { margin: 4px 0; }
 .xl-ai { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.toolbar .xl-hid { margin: 0; font-variant-numeric: tabular-nums; }
 .xl-show { display: flex; margin-bottom: 8px; }
 .xl-stat { display: flex; align-items: center; gap: 12px; min-height: 24px; }
 .xl-muted.ok { color: var(--el-color-success-dark-2); font-weight: 600; }

@@ -140,6 +140,17 @@ def test_shuffle_migration(engine):
         assert db.scalar(sa.select(a.option_order)) == {"3": ["B", "A"]}
 
 
+def test_hidden_migration(engine):
+    cfg = migrate.alembic_config()
+    with engine.begin() as db:
+        cfg.attributes["connection"] = db
+        columns = lambda: {c["name"] for c in sa.inspect(db).get_columns("exams")}
+        command.upgrade(cfg, "0068")
+        assert "hidden_at" in columns()
+        command.downgrade(cfg, "0067")
+        assert "hidden_at" not in columns()
+
+
 def test_shuffle_draft(client, room, shop):
     r, h = room, room.issuer
     q = approved(client, shop)
@@ -159,7 +170,7 @@ def test_shuffle_draft(client, room, shop):
 def test_scope_filters_and_draft(client, room, shop, admin_h):
     r, h = room, room.issuer
     presets = client.get("/api/roles/presets", headers=h).json()["exam"]
-    assert presets[1]["permissions"] == {"exam.manage": "none", "exam.assign": "dept", "exam.grade": "none"}
+    assert presets[1]["permissions"] == {"exam.manage": "none", "exam.assign": "dept", "exam.grade": "none", "exam.scores": "dept"}
     assert presets[2]["permissions"]["exam.grade"] == "dept"
     q = approved(client, shop, picture=True)
     q2 = approved(client, shop, CHOICE | dict(code="second", difficulty="hard"))
@@ -190,9 +201,50 @@ def test_scope_filters_and_draft(client, room, shop, admin_h):
     d = ok(client.put(url, headers=h, json=body))
     assert d["revision"] == 2 and [i["usable"] for i in d["items"]] == [False, True]
     error(client.put(url, headers=h, json=body), "exam paper changed")
-    error(client.delete(url, headers=h, params={"revision": 1}), "exam paper changed")
-    ok(client.delete(url, headers=h, params={"revision": 2}))
-    assert not ok(client.get(PAPERS, headers=h))
+    assert client.delete(url, headers=h).status_code == 405  # 草稿也只隐藏，不删
+    assert ok(client.get(PAPERS, headers=h))[0]["hidden"] is False
+
+
+def hidden(client, user, url, value, revision):
+    return client.put(url + "/hidden", headers=user, json=dict(hidden=value, revision=revision))
+
+
+def test_hide(client, room, shop, admin_h):
+    r, h = room, room.issuer
+    q = approved(client, shop)
+    url, d = draft(client, r, q["id"])
+    assert client.put(url + "/hidden", headers=h, json=dict(hidden=1, revision=1)).status_code == 422
+    error(hidden(client, h, url, True, 99), "exam paper changed")
+    error(hidden(client, r.one, url, True, 1), "exam not found", 404)
+    error(hidden(client, admin_h, url, True, 1), "exam not found", 404)  # 别的车间
+    d = ok(hidden(client, h, url, True, d["revision"]))
+    assert d["hidden"] is True and ok(client.get(PAPERS, headers=h))[0]["hidden"] is True
+    assert ok(hidden(client, h, url, True, d["revision"]))["revision"] == d["revision"]  # 重复点不再记一次
+    # 隐藏的草稿发布后自动回到列表；没结束的不能隐藏
+    d = ok(client.post(url + "/publish", headers=h, json=dict(revision=d["revision"])))
+    assert d["hidden"] is False
+    error(hidden(client, h, url, True, d["revision"]), "exam not closed")
+    mine = assignment(client, r.one)
+    ok(client.post(mine + "/start", headers=r.one, json={}))
+    # 截止时间一到就算结束，不等每分钟的定时任务
+    r.now += timedelta(hours=2)
+    before = ok(client.get(MINE, headers=r.one))
+    results = client.get(url + "/results", headers=h).json()
+    d = ok(hidden(client, h, url, True, d["revision"]))
+    assert d["hidden"] is True and d["status"] == "closed"
+    # 考生的列表、成绩和管理端的成绩都不变
+    assert ok(client.get(MINE, headers=r.one)) == before and before[0]["score"]
+    assert client.get(mine + "/result", headers=r.one).status_code == 200
+    assert client.get(url + "/results", headers=h).json() == results
+    exam_papers.run_due(r.now)
+    d = ok(client.get(url, headers=h))
+    assert d["hidden"] is True
+    d = ok(hidden(client, h, url, False, d["revision"]))
+    assert d["hidden"] is False
+    with SessionLocal() as db:
+        actions = db.scalars(sa.select(AuditLog.action).where(AuditLog.entity == "exam_paper", AuditLog.entity_id == str(d["id"]),
+                                                             AuditLog.action.in_(("hide", "unhide"))).order_by(AuditLog.id)).all()
+    assert actions == ["hide", "hide", "unhide"]
 
 
 def test_publish_checks(client, room, shop):

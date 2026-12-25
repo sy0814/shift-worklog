@@ -265,7 +265,16 @@ def test_draft_and_cutoff(client, room, shop):
         error(client.get(url + path, headers=shop), "exam not open")
     url, _ = publish(client, r, q["id"])
     take(client, r.one, ["different"])
-    r.now += timedelta(days=61)
+    r.now += timedelta(days=1)
+    assert get(client, PAPERS, shop)[0]["pending"] == 1
+    # 隐藏后列表不再提醒待复核，打开仍然看得到
+    d = get(client, url, shop)
+    assert client.put(url + "/hidden", headers=shop, json=dict(hidden=True, revision=d["revision"])).status_code == 200
+    assert get(client, PAPERS, shop)[0]["pending"] == 0 and get(client, url, shop)["pending"] == 1
+    d = get(client, url, shop)
+    assert client.put(url + "/hidden", headers=shop, json=dict(hidden=False, revision=d["revision"])).status_code == 200
+    assert get(client, PAPERS, shop)[0]["pending"] == 1
+    r.now += timedelta(days=60)
     assert get(client, PAPERS, shop)[0]["pending"] == 0
     assert get(client, url, shop)["pending"] == 1
     error(client.post(url + "/comments/retry", headers=shop, json={}), "exam comments off")
@@ -474,3 +483,71 @@ def test_show_answers(client, room, shop):
         logs = db.scalars(sa.select(AuditLog).where(AuditLog.entity == "exam_paper", AuditLog.entity_id == str(d["id"]),
                                                     AuditLog.action == "answers")).all()
         assert len(logs) == 1
+
+
+def test_scores_permission_migration(engine):
+    cfg = migrate.alembic_config()
+    with engine.begin() as db:
+        cfg.attributes["connection"] = db
+        command.upgrade(cfg, "0068")
+        roles = sa.Table("roles", sa.MetaData(), autoload_with=db)
+        want = {"s_none": ({}, "none"), "s_assign": ({"exam.assign": "dept"}, "dept"),
+                "s_grade": ({"exam.grade": "all"}, "dept"), "s_bank": ({"exam.manage": "dept"}, "none")}
+        for code, (perms, _) in want.items():
+            db.execute(roles.insert().values(code=code, name_zh="x", name_sr="x", name_en="x", login_mode="pin",
+                       show_on_top=False, sort_order=9, is_builtin=False, permissions=perms))
+        stmt = sa.select(roles.c.code, roles.c.permissions).where(roles.c.code.in_(want))
+        command.upgrade(cfg, "0069")
+        assert {k: p["exam.scores"] for k, p in db.execute(stmt)} == {k: v for k, (_, v) in want.items()}
+        command.downgrade(cfg, "0068")
+        assert dict(db.execute(stmt).all()) == {k: p for k, (p, _) in want.items()}
+
+
+def test_roster_scores(client, room, shop, admin_h):
+    r, scores = room, BASE + "/scores"
+
+    def role(value, **extra):
+        with SessionLocal() as db:
+            db.get(Role, r.role).permissions = {"exam.scores": value, **extra}
+            db.commit()
+
+    role("none", **{"exam.assign": "dept"})
+    q = approved(client, shop, FILL)
+    first, a = publish(client, r, q["id"], worker_ids=[r.one_id, r.other_id])
+    take(client, r.one, ["mW"])
+    take(client, r.other, ["different"])  # 不在这个班组
+    error(client.get(scores, headers=r.issuer), "exam not found", 404)  # 能出卷但设了「不能」
+    assert get(client, scores, shop) == dict(options=[], exam=None, scores=[], can=dict(open=True, grade=True))  # 没结束的不列
+    r.now += timedelta(hours=2)
+    _, b = publish(client, r, q["id"], team_ids=[], worker_ids=[r.two_id], closes_at=(r.now + timedelta(hours=1)).isoformat())
+    r.now += timedelta(hours=2)
+    data = get(client, scores, shop)  # 默认最近结束的一场
+    assert [o["id"] for o in data["options"]] == [b["id"], a["id"]] and data["exam"] == b["id"]
+    assert data["scores"] == [dict(worker_id=r.two_id, status="absent", score=None)]
+    data = get(client, scores + f"?exam={a['id']}", shop)
+    by = {s["worker_id"]: s for s in data["scores"]}
+    assert by[r.one_id]["score"]["passed"] is True and by[r.other_id]["score"]["passed"] is None
+    assert get(client, scores + "?exam=0", shop)["scores"] == []
+    # 本车间：看全部，点不开答题情况；本班组：只有本班组的人
+    role("dept")
+    data = get(client, scores + f"?exam={a['id']}", r.issuer)
+    assert {s["worker_id"] for s in data["scores"]} == set(by) and data["can"] == dict(open=False, grade=False)
+    assert client.get(first + "/results", headers=r.issuer).status_code == 404
+    role("team")
+    ids = {s["worker_id"] for s in get(client, scores + f"?exam={a['id']}", r.issuer)["scores"]}
+    assert r.one_id in ids and r.other_id not in ids
+    assert client.get(scores, headers=r.issuer | {"X-Department": "1"}).status_code == 404  # 别的车间
+    assert client.get(scores, headers=r.one).status_code == 404  # 普通成员
+    # 只能看分数的人照样可以被安排考试
+    teams = get(client, PAPERS + "/people", shop)["teams"]
+    assert next(w for t in teams for w in t["workers"] if w["id"] == r.issuer_id)["blocked"] is None
+    # 选着的那场被隐藏：换成最近的一场；员工调走后不再出现
+    d = get(client, first, shop)
+    assert client.put(first + "/hidden", headers=shop, json=dict(hidden=True, revision=d["revision"])).status_code == 200
+    data = get(client, scores + f"?exam={a['id']}", shop)
+    assert data["exam"] == b["id"] and len(data["options"]) == 1
+    with SessionLocal() as db:
+        w = db.get(Worker, r.two_id)
+        w.department_id, w.team_id = 1, None
+        db.commit()
+    assert get(client, scores, shop)["scores"] == []

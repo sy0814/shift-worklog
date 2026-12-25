@@ -245,7 +245,7 @@ If a task no longer needs doing, use "Discard" under "More ▾" in the task deta
 - Schedule: use "Team shift change" for their team or swap with another team (see section 9).
 - Projects and scheduled inspections: create them for their team (see section 7).
 - Equipment: add or edit equipment.
-- Worker roster: **reset personal passwords** for members of their team who use personal accounts.
+- Worker roster: **reset personal passwords** for members of their team who use personal accounts. If given the permission, they can also see their team's exam results.
 - Export to Excel: export their team's tasks and attendance.
 
 ## 7. Projects and scheduled inspections
@@ -595,6 +595,11 @@ Open "People & schedule" → "Workers".
   - "Long-term schedule": set a personal cycle or change teams.
   - **"Delete"** (red and last): deletes only people **whose records have never been used**, such as test entries or mistakes, along with their accounts. If the person has tasks, attendance, overtime, sign-ins or audit records, the system tells you where the record was used. Turn off "Active" to keep their history.
 - In the "Role" column, choose "Shift leader", "Deputy leader", "Team member" or a custom role.
+- **"Exam result"**: a column next to the name shows the result, for example "85% (17/20)", and whether the person passed.
+  - Choose which exam to show in the "Exam result" list above the table; it starts with the most recently ended exam. "No results" removes the column. The choice is only yours and is remembered on this device.
+  - Only ended exams that are not hidden are listed. "—" means the person was not assigned; "Awaiting review" means some answers still need checking.
+  - People who build or review exams can click a result to see the answers and comment.
+  - The permission "See exam results in the worker roster" decides who sees the column; see [11.2](#112-roles--permissions).
 
 ### 11.2 Roles & permissions
 Open "Admin" → "Accounts & permissions" → "Roles & permissions".
@@ -622,6 +627,7 @@ Scopes:
 - On a computer, **"Compare roles"** shows all roles in one table; tick "Differences only" to see where they differ. The table is read-only.
 - If you are told that someone else just changed the role, the page already shows the latest version; make your changes again. If you are told that the page is outdated, refresh it.
 - System administrators are unrestricted. The built-in "Workshop manager" role can manage almost everything in its workshop, including the roster and teams. See [12.3](#123-workshop-administrators).
+- **See exam results in the worker roster**: no / own team / own workshop. By default only system administrators and workshop managers see them; choose "own team" to let team leaders see them. Only the result is shown, not the questions or answers.
 - The roster has four separate permissions: details, assigning roles, accounts and personal long-term schedules. They can go to different people.
 
 ### 11.3 Accounts
@@ -691,6 +697,10 @@ Open "Manage" → "Training & exams" → "Exams". It is visible to system admini
 3. Candidates: tick a whole team or single people. People who can see the questions or have no account cannot be chosen.
 4. "Save draft" to continue later, or "Publish". **After publishing, questions, times and the list are fixed** and candidates see a notice on Home.
 5. After publishing, "Open" shows each person's progress. You can "Add people", "Withdraw" someone who has not started, or "End early".
+6. Click "Hide" for an exam (or draft) you no longer want in the list. To get it back, tick "Show hidden" and click "Restore".
+   - It only leaves the "Exams" list and is not deleted: candidates still see their results, and with "Show hidden" ticked you can still view and export the results.
+   - An exam that has not ended cannot be hidden: click "End early" first, or wait for the closing time.
+   - You are warned if answers are still awaiting review; hidden exams give no reminder in the list.
 
 - The exam languages are those in which every question has been checked; the editor shows them.
 - Everyone gets the same questions. When shuffling is on, question numbers or letters A, B, C, D may not match other people's. The order is set when a person starts and stays the same if they leave and come back.
