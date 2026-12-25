@@ -2,7 +2,8 @@
 
 - 文件存 upload_dir/docs/<设备 id>/<uuid>.<扩展名>，跟照片一起备份
 - PDF / Word(.docx) / 文本：上传时抽出文字，按页分段（每段 ≤ CHUNK 字）存 equipment_doc_chunks，给 AI 问答按关键词查
-- 图片、CAD 图纸、扫描版 PDF：只存文件（text_status = none），AI 读不了里面的内容（不做 OCR：服务器没有显卡，太慢）
+- CAD 图纸：浏览器读出原文，服务器按已有短语拼译文
+- 图片、扫描版 PDF：只存文件（text_status = none），AI 读不了里面的内容（不做 OCR：服务器没有显卡，太慢）
 """
 
 import hashlib
@@ -29,6 +30,7 @@ log = logging.getLogger(__name__)
 MAX_BYTES = 200 * 1024 * 1024  # 一个文件最多 200 MB
 CHUNK = 1500
 MAX_CHARS = 2_000_000  # 一个文件最多存 200 万字文字（约 1000 页）
+CAD_TYPES = ("application/acad", "application/dxf")
 KINDS = ("manual", "drawing", "other")
 # 能上传的文件；能抽文字的是 pdf / docx / txt
 EXTS = {
@@ -104,13 +106,17 @@ def chunks(pages: list[tuple[int | None, str]]) -> list[tuple[int | None, str]]:
     """按页再切成 ≤ CHUNK 字的段，尽量在换行处断开。"""
     out, total = [], 0
     for page, text in pages:
-        while text and total < MAX_CHARS:
-            if len(text) <= CHUNK:
-                piece, text = text, ""
-            else:
-                cut = text.rfind("\n", CHUNK // 2, CHUNK)
-                cut = cut if cut > 0 else CHUNK
-                piece, text = text[:cut], text[cut:].lstrip()
+        start = 0  # 大图的文字都在一页，避免每切一段就复制整个余下的字符串
+        while start < len(text) and total < MAX_CHARS:
+            end = start + CHUNK
+            if end < len(text):
+                cut = text.rfind("\n", start + CHUNK // 2, end)
+                if cut > 0:
+                    end = cut
+            piece = text[start:end]
+            start = end
+            while start < len(text) and text[start].isspace():
+                start += 1
             out.append((page, piece))
             total += len(piece)
     return out
@@ -182,6 +188,50 @@ def clear_chunks(db: Session, doc_id: int, lang: str | None) -> None:
 def _store_chunks(db, doc_id, lang, parts):
     for i, (page, text) in enumerate(parts):
         db.add(EquipmentDocChunk(doc_id=doc_id, lang=lang, page=page, seq=i, text=text))
+
+
+def index_cad(db: Session, doc: EquipmentDoc, items: list[tuple[str, str]]) -> list[str]:
+    """原文只收一次。以后同一张图再打开时可以补齐译文，或更新重新翻译的文字。"""
+    from . import drawing_translate as dt
+
+    saved = {}
+    c = EquipmentDocChunk
+    for lang, text in db.execute(select(c.lang, c.text).where(c.doc_id == doc.id).order_by(c.seq)):
+        saved.setdefault(lang, []).append((None, text))
+    db.commit()  # 读完就还连接，拼全文、切段时不占事务
+    original = chunks([(None, _clean("\n".join(t for t, _ in items)))])
+    if doc.text_status != "unread" and original != saved.get(None, []):
+        return sorted(lang for lang in saved if lang)
+
+    # 太长的不会拿去翻译，译文里保留原文，不用等它
+    chinese = [item for item in items if len(item[0]) <= dt.MAX_TEXT and dt.CJK.search(item[0])]
+    updates = {}
+    for lang in dt.LANGS:
+        rows = dt.fetch(db, lang, chinese)
+        db.commit()
+        if len(rows) != len(chinese) or any(r.status == "pending" for r in rows.values()):
+            continue
+        if not any(r.status == "ok" for r in rows.values()):
+            continue
+        lines = []
+        for item in items:
+            row = rows.get(item)
+            if row and row.status == "ok":
+                lines.append(row.full)
+                if row.short and row.short != row.full:
+                    lines.append(row.short)
+            else:
+                lines.append(item[0])
+        parts = chunks([(None, _clean("\n".join(lines)))])
+        if parts and parts != saved.get(lang):
+            updates[lang] = parts
+
+    if doc.text_status == "unread":
+        _add_chunks(db, doc, original)
+    for lang, parts in updates.items():
+        clear_chunks(db, doc.id, lang)
+        _store_chunks(db, doc.id, lang, parts)
+    return [lang for lang in dt.LANGS if lang in saved or lang in updates]
 
 
 # Windows 不让删正在读的 PDF。值为 True 表示读完后还要删掉已被替换的文件。
@@ -294,11 +344,14 @@ def save(db: Session, equipment: Equipment, *, title: str, kind: str, filename: 
             path.unlink()
         if existing:
             return existing, True
+        status = "unread" if EXTS[ext] in CAD_TYPES else "pending"
         doc = EquipmentDoc(equipment_id=equipment.id, title=(title or Path(filename).stem)[:200], kind=kind,
                            filename=Path(filename).name[:255], path=shared or rel.as_posix(), content_type=EXTS[ext],
-                           size=size, sha256=digest, text_status="pending", created_by=user_id)
+                           size=size, sha256=digest, text_status=status, created_by=user_id)
         db.add(doc)
         db.flush()
+        if status == "unread":
+            return doc, False
         if ocr_pages:
             doc.pages = len(ocr_pages)
             _add_chunks(db, doc, chunks(list(enumerate(ocr_pages, 1))))

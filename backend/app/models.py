@@ -840,7 +840,7 @@ class DocumentReview(Base):
 
 class EquipmentDoc(Base):
     """设备资料：图纸、说明书等文件（用户 2026-12-15）。PDF / Word / 文本抽出文字分段存在 equipment_doc_chunks，
-    给 AI 问答查；图片、CAD 图纸只存文件。文件在 upload_dir/docs/ 下。"""
+    给 AI 问答查；图片只存文件，CAD 原文由浏览器读出。文件在 upload_dir/docs/ 下。"""
 
     __tablename__ = "equipment_docs"
 
@@ -857,7 +857,7 @@ class EquipmentDoc(Base):
     content_type: Mapped[str] = mapped_column(String(120))
     size: Mapped[int] = mapped_column(Integer)
     pages: Mapped[int | None] = mapped_column(Integer)
-    # ok = 抽到了文字 / none = 没有文字（图片、CAD、扫描件）/ failed = 读文件出错
+    # ok = 抽到了文字 / unread = CAD 等浏览器读 / pending = 等后台读 / none = 没有文字 / failed = 读文件出错
     text_status: Mapped[str] = mapped_column(String(8), default="none", server_default="none")
     text_chars: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), index=True)

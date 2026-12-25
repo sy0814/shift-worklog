@@ -1,10 +1,11 @@
 """设备资料（图纸、说明书）：看 = 能看设备的人都能看；上传、删除分别授权。"""
 
+import threading
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -130,10 +131,14 @@ def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(..
     return result
 
 
-def _previewable(db, doc_id):
+def _previewable(db, doc_id, *, cad=False):
     doc = db.get(EquipmentDoc, doc_id)
-    if not doc or not doc.is_active or doc.content_type not in {
-        "application/pdf", "image/png", "image/jpeg", "image/webp", "application/acad", "application/dxf"
+    if not doc or not doc.is_active:
+        raise HTTPException(404)
+    if cad and doc.content_type not in knowledge.CAD_TYPES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "unsupported file type")
+    if doc.content_type not in {
+        "application/pdf", "image/png", "image/jpeg", "image/webp", *knowledge.CAD_TYPES
     } or not knowledge.file_path(doc).is_file():
         raise HTTPException(404)
     return doc
@@ -216,6 +221,31 @@ CadText = Annotated[str, StringConstraints(min_length=1, max_length=drawing_tran
 NearText = Annotated[str, StringConstraints(max_length=300)]
 
 
+class CadIndexIn(BaseModel):
+    # 比翻译的上限长：长的技术说明不翻译，但要能搜
+    items: list[tuple[Annotated[str, StringConstraints(min_length=1, max_length=20000)], NearText]] = Field(max_length=50000)
+
+
+_cad_locks = [threading.Lock() for _ in range(64)]
+
+
+@router.put("/docs/{doc_id}/cad-text")
+def save_cad_text(doc_id: int, body: CadIndexIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """浏览器读到的全部图中文字（含编号）。译文只用服务器已有的。"""
+    uid = user.id
+    db.rollback()  # 等另一个浏览器提交时不占连接
+    items = list(dict.fromkeys(body.items))
+    with _cad_locks[doc_id % len(_cad_locks)]:
+        doc = _previewable(db, doc_id, cad=True)
+        first = doc.text_status == "unread"
+        langs = knowledge.index_cad(db, doc, items)
+        if first:
+            audit.log(db, user_id=uid, action="update", entity="equipment_doc", entity_id=doc_id, field="cad_text",
+                      new=doc.text_status, extra={"texts": len(items)})
+        db.commit()
+        return {"text_status": doc.text_status, "langs": langs}
+
+
 class CadTextsIn(TranslateIn):
     items: list[tuple[CadText, NearText]]
     first: bool = False  # 第一次来要（查重、排队）；之后只是问好了没有
@@ -225,9 +255,7 @@ class CadTextsIn(TranslateIn):
 def translate_cad_texts(doc_id: int, body: CadTextsIn, background: BackgroundTasks, db: Session = Depends(get_db),
                         user: User = Depends(get_current_user)):
     """DXF / DWG：浏览器取出图上的文字来要译文。results 和 items 一一对应：[状态, 译文, 短译文]。"""
-    doc = _previewable(db, doc_id)
-    if doc.content_type not in ("application/acad", "application/dxf"):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "unsupported file type")
+    doc = _previewable(db, doc_id, cad=True)
     if len(body.items) > drawing_translate.MAX_CAD_TEXTS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "too many texts in the drawing")
     if body.redo:

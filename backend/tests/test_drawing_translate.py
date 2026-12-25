@@ -601,3 +601,68 @@ def test_backfill_shares_time_budget(client, admin_h, equip, model, monkeypatch)
     knowledge.index_pending()
     knowledge.index_pending()
     assert reads == [("en.pdf", 45), ("sr.pdf", 3), ("sr.pdf", 45)]
+
+
+def test_cad_search_translations(client, admin_h, equip, model, monkeypatch):
+    from app.models import EquipmentDocChunk
+
+    doc = upload(client, admin_h, equip, "pump.dxf", uuid.uuid4().hex.encode())
+    items = [("水泵", ""), ("编号", "No."), ("接线", ""), ("P-398", "")]
+    url = f"/api/equipment/docs/{doc}/cad-text"
+
+    def submit(data=items):
+        r = client.put(url, headers=admin_h, json={"items": data, "en": "FakeTranslation"})
+        assert r.status_code == 200 and r.json()["text_status"] == "ok"
+        return r.json()["langs"]
+
+    def search(q, **params):
+        result = client.get(f"/api/equipment/{equip['id']}/docs/search", headers=admin_h,
+                            params={"q": q, "doc_id": doc, **params}).json()
+        assert result["pending"] is False
+        return [(h["lang"], h["page"]) for item in result["items"] for h in item["hits"]]
+
+    def set_text(lang, i, status, full="", short=""):
+        text, near = items[i]
+        with SessionLocal() as db:
+            row = dt.fetch(db, lang, [items[i]]).get(items[i])
+            if not row:
+                row = DrawingText(lang=lang, key=dt.key_of(text, near), text=text, near=near)
+                db.add(row)
+            row.status, row.full, row.short = status, full, short
+            db.commit()
+
+    for lang in ("en", "sr"):
+        set_text(lang, 1, "skip")
+        set_text(lang, 2, "failed")
+    set_text("en", 0, "ok", "Water pump", "WP")
+    set_text("sr", 0, "pending")
+    assert submit() == ["en"]
+    assert search("WP") == search("Water pump") == [("en", None)]
+    assert search("P-398") == [(None, None)]
+    assert not search("FakeTranslation") and not search("pump", lang="sr")
+    with SessionLocal() as db:
+        part = db.query(EquipmentDocChunk).filter_by(doc_id=doc, lang="en").one()
+        assert part.text == "Water pump\nWP\n编号\n接线\nP-398"
+        assert not knowledge.search(db, "Water", [equip["id"]])
+    with monkeypatch.context() as m:
+        m.setattr(knowledge, "_store_chunks", lambda *_: pytest.fail("相同的原文和译文不重写"))
+        assert submit() == ["en"]
+
+    set_text("sr", 0, "failed")
+    assert submit() == ["en"]  # 没有一条 ok
+    set_text("sr", 0, "ok", "Pumpa", "Pumpa")
+    set_text("en", 0, "ok", "SparePump", "SparePump")
+    assert submit(items[:-1]) == ["en"] and search("WP")  # 原文不同，连译文也不更新
+    set_text("en", 2, "pending")
+    assert submit() == ["en", "sr"] and search("WP") and not search("SparePump")
+    assert search("Pumpa") == [("sr", None)]
+    set_text("en", 2, "failed")
+    assert submit() == ["en", "sr"] and not search("WP")
+    assert search("SparePump") == [("en", None)]
+    with SessionLocal() as db:
+        assert db.query(EquipmentDocChunk).filter_by(doc_id=doc, lang="en").one().text == "SparePump\n编号\n接线\nP-398"
+        db.delete(dt.fetch(db, "en", items)[items[2]])
+        db.commit()
+    set_text("en", 0, "ok", "Incomplete")
+    assert submit() == ["en", "sr"] and search("SparePump") and not search("Incomplete")
+    assert not model["calls"]

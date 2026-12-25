@@ -1,9 +1,12 @@
 """设备资料抽屉的关键词搜索。"""
+import pytest
+
 from app import knowledge
 from app.db import SessionLocal
 from app.models import EquipmentDoc
 
 from .test_assistant import equip, _member_h
+from .test_migrations import engine
 
 
 def test_search_text_and_names(client, admin_h, equip):
@@ -114,3 +117,107 @@ def test_search_languages(client, admin_h, equip):
         hits([(lang, n) for n in range(1, 5)], lang=lang)
     assert not client.get(root + "/search?q=source+sr", headers=admin_h).json()["items"]
     assert client.get(root + "/search?q=relay&lang=zh", headers=admin_h).status_code == 422
+
+
+def test_cad_original(client, admin_h, equip, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app import assistant
+    from app.models import AuditLog, EquipmentDocChunk
+
+    monkeypatch.setattr(knowledge, "_extract", lambda *_: pytest.fail("CAD 不在服务器抽文字"))
+    root = f"/api/equipment/{equip['id']}/docs"
+    file = ("plan.DWG", equip["code"].encode())
+    doc = client.post(root, headers=admin_h, files={"file": file}).json()
+    assert doc["text_status"] == "unread"
+    did = doc["id"]
+    path = f"/api/equipment/docs/{did}"
+    member = _member_h(client, admin_h)
+    assert not client.get(root, headers=member).json()["can_upload"]
+    items = [["球磨机   电源", ""], ["QF-123", ""], ["QF-123", ""], ["球磨机   电源", "Power"]]
+
+    def submit(data):
+        return client.put(path + "/cad-text", headers=member, json={"items": data}).json()
+
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(submit, [items, items])) == [{"text_status": "ok", "langs": []}] * 2
+    assert submit([["改动", ""]]) == submit(items) == {"text_status": "ok", "langs": []}
+    original = "球磨机 电源\nQF-123\n球磨机 电源"
+    row, = client.get(root, headers=member).json()["items"]
+    assert row["text_status"] == "ok" and row["text_chars"] == len(original)
+    with SessionLocal() as db:
+        part, = db.query(EquipmentDocChunk).filter_by(doc_id=did).all()
+        assert (part.text, part.page, part.lang) == (original, None, None)
+        log, = db.query(AuditLog).filter_by(entity="equipment_doc", entity_id=str(did), field="cad_text").all()
+        assert log.extra["texts"] == 3 and log.user_id != db.get(EquipmentDoc, did).created_by
+        ctx = assistant.Ctx(db, None, None, equip["department_id"], "zh")
+        hits = assistant.tool_search_documents(ctx, "QF-123", equip["code"])["results"]
+        assert hits[0]["text"] == original and ctx.sources["doc", did, None]["page"] is None
+
+    other = client.post("/api/equipment", headers=admin_h, json={
+        "code": "cad-" + equip["code"], "name": {"en": "Other"}, "lang": "en"}).json()
+    other_root = f"/api/equipment/{other['id']}/docs"
+    copy = client.post(other_root, headers=admin_h, files={"file": file}).json()
+    assert copy["text_status"] == "unread"
+    with SessionLocal() as db:
+        assert db.get(EquipmentDoc, did).path == db.get(EquipmentDoc, copy["id"]).path
+    assert not client.get(other_root + "/search?q=QF-123", headers=member).json()["items"]
+    copy_url = f"/api/equipment/docs/{copy['id']}/cad-text"
+    assert client.put(copy_url, headers=member, json={"items": items}).json()["text_status"] == "ok"
+    client.delete(path, headers=admin_h)
+    assert client.put(path + "/cad-text", headers=member, json={"items": items}).status_code == 404
+    assert not client.get(root + "/search?q=QF-123", headers=member).json()["items"]
+    assert client.get(other_root + "/search?q=QF-123", headers=member).json()["items"]
+    with SessionLocal() as db:
+        assert not knowledge.search(db, "QF-123", [equip["id"]])
+
+
+def test_cad_empty_and_validation(client, admin_h, equip):
+    root = f"/api/equipment/{equip['id']}/docs"
+    for name in ("a.png", "a.txt", "a.dxf"):
+        doc = client.post(root, headers=admin_h, files={"file": (name, name.encode())}).json()
+        url = f"/api/equipment/docs/{doc['id']}/cad-text"
+        if name != "a.dxf":
+            assert client.put(url, headers=admin_h, json={"items": []}).status_code == 400
+    assert doc["text_status"] == "unread"
+    assert client.put(url, json={"items": []}).status_code == 401
+    for items in [[["", ""]], [["x" * 20001, ""]], [["x", "y" * 301]], [["x"]], [["x", ""]] * 50001]:
+        assert client.put(url, headers=admin_h, json={"items": items}).status_code == 422
+    for items in [[], [["长" * 20000, "y" * 300]]]:
+        assert client.put(url, headers=admin_h, json={"items": items}).json() == {"text_status": "none", "langs": []}
+
+
+def test_cad_migration(engine):
+    from alembic import command
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    from app import migrate
+    from app.models import Equipment, EquipmentDocChunk
+    from .test_migrations import _seed
+
+    cfg = migrate.alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "0069")
+        _seed(c)
+        with Session(c) as db:
+            db.add(Equipment(id=1, code="CAD", source_lang="en", created_by=1, updated_by=1))
+            db.flush()
+            for i, ext in enumerate(["acad", "dxf", "pdf"], 1):
+                db.add(EquipmentDoc(id=i, equipment_id=1, title=ext, filename=ext, path=ext, size=1,
+                                    content_type="application/" + ext, created_by=1))
+            db.commit()
+        command.upgrade(cfg, "0070")
+        assert c.execute(text("SELECT text_status FROM equipment_docs ORDER BY id")).scalars().all() == [
+            "unread", "unread", "none"]
+        c.execute(text("UPDATE equipment_docs SET text_status='ok', text_chars=3 WHERE id IN (1,3)"))
+        with Session(c) as db:
+            for did in (1, 3):
+                for lang in (None, "en"):
+                    db.add(EquipmentDocChunk(doc_id=did, seq=0, text="abc", lang=lang))
+            db.commit()
+        command.downgrade(cfg, "0069")
+        assert c.execute(text("SELECT text_status, text_chars FROM equipment_docs ORDER BY id")).all() == [
+            ("none", 0), ("none", 0), ("ok", 3)]
+        assert c.execute(text("SELECT doc_id FROM equipment_doc_chunks")).scalars().all() == [3, 3]

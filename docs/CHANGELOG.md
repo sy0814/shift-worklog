@@ -927,6 +927,12 @@
 
 - 2026-12-25 **PDF 译文也能搜**（用户：搜不到的是翻译出来的译文；Codex 写后端，Claude 写前端，互相审查）。规则见 `RULES.md`「设备资料」。
   - 以前只存了原文的文字。现在译文做好后把上面的字也存下来；以前做好的译文更新后在后台自动补存，不重新翻译。迁移 0069（`equipment_doc_chunks.lang`、`drawing_translations.indexed_path`）；`knowledge.py`、`drawing_translate.py`、`routers/equipment_docs.py`（搜索多了 `lang` 参数，命中带 `lang`）；`DocumentPreview.vue`、`EquipmentDocs.vue`。
-  - DXF / DWG 的译文是浏览器临时换上去的，服务器没有按图存，搜不到。
   - 坑（互相审查时发现）：搜索还没返回就换语言，旧结果会盖到新语言上；直接打开译文时，等的时候用户自己翻走了不能再跳回去；译文刚做好、文字还没存完时会显示「没有找到」，现在接口带 `pending`，页面提示并自动再找；重新翻译后词可能换了页，要重新找。
   - 负担：不调 AI、没有新的定时任务。每份译文多读一次 PDF（低优先级子进程），数据库多存一份译文的文字，一张图纸几 KB，几百页的说明书最多几 MB。
+
+- 2026-12-25 **DXF / DWG 的原文和译文也能搜，点结果放大到图上那一处**（用户：DWG、DXF 一起做；Codex 写后端，Claude 写前端，互相审查）。规则见 `RULES.md`「设备资料」。
+  - 服务器读不了 DWG，由浏览器读出图上的文字交上来存：打开预览时，或有人用电脑打开资料窗口时在后台一份份补读（10 MB 以内）。译文由服务器用存着的译文拼，以前翻译过的图读完就能搜，不再调 AI。
+  - 迁移 0070（CAD 的 `text_status` 改成 `unread`）；`knowledge.index_cad`、`PUT /api/equipment/docs/{id}/cad-text`；前端 `cadSearch.js`（取字、图块里的位置换算、找词）、`cadIndex.js`、`cad.js`（`find` / `locate`）、`CadReader.vue`、`DocumentPreview.vue`。
+  - 坑：取字要在换成译文以前；只收布局里看得见的（没用到的图块定义、属性定义的标签不算）；CAD 组件同时只能开一张，后台补读也要排同一个队。
+  - 副作用：AI 问答现在也能查到 CAD 图上的原文。
+  - 负担：不调 AI、没有定时任务。读图在看图人的电脑上做，服务器只多发一次文件；数据库每张图多存原文和译文，一般几 KB 到几百 KB。

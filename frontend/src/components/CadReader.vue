@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 
 const props = defineProps({ src: { type: String, required: true }, name: { type: String, required: true },
   ask: { type: Function, default: null } }) // ask：要看译文时向服务器要译文（docTranslate.js）
-const emit = defineEmits(['translated'])
+const emit = defineEmits(['translated', 'ready', 'failed'])
 const { t } = useI18n()
 const MAX_MB = 60 // 再大浏览器内存吃不消，手机更早
 const area = ref(null)
@@ -50,11 +50,11 @@ onMounted(async () => {
   try {
     content = await fetchFile()
   } catch {
-    if (!closed) status.value = 'network'
+    if (!closed) { status.value = 'network'; emit('failed') }
     return
   }
   if (closed) return
-  if (!content) { status.value = 'tooLarge'; return }
+  if (!content) { status.value = 'tooLarge'; emit('failed'); return }
   status.value = 'parsing'
   try {
     const { openCad } = await import('../cad')
@@ -64,17 +64,29 @@ onMounted(async () => {
     if (opened.translated) emit('translated', opened.translated)
     refresh()
     status.value = 'ready'
+    emit('ready', opened.texts)
     opened.textReady.then(() => { textBusy.value = false })
   } catch (error) {
     if (closed) return
     console.warn('CAD preview failed', error)
     status.value = 'failed'
+    emit('failed')
   }
 })
 onBeforeUnmount(() => {
   closed = true
   abort.abort()
   cad.value?.close()
+})
+
+// 找词、跳到第几处（DocumentPreview 调用）
+let hits = []
+defineExpose({
+  find: terms => { hits = cad.value && terms.length ? cad.value.find(terms) : []; cad.value?.unmark(); return hits.length },
+  async locate(i) {
+    await cad.value?.locate(hits[i])
+    if (!closed) layout.value = cad.value.layout()
+  },
 })
 
 function refresh() {
@@ -91,6 +103,7 @@ function allOn() {
   layers.value = cad.value.layers()
 }
 function switchLayout(id) {
+  cad.value.unmark()
   cad.value.setLayout(id)
   layout.value = id
 }
@@ -131,6 +144,7 @@ function switchLayout(id) {
 .cad-controls :disabled { opacity:.4; }
 .cad-stage { position:relative; flex:1; min-height:0; overflow:hidden; background:#000; }
 .cad-canvas { position:absolute; inset:0; touch-action:none; }
+.cad-canvas :deep(.cad-mark) { position:absolute; left:0; top:0; z-index:3; box-sizing:border-box; border:2px solid #ffd21f; border-radius:3px; background:rgba(255,210,31,.22); pointer-events:none; }
 .cad-message { position:absolute; inset:0; z-index:5; display:grid; place-items:center; padding:24px; text-align:center; background:var(--el-fill-color-light); color:var(--el-text-color-regular); }
 .cad-layers { position:absolute; top:8px; right:8px; z-index:4; width:min(260px, 80%); max-height:calc(100% - 16px); overflow:auto; padding:8px; border-radius:6px; background:var(--el-bg-color); box-shadow:var(--el-box-shadow-light); }
 .cad-layers button { border:0; background:none; color:var(--el-color-primary); padding:6px 0; cursor:pointer; }
