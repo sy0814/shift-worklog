@@ -9,7 +9,8 @@ import {
 import api, { download } from '../api'
 import DocumentPreview from './DocumentPreview.vue'
 import { localText } from '../i18n'
-import { canPreview } from '../docPreview'
+import { canPreview, isPdf } from '../docPreview'
+import { splitHits, termsOf } from '../docSearch'
 
 const props = defineProps({ equipment: { type: Object, default: null } })
 const canManage = ref(false) // 角色权限「设备资料（上传、删除）」，服务器按这台设备的车间判断
@@ -17,9 +18,47 @@ const open = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
 const displayTitle = row => row['title_' + locale.value] || row.title
 const preview = ref(null)
-function showPreview(row) {
-  preview.value.show({ ...row, title: displayTitle(row), can_manage: canManage.value })
+function showPreview(row, page) {
+  const search = result.value && isPdf(row.filename) && hitsOf(row).total_pages_matched ? result.value.query : ''
+  preview.value.show({ ...row, title: displayTitle(row), can_manage: canManage.value, search, page: page || (search && hitsOf(row).hits[0]?.page) })
 }
+
+// ---- 搜索（用户 2026-12-25）：标题、文件名、正文；按回车或点「搜索」才查，不调 AI ----
+const query = ref('')
+const result = ref(null) // {query, terms, items, truncated}
+const searching = ref(false)
+let searchId = 0
+function clearSearch() {
+  searchId++
+  searching.value = false
+  result.value = null
+}
+async function search() {
+  const text = query.value.trim()
+  if (!text) return clearSearch()
+  const current = ++searchId
+  searching.value = true
+  try {
+    const { data } = await api.get(`/equipment/${props.equipment.id}/docs/search`, { params: { q: text } })
+    if (current === searchId) result.value = { ...data, query: text, terms: termsOf(text) }
+  } catch { /* api.js 已提示 */ } finally {
+    if (current === searchId) searching.value = false
+  }
+}
+const NO_HITS = { hits: [], total_pages_matched: 0 }
+const hitsOf = row => result.value?.items.find(i => i.doc_id === row.id) || NO_HITS
+const shownRows = computed(() => {
+  if (!result.value) return rows.value
+  return result.value.items.map(i => rows.value.find(r => r.id === i.doc_id)).filter(Boolean)
+})
+const parts = text => (result.value ? splitHits(text, result.value.terms) : [{ text, hit: false }])
+const searchState = computed(() => {
+  if (searching.value) return t('docs.find.searching')
+  if (!result.value) return t('docs.find.hint')
+  const unread = rows.value.filter(r => r.text_status !== 'ok').length
+  return [t('docs.find.count', { n: shownRows.value.length }), result.value.truncated && result.value.items.length >= 50 && t('docs.find.truncated'),
+    unread && t('docs.find.unread', { n: unread })].filter(Boolean).join(' ')
+})
 const progress = ref(0)
 const speed = ref(0)
 let timer
@@ -78,6 +117,8 @@ watch([open, () => props.equipment?.id], ([v]) => {
   stopPolling()
   preview.value?.close()
   canManage.value = false
+  query.value = ''
+  clearSearch()
   if (v) { rows.value = []; title.value = ''; load() }
 })
 watch(locale, () => { if (open.value) load() })
@@ -131,6 +172,8 @@ async function uploadFiles(input) {
     }
     if (saved && open.value && eid === props.equipment?.id) {
       if (files.length === 1 && title.value.trim() === customTitle) title.value = ''
+      query.value = '' // 回到完整列表，看得见刚传的
+      clearSearch()
       await load()
     }
   } finally {
@@ -149,6 +192,11 @@ async function remove(row) {
   <el-drawer v-model="open" :title="`${t('docs.title')} · ${label}`" size="min(660px, 100%)" append-to-body>
     <div class="eqdocs-box" v-loading="loading" @dragover.prevent="dragging = canManage && !uploading"
       @dragleave.self="dragging = false" @drop.prevent="handleDrop">
+      <form class="eqdocs-search" @submit.prevent="search">
+        <el-input v-model="query" clearable maxlength="100" enterkeyhint="search" :placeholder="t('docs.find.ph')" :aria-label="t('docs.find.ph')" @clear="clearSearch" @input="value => { if (!value) clearSearch() }" />
+        <el-button type="primary" native-type="submit" plain>{{ t('docs.find.go') }}</el-button>
+        <div role="status">{{ searchState }}</div>
+      </form>
       <el-alert type="info" :closable="false" show-icon :title="t('docs.hint')" class="eqdocs-hint" />
       <div v-if="canManage" class="eqdocs-upload">
         <el-input v-model="title" :placeholder="t('docs.titlePh')" maxlength="200" class="eqdocs-title" />
@@ -167,16 +215,17 @@ async function remove(row) {
         <span v-else-if="speed">{{ size(speed) }}/s</span>
       </div>
       <div v-if="!rows.length && !loading" class="eqdocs-empty">{{ t('docs.empty') }}</div>
-      <div v-for="row in rows" :key="row.id" class="eqdocs-row">
+      <div v-else-if="result && !shownRows.length" class="eqdocs-empty">{{ t('docs.find.none', { q: result.query }) }}</div>
+      <div v-for="row in shownRows" :key="row.id" class="eqdocs-row">
         <div class="eqdocs-main">
           <div class="eqdocs-name">
             <el-tag size="small" :type="row.kind === 'drawing' ? 'warning' : row.kind === 'manual' ? 'primary' : 'info'">{{ t('docs.kind.' + row.kind) }}</el-tag>
             <button v-if="canPreview(row.filename)" type="button" class="eqdocs-link" :title="row.title"
-              @click="showPreview(row)">{{ displayTitle(row) }}</button>
-            <span v-else :title="row.title">{{ displayTitle(row) }}</span>
+              @click="showPreview(row)"><component :is="p.hit ? 'mark' : 'span'" v-for="(p, i) in parts(displayTitle(row))" :key="i">{{ p.text }}</component></button>
+            <span v-else :title="row.title"><component :is="p.hit ? 'mark' : 'span'" v-for="(p, i) in parts(displayTitle(row))" :key="i">{{ p.text }}</component></span>
           </div>
           <div class="eqdocs-meta">
-            {{ row.filename }} · {{ size(row.size) }}<template v-if="row.pages"> · {{ t('docs.pages', { n: row.pages }) }}</template>
+            <component :is="p.hit ? 'mark' : 'span'" v-for="(p, i) in parts(row.filename)" :key="i">{{ p.text }}</component> · {{ size(row.size) }}<template v-if="row.pages"> · {{ t('docs.pages', { n: row.pages }) }}</template>
             · <span :class="row.text_status === 'ok' ? 'eqdocs-ok' : 'eqdocs-no'">{{ t('docs.text.' + row.text_status) }}</span>
           </div>
         </div>
@@ -184,6 +233,15 @@ async function remove(row) {
           <el-button v-if="canPreview(row.filename)" size="small" type="primary" plain @click="showPreview(row)">{{ t('docs.preview') }}</el-button>
           <el-button size="small" @click="download(`/equipment/docs/${row.id}/file`, {}, row.filename)">{{ t('docs.download') }}</el-button>
           <el-button v-if="row.can_delete" size="small" type="danger" plain @click="remove(row)">{{ t('common.delete') }}</el-button>
+        </div>
+        <div v-if="hitsOf(row).hits.length" class="eqdocs-hits">
+          <component :is="isPdf(row.filename) ? 'button' : 'div'" v-for="(hit, n) in hitsOf(row).hits" :key="n"
+            :type="isPdf(row.filename) ? 'button' : null" class="eqdocs-hit" @click="isPdf(row.filename) && showPreview(row, hit.page)">
+            <b v-if="hit.page">{{ t('docs.find.page', { n: hit.page }) }}</b>
+            <span><component :is="p.hit ? 'mark' : 'span'" v-for="(p, i) in parts(hit.snippet)" :key="i">{{ p.text }}</component></span>
+          </component>
+          <div v-if="hitsOf(row).total_pages_matched > hitsOf(row).hits.length" class="eqdocs-more">
+            {{ t('docs.find.more', { n: hitsOf(row).total_pages_matched - hitsOf(row).hits.length }) }}</div>
         </div>
       </div>
     </div>
@@ -199,6 +257,17 @@ async function remove(row) {
 .eqdocs-upload { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .eqdocs-title { flex: 1 1 200px; }
 .eqdocs-kind { width: 150px; }
+.eqdocs-search { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:4px; }
+.eqdocs-search .el-input { flex:1 1 160px; width:auto; }
+.eqdocs-search > div[role] { flex-basis:100%; min-height:36px; font-size:12px; line-height:18px; color:var(--el-text-color-secondary); }
+.eqdocs-hits { flex-basis:100%; display:grid; gap:4px; }
+.eqdocs-hit { display:flex; gap:8px; border:0; border-radius:6px; padding:6px 8px; font:inherit; font-size:13px; line-height:1.5; text-align:left; color:inherit; background:var(--el-fill-color-light); overflow-wrap:anywhere; }
+button.eqdocs-hit { cursor:pointer; }
+button.eqdocs-hit:hover { background:var(--el-color-primary-light-9); }
+.eqdocs-hit b { flex:none; color:var(--el-color-primary); font-weight:500; }
+.eqdocs-hit > span { min-width:0; }
+.eqdocs-more { font-size:12px; color:var(--el-text-color-secondary); padding:0 8px; }
+.eqdocs-row mark { background:#ffe58f; color:inherit; padding:0; }
 .eqdocs-empty { color: #909399; padding: 24px 0; text-align: center; }
 .eqdocs-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #ebeef5; flex-wrap: wrap; }
 .eqdocs-main { min-width: 0; flex: 1 1 260px; }

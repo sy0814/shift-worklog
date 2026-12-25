@@ -8,7 +8,9 @@
 import hashlib
 import re
 import threading
+import unicodedata
 import uuid
+from itertools import chain, groupby
 from pathlib import Path
 from typing import BinaryIO
 
@@ -228,6 +230,94 @@ def save(db: Session, equipment: Equipment, *, title: str, kind: str, filename: 
 
 def file_path(doc: EquipmentDoc) -> Path:
     return root() / doc.path
+
+
+# ---------------- 资料抽屉：逐页按字面查，和 AI 问答的分词、打分分开 ----------------
+_HAN_SPACE = re.compile(r"(?<=[㐀-鿿])\s+(?=[㐀-鿿])")
+_ACCENTS = re.compile(r"[\u0300-\u036f]")
+
+
+def _fold(text: str) -> str:
+    return _ACCENTS.sub("", unicodedata.normalize("NFKD", text)).lower().replace("đ", "d")
+
+
+def _original_spans(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    # 连字可能展开，音标可能消失。只记录命中首尾的位置，不为整份 TXT 建下标表。
+    wanted = {i for a, b in spans for i in (a, b - 1)}
+    at, pos = {}, 0
+    for n, ch in enumerate(text):
+        for _ in _fold(ch):
+            if pos in wanted:
+                at[pos] = n
+            pos += 1
+        if len(at) == len(wanted):
+            break
+    return [(at[a], at[b - 1] + 1) for a, b in spans]
+
+
+def _snippet(text: str, terms: list[str]) -> str | None:
+    text = unicodedata.normalize("NFC", " ".join(text.split()))
+    if " " in text and not text.isascii():
+        text = _HAN_SPACE.sub("", text)
+    low = _fold(text)
+    spans = []
+    for term in terms:
+        pos = low.find(term)
+        if pos < 0:
+            return None
+        spans.append((pos, pos + len(term)))
+    if len(text) <= 200:
+        return text
+    if not text.isascii() and low != text.lower():
+        spans = _original_spans(text, spans)
+    # 词相隔很远时也都留在片段里，剩下的长度平分给上下文，重叠的合并。
+    space = 200 - sum(b - a for a, b in spans) - len(spans) + 1
+    pad = max(0, space // (2 * len(spans)))
+    parts = []
+    for start, end in sorted(spans):
+        start, end = max(0, start - pad), min(len(text), end + pad)
+        if parts and start <= parts[-1][1]:
+            parts[-1] = (parts[-1][0], max(parts[-1][1], end))
+        else:
+            parts.append((start, end))
+    return "…".join(text[a:b] for a, b in parts)[:200]
+
+
+def search_docs(db: Session, eid: int, query: str, doc_id: int | None = None) -> dict:
+    terms = list(dict.fromkeys(filter(None, map(_fold, query.split()))))
+    if not terms:
+        return {"items": [], "truncated": False}
+    limit = 500 if doc_id is not None else 5
+    d, c = EquipmentDoc, EquipmentDocChunk
+    stmt = (select(d.id, d.title, d.title_zh, d.title_en, d.title_sr, d.filename, c.page, c.text)
+            .outerjoin(c, c.doc_id == d.id).where(d.equipment_id == eid, d.is_active.is_(True))
+            .order_by(d.id, c.seq))
+    if doc_id is not None:
+        stmt = stmt.where(d.id == doc_id)
+    items, truncated = [], False
+    rows = db.execute(stmt.execution_options(yield_per=100))
+    for did, chunks_for_doc in groupby(rows, key=lambda r: r.id):
+        first = next(chunks_for_doc)
+        titles = (first.title, first.title_zh, first.title_en, first.title_sr, first.filename)
+        names = " ".join(_HAN_SPACE.sub("", t) for t in titles if t)
+        names = _fold(unicodedata.normalize("NFC", names))
+        name_match = all(t in names for t in terms)
+        hits, count = [], 0
+        for page, pieces in groupby(chain([first], chunks_for_doc), key=lambda r: r.page):
+            snippet = _snippet("".join(p.text or "" for p in pieces), terms)
+            if snippet is not None:
+                count += 1
+                if len(hits) < limit:
+                    hits.append({"page": page, "snippet": snippet})
+                else:
+                    truncated = True
+        if name_match or count:
+            if len(items) == 50:
+                truncated = True
+                break
+            items.append({"doc_id": did, "name_match": name_match, "total_pages_matched": count, "hits": hits})
+    rows.close()
+    return {"items": items, "truncated": truncated}
 
 
 # ---------------- 检索（AI 问答用） ----------------

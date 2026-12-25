@@ -2,6 +2,7 @@
 import json
 import re
 import uuid
+from pathlib import Path
 
 import httpx
 import pymupdf
@@ -243,3 +244,192 @@ def test_subprocess_gets_search_path(monkeypatch):
     monkeypatch.setattr(dt.subprocess, "run", lambda *a, **k: seen.update(k["env"]) or real([dt.sys.executable, "-c", "print('{}')"], capture_output=True))
     dt._pdf(do="extract")
     assert "only-in-this-process" in seen["PYTHONPATH"].split(dt.os.pathsep)
+
+
+def test_automatic_limit_and_manual_takeover(client, admin_h, equip, model, monkeypatch):
+    assert (dt.AUTO_PAGES, dt.MAX_PAGES) == (60, 500)
+
+    def schedule(n):
+        doc = upload(client, admin_h, equip, f"{n}.pdf", make_pdf(*[["泵"]] * n), "drawing")
+        with SessionLocal() as db:
+            db.query(DrawingTranslation).filter_by(doc_id=doc).update({"not_before": utcnow()})
+            db.get(EquipmentDoc, doc).pages = None  # 上传时还不知道页数
+            db.commit()
+        return doc
+
+    def state(doc):
+        return client.get(f"/api/equipment/docs/{doc}/translation?lang=en", headers=admin_h).json()
+
+    doc = schedule(61)
+    assert state(doc)["progress"] == {"stage": "queued", "done": None, "total": None}
+    dt.kick()
+    assert state(doc) == {"status": "new", "reason": None, "info": {}, "twin": None, "progress": None}
+    with SessionLocal() as db:
+        assert not db.query(DrawingTranslation).filter_by(doc_id=doc).count()
+        # 升级前已自动排队的图纸也不能直接按 500 页翻。
+        now = utcnow()
+        db.add(DrawingTranslation(doc_id=doc, lang="en", not_before=now, updated_at=now - dt.AUTO_DELAY))
+        db.commit()
+    dt.kick()
+    assert state(doc)["status"] == "new"
+    assert not model["calls"]
+    assert ask(client, admin_h, doc, anyway=True)["info"]["pages"] == 61
+    doc = schedule(60)
+    dt.kick()
+    assert state(doc)["status"] == "done"
+    doc = schedule(62)
+    assert ask(client, admin_h, doc)["info"]["pages"] == 62
+    doc = schedule(63)
+    real = dt._pdf
+
+    def click_while_extracting(**job):
+        if job.get("max_pages") == 60:
+            with SessionLocal() as db:
+                dt.ask(db, db.get(EquipmentDoc, doc), "en")
+                db.commit()
+        return real(**job)
+
+    monkeypatch.setattr(dt, "_pdf", click_while_extracting)
+    dt.kick()
+    assert state(doc)["info"]["pages"] == 63
+
+
+def test_pdf_500_and_retry_old_limit(client, admin_h, equip, model):
+    doc = upload(client, admin_h, equip, "manual.pdf", make_pdf(["开关"], *[[]] * 498, ["电机"]))
+    with SessionLocal() as db:
+        db.add(DrawingTranslation(doc_id=doc, lang="en", status="failed", reason="tooManyPages"))
+        db.commit()
+    state = ask(client, admin_h, doc)
+    assert state["status"] == "done" and state["progress"] is None
+    assert state["info"]["pages"] == 500 and state["info"]["replaced"] == 2
+
+
+def test_small_jobs_between_rounds(client, admin_h, equip, model, monkeypatch):
+    large = upload(client, admin_h, equip, "big.pdf", make_pdf(*[[f"电机 {i}"] for i in range(61)]))
+    small = [upload(client, admin_h, equip, f"s{i}.pdf", make_pdf([f"泵 {i}"])) for i in range(3)]
+    with SessionLocal() as db:
+        jobs = [dt.ask(db, db.get(EquipmentDoc, doc), "en", anyway=True) for doc in [large, *small]]
+        jobs[0].status, jobs[0].attempts = "running", 1  # 上次停在中途
+        db.commit()
+    monkeypatch.setattr(dt, "BATCH", 5)
+    original, steps = dt.translate_round, []
+
+    def watch(lang, ids):
+        active = [j for j in jobs if j.id in dt._progress]
+        assert len(active) <= 2
+        current = active[-1]
+        if not steps:
+            state = client.get(f"/api/equipment/docs/{large}/translation?lang=en", headers=admin_h).json()
+            assert state["progress"] == {"stage": "translating", "done": 0, "total": 61}
+        steps.append((current.doc_id, dt._progress[jobs[0].id]["done"]))
+        if current.doc_id == small[0]:
+            raise dt.Unavailable
+        if current.doc_id == small[1]:
+            raise RuntimeError("broken drawing")
+        return original(lang, ids)
+
+    monkeypatch.setattr(dt, "translate_round", watch)
+    dt.kick()
+    assert steps[:6] == [(large, 0), (small[0], 15), (large, 15), (small[1], 30), (large, 30), (small[2], 45)]
+    assert not dt._progress
+    with SessionLocal() as db:
+        rows = [db.get(DrawingTranslation, j.id) for j in jobs]
+        assert [(r.status, r.reason, r.attempts) for r in rows] == [
+            ("done", None, 2), ("failed", "ai", 1), ("failed", "error", 1), ("done", None, 1)]
+        assert rows[0].info["replaced"] == 61
+
+
+@pytest.mark.parametrize("successes, outages, expected", [(0, 1, "failed"), (1, 3, "done"), (1, 4, "failed")])
+def test_pdf_retries_same_round(client, admin_h, equip, model, monkeypatch, successes, outages, expected):
+    doc = upload(client, admin_h, equip, "retry.pdf", make_pdf(ZH))
+    monkeypatch.setattr(dt, "BATCH", 1)
+    monkeypatch.setattr(dt, "PARALLEL", 1)
+    monkeypatch.setattr(dt, "RETRY_DELAY", 0)
+    original, calls = dt.translate_round, []
+
+    def intermittent(lang, ids):
+        calls.append(tuple(ids))
+        if successes < len(calls) <= successes + outages:
+            raise dt.Unavailable
+        return original(lang, ids)
+
+    monkeypatch.setattr(dt, "translate_round", intermittent)
+    state = ask(client, admin_h, doc)
+    assert state["status"] == expected
+    if not successes:
+        assert len(calls) == 1
+    else:
+        assert len(calls) >= 5 and calls[1:5] == [calls[1]] * 4
+    if expected == "done":
+        assert state["info"]["replaced"] == len(ZH) == len(set(calls))
+    else:
+        assert state["reason"] == "ai"
+
+
+def test_twin_scores_and_ties():
+    # 同分时取第一张外文页，同一外文页可以是多张中文页的最佳匹配。
+    pages = [ZH + TAGS, ZH + TAGS, ZH + TAGS[:6], ZH + TAGS[:3], ZH + TAGS + ["X2"]]
+    others = [EN + TAGS, EN + TAGS, EN + TAGS[:7]]
+    assert dt.twin_pages(pages, others, "en") == {0: 0, 1: 0, 2: 2}
+
+
+def test_twin_file_budget(monkeypatch):
+    doc = EquipmentDoc(id=1, filename="zh.pdf")
+    others = [EquipmentDoc(id=i, filename=f"{i}.pdf", path=f"{i}.pdf", content_type="application/pdf", pages=n)
+              for i, n in enumerate([1, 500, 450, 499, None], 2)]
+    monkeypatch.setattr(dt, "_siblings", lambda *_: others)
+    tried = []
+
+    def extract(path, max_pages, **kwargs):
+        candidate = next(o for o in others if Path(path).name == o.path)
+        tried.append(candidate.pages)
+        if candidate.pages is None:
+            return {"pages": [[]] * 499 + [[[t, ""] for t in EN + TAGS]]}
+        return {"pages": [[]] * candidate.pages}
+
+    monkeypatch.setattr(dt, "_pdf", extract)
+    with SessionLocal() as db:
+        assert dt.twin_file(db, doc, [ZH] * 400, "en") is None
+    assert tried == [450, 499]
+    tried.clear()
+    with SessionLocal() as db:
+        assert dt.twin_file(db, doc, [ZH + TAGS] * 500, "en") == (others[-1].id, 500)
+    assert tried == [500, None]
+
+
+@pytest.mark.parametrize("pages, limit", [(1, 60), (40, 80), (300, 500)])
+def test_twin_file_page_limit(monkeypatch, pages, limit):
+    doc = EquipmentDoc(id=1, filename="drawing.pdf")
+    others = [EquipmentDoc(id=i, filename=f"{i}.pdf", path=f"{i}.pdf", content_type="application/pdf", pages=n)
+              for i, n in enumerate([limit, limit + 1, None], 2)]
+    monkeypatch.setattr(dt, "_siblings", lambda *_: others)
+    tried = []
+
+    def extract(path, max_pages, **kwargs):
+        tried.append((Path(path).name, max_pages))
+        return {"error": "tooManyPages"}
+
+    monkeypatch.setattr(dt, "_pdf", extract)
+    with SessionLocal() as db:
+        assert dt.twin_file(db, doc, [ZH] + [EN] * (pages - 1), "en") is None
+    assert tried == [("2.pdf", limit), ("4.pdf", limit)]
+
+
+def test_render_timeout_keeps_old_file(client, admin_h, equip, model, monkeypatch):
+    doc = upload(client, admin_h, equip, "timeout.pdf", make_pdf(ZH))
+    assert ask(client, admin_h, doc)["status"] == "done"
+    real = dt._pdf
+    targets = []
+
+    def timeout(**job):
+        if job["do"] == "render":
+            target = Path(job["target"])
+            targets.append(target)
+            target.write_bytes(b"partial")
+            raise dt.subprocess.TimeoutExpired("pdf", 900)
+        return real(**job)
+
+    monkeypatch.setattr(dt, "_pdf", timeout)
+    state = ask(client, admin_h, doc, redo=True)
+    assert state["status"] == "done" and state["info"]["redo_failed"] == "error"
+    assert not targets[0].exists() and state["progress"] is None

@@ -1,8 +1,13 @@
 <script setup>
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { findTerms } from '../docSearch'
 
-const props = defineProps({ src: { type: String, required: true } })
+const props = defineProps({
+  src: { type: String, required: true },
+  terms: { type: Array, default: () => [] }, // 搜索的关键词，在页面上标黄
+  hits: { type: Array, default: () => [] }, // 只标这些页（几个词都有的）
+})
 const emit = defineEmits(['failed'])
 const { t } = useI18n()
 // 所有页从上到下连着排，上下滑动就翻页。只画看得见的和前后各一页，几百页的说明书也不占内存。
@@ -13,8 +18,8 @@ const current = ref(1)
 const total = ref(0)
 const zoom = ref(1)
 const busy = ref(true)
-let loading, pdf, observer, timer, glide
-let pages = [] // { ratio 高 / 宽, top 上边位置（zoom = 1、页宽 = 1）, el, base, detail, proxy, bad }
+let lib, loading, pdf, observer, timer, glide
+let pages = [] // { ratio 高 / 宽, top 上边位置（zoom = 1、页宽 = 1）, el, base, detail, marks, proxy, bad }
 let length = 0 // 全部页的总高（页宽 = 1）
 let stageW = 0, stageH = 0
 let x = 0, y = 0 // 整串页面的左上角在显示区里的位置
@@ -79,6 +84,7 @@ function nextJob() {
       if (!p.bad && p.detail?.view !== view()) return { i, run: drawDetail }
     }
   }
+  if (props.terms.length) for (let i = first; i <= last; i++) if (pages[i].base && !pages[i].marks && props.hits.includes(i + 1)) return { i, run: drawMarks }
   for (const i of [last + 1, first - 1]) if (stale(i)) return { i, run: drawBase }
 }
 const view = () => [x, y, zoom.value, stageW, stageH].join()
@@ -107,6 +113,56 @@ async function drawDetail(i) {
   p.detail?.canvas.remove()
   p.detail = { canvas, view: at }
 }
+// 搜索命中的字标黄。位置按百分比记，缩放时跟着页面走；读不出文字的页（扫描件）就不标
+async function drawMarks(i) {
+  await load(i)
+  const p = pages[i], { proxy } = p, { terms } = props
+  const layer = document.createElement('div')
+  layer.className = 'pdf-marks'
+  try {
+    const { items, styles } = await proxy.getTextContent()
+    const page = proxy.getViewport({ scale: 1 })
+    let text = ''
+    const spans = []
+    for (const item of items) {
+      if (item.str) spans.push({ item, from: text.length, to: text.length + item.str.length })
+      text += (item.str || '') + (item.hasEOL ? '\n' : '')
+    }
+    // 一小段文字里只知道总长，每个字占多少按普通字体的比例估（竖排的字一样高）
+    const pen = document.createElement('canvas').getContext('2d')
+    pen.font = '100px Arial, sans-serif'
+    let first = 0 // 命中和文字块都按先后排，前面用完的不再看
+    for (const [from, to] of findTerms(text, terms)) {
+      while (first < spans.length && spans[first].to <= from) first++
+      for (let n = first; n < spans.length && spans[n].from < to; n++) {
+        const span = spans[n], { item } = span, { vertical } = styles[item.fontName] || {}
+        const wide = part => (vertical ? part.length : pen.measureText(part).width)
+        const all = (span.all ??= wide(item.str))
+        const length = (vertical ? item.height : item.width) * (proxy.userUnit || 1)
+        if (!all || !length) continue
+        const [m0, m1, m2, m3, left, base] = lib.Util.transform(page.transform, item.transform)
+        const h = Math.hypot(m2, m3), angle = Math.atan2(m1, m0) + (vertical ? Math.PI / 2 : 0)
+        const a = Math.max(0, from - span.from), b = to - span.from
+        const start = length * wide(item.str.slice(0, a)) / all
+        const size = length * wide(item.str.slice(a, b)) / all
+        const up = h * (vertical ? 0.5 : 0.95) // 竖排的字以中线为准
+        const mark = document.createElement('i')
+        const mx = left + Math.cos(angle) * start + Math.sin(angle) * up
+        const my = base + Math.sin(angle) * start - Math.cos(angle) * up
+        Object.assign(mark.style, { left: 100 * mx / page.width + '%', top: 100 * my / page.height + '%',
+          width: 100 * size / page.width + '%', height: 100 * h * (vertical ? 1 : 1.2) / page.height + '%', transform: `rotate(${angle}rad)` })
+        layer.append(mark)
+      }
+    }
+  } catch (error) {
+    if (!closed && p.proxy === proxy) console.warn('PDF text', error)
+  }
+  if (!closed && p.proxy === proxy && terms === props.terms) p.marks = { canvas: layer } // 等的时候翻走了、换词了：作废，回来再画
+}
+watch(() => props.terms, () => {
+  for (const p of pages) { p.marks?.canvas.remove(); p.marks = null }
+  pump()
+})
 async function pump() {
   if (pumping) return
   pumping = true
@@ -137,10 +193,10 @@ function place(moved = true) {
   const first = pageAt(0) - 1, last = pageAt(stageH) + 1
   pages.forEach((p, i) => {
     if (i < first || i > last) {
-      if (!p.el && !p.base && !p.proxy) return
+      if (!p.el && !p.base && !p.proxy && !p.marks) return
       p.el?.remove()
       p.proxy?.cleanup()
-      p.el = p.base = p.detail = p.proxy = null
+      p.el = p.base = p.detail = p.marks = p.proxy = null
       return
     }
     if (!p.el) {
@@ -149,7 +205,7 @@ function place(moved = true) {
       area.value.append(p.el)
     }
     Object.assign(p.el.style, { width: w + 'px', height: w * p.ratio + 'px', transform: `translate(${x}px, ${y + p.top * w}px)` })
-    for (const layer of [p.base, p.detail]) if (layer && layer.canvas.parentNode !== p.el) p.el.append(layer.canvas)
+    for (const layer of [p.base, p.detail, p.marks]) if (layer && layer.canvas.parentNode !== p.el) p.el.append(layer.canvas)
   })
   if (moved) {
     settled = false
@@ -165,7 +221,7 @@ function resized() {
   if (stageW) { x *= w / stageW; y *= w / stageW }
   stageW = w
   stageH = area.value.clientHeight
-  place()
+  if (wanted) { go(wanted); wanted = 0 } else place()
 }
 
 // 以 (px, py) 为中心缩放，那一点保持不动
@@ -185,7 +241,9 @@ function fit() {
   x = 0
   go(page)
 }
+let wanted = 0 // 还没打开完就要跳的页
 function go(number) {
+  if (!stageW) { wanted = number; return }
   stopGlide()
   const page = Math.max(1, Math.min(total.value, Math.trunc(number) || 1))
   y = -pages[page - 1].top * scale()
@@ -262,7 +320,7 @@ function onUp(event) {
 
 onMounted(async () => {
   try {
-    const lib = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    lib = await import('pdfjs-dist/legacy/build/pdf.mjs')
     if (closed) return
     const root = import.meta.env.DEV ? '/node_modules/pdfjs-dist/' : '/pdfjs/'
     lib.GlobalWorkerOptions.workerSrc = root + (import.meta.env.DEV ? 'legacy/build/pdf.worker.min.mjs' : 'worker.js')
@@ -284,7 +342,7 @@ onMounted(async () => {
     total.value = pdf.numPages
     stageW = area.value.clientWidth
     stageH = area.value.clientHeight
-    if (stageW) go(start || 1)
+    if (stageW) go(wanted || start || 1)
     observer = new ResizeObserver(resized)
     observer.observe(area.value)
   } catch {
@@ -299,6 +357,7 @@ onBeforeUnmount(() => {
   task?.cancel()
   loading?.destroy()
 })
+defineExpose({ go })
 </script>
 
 <template>
@@ -328,6 +387,8 @@ onBeforeUnmount(() => {
 .sheet:active { cursor:grabbing; }
 .sheet :deep(.pdf-page) { position:absolute; left:0; top:0; overflow:hidden; background:#fff; }
 .sheet :deep(canvas) { position:absolute; left:0; top:0; width:100%; height:100%; }
+.sheet :deep(.pdf-marks) { position:absolute; inset:0; z-index:1; pointer-events:none; }
+.sheet :deep(.pdf-marks i) { position:absolute; transform-origin:0 0; background:#ffd500; opacity:.45; mix-blend-mode:multiply; border-radius:2px; }
 .wheel-hint { display:none; font-size:12px; color:var(--el-text-color-secondary); padding:4px 8px; text-align:center; }
 @media (hover:hover) and (pointer:fine) { .wheel-hint { display:block; } }
 .controls { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px; padding:4px 0; }
