@@ -6,6 +6,7 @@
 import { AcApDocManager, AcApOpenViewMode, AcApSettingManager, AcEdOpenMode, AcEdViewMode } from '@mlightcad/cad-simple-viewer'
 import { AcDbDatabase, AcDbDatabaseConverterManager, AcDbFileType, AcGeBox2d, AcDbNativeDxfConverter, AcDbSysVarManager, acdbHostApplicationServices } from '@mlightcad/data-model'
 import { AcDbLibreDwgConverter } from '@mlightcad/libredwg-converter'
+import { DoubleSide } from 'three'
 import { translateDrawing } from './cadTranslate'
 import { collectTexts, matchTexts, placedTexts } from './cadSearch'
 
@@ -114,6 +115,15 @@ async function open(container, name, content, stillWanted, ask, release) {
   })
   drawn.catch(() => {})
   try {
+    // 排字在几个后台线程里同时做。网页打开后第一次看图时，字体没读完就开始排的那些字会一直空着：等字体都读好再开图
+    await manager.awaitPresetFontsReady()
+    // 组件只画文字的正面，镜像的图块里字就看不见了：两面都画
+    const styles = manager.curView.renderer.styleManager, fill = styles.getMTextFillMaterial.bind(styles)
+    styles.getMTextFillMaterial = (...args) => {
+      const material = fill(...args)
+      material.side = DoubleSide
+      return material
+    }
     const ok = await manager.openDocument(name, content, {
       mode: AcEdOpenMode.Read, openViewMode: AcApOpenViewMode.Extents, textLoading: 'background',
     })
