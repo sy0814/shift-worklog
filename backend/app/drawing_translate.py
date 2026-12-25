@@ -20,7 +20,7 @@ import subprocess
 import sys
 import threading
 import uuid
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
@@ -36,13 +36,15 @@ from .models import DrawingText, DrawingTranslation, EquipmentDoc, utcnow
 log = logging.getLogger(__name__)
 
 LANGS = ("en", "sr")  # 目前只从中文翻出去
-MAX_PAGES = 60  # 图纸册一般几页到几十页；几百页的说明书不在图上逐条换字
+AUTO_PAGES = 60  # 上传后自动做英语
+MAX_PAGES = 500  # 有人点了才翻大文件
 MAX_CAD_TEXTS = 5000
 MAX_TEXT = 1000
 BATCH = 40  # 一次给模型几条
 BATCH_CHARS = 2500
 PARALLEL = 3  # 同时几个请求
 TRIES = 3
+RETRY_DELAY = 20  # 已经开翻的 PDF 遇到接口暂时不通，等几秒再试
 AUTO_DELAY = timedelta(minutes=3)  # 等同一批的外文版也传上来，再判断要不要翻译
 
 
@@ -68,18 +70,24 @@ def fetch(db: Session, lang: str, items) -> dict[tuple[str, str], DrawingText]:
 _insert_lock = threading.Lock()
 
 
-def request(lang: str, items, *, redo: bool = False) -> None:
+def request(lang: str, items, *, redo: bool = False) -> list[int]:
     """登记要翻译的文字：没有的新建，以前失败的（redo 时全部）重新排队。"""
     items = list(dict.fromkeys(items))
-    with _insert_lock, SessionLocal() as db:
-        have = fetch(db, lang, items)
-        for t, n in items:
-            row = have.get((t, n))
-            if row is None:
-                db.add(DrawingText(lang=lang, key=key_of(t, n), text=t, near=n))
-            elif redo or row.status == "failed":
-                row.status, row.attempts = "pending", 0
-        db.commit()
+    waiting = []
+    for start in range(0, len(items), 500):
+        batch = items[start:start + 500]
+        with _insert_lock, SessionLocal() as db:
+            have = fetch(db, lang, batch)
+            for t, n in batch:
+                row = have.get((t, n))
+                if row is None:
+                    have[t, n] = DrawingText(lang=lang, key=key_of(t, n), text=t, near=n)
+                    db.add(have[t, n])
+                elif redo or row.status == "failed":
+                    row.status, row.attempts = "pending", 0
+            db.commit()
+            waiting.extend(r.id for r in have.values() if r.status == "pending")
+    return waiting
 
 
 def _numbers(text: str) -> Counter:
@@ -199,13 +207,18 @@ def twin_pages(pages: list[list[str]], other: list[list[str]], lang: str) -> dic
     theirs = {n: codes(p) for n, p in enumerate(other) if language(p) == lang}
     if not mine or not theirs:
         return {}
-    score = {(a, b): alike(x, y) for a, x in mine.items() for b, y in theirs.items()}
-    out = {}
-    for a in mine:
-        b = max(theirs, key=lambda n: score[a, n])
-        if score[a, b] >= 0.75 and score[a, b] >= max(score[n, b] for n in mine):
-            out[a] = b
-    return out
+    best, reverse = {}, {}
+    for a, x in mine.items():
+        for b, y in theirs.items():
+            # 交集最多和较小的集合一样大。只记各自的最高分，同分仍取第一张外文页。
+            if min(len(x), len(y)) * 4 < max(len(x), len(y)) * 3:
+                continue
+            score = alike(x, y)
+            if score >= 0.75:
+                if a not in best or score > best[a][1]:
+                    best[a] = b, score
+                reverse[b] = max(score, reverse.get(b, 0))
+    return {a: b for a, (b, score) in best.items() if score == reverse[b]}
 
 
 _MARKS = {
@@ -248,35 +261,53 @@ def twin_file(db: Session, doc: EquipmentDoc, pages: list[list[str]], lang: str)
     chinese = [n for n, p in enumerate(pages) if any(CJK.search(t) for t in p)]
     if named := twin_by_name(db, doc, lang):
         return named.id, 1
-    others = [(o.id, knowledge.file_path(o)) for o in _siblings(db, doc)
-              if o.content_type == "application/pdf" and o.size < 50 * 1024 * 1024 and (o.pages or 0) <= MAX_PAGES]
+    # 小图纸查重时别把同设备的整本说明书都读一遍。
+    max_pages = min(MAX_PAGES, max(AUTO_PAGES, 2 * len(pages)))
+    others = [(o.id, knowledge.file_path(o), o.pages) for o in _siblings(db, doc)
+              if o.content_type == "application/pdf" and (o.pages is None or len(chinese) <= o.pages <= max_pages)]
+    others.sort(key=lambda o: o[2] - len(chinese) if o[2] is not None else MAX_PAGES)
     db.rollback()  # 下面要读文件，不占着数据库
-    for oid, path in others[:30]:
-        try:
-            other = _pdf(do="extract", path=str(path), max_pages=MAX_PAGES).get("pages")
-        except (OSError, RuntimeError, subprocess.SubprocessError):
+    budget = 1000
+    for oid, path, page_count in others[:30]:
+        if budget < len(chinese):
+            break
+        if page_count and page_count > budget:
             continue
-        found = twin_pages(pages, [[t for t, _ in p] for p in other or []], lang)
+        limit = min(max_pages, budget)
+        try:
+            got = _pdf(do="extract", path=str(path), max_pages=limit, page_count=page_count)
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            budget -= page_count or limit
+            continue
+        if "error" in got:
+            continue
+        other = got["pages"]
+        budget -= len(other)
+        found = twin_pages(pages, [[t for t, _ in p] for p in other], lang)
         if chinese and len(found) == len(chinese):
             return oid, min(found.values()) + 1
     return None
 
 
 # ---------------- PDF ----------------
-def _pdf(**job) -> dict:
+def _pdf(*, page_count: int | None = None, **job) -> dict:
     """在低优先级的子进程里处理 PDF：大图不会卡住网站，处理崩了也不影响服务。"""
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if sys.platform == "win32" else {}
     # Windows 服务直接用基础 Python 跑（run_server.py），它自己找不到 .venv 里的包：把现在用的搜索路径带过去
     env = os.environ | {"PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
+    timeout = max(900, 8 * (page_count or job.get("max_pages", AUTO_PAGES)))
     done = subprocess.run([sys.executable, "-m", "app.drawing_pdf"], input=json.dumps(job).encode(), capture_output=True,
-                          timeout=900, cwd=Path(__file__).resolve().parent.parent, env=env, **flags)
+                          timeout=timeout, cwd=Path(__file__).resolve().parent.parent, env=env, **flags)
     if done.returncode:
         raise RuntimeError(done.stderr.decode("utf-8", "replace")[-800:])
     return json.loads(done.stdout)
 
 
+queue_lock = threading.RLock()  # 手动点翻译和领取、撤销、完成自动任务不能交错写 info
+
+
 def _finish(tid: int, status: str, reason: str | None = None, info: dict | None = None, path: str | None = None) -> None:
-    with SessionLocal() as db:
+    with queue_lock, SessionLocal() as db:
         row = db.get(DrawingTranslation, tid)
         old = row.path
         if status == "failed" and old and (knowledge.root() / old).is_file():  # 重新翻译没成功：接着用以前那份
@@ -288,9 +319,23 @@ def _finish(tid: int, status: str, reason: str | None = None, info: dict | None 
         (knowledge.root() / old).unlink(missing_ok=True)
 
 
-def translate_doc(tid: int) -> None:
+# 单进程，只在内存里报进度。重启后按已经存好的词条重新算。
+_progress: dict[int, dict] = {}
+
+
+def progress(row: DrawingTranslation) -> dict | None:
+    if row.status in ("pending", "running"):
+        return _progress.get(row.id, {"stage": "queued", "done": None, "total": None})
+    return None
+
+
+def _report(tid: int, stage: str, done: int | None = None, total: int | None = None) -> None:
+    _progress[tid] = {"stage": stage, "done": done, "total": total}
+
+
+def translate_doc(tid: int, seen: set[int] | None = None) -> None:
     """做一份 PDF 的译文。"""
-    with SessionLocal() as db:
+    with queue_lock, SessionLocal() as db:
         row = db.get(DrawingTranslation, tid)
         doc = db.get(EquipmentDoc, row.doc_id)
         if not doc.is_active:
@@ -300,17 +345,35 @@ def translate_doc(tid: int) -> None:
         if row.attempts >= TRIES:  # 做到一半服务就停了，连着三次：不再试
             db.rollback()
             return _finish(tid, "failed", "error")
+        # 升级前已排队的任务没有 auto 标记，只有上传后自动翻译会延迟启动。
+        if doc.kind == "drawing" and row.lang == "en" and not row.info and row.not_before > row.updated_at:
+            row.info = {"auto": True}
         row.status, row.attempts = "running", row.attempts + 1
         doc_id = doc.id
         lang, anyway, redo, source = row.lang, row.anyway, row.redo, knowledge.file_path(doc)
+        auto, page_count = row.info.get("auto"), doc.pages
         folder = Path(doc.path).parent
         db.commit()
+    _report(tid, "extracting")
+    if auto:
+        got = _pdf(do="extract", path=str(source), max_pages=AUTO_PAGES)
+        if got.get("error") == "tooManyPages":
+            with queue_lock, SessionLocal() as db:
+                row = db.get(DrawingTranslation, tid)
+                if row.info.get("auto"):
+                    db.delete(row)
+                    db.commit()
+                    return
+            auto = False  # 读页数时有人点了翻译
     if not translator.is_configured():
         return _finish(tid, "failed", "config")
-    got = _pdf(do="extract", path=str(source), max_pages=MAX_PAGES)
+    if not auto:
+        got = _pdf(do="extract", path=str(source), max_pages=MAX_PAGES, page_count=page_count)
     if "error" in got:
         return _finish(tid, "failed", got["error"])
+    _report(tid, "checking")
     pages = [[(t[:MAX_TEXT], near) for t, near in p] for p in got["pages"]]
+    del got
     chinese = [n for n, p in enumerate(pages) if any(CJK.search(t) for t, _ in p)]
     if not chinese:
         return _finish(tid, "none")
@@ -323,27 +386,51 @@ def translate_doc(tid: int) -> None:
         with SessionLocal() as db:
             if found := twin_file(db, db.get(EquipmentDoc, doc_id), plain, lang):
                 return _finish(tid, "skipped", info={"twin": found[0], "page": found[1]})
+        del plain
+    total = len(pages)
     items = list(dict.fromkeys(i for n, p in enumerate(pages) if n not in twins for i in p if CJK.search(i[0])))
-    request(lang, items, redo=redo)
+    del pages
+    waiting = deque(request(lang, items, redo=redo))
     with SessionLocal() as db:  # 重启后接着做时不要再重翻一遍
         db.execute(update(DrawingTranslation).where(DrawingTranslation.id == tid).values(redo=False))
         db.commit()
-    while True:
-        with SessionLocal() as db:
-            rows = fetch(db, lang, items)
-            waiting = [r.id for r in rows.values() if r.status == "pending"]
-            if not waiting:
-                texts = [[r.text, r.near, r.full, r.short] for r in rows.values() if r.status == "ok"]
-                count = Counter(r.status for r in rows.values())
+    _report(tid, "translating", len(items) - len(waiting), len(items))
+    succeeded = False
+    while waiting:
+        # 只查本轮的词条，浏览器或插队的小文件也可能已经翻好一部分。
+        ids = [waiting.popleft() for _ in range(min(len(waiting), BATCH * PARALLEL))]
+        # 第一轮就不通立即报错。中途断网，保留本轮的 id，最多重试三次。
+        for retry in range(TRIES + 1):
+            try:
+                if translate_round(lang, ids):
+                    succeeded = True
                 break
-        translate_round(lang, waiting)
-    info = {"pages": len(pages), "twin_pages": len(twins), "already": count["skip"], "kept": count["failed"]}
+            except Unavailable:
+                if not succeeded or retry == TRIES:
+                    raise
+                if _stop.wait(RETRY_DELAY):
+                    return  # 保持 running，重启时接着做
+        with SessionLocal() as db:
+            waiting.extend(db.scalars(select(DrawingText.id).where(
+                DrawingText.id.in_(ids), DrawingText.status == "pending")))
+        _report(tid, "translating", len(items) - len(waiting), len(items))
+        if total > AUTO_PAGES and seen is not None and not _stop.is_set():
+            _run_next(seen, small=True)
+    texts, count = [], Counter()
+    with SessionLocal() as db:
+        for i in range(0, len(items), 500):
+            for r in fetch(db, lang, items[i:i + 500]).values():
+                count[r.status] += 1
+                if r.status == "ok":
+                    texts.append([r.text, r.near, r.full, r.short])
+    info = {"pages": total, "twin_pages": len(twins), "already": count["skip"], "kept": count["failed"]}
     if not texts:
         return _finish(tid, "failed" if count["failed"] else "skipped", "error" if count["failed"] else None, info)
     target = folder / f"tr-{uuid.uuid4().hex}.pdf"
+    _report(tid, "rendering")
     try:
         info |= _pdf(do="render", path=str(source), target=str(knowledge.root() / target), lang=lang, texts=texts,
-                     skip_pages=sorted(twins))
+                     skip_pages=sorted(twins), page_count=total)
     except BaseException:
         (knowledge.root() / target).unlink(missing_ok=True)
         raise
@@ -355,11 +442,13 @@ def ask(db: Session, doc: EquipmentDoc, lang: str, *, anyway: bool = False, redo
     """要一份译文：没有就排队；已有的不动，除非失败过、要重新翻译或要「照样翻译」。调用者提交后 kick()。"""
     row = db.scalar(select(DrawingTranslation).where(DrawingTranslation.doc_id == doc.id, DrawingTranslation.lang == lang))
     if row is None:
-        row = DrawingTranslation(doc_id=doc.id, lang=lang, info={})
+        row = DrawingTranslation(doc_id=doc.id, lang=lang, info={"auto": True} if auto else {})
         db.add(row)
     elif auto:
         return row
     elif row.status in ("pending", "running"):
+        if row.info.get("auto"):
+            row.info = {}
         row.not_before = utcnow()  # 自动排着队的，有人点了就马上做
         return row
     elif not (redo or row.status == "failed" or anyway and not row.anyway):
@@ -382,24 +471,34 @@ _stop = threading.Event()
 _threads: list[threading.Thread] = []
 
 
+def _run_next(seen: set[int], *, small: bool = False) -> bool:
+    with SessionLocal() as db:
+        query = select(DrawingTranslation.id).where(
+            DrawingTranslation.status.in_(("pending", "running")), DrawingTranslation.not_before <= utcnow(),
+            DrawingTranslation.id.not_in(seen))
+        if small:
+            query = query.join(EquipmentDoc).where(EquipmentDoc.pages <= AUTO_PAGES)
+        tid = db.scalar(query.order_by(DrawingTranslation.not_before, DrawingTranslation.id).limit(1))
+    if tid is None:
+        return False
+    seen.add(tid)
+    try:
+        translate_doc(tid, None if small else seen)  # 插队的任务不再让别的任务插队
+    except Unavailable:
+        _finish(tid, "failed", "ai")
+    except Exception:  # noqa: BLE001  一份出错不能让线程退出
+        log.exception("drawing translation %s failed", tid)
+        _finish(tid, "failed", "error")
+    finally:
+        _progress.pop(tid, None)
+    return True
+
+
 def run_docs() -> None:
     """把到时间的译文都做完。"""
     seen: set[int] = set()
-    while not _stop.is_set():
-        with SessionLocal() as db:
-            tid = db.scalar(select(DrawingTranslation.id).where(
-                DrawingTranslation.status.in_(("pending", "running")), DrawingTranslation.not_before <= utcnow(),
-                DrawingTranslation.id.not_in(seen)).order_by(DrawingTranslation.not_before).limit(1))
-        if tid is None:
-            return
-        seen.add(tid)
-        try:
-            translate_doc(tid)
-        except Unavailable:
-            _finish(tid, "failed", "ai")
-        except Exception:  # noqa: BLE001  一份出错不能让线程退出
-            log.exception("drawing translation %s failed", tid)
-            _finish(tid, "failed", "error")
+    while not _stop.is_set() and _run_next(seen):
+        pass
 
 
 ai_down = False  # 上一次替浏览器翻译时接口不通（有人重新点时清掉）
