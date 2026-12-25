@@ -311,6 +311,7 @@ Postoje dva servisa. **Sami se pokreću kada se računar uključi** i sami se po
 2. Kliknite „Ažuriraj…”, pročitajte upozorenje, upišite **svoju administratorsku lozinku** i kliknite „Pokreni ažuriranje”.
 3. Tokom preuzimanja i pripreme sistem radi normalno, zatim ne radi nekoliko minuta. Na kraju se stranica sama osvežava, a rezultat piše u redu „Poslednje ažuriranje”.
 4. Ako ažuriranje ne uspe, **automatski se vraća prethodna verzija** i podaci se ne gube. Razlog piše u redu „Poslednje ažuriranje”, a detalji su na serveru u `C:\WorkRecord\logs\update.log`.
+5. Dugme „Istorija ažuriranja” pokazuje vreme i sadržaj svih ranijih ažuriranja.
 
 > Pre prvog korišćenja sistem treba jednom ažurirati na serveru komandom ispod (starije verzije nemaju ovu opciju). Posle toga uvek možete ažurirati sa stranice.
 

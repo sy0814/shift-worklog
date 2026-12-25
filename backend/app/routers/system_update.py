@@ -3,12 +3,14 @@
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit, update_service as us
 from ..db import get_db
-from ..models import User
+from ..models import SystemUpdate, User
+from ..schemas import UTCDateTime
 from ..security import require_admin, verify_password
 
 router = APIRouter(prefix="/api/system-update", tags=["system-update"])
@@ -38,6 +40,18 @@ class CheckOut(BaseModel):
     commits: list[Commit]
 
 
+class HistoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    sha: str
+    version_date: str | None
+    from_sha: str | None  # None = 第一条记录，不知道之前是哪个版本
+    installed_at: UTCDateTime
+    by_name: str | None  # None = 在服务器上更新的
+    commits: list[Commit] | None  # None = 还没取到
+
+
 class UpdateIn(BaseModel):
     sha: str = Field(pattern=r"^[0-9a-f]{40}$")
     password: str = Field(max_length=200)  # 管理员重新输入自己的密码
@@ -45,9 +59,29 @@ class UpdateIn(BaseModel):
 
 @router.get("", response_model=UpdateOut)
 def get_update(db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    us.audit_finished(db)
-    db.commit()
+    us.sync_history(db)
     return UpdateOut(current=us.current(), status=us.status(), pending=us.pending(), stuck=us.stuck(), windows=os.name == "nt")
+
+
+@router.get("/history", response_model=list[HistoryOut])
+def history(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """装过的每个版本和改了什么，新的在前。"""
+    us.sync_history(db)
+    return db.scalars(select(SystemUpdate).order_by(SystemUpdate.id.desc())).all()
+
+
+@router.post("/history/{update_id}/commits", response_model=HistoryOut)
+def fetch_history_commits(update_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """更新后没连上 GitHub、没取到更新内容时，再取一次。"""
+    row = db.get(SystemUpdate, update_id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "update: record not found")
+    if row.commits is None:
+        try:
+            us.fetch_commits(db, row)
+        except RuntimeError as e:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"update: {e}") from e
+    return row
 
 
 @router.post("/check", response_model=CheckOut)

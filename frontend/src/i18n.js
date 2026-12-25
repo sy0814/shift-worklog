@@ -233,6 +233,7 @@ const messages = {
       working: '正在修改，大约 10 秒后用新地址打开：', done: '已改好，请用新地址打开：', failed: '没有改成', ok: '成功', last: '上次在网页上修改：{at} → {hosts}' },
     dtf: { bad: '没看懂，例：11300810 = 11-30 08:10', notAllowed: '这个时间不能选' },
     upd: {
+      history: '更新记录', histEmpty: '还没有记录，从下次更新开始记', histNow: '现在的版本', histServer: '在服务器上更新', histFirst: '第一条记录：不知道之前是哪个版本，列不出改了什么', histNone: '列不出这次改了什么', histMissing: '还没取到更新内容（服务器要能上网）', histRetry: '重新获取',
       title: '系统更新', now: '现在的版本', unknown: '不知道（下次更新后会显示）', check: '检查更新',
       hint: '服务器从 GitHub 下载最新版本，自动备份、更新、重新启动，不用到服务器上操作。更新失败会自动退回原来的版本。',
       notWindows: '只有装在 Windows 服务器上才能在网页上更新。',
@@ -635,6 +636,7 @@ const messages = {
       working: 'Menja se, za oko 10 sekundi otvorite novu adresu: ', done: 'Promenjeno, otvorite novu adresu: ', failed: 'Nije promenjeno', ok: 'uspešno', last: 'Poslednja promena preko veba: {at} → {hosts}' },
     dtf: { bad: 'Nije jasno; npr. 30110810 = 30.11. 08:10', notAllowed: 'Ovo vreme se ne može izabrati' },
     upd: {
+      history: 'Istorija ažuriranja', histEmpty: 'Još nema zapisa; beleži se od sledećeg ažuriranja', histNow: 'sadašnja verzija', histServer: 'ažurirano na serveru', histFirst: 'Prvi zapis: prethodna verzija nije poznata, pa nema spiska izmena', histNone: 'Spisak izmena nije dostupan', histMissing: 'Spisak izmena još nije preuzet (server mora imati internet)', histRetry: 'Preuzmi ponovo',
       title: 'Ažuriranje sistema', now: 'Sadašnja verzija', unknown: 'nepoznato (videće se posle sledećeg ažuriranja)', check: 'Proveri ažuriranja',
       hint: 'Server preuzima najnoviju verziju sa GitHub-a, sam pravi kopiju, ažurira se i ponovo pokreće – ne morate da idete do servera. Ako ažuriranje ne uspe, automatski se vraća prethodna verzija.',
       notWindows: 'Ažuriranje sa stranice radi samo na Windows serveru.',
@@ -1037,6 +1039,7 @@ const messages = {
       working: 'Changing; in about 10 seconds open the new address: ', done: 'Changed; open the new address: ', failed: 'Not changed', ok: 'OK', last: 'Last change from the web: {at} → {hosts}' },
     dtf: { bad: 'Not understood; e.g. 11300810 = 11-30 08:10', notAllowed: 'This time cannot be chosen' },
     upd: {
+      history: 'Update history', histEmpty: 'No records yet; recording starts with the next update', histNow: 'current version', histServer: 'updated on the server', histFirst: 'First record: the previous version is unknown, so changes cannot be listed', histNone: 'The list of changes is not available', histMissing: 'The list of changes has not been downloaded yet (the server needs internet access)', histRetry: 'Try again',
       title: 'System update', now: 'Current version', unknown: 'unknown (shown after the next update)', check: 'Check for updates',
       hint: 'The server downloads the latest version from GitHub, backs up, updates and restarts by itself – no need to go to the server. If the update fails, the previous version is put back automatically.',
       notWindows: 'Updating from this page works only on the Windows server.',
