@@ -271,3 +271,39 @@ def test_each_workshop_edits_its_own_menu(client, admin_h, leader_h, d2, roles):
     assert client.put(f"{URL}/spares", headers=boss, json={}).json()["spares"] == EMPTY  # 恢复
     client.put(f"{URL}/tasks", headers=boss, json={})
     assert client.get(URL, headers=in2).json() == before
+
+
+def test_people_menu_preserves_legacy_tabs(client, admin_h, d2):
+    from app.models import Department
+
+    url = "/api/branding/menu"
+    empty = {"zh": "", "sr": "", "en": "", "hidden": False}
+    legacy = {
+        "attendance": {"zh": "考勤", "sr": "Prisustvo", "en": "Attendance", "hidden": True},
+        "schedule": {"zh": "班表", "sr": "Raspored", "en": "Shifts", "hidden": False},
+    }
+    other = client.get(url, headers=admin_h).json()
+    headers = d2["h"]
+    with SessionLocal() as db:
+        dep = db.get(Department, d2["id"])
+        saved = dep.menu
+        dep.menu = legacy
+        db.commit()
+
+    try:
+        def check_people(expected):
+            menu = client.get(url, headers=headers).json()
+            assert menu["people"] == expected
+            assert {key: menu[key] for key in legacy} == legacy
+            assert client.get(url, headers=admin_h).json() == other
+
+        check_people(empty)
+        names = {"zh": "人员", "sr": "Osoblje", "en": "Staff"}
+        for body in (names, names | {"hidden": True}, {}):
+            r = client.put(f"{url}/people", headers=headers, json=body)
+            assert r.status_code == 200, r.text
+            check_people(empty | body)
+    finally:
+        with SessionLocal() as db:
+            db.get(Department, d2["id"]).menu = saved
+            db.commit()

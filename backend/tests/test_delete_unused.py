@@ -155,3 +155,51 @@ def test_login_with_username_or_employee_no(client, admin_h, teams):
     client.put(f"/api/workers/{m['id']}/account", headers=admin_h, json={"password": "1234"})
     r = client.post("/api/auth/login", data={"username": "10799002", "password": "1234"})
     assert r.status_code == 401 and r.json()["detail"] == "use team login"
+
+
+@pytest.mark.parametrize("mode,password,short_status", [("pin", "4321", 422), ("password", "654321", 400)])
+def test_worker_password_reset_matches_users(client, admin_h, teams, mode, password, short_status):
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.models import AuditLog, User, utcnow
+    from app.security import verify_password
+
+    admin_id = client.get("/api/auth/me", headers=admin_h).json()["id"]
+    w = worker(client, admin_h, teams, "重设密码测试")
+    url = f"/api/workers/{w['id']}"
+    try:
+        if mode == "password":
+            roles = client.get("/api/roles", headers=admin_h).json()
+            leader = next(r for r in roles if r["code"] == "leader")
+            assert client.patch(url, headers=admin_h, json={"role_id": leader["id"]}).status_code == 200
+        account = client.get(f"{url}/account", headers=admin_h).json()
+        assert account["login_mode"] == mode
+        uid = account["user_id"]
+        resets = select(AuditLog).filter_by(entity="user", entity_id=str(uid), action="reset_password")
+        for send, path, status, secret in (
+            (client.put, f"{url}/account", 200, password),
+            (client.post, f"/api/users/{uid}/reset-password", 204, password[::-1]),
+        ):
+            with SessionLocal() as db:
+                u = db.get(User, uid)
+                u.must_change_password = False
+                u.failed_logins = 5
+                u.locked_until = utcnow() + timedelta(minutes=10)
+                previous = len(db.scalars(resets).all())
+                db.commit()
+
+            assert send(path, headers=admin_h, json={"password": secret[:-1]}).status_code == short_status
+            assert send(path, headers=admin_h, json={"password": secret}).status_code == status
+            with SessionLocal() as db:
+                u = db.get(User, uid)
+                assert verify_password(secret, u.password_hash)
+                assert u.must_change_password and u.failed_logins == 0 and u.locked_until is None
+                rows = db.scalars(resets.order_by(AuditLog.id)).all()
+                assert len(rows) == previous + 1
+                assert rows[-1].user_id == admin_id
+                assert rows[-1].old_value is None and rows[-1].new_value is None
+    finally:
+        assert client.delete(url, headers=admin_h).status_code == 204
