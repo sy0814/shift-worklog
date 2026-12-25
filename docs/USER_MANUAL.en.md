@@ -544,13 +544,18 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 ### 10.4 Camera topology
 "Topology" → "Camera topology" (on a phone under "More"). There is one for the whole plant. The language follows the system; camera names stay as they are.
 
-- **View**: scroll to zoom, drag to pan (phone: swipe with one finger to pan, pinch with two to zoom), pick an area to jump to it, or search by number, part of an IP, name or area. Click a device to see its IPs, uplink and photos on the right.
-- **Edit**: everything is in the details panel on the right and is saved automatically when you leave the field; undo takes it back. Move a device with the move button or by dragging it on the map (on a phone, hold your finger on the device for about half a second first).
+- **Overview / Area map**: switch at the top left. The overview shows how each EVS is connected and how many cameras it has. Click an EVS to list its cameras on the right: find, add, open a row to edit, or tick several and use “Move to EVS…”. “No EVS” lists IPs whose recorder is not known yet. Both views use the same data; only the records change, not the EVS itself.
+- **View**: scroll to zoom, drag to pan (phone: swipe with one finger to pan, pinch with two to zoom), pick an area to jump to it, or search by number, part of an IP, name or area. Click a device and a panel with its IPs, uplink and photos slides in on the right; click an empty spot, "Close" or press Esc to put it away. The **Workshop** setting in Area settings decides which workshop frame an area is drawn in; the area name does not matter, so renaming never moves it. To change it: click the area name → Area settings → choose the Workshop → Apply. The map first shows a preview; click Apply again to save. Uplinks stay the same. For areas that belong to neither, choose No workshop. The **Row** setting works the same way: Main process for areas such as crushing, flotation and dewatering; Auxiliary for areas such as water treatment, which go in the bottom row. A new area needs both settings; the default row is Auxiliary.
+- **Edit**: add with "＋ Add" in the toolbar; everything else is in the details panel on the right and is saved automatically when you leave the field. "Undo" in the toolbar takes it back. Move a device with the move button or by dragging it on the map (on a phone, hold your finger on the device for about half a second first).
 - **Unassigned**: IPs not yet connected to a device. **Data check**: reminders such as duplicate IPs; nothing is changed automatically.
-- **Excel and CAD**: import and export Excel, export CAD drawings.
+- **Import / export** (one menu in the toolbar):
+  - "Download HTML": an offline copy in one file. Opens in Chrome without a network and shows all devices, IPs and photos, with search, zoom and language switch. View only.
+  - "Export CAD drawing": a ZIP. Extract it first, then open the .dxf in ZWCAD or AutoCAD (you can save it as DWG). Keep the `photos` folder next to it, otherwise the photos do not show.
+  - "Export Excel" / "Import Excel": the IP list; on import you see the differences before anything is written.
+  - "Export data" / "Import data": full backup or moving to another system; importing replaces the whole map.
 - **"Version history"**: who changed how much and when; "Restore this version" goes back.
 - **Someone saved first**: a red bar appears. Choose "Download my changes", then "Load the latest version". Offline changes stay on this computer and are saved when the connection returns.
-- **Moving to another system**: "Export data" in the toolbar, then "Import data" on the other system. Map, photos and names in all three languages come along. If the other system already has data, you are warned that it will be replaced. For first use you can also pick the old stand-alone HTML.
+- **Moving to another system**: "Export data" in the import / export menu, then "Import data" on the other system. Map, photos and names in all three languages come along. If the other system already has data, you are warned that it will be replaced. For first use you can also pick the old stand-alone HTML.
 
 **Who can edit.** By default everyone can view and only system administrators can edit and import. People without the permission do not see the edit buttons, and the server refuses their changes. To let others edit, a system administrator opens "Admin" → "Roles & permissions":
 
@@ -564,7 +569,7 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 3. The message shows the number of devices, IPs and photos. Compare them with the old system, then confirm.
 4. Check a few devices: IPs, photos and names in all three languages. Role permissions are not in the file; set them again in the new system.
 
-The exported file contains real IP addresses and site photos. Do not share it publicly.
+The exported files (the downloaded HTML too) contain real IP addresses and site photos. Do not share them publicly.
 
 ## 11. Administrators
 
