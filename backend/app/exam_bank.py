@@ -54,6 +54,7 @@ class Question(BaseModel):
     answer: str | StrictBool | list[str] | list[list[str]] | None = None
     explanation: Text = Text()
     note: str = ""
+    group: str = ""   # 同组的题随机抽题时最多抽到一道
 
     @field_validator("note")
     @classmethod
@@ -87,8 +88,10 @@ def valid_answer(data):
 def normalize(body: Question, answer_in_options=False):
     data = body.model_dump(exclude={"version"})
     if (not data["code"] or len(data["code"]) > 100 or len(data["code"].splitlines()) > 1
-            or not any(data["stem"].values())):
+            or len(data["group"]) > 50 or len(data["group"].splitlines()) > 1 or not any(data["stem"].values())):
         raise HTTPException(400, "exam question invalid")
+    if not data["group"]:
+        del data["group"]   # 不分组就不存，旧题重新导入时内容不变
     options = data["options"]
     if data["type"] in ("tf", "blank"):
         answer_in_options |= any(o[l] for o in options for l in LANGS)
@@ -114,7 +117,7 @@ def normalize(body: Question, answer_in_options=False):
         if data["type"] == "blank":
             data["answer"] = [[to_latin(s) for s in group] for group in answer]
     # 标准表每个语种的选项、整组答案各占一个 Excel 单元格。
-    texts = [data["code"], data["note"], *data["category"].values(), *data["stem"].values(),
+    texts = [data["code"], data["note"], data.get("group", ""), *data["category"].values(), *data["stem"].values(),
              *data["explanation"].values(), answer_text(data)]
     for lang in LANGS:
         texts.append(options_text(data, lang))
@@ -252,6 +255,11 @@ def save(db, user, dept, entry, data, image, *, action="update", langs=None, imp
         fields.append("image")
     if not fields and (action == "update" or (action == "disable" and entry.question.status == "disabled")):
         return entry.question.id
+    reviewed = {}
+    if fields == ["group"] and not langs and entry and entry.question.status == "approved":
+        # 同组只影响抽题，不影响答案：保持已核对，核对人和时间不变
+        langs = entry.review.approved_langs
+        reviewed = dict(reviewed_by=entry.review.reviewed_by, reviewed_at=entry.review.reviewed_at)
     if not entry:
         q = ExamQuestion(department_id=dept, code=data["code"], current_version=1)
         db.add(q)
@@ -273,7 +281,8 @@ def save(db, user, dept, entry, data, image, *, action="update", langs=None, imp
         db.add(old)
     if langs:
         db.flush()
-        db.add(ExamReview(version_id=old.id, revision=q.revision, reviewed_by=user.id, approved_langs=langs))
+        db.add(ExamReview(**{"version_id": old.id, "revision": q.revision, "reviewed_by": user.id,
+                             "approved_langs": langs, **reviewed}))
     if langs or (entry and entry.review):
         fields.extend(["approved_langs", "reviewed_by", "reviewed_at"])
     audit.log(db, user_id=user.id, entity="exam_question", entity_id=q.id, action=action,

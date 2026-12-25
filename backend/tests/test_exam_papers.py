@@ -510,3 +510,30 @@ def test_title_translation(client, room, monkeypatch):
     assert edit(d["title"] | {"sr": "Moj test", "en": ""}) == {"zh": "电工考试", "sr": "Moj test", "en": "Quarterly exam"}
     assert edit(d["title"]) == d["title"] and len(calls) == 2
     assert edit({"en": "Only"}) == {"zh": "", "sr": "", "en": "Only"}
+
+
+def test_question_group(client, room, shop):
+    pair = [approved(client, shop, CHOICE | dict(code=c, group=g)) for c, g in (("G1", "Star"), ("G2", "star "))]
+    single = approved(client, shop, CHOICE | dict(code="G3"))
+    ids = {q["id"] for q in pair}
+
+    def draw(count, exclude=(), rules=1):
+        d = ok(client.post(PAPERS + "/random", headers=room.issuer,
+                           json=dict(rules=[dict(count=count)] * rules, exclude=list(exclude))))
+        return {i["question_id"] for i in d["items"]}, sum(s["missing"] for s in d["short"])
+
+    seen = set()
+    for _ in range(40):
+        got, missing = draw(3)
+        assert missing == 1 and single["id"] in got and len(got & ids) == 1
+        seen |= got & ids
+    assert seen == ids   # 两题都有机会
+    assert draw(3, exclude=[pair[0]["id"]]) == ({single["id"]}, 2)   # 卷子里已有同组的
+    got, missing = draw(1, rules=3)
+    assert len(got & ids) == 1 and missing == 1
+    # 只改同组：保持已核对，核对人不变；改了题目才退回
+    url = f"{QUESTIONS}/{single['id']}"
+    q = client.put(url, headers=room.manager, json=single | dict(group="X")).json()
+    assert (q["status"], q["group"], q["reviewed_by"], q["reviewed_at"]) == ("approved", "X", single["reviewed_by"], single["reviewed_at"])
+    q = client.put(url, headers=shop, json=q | dict(group="", stem={"en": "New"})).json()
+    assert q["status"] == "draft" and "group" not in q

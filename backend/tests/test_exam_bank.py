@@ -404,3 +404,20 @@ def test_bulk_approve(client, shop, admin_h):
     assert get(ok)["version"] == again["version"] and get(ok)["approved_langs"] == again["approved_langs"]
     assert bulk([dict(id=every["id"], version=every["version"])], confirm_all_correct=True).json()["approved"] == 1
     assert get(every)["status"] == "approved"
+
+
+def test_group_import(client, shop):
+    q = create(client, shop, CHOICE | {"group": "G"})
+    row = ["EN", "Pick", "T1", "single", "A. One\nB. Two", "B"]
+    commit(client, shop, preview(client, shop, workbook(STANDARD, row)))   # 旧表没有 Group 列：不清掉
+    url = f"{QUESTIONS}/{q['id']}"
+    assert client.get(url, headers=shop).json()["group"] == "G"
+    book = load_workbook(BytesIO(client.get(BASE + "/export", headers=shop).content))
+    head = [c.value for c in book.active[1]]
+    cell = book.active.cell(2, head.index("Group") + 1)
+    assert cell.value == "G"
+    assert preview(client, shop, book)["summary"]["unchanged"] == 1
+    cell.value = "H"
+    commit(client, shop, preview(client, shop, book))
+    q = client.get(url, headers=shop).json()
+    assert q["group"] == "H" and q["status"] == "approved"

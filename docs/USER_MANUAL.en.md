@@ -677,6 +677,7 @@ Open "Manage" → "Training & exams" → "Exams". It is visible to system admini
 1. Click "New exam" and enter the name, opening time (empty = opens when published), closing time, time limit and pass mark.
    - "Show correct answers and explanations after the exam": if off, candidates still see which questions they got wrong, but not the correct answers. You can change it under "Open" after publishing and after the exam.
 2. Questions: "Random pick" adds questions by category, type, difficulty and number, and can be used several times; "Pick questions" is for choosing by hand. Only checked questions can be used. Click "Remove" for one you do not want. Questions are ordered automatically: single choice, true/false, multiple choice, fill in; "Move up" only moves within the same type.
+   - Questions with the same code in "Group" (for example two questions about one picture) form a group: a random pick takes at most one of them, chosen at random. Enter the code when editing the question in the bank, or in the "Group" column in Excel. Picking by hand is not limited, but a warning is shown.
    - "Shuffle questions" (off by default): questions are shuffled for each candidate, but only within the same question type.
    - "Shuffle options" (on by default): options are shuffled for each candidate. Turn it off if there are options like "All of the above" or "A and B"; the options are listed under each question.
    - These two settings cannot be changed after publishing.

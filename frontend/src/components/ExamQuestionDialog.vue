@@ -35,14 +35,14 @@ watch(visible, (v) => {
   if (props.question?.id) show(props.question)
   else {
     q.value = { id: null, code: '', type: 'single', difficulty: 'medium', category: { en: '', sr: '', zh: '' }, stem: { en: '', sr: '', zh: '' },
-      options: ['A', 'B', 'C', 'D'].map((key) => ({ key, en: '', sr: '', zh: '' })), answer: null, explanation: { en: '', sr: '', zh: '' }, note: '', warnings: [], status: 'draft', image_url: null }
+      options: ['A', 'B', 'C', 'D'].map((key) => ({ key, en: '', sr: '', zh: '' })), answer: null, explanation: { en: '', sr: '', zh: '' }, note: '', group: '', warnings: [], status: 'draft', image_url: null }
     edit()
   }
 })
 function edit() {
-  const { code, type, difficulty, category, stem, options, answer, explanation, note } = JSON.parse(JSON.stringify(q.value))
+  const { code, type, difficulty, category, stem, options, answer, explanation, note, group } = JSON.parse(JSON.stringify(q.value))
   const tri = (v) => ({ en: v?.en || '', sr: v?.sr || '', zh: v?.zh || '' })
-  Object.assign(form, { code, type, difficulty: difficulty || 'none', category: tri(category), stem: tri(stem), options: options.map((o) => ({ key: o.key, ...tri(o) })), explanation: tri(explanation), note: note || '',
+  Object.assign(form, { code, type, difficulty: difficulty || 'none', category: tri(category), stem: tri(stem), options: options.map((o) => ({ key: o.key, ...tri(o) })), explanation: tri(explanation), note: note || '', group: group || '',
     single: type === 'single' ? answer : null, multi: type === 'multi' ? answer || [] : [], tf: type === 'tf' ? answer : null, blanks: type === 'blank' && answer ? answer.map((a) => a.join('\n')) : [''] })
   snapshot.value = JSON.stringify(form)
   editing.value = true
@@ -89,7 +89,7 @@ async function run(fn) {
 async function save() {
   if (!form.code.trim() || !form.stem.en.trim()) return ElMessage.warning(t('exam.required'))
   const choice = ['single', 'multi'].includes(form.type)
-  const data = { code: form.code.trim(), type: form.type, difficulty: form.difficulty === 'none' ? null : form.difficulty, category: form.category, stem: form.stem, options: choice ? form.options : [], answer: answerOf(), explanation: form.explanation, note: form.note }
+  const data = { code: form.code.trim(), type: form.type, difficulty: form.difficulty === 'none' ? null : form.difficulty, category: form.category, stem: form.stem, options: choice ? form.options : [], answer: answerOf(), explanation: form.explanation, note: form.note, group: form.group }
   if (await run(() => (isNew.value ? api.post('/exams/questions', data) : api.put(`/exams/questions/${q.value.id}`, { ...data, version: q.value.version })))) ElMessage.success(t('common.saved'))
 }
 async function approve() {
@@ -135,7 +135,7 @@ async function dropImage() {
       </div>
 
       <template v-if="!editing">
-        <p class="xq-meta">{{ [q.category[lang] || q.category.en, t('exam.type.' + q.type), t('exam.difficulty.' + (q.difficulty || 'none'))].filter(Boolean).join(' · ') }}</p>
+        <p class="xq-meta">{{ [q.category[lang] || q.category.en, t('exam.type.' + q.type), t('exam.difficulty.' + (q.difficulty || 'none')), q.group && t('exam.groupIs', { g: q.group })].filter(Boolean).join(' · ') }}</p>
         <el-alert v-if="q.warnings.length" type="warning" :closable="false" class="xq-gap"><div v-for="w in q.warnings" :key="w">{{ t('exam.warn.' + w) }}<template v-if="w === 'note'">: {{ q.note }}</template></div></el-alert>
         <el-image v-if="q.image_url" :src="q.image_url" :preview-src-list="[q.image_url]" fit="contain" class="xq-img" preview-teleported />
         <p class="xq-stem">{{ text(q.stem) || t('exam.missingLang') }}</p>
@@ -166,6 +166,7 @@ async function dropImage() {
           <div class="xq-row"><el-button size="small" :disabled="form.blanks.length >= 10" @click="form.blanks.push('')">{{ t('exam.addBlank') }}</el-button><el-button size="small" :disabled="form.blanks.length <= 1" @click="form.blanks.pop()">{{ t('exam.removeBlank') }}</el-button></div>
         </el-form-item>
         <el-form-item :label="`${t('exam.explanation')} (${t('exam.langs.' + lang)})`"><el-input v-model="form.explanation[lang]" type="textarea" :autosize="{ minRows: 2 }" maxlength="4000" /></el-form-item>
+        <el-form-item :label="t('exam.group')"><el-input v-model="form.group" maxlength="50" /><small class="xq-meta xq-hint">{{ t('exam.groupHint') }}</small></el-form-item>
         <el-form-item :label="t('exam.note')"><el-input v-model="form.note" type="textarea" :autosize="{ minRows: 1 }" maxlength="2000" /></el-form-item>
       </el-form>
       <div v-if="!isNew && !editing" class="xq-row xq-imgbtns">
@@ -201,6 +202,7 @@ async function dropImage() {
 .xq-grow { flex: 1; }
 .xq-pos { color: var(--el-text-color-secondary); font-size: 13px; }
 .xq-meta { color: var(--el-text-color-secondary); font-size: 13px; margin: 10px 0; }
+.xq-hint { margin: 4px 0 0; line-height: 1.4; }
 .xq-gap { margin-bottom: 10px; }
 .xq-img { display: block; height: min(340px, 42vh); border: 1px solid var(--el-border-color-lighter); border-radius: 6px; background: #fff; }
 .xq-stem { font-size: 16px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0; }

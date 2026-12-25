@@ -897,3 +897,8 @@
   - 迁移 0066（`exams.shuffle_options`、`shuffle_questions`，`exam_assignments.question_order`）；`routers/exam_papers.py`、`exam_mine.py`（`ordered_items`）、`exam_results.py`；`ExamPaperEditor.vue`、`ExamPapers.vue`、`ExamPersonResult.vue`、`examTime.js`。已选题目下面列出选项，出卷时就能看出哪些题不能随机。
   - 坑：题目顺序只能在给考生的输出上重排，`Sheet.questions` 不能动，否则 `basis` 变了，AI 评语会误标过期。保存草稿要等标题翻译几秒，这时改开关会被返回的数据盖掉，所以保存时整个表单锁住（以前其他字段也有这个问题）；只给 `el-form` 设 `disabled` 不够，自己写了 `:disabled` 的按钮和勾选框不受它管，要加 `inert`。
   - 负担：没有定时任务，不调 AI；每人每场多存一小段题目顺序（100 题不到 1 KB）。
+
+- 2026-12-25 **题库「同组」**（用户提出：同一张图问星形或三角形，抽题时随机抽其中一道）。题目加「同组编号」，随机抽题一组最多抽到一道；出卷页对手动挑进的同组题给提醒；Excel 加「Group」列。
+  - `exam_bank.py`、`exam_excel.py`、`routers/exam_papers.py`（`random_questions`）；`ExamQuestionDialog.vue`、`ExamPaperEditor.vue`、`ExamBank.vue`。存在题目版本的 JSON 里，没有迁移。
+  - 坑：不分组时不存这个键，否则旧题重新导入会全部被当成改过、退回待核对。
+  - 负担：没有增加。

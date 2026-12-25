@@ -40,6 +40,7 @@ watch(visible, async (v) => {
   groups.value = a.data.teams
   categories.value = b.data.categories
 })
+const twins = computed(() => { const n = {}; for (const i of form.items) if (i.group) { const g = i.group.toLowerCase(); n[g] = (n[g] || 0) + 1 } return n })
 const add = (items) => { form.items = byType([...form.items, ...items.filter((i) => !ids.value.includes(i.question_id))]) }
 async function random() {
   busy.value = 'random'
@@ -109,7 +110,7 @@ async function beforeClose(done) {
       <p class="xe-order">{{ t('exam.orderHint') }}</p>
       <ol class="xe-items">
         <li v-for="(it, i) in form.items" :key="it.question_id">
-          <span class="xe-text"><b>{{ i + 1 }}. {{ it.code }}</b> {{ tri(it.stem) }}<small>{{ [t('exam.type.' + it.type), tri(it.category)].join(' · ') }}</small><small v-if="it.options?.length">{{ it.options.map((o) => `${o.key}. ${tri(o)}`).join('　') }}</small><small v-if="it.usable === false" class="xe-bad">{{ t('exam.notUsable') }}</small></span>
+          <span class="xe-text"><b>{{ i + 1 }}. {{ it.code }}</b> {{ tri(it.stem) }}<small>{{ [t('exam.type.' + it.type), tri(it.category)].join(' · ') }}</small><small v-if="it.options?.length">{{ it.options.map((o) => `${o.key}. ${tri(o)}`).join('　') }}</small><small v-if="twins[it.group?.toLowerCase()] > 1" class="xe-twin">{{ t('exam.groupTwice', { g: it.group }) }}</small><small v-if="it.usable === false" class="xe-bad">{{ t('exam.notUsable') }}</small></span>
           <el-button link :disabled="!i || form.items[i - 1].type !== it.type" @click="up(i)">{{ t('exam.up') }}</el-button><el-button link type="danger" @click="form.items.splice(i, 1)">{{ t('exam.remove') }}</el-button>
         </li>
       </ol>
@@ -145,6 +146,7 @@ async function beforeClose(done) {
 .xe-items .el-button { margin: 0; }
 .xe-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
 .xe-text small { display: block; color: var(--el-text-color-secondary); }
+.xe-text small.xe-twin { color: var(--el-color-warning-dark-2); }
 .xe-text small.xe-bad { color: var(--el-color-danger); }
 @media (max-width: 600px) { .xe-cols, .xe-shuffle { grid-template-columns: 1fr; } .xe-w, .xe-s { width: 100%; } }
 </style>

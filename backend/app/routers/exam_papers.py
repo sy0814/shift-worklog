@@ -37,7 +37,7 @@ def image_url(ctx, version):
 def question(ctx, version, review):
     data = version.content
     return dict(question_id=version.question_id, code=data["code"], type=data["type"], difficulty=data["difficulty"],
-                category=data["category"], stem=data["stem"], options=data["options"],
+                category=data["category"], stem=data["stem"], options=data["options"], group=data.get("group", ""),
                 image_url=image_url(ctx, version),
                 langs=review.approved_langs if review else [], usable=bool(review))
 
@@ -100,14 +100,24 @@ class Draw(BaseModel):
 @router.post("/random")
 def draw(body: Draw, ctx: Context = Depends(scope)):
     pool = {e.question.id: e for e in approved(ctx, body.exclude)}
+    group = lambda e: e.snapshot.content.get("group", "").casefold()
+    # 同组的题当成一道：随机留一个代表再抽；卷子里已有同组的就不再抽
+    used = {group(bank.Entry(*r)) for r in ctx.db.execute(
+        bank.current(ctx.dept).where(ExamQuestion.id.in_(body.exclude)))} - {""} if body.exclude else set()
     items, short = [], []
     for index, rule in enumerate(body.rules):
         filters = Filters(category=rule.category, type=rule.type, difficulty=rule.difficulty)
-        choices = [i for i, e in pool.items() if filters.matches(e)]
+        choices, groups = [], defaultdict(list)
+        for i, e in pool.items():
+            if filters.matches(e) and group(e) not in used:
+                (groups[group(e)] if group(e) else choices).append(i)
+        choices += [SystemRandom().choice(ids) for ids in groups.values()]
         if len(choices) < rule.count:
             short.append(dict(index=index, missing=rule.count - len(choices)))
         for ident in SystemRandom().sample(choices, min(rule.count, len(choices))):
             e = pool.pop(ident)
+            if group(e):
+                used.add(group(e))
             items.append(question(ctx, e.snapshot, e.review))
     return dict(items=items, short=short)
 

@@ -113,7 +113,7 @@ onNetworkRecovery(() => { if (!open.value) load() })
       <article v-for="r in rows" :key="r.id" class="xb-card" @click="view(r)">
         <div class="xb-head"><el-checkbox :model-value="picked.has(r.id)" :aria-label="r.code" @click.stop @change="toggle(r)" /><b class="xb-code">{{ r.code }}</b><el-tag size="small" :type="TAG[r.status]">{{ t('exam.status.' + r.status) }}</el-tag></div>
         <div class="xb-text"><img v-if="r.image_url" :src="r.image_url" alt="" loading="lazy" /><span>{{ tri(r.stem) }}</span></div>
-        <div class="xb-muted">{{ [t('exam.type.' + r.type), t('exam.difficulty.' + (r.difficulty || 'none')), tri(r.category)].filter(Boolean).join(' · ') }}</div>
+        <div class="xb-muted">{{ [t('exam.type.' + r.type), t('exam.difficulty.' + (r.difficulty || 'none')), tri(r.category), r.group && t('exam.groupIs', { g: r.group })].filter(Boolean).join(' · ') }}</div>
         <div v-for="w in flags(r)" :key="w" class="xb-warn">{{ t('exam.warn.' + w) }}</div>
       </article>
     </div>
@@ -125,7 +125,7 @@ onNetworkRecovery(() => { if (!open.value) load() })
         <div class="xb-text"><img v-if="row.image_url" :src="row.image_url" alt="" loading="lazy" /><span>{{ tri(row.stem) }}</span></div>
         <div v-for="w in flags(row)" :key="w" class="xb-warn">{{ t('exam.warn.' + w) }}</div>
       </template></el-table-column>
-      <el-table-column :label="t('exam.category')" min-width="150"><template #default="{ row }">{{ tri(row.category) }}</template></el-table-column>
+      <el-table-column :label="t('exam.category')" min-width="150"><template #default="{ row }">{{ tri(row.category) }}<div v-if="row.group" class="xb-muted">{{ t('exam.groupIs', { g: row.group }) }}</div></template></el-table-column>
       <el-table-column :label="t('exam.typeLabel')" :width="typeW"><template #default="{ row }">{{ t('exam.type.' + row.type) }}<div class="xb-muted">{{ t('exam.difficulty.' + (row.difficulty || 'none')) }}</div></template></el-table-column>
       <el-table-column :label="t('exam.state')" :width="stateW"><template #default="{ row }"><el-tag size="small" :type="TAG[row.status]">{{ t('exam.status.' + row.status) }}</el-tag></template></el-table-column>
       <el-table-column :label="t('common.actions')" :width="actW" fixed="right"><template #default="{ row }"><row-actions :items="[{ label: t('exam.view'), type: 'primary', onClick: () => view(row) }]" /></template></el-table-column>

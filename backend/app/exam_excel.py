@@ -33,7 +33,7 @@ TTL = timedelta(hours=24)
 HEADERS = [
     "ID", "Category EN", "Category SR", "Category ZH", "Type", "Difficulty",
     "Question EN", "Question SR", "Question ZH", "Options EN", "Options SR", "Options ZH",
-    "Answer", "Explanation EN", "Explanation SR", "Explanation ZH", "Note", "Checked", "Image",
+    "Answer", "Explanation EN", "Explanation SR", "Explanation ZH", "Note", "Checked", "Group", "Image",
 ]
 TYPES = {"single choice": "single", "multiple choice": "multi", "fill in the blank": "blank",
          "true/false": "tf", "true / false": "tf"}
@@ -135,7 +135,8 @@ def _parse(row, fmt, old):
         kind = row["type"].lower()
         data = dict(code=row["id"], type=kind, difficulty=row["difficulty"].lower() or None,
                     category=tri("category"), stem=tri("question"), explanation=tri("explanation"),
-                    note=row["note"], answer=_answer(kind, row["answer"]))
+                    note=row["note"], answer=_answer(kind, row["answer"]),
+                    group=row["group"] if "group" in row else previous.get("group", ""))   # 旧表没有这一列：不动
         texts = tri("options")
         if kind == "blank":
             leak |= any(texts.values())
@@ -400,7 +401,7 @@ def export(db, entries):
         sheet.append([data["code"], *(data["category"][l] for l in LANGS), data["type"], data["difficulty"],
                       *(data["stem"][l] for l in LANGS), *(bank.options_text(data, l) for l in LANGS),
                       bank.answer_text(data), *(data["explanation"][l] for l in LANGS),
-                      data["note"], ",".join(checked), ""])
+                      data["note"], ",".join(checked), data.get("group", ""), ""])
         for col in range(1, len(HEADERS) + 1):
             _text_cell(sheet.cell(n, col))
         if v.image:

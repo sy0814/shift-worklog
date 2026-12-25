@@ -677,6 +677,7 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 1. Kliknite „Novi test” i unesite naziv, početak (prazno = odmah po objavljivanju), rok, vreme i prolaz.
    - „Posle testa prikaži tačne odgovore i objašnjenja”: ako je isključeno, kandidat vidi u kojim pitanjima je pogrešio, ali ne i tačne odgovore. Može se promeniti preko „Otvori” i posle objavljivanja i posle testa.
 2. Pitanja: „Nasumičan izbor” dodaje po oblasti, vrsti, težini i broju, i može više puta; „Izaberi pitanja” je za ručni izbor. Mogu se izabrati samo proverena pitanja. Nepotrebno pitanje sklonite sa „Ukloni”. Pitanja se sama ređaju: jedan odgovor, tačno/netačno, više odgovora, dopuna; „Gore” pomera samo unutar iste vrste.
+   - Pitanja sa istom oznakom u polju „Grupa” (na primer dva pitanja o istoj slici) čine grupu: nasumičan izbor uzima najviše jedno iz grupe, i to slučajno. Oznaka se upisuje pri izmeni pitanja u bazi ili u koloni „Group” u Excelu. Ručni izbor nije ograničen, ali se prikazuje upozorenje.
    - „Izmešaj pitanja” (isključeno na početku): za svakog kandidata pitanja se nasumično raspoređuju, ali samo unutar iste vrste.
    - „Izmešaj ponuđene odgovore” (uključeno na početku): za svakog kandidata odgovori se nasumično raspoređuju. Isključite ako postoje odgovori kao „Sve navedeno” ili „A i B”; odgovori su prikazani ispod svakog pitanja.
    - Posle objavljivanja ova dva podešavanja ne mogu da se promene.
