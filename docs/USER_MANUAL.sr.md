@@ -544,13 +544,18 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 ### 10.4 Topologija video-nadzora
 „Topologija“ → „Topologija video-nadzora“ (na telefonu: „Još“). Postoji jedna za celu fabriku. Jezik prati sistem; nazivi kamera ostaju u originalu.
 
-- **Pregled**: točkić za zumiranje, prevlačenje za pomeranje (telefon: pomeranje jednim prstom, zumiranje sa dva prsta), izbor oblasti ili pretraga po broju, delu IP adrese, nazivu ili oblasti. Klik na uređaj desno prikazuje IP adrese, nadređeni uređaj i fotografije.
-- **Izmene**: sve je u panelu desno i čuva se automatski kad napustite polje; izmenu možete opozvati. Uređaj se premešta dugmetom ili prevlačenjem na crtežu (na telefonu prvo zadržite prst na uređaju oko pola sekunde).
+- **Pregled / Mapa oblasti**: izbor je gore levo. Pregled pokazuje kako je svaki EVS povezan i koliko kamera ima. Kliknite na EVS i desno se otvara lista kamera: traženje, dodavanje, izmena otvaranjem reda, ili označite više njih i izaberite „Premesti na EVS…“. „Bez EVS-a“ su IP adrese za koje se ne zna koji ih EVS snima. Oba prikaza koriste iste podatke; menja se samo evidencija, ne i sam EVS.
+- **Pregled**: točkić za zumiranje, prevlačenje za pomeranje (telefon: pomeranje jednim prstom, zumiranje sa dva prsta), izbor oblasti ili pretraga po broju, delu IP adrese, nazivu ili oblasti. Klik na uređaj otvara desno panel sa IP adresama, nadređenim uređajem i fotografijama; zatvara se klikom na prazno mesto, dugmetom „Zatvori“ ili tasterom Esc. U kom okviru pogona se oblast crta određuje polje **Pogon** u podešavanjima oblasti, a ne naziv, pa promena naziva ne pomera oblast. Za promenu: klik na naziv oblasti → Podešavanja oblasti → izaberite Pogon → Primeni. Karta prvo prikazuje pregled; ponovo kliknite Primeni da sačuvate. Veze ostaju iste. Za oblasti van pogona izaberite Bez pogona. Polje **Red** se menja na isti način: Glavni proces za oblasti kao što su drobljenje, flotacija i odvodnjavanje, a Pomoćna oblast za oblasti kao što je obrada vode, koje se crtaju u donjem redu. Za novu oblast treba popuniti oba polja; podrazumevana je Pomoćna oblast.
+- **Izmene**: dodavanje je u traci na vrhu („＋ Dodaj“), sve ostalo je u panelu desno i čuva se automatski kad napustite polje. Izmenu poništava „Opozovi“ u traci na vrhu. Uređaj se premešta dugmetom ili prevlačenjem na crtežu (na telefonu prvo zadržite prst na uređaju oko pola sekunde).
 - **Neraspoređeno**: IP adrese koje još nisu povezane sa uređajem. **Provera podataka**: podsetnici, npr. duple IP adrese; ništa se ne menja automatski.
-- **Excel i CAD**: uvoz i izvoz Excela, izvoz CAD crteža.
+- **Uvoz / izvoz** (jedan meni u traci na vrhu):
+  - „Preuzmi HTML“: verzija za pregled bez mreže, jedna datoteka. Otvara se u Chrome-u i prikazuje sve uređaje, IP adrese i fotografije, sa pretragom, zumiranjem i izborom jezika. Samo pregled.
+  - „Izvezi CAD crtež“: ZIP. Prvo ga raspakujte, pa otvorite .dxf u programu ZWCAD ili AutoCAD (može da se sačuva kao DWG). Fascikla `photos` mora da stoji pored njega, inače se fotografije ne vide.
+  - „Izvezi Excel“ / „Uvezi Excel“: spisak IP adresa; pri uvozu se prvo prikazuju razlike.
+  - „Izvezi podatke“ / „Uvezi podatke“: cela rezervna kopija ili prenos u drugi sistem; uvoz zamenjuje celu šemu.
 - **„Istorija verzija“**: ko je, kada i koliko menjao; „Vrati ovu verziju“ vraća staro stanje.
 - **Neko je sačuvao pre vas**: pojavi se crvena traka. Izaberite „Preuzmi moje izmene“, pa „Učitaj najnoviju verziju“. Izmene bez mreže ostaju na računaru i čuvaju se kad se veza vrati.
-- **Prenos u drugi sistem**: „Izvezi podatke“ u traci na vrhu, pa „Uvezi podatke“ u drugom sistemu. Prenose se crtež, fotografije i nazivi na sva tri jezika. Ako tamo već ima podataka, sistem upozorava da će biti zamenjeni. Za prvi uvoz može i stari samostalni HTML.
+- **Prenos u drugi sistem**: „Izvezi podatke“ u meniju za uvoz / izvoz, pa „Uvezi podatke“ u drugom sistemu. Prenose se crtež, fotografije i nazivi na sva tri jezika. Ako tamo već ima podataka, sistem upozorava da će biti zamenjeni. Za prvi uvoz može i stari samostalni HTML.
 
 **Ko može da menja.** Podrazumevano svi mogu da gledaju, a samo administratori sistema mogu da menjaju i uvoze. Ko nema pravo, ne vidi dugmad za izmene, a server odbija njegove izmene. Da bi i drugi mogli da menjaju, administrator sistema otvara „Upravljanje" → „Uloge i prava":
 
@@ -564,7 +569,7 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 3. Poruka prikazuje broj uređaja, IP adresa i fotografija. Uporedite ih sa starim sistemom, pa potvrdite.
 4. Proverite nekoliko uređaja: IP adrese, fotografije i nazive na sva tri jezika. Prava uloga nisu u datoteci; podesite ih ponovo u novom sistemu.
 
-Izvezena datoteka sadrži stvarne IP adrese i fotografije sa terena. Ne objavljujte je javno.
+Izvezene datoteke (i preuzeti HTML) sadrže stvarne IP adrese i fotografije sa terena. Ne objavljujte ih javno.
 
 ## 11. Administratori
 

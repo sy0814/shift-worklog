@@ -26,11 +26,15 @@ const HOST = (() => {
     importNew: ['\n\n确定导入吗？', '\n\nImport it?', '\n\nUvesti?'],
     importing: ['正在导入照片 {n} / {m} …', 'Importing photos {n} / {m} …', 'Uvoz fotografija {n} / {m} …'],
     importBad: ['这个文件不是有效的拓扑数据，什么都没改。', 'This file is not valid topology data. Nothing was changed.', 'Datoteka ne sadrži ispravne podatke topologije. Ništa nije menjano.'],
+    offline: ['离线查看版，只能看不能改。内容截至 {t}', 'Offline copy, view only. Content as of {t}', 'Verzija za pregled bez mreže, bez izmena. Stanje: {t}'],
+    language: ['语言', 'Language', 'Jezik'],
     importFailed: ['导入没有完成，图没有改动：{x}', 'The import did not finish and the topology is unchanged: {x}', 'Uvoz nije završen, topologija nije menjana: {x}'],
   };
+  const OFF = document.currentScript.dataset.offline !== undefined; // 下载的离线查看版：数据和程序都在这一个文件里
+  const OFF_TAG = '<script id="offlineData" type="application/json">';
   const H = {
     lang: Math.max(0, CODES.indexOf(q.get('lang'))), version: 0, canEdit: false, userId: 0, conflict: false,
-    photoUrls: {}, photoInfo: {}, texts: {}, key: 'camera-topology',
+    photoUrls: {}, photoThumbs: {}, photoInfo: {}, texts: {}, key: 'camera-topology',
     t(k, v = {}) { return T[k][H.lang].replace(/\{(\w)\}/g, (_, n) => v[n] ?? ''); },
     async call(path, opt = {}) {
       const headers = { Authorization: 'Bearer ' + (localStorage.getItem('token') || '') };
@@ -65,8 +69,9 @@ const HOST = (() => {
 
     // ---- 导入：本页「导出数据」的 JSON，或原来的单机版 HTML ----
     async readFile(file) {
-      const text = await file.text(); let d;
-      if (/^\s*[[{]/.test(text)) d = JSON.parse(text);
+      const text = await file.text(), off = text.lastIndexOf(OFF_TAG); let d; // 数据在页尾，前面的程序里也有这个标签的字样
+      if (off >= 0) d = JSON.parse(text.slice(off + OFF_TAG.length, text.indexOf('<', off + 1)));
+      else if (/^\s*[[{]/.test(text)) d = JSON.parse(text);
       else {
         const grab = re => { const m = re.exec(text); return m ? JSON.parse(m[1]) : null; };
         const nodes = grab(/^globalThis\.cadTopology = (\[.*\]);$/m), src = grab(/^const equipmentPhotos=(\{.*\});$/m) || {};
@@ -140,8 +145,31 @@ const HOST = (() => {
     label() { const b = document.getElementById('history'); if (b) b.textContent = H.t('history'); const e = document.getElementById('hostEmpty');
       if (e) { e.querySelector('p').textContent = H.t(H.canEdit ? 'empty' : 'emptyView'); const go = e.querySelector('button'); if (go) go.textContent = H.t('importData'); } },
   };
+  // ---- 离线查看版 ----
+  // 把页面、样式、程序和数据装进一个 HTML；d 和「导出数据」的内容一样，另带小图
+  H.offlineHtml = async d => {
+    const [page, css, host, ...app] = await Promise.all(['index.html', 'app.css', 'host.js', 'app.js', 'overview.js'].map(async f => { const r = await fetch(f, { cache: 'no-store' }); if (!r.ok) throw Error(f); return r.text(); }));
+    const data = JSON.stringify({ ...d, savedAt: new Date().toISOString(), lang: H.lang }).replace(/</g, '\\u003c');
+    // 先放页尾，再放页头：每次都只认页面自己的标签，不会碰到放进去的内容
+    return page.replace('</body>', () => OFF_TAG + data + '<\/script><script id="offlineApp" type="text/plain">' + app.join('\n') + '<\/script></body>')
+      .replace(/<script src="host.js"><\/script>/, () => '<script data-offline>' + host + '<\/script>')
+      .replace(/<link rel="stylesheet"[^>]*>/, () => '<style>' + css + '</style>');
+  };
+  H.offlineNote = () => OFF ? H.t('offline', { t: new Date(H.savedAt).toLocaleString(['zh-CN', 'en-GB', 'sr-Latn'][H.lang], { dateStyle: 'medium', timeStyle: 'short' }) }) : '';
+  function startOffline() {
+    const d = JSON.parse(document.getElementById('offlineData').textContent);
+    Object.assign(H, { lang: d.lang, savedAt: d.savedAt, texts: d.texts, key: 'camera-topology.offline' });
+    for (const [id, p] of Object.entries(d.photos)) { H.photoUrls[id] = p.src; H.photoThumbs[id] = p.thumb; H.photoInfo[id] = { width: p.width, height: p.height, file: id + '.jpg' }; }
+    globalThis.cadTopology = d.nodes;
+    document.body.classList.add('read-only', 'offline');
+    const pick = el('select'); pick.id = 'offlineLang'; pick.setAttribute('aria-label', H.t('language'));
+    ['中文', 'English', 'Srpski'].forEach((n, i) => pick.append(new Option(n, CODES[i]))); pick.value = CODES[H.lang]; pick.onchange = () => H.setLang(pick.value);
+    document.getElementById('search').append(pick);
+    const s = document.createElement('script'); s.textContent = document.getElementById('offlineApp').textContent; document.body.append(s);
+    document.getElementById('hostWait').remove(); document.body.classList.remove('host-loading');
+  }
   // 外层页面 30 分钟没有操作会自动退出共用手机：在这里面操作也要算
-  for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => { try { window.parent.dispatchEvent(new Event(ev)); } catch { /* 单独打开 */ } }, { passive: true });
+  if (window.parent !== window) for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => { try { window.parent.dispatchEvent(new Event(ev)); } catch { /* 单独打开 */ } }, { passive: true });
   if (!crypto.randomUUID) crypto.randomUUID = () => H.uuid();
 
   async function start() {
@@ -164,9 +192,7 @@ const HOST = (() => {
         if (H.canEdit) { const go = el('button'); go.type = 'button'; go.className = 'primary'; go.onclick = () => document.getElementById('restore').click(); e.append(go); }
         document.getElementById('boardDock').append(e);
       }
-      await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'app.js'; s.onload = ok; s.onerror = () => no(Error('app.js')); document.body.append(s); });
-      // 导入 / 导出数据放到工具栏，和 Excel 的两个按钮在一起
-      for (const id of ['backup', 'restore']) { const b = document.getElementById(id); b.type = 'button'; document.getElementById('xlExport').after(b); }
+      for (const f of ['app.js', 'overview.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = () => no(Error(f)); document.body.append(s); });
       H.label(); wait.remove(); document.body.classList.remove('host-loading');
       if (stale) H.showConflict();
     } catch (e) {
@@ -175,6 +201,6 @@ const HOST = (() => {
     }
   }
   window.TOPOLOGY = H;
-  document.addEventListener('DOMContentLoaded', start);
+  document.addEventListener('DOMContentLoaded', OFF ? startOffline : start);
   return H;
 })();
