@@ -433,3 +433,40 @@ def test_render_timeout_keeps_old_file(client, admin_h, equip, model, monkeypatc
     state = ask(client, admin_h, doc, redo=True)
     assert state["status"] == "done" and state["info"]["redo_failed"] == "error"
     assert not targets[0].exists() and state["progress"] is None
+
+
+def find(client, h, equip, word):
+    items = client.get(f"/api/equipment/{equip['id']}/docs/search", headers=h, params={"q": word}).json()["items"]
+    return sum(i["total_pages_matched"] for i in items)
+
+
+def test_search_reads_chinese_fonts_and_comments(client, admin_h, equip, model):
+    """标准中文字体（国产 CAD、WPS 常用）以前读成乱码；SHX 字常在批注里；连字符有几种写法。"""
+    doc = pymupdf.open(stream=make_pdf(["主断路器", "急停按钮", "KM1"], rotate=90))
+    doc[0].add_rect_annot((50, 200, 150, 230)).set_info(content="热继电器 FR9 KVV\u00ad7")
+    upload(client, admin_h, equip, "gb.pdf", doc.tobytes())
+    for word in ("主断路器", "急停按钮", "km1", "KVV-7", "热继电器", "FR9"):
+        assert find(client, admin_h, equip, word) == 1, word
+
+
+def test_reread_pdf(client, admin_h, equip, model):
+    """升级后重新读一遍：乱码换掉；扫描件的 OCR 文字、读不了的文件保留原来的。"""
+    good = upload(client, admin_h, equip, "good.pdf", make_pdf(ZH))
+    scan = upload(client, admin_h, equip, "scan.pdf", make_pdf([]))
+    gone = upload(client, admin_h, equip, "gone.pdf", make_pdf(TAGS))
+    old = {good: "N;e乱码", scan: "识别的文字 " * 20, gone: "原来的文字"}
+    with SessionLocal() as db:
+        for doc_id, text in old.items():
+            db.query(knowledge.EquipmentDocChunk).filter_by(doc_id=doc_id).delete()
+            row = db.get(EquipmentDoc, doc_id)
+            row.text_chars = 0
+            knowledge._add_chunks(db, row, [(1, text)])
+            row.text_status = "pending"
+        knowledge.file_path(db.get(EquipmentDoc, gone)).unlink()
+        db.commit()
+    assert find(client, admin_h, equip, "识别的文字") == 1  # 还没重新读到时照样能搜
+    knowledge.index_pending()
+    assert find(client, admin_h, equip, "主断路器") == 1 and find(client, admin_h, equip, "乱码") == 0
+    assert find(client, admin_h, equip, "识别的文字") == 1 and find(client, admin_h, equip, "原来的文字") == 1
+    with SessionLocal() as db:
+        assert {db.get(EquipmentDoc, d).text_status for d in old} == {"ok"}

@@ -1,4 +1,4 @@
-// 设备资料搜索的标黄：和后端一样比对——不分大小写、不分塞语音标（lezaj = ležaj）、不管汉字之间的空格和换行
+// 设备资料搜索的标黄：和后端一样比对——不分大小写、不分塞语音标（lezaj = ležaj）、不分连字符的几种写法、不管汉字之间的空格和换行
 const CJK = /[㐀-鿿]/
 
 function fold(text) {
@@ -12,7 +12,7 @@ function fold(text) {
       i = end
       continue
     }
-    for (const c of text[i].normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd')) { out += c; at.push(i) }
+    for (const c of text[i].normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[\u00ad\u2010-\u2015\u2212]/g, '-')) { out += c; at.push(i) }
   }
   return { out, at }
 }

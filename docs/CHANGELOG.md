@@ -917,3 +917,10 @@
   - 迁移 0067（`system_updates`）；`update_service.py` 的 `sync_history`、`fetch_commits`，`routers/system_update.py`；`SystemUpdateHistory.vue`、`SystemUpdateCard.vue`。以前在网页上做过的更新从操作记录补进来。
   - 坑：新版本第一次启动时更新还没确认成功（可能自动退回），状态是 running 时先不记，等 `update-status.json` 写了 done 再记；第一条记录没有上一条可比，从 `app-previous` 的 `version.txt` 找更新前的版本。
   - 负担：没有定时任务，每次更新后多访问一次 GitHub，每次多存几 KB。
+
+- 2026-12-25 **修：PDF 里有的字在系统里搜不到，下载后用别的软件能搜到**（用户报告）。
+  - 原因：以前用 pypdf 读文字，国产 CAD、WPS 常用的标准中文字体（没有嵌入字体、用 UniGB 编码）会读成乱码；批注里的字（CAD 导出的 SHX 字常在这里）不读；PDF 里的连字符有几种写法，搜「KVV-1」对不上。
+  - 改用 PyMuPDF（图纸翻译已经在用），在子进程里读，去掉 pypdf。`drawing_pdf.read_text`、`knowledge.py`、`docSearch.js`，迁移 0068。AI 问答查资料用的是同一份文字，也一起好了。
+  - 已有的 PDF 更新后自动在后台重新读一遍，不用重新上传；读完以前原来的照样能搜。
+  - 仍然搜不到：扫描件、文字变成线条的图、字体没有带文字对照表的 PDF（别的软件一般也搜不到）。
+  - 负担：不调 AI、没有新的定时任务。更新后第一次重新读全部 PDF 时占一个 CPU 核心（低优先级），做完为止；以后只在上传时读。

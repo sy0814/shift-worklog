@@ -8,13 +8,14 @@
 import hashlib
 import re
 import threading
+import time
 import unicodedata
 import uuid
 from itertools import chain, groupby
 from pathlib import Path
 from typing import BinaryIO
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -64,21 +65,13 @@ def _clean(text: str) -> str:
 def extract(src: Path, ext: str, *, max_pages: int | None = None) -> tuple[list[tuple[int | None, str]], int | None]:
     """抽文字（从硬盘上的文件读，大文件不整个放进内存）：返回 ([(页码, 文字)], 页数)。读不出文字返回 ([], 页数)。出错抛异常。"""
     if ext == ".pdf":
-        from pypdf import PdfReader
+        from .drawing_translate import _pdf  # 在子进程里读：大文件不卡网站
 
-        reader = PdfReader(str(src))
-        pages, total = [], 0
-        for i, p in enumerate(reader.pages, 1):
-            if (max_pages and i > max_pages) or total >= MAX_CHARS:  # 字够多了，后面的页不再读（省时间）
-                break
-            try:
-                t = _clean(p.extract_text() or "")
-            except Exception:  # 个别页坏了，跳过
-                t = ""
-            if t:
-                pages.append((i, t))
-                total += len(t)
-        return pages, len(reader.pages)
+        got = _pdf(do="text", path=str(Path(src).resolve()), first=max_pages, max_chars=MAX_CHARS)
+        if "error" in got:
+            raise DocError(got["error"])
+        pages = [(n, t) for n, raw in got["pages"] if (t := _clean(raw))]
+        return pages, got["count"]
     if ext == ".docx":
         import docx
 
@@ -155,12 +148,19 @@ def _existing(db: Session, size: int, digest: str, eid: int) -> tuple[EquipmentD
 
 
 def _extract(db: Session, doc: EquipmentDoc) -> None:
+    had = doc.text_chars or 0  # 以前读过（重新读一遍，或者 OCR 识别的）
     try:
-        texts, doc.pages = extract(file_path(doc), ext_of(doc.filename))
+        texts, pages = extract(file_path(doc), ext_of(doc.filename))
         parts = chunks(texts)
     except Exception:  # 损坏或加密的文档也允许下载
-        doc.text_status = "failed"
+        doc.text_status = "ok" if had else "failed"
         return
+    if had and sum(len(t) for _, t in parts) * 2 < had:  # 扫描件的 OCR 文字比文件里的多：留着原来的
+        doc.text_status = "ok"
+        return
+    doc.pages = pages
+    if had:
+        db.execute(delete(EquipmentDocChunk).where(EquipmentDocChunk.doc_id == doc.id))
     _add_chunks(db, doc, parts)
 
 
@@ -172,15 +172,19 @@ def _add_chunks(db, doc, parts):
 
 
 def index_pending(doc_id: int | None = None) -> None:
-    """后台串行提取，重启后定时任务接续未完成的文件。"""
-    with _index_lock, SessionLocal() as db:
-        query = select(EquipmentDoc).where(EquipmentDoc.is_active.is_(True), EquipmentDoc.text_status == "pending")
-        if doc_id is not None:
-            query = query.where(EquipmentDoc.id == doc_id)
-        doc = db.scalar(query.order_by(EquipmentDoc.id).limit(1).with_for_update())
-        if doc is not None:
-            _extract(db, doc)
-            db.commit()
+    """后台串行提取，重启后定时任务接续未完成的文件。定时的一次最多做 45 秒，剩下的下一分钟接着。"""
+    until = time.monotonic() + 45
+    while True:
+        with _index_lock, SessionLocal() as db:
+            query = select(EquipmentDoc).where(EquipmentDoc.is_active.is_(True), EquipmentDoc.text_status == "pending")
+            if doc_id is not None:
+                query = query.where(EquipmentDoc.id == doc_id)
+            doc = db.scalar(query.order_by(EquipmentDoc.id.desc()).limit(1).with_for_update())  # 新上传的先做
+            if doc is not None:
+                _extract(db, doc)
+                db.commit()
+        if doc is None or doc_id is not None or time.monotonic() > until:
+            return
 
 
 def save(db: Session, equipment: Equipment, *, title: str, kind: str, filename: str, stream: BinaryIO,
@@ -237,8 +241,12 @@ _HAN_SPACE = re.compile(r"(?<=[㐀-鿿])\s+(?=[㐀-鿿])")
 _ACCENTS = re.compile(r"[\u0300-\u036f]")
 
 
+# PDF 里的连字符有好几种写法，看着都是「-」：KVV-1 要都能搜到（前端 docSearch.js 一样）
+_DASHES = dict.fromkeys(map(ord, "\u00ad\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "-")
+
+
 def _fold(text: str) -> str:
-    return _ACCENTS.sub("", unicodedata.normalize("NFKD", text)).lower().replace("đ", "d")
+    return _ACCENTS.sub("", unicodedata.normalize("NFKD", text)).lower().replace("đ", "d").translate(_DASHES)
 
 
 def _original_spans(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
