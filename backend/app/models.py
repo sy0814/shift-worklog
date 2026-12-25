@@ -1260,3 +1260,17 @@ class FeedbackPhoto(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     feedback_id: Mapped[int] = mapped_column(ForeignKey("feedback.id"), index=True)
     path: Mapped[str] = mapped_column(String(300))  # 相对 upload_dir
+
+
+class SystemUpdate(Base):
+    """更新记录：装过的每个版本一行，永久保留（系统设置 → 系统更新 → 更新记录）。只由 update_service 写。"""
+
+    __tablename__ = "system_updates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sha: Mapped[str] = mapped_column(String(40))
+    version_date: Mapped[str | None] = mapped_column(String(40))  # 版本自己的日期（version.txt）；从旧操作记录补的没有
+    from_sha: Mapped[str | None] = mapped_column(String(40))  # 从哪个版本更新来的；第一条没有
+    installed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    by_name: Mapped[str | None] = mapped_column(String(100))  # 在网页上更新的管理员；空 = 在服务器上运行脚本更新的
+    commits: Mapped[list | None] = mapped_column(JSON(none_as_null=True))  # [{title, date}]，新的在前；空 = 还没从 GitHub 取到

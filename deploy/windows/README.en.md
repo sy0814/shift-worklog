@@ -309,6 +309,7 @@ There are two services. They **start automatically when the PC starts** and rest
 2. Click "Update…", read the warning, enter **your own administrator password** and click "Start update".
 3. The system keeps working during download and preparation, then it is down for a few minutes. When it is done the page reloads by itself and the "Last update" line shows the result.
 4. If the update fails, **the previous version is put back automatically** and no data is lost. The reason is shown in "Last update"; details are on the server in `C:\WorkRecord\logs\update.log`.
+5. "Update history" shows the time and content of every earlier update.
 
 > Before the first use, update once on the server with the command below (older versions do not have this feature). After that you can always update from the web page.
 

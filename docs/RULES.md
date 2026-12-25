@@ -269,7 +269,8 @@
   - **只装 master 最新的那个提交**：后端提交前再问一次 GitHub，和管理员看到的不一样就拒绝（别人 fork 里的提交也能从本仓库地址下载，所以不能给什么装什么）。仓库地址在 `common.ps1` 的 `$UpdateRepoUrl` 和 `update_service.REPO_API`，仓库是公开的；改成私有就要换下载方式。
   - **先准备、后停服务**：构建网页、下载依赖都在 `C:\WorkRecord\update` 里做，系统照常运行；完整备份失败就不更新。停服务后再只备份一次数据库（`backup.ps1 -DbOnly`），才替换程序。
   - **停服务后任何一步出错都自动退回**：放回 `C:\WorkRecord\app-previous`；数据库结构变了就用停服务时的备份恢复，一条不丢。直接在 `C:\WorkRecord\app` 里换代码再运行 update.ps1 时不能自动退回。
-  - 现在的版本看 `backend/app/version.txt`：GitHub 打 ZIP 时按 `.gitattributes` 的 `export-subst` 填提交号和日期，不要手改。只在点按钮时访问 GitHub，没有定时检查。更新和恢复不能同时进行。
+  - 现在的版本看 `backend/app/version.txt`：GitHub 打 ZIP 时按 `.gitattributes` 的 `export-subst` 填提交号和日期，不要手改。只在点按钮时、以及更新完后台取一次更新内容时访问 GitHub，没有定时检查。更新和恢复不能同时进行。
+  - **更新记录**（用户 2026-12-25：每次更新改了什么，管理员都能看到，每次都保存）：系统更新卡片的「更新记录」，仅系统管理员。装过的每个版本在 `system_updates` 记一行（时间、谁更新的、从哪个版本到哪个版本、改了什么），永久保留、不能删；网页更新和服务器上运行脚本都记，失败退回的不记（操作记录里有）。内容是 GitHub 上的提交标题（中文），取不到时可以「重新获取」。所以**提交标题要写成使用者看得懂的话**。
 - 改访问地址：「系统设置 → 访问地址」（管理员；`app/server_address.py`：写 `data\site-hosts-request.txt` → `schtasks /Run` 计划任务 `WorkRecordSetAddress`（install / update 注册，SYSTEM 运行 `set-address.ps1 -FromFile`）→ 结果 `data\site-hosts-status.json`；格式检查和脚本一致；提交 30 秒后请求文件还在 = 任务没启动，页面报「没有改成」；只改系统地址、不改 Windows 的 IP；页面列出本机 IP，填的 IP 不在本机上时提醒），或在服务器上 `set-address.ps1 <IP>`。根证书不变，手机不用重装。电脑 IP 已经改了、旧地址打不开时，在服务器上开 `http://127.0.0.1:8000`（程序直接提供页面）来改。
 - **所有计划任务都要带 `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries`**：Windows 默认用电池时不启动，任务一直排队（Queued），而 `schtasks /Run` 照样返回成功（`tests/test_server_address.py` 会查）。
 - 脚本规则（UTF-8 BOM + CRLF、PowerShell 5.1 的引号和错误处理坑、icacls 用 SID、`alembic.ini` 纯 ASCII）见 AI_GUIDE 不变量 9 和常见坑。CI 的「Windows 脚本语法（PowerShell 5.1）」在 windows-latest 上用 5.1 的解析器解析全部部署脚本、再跑 PSScriptAnalyzer（Error 级别失败，`scripts/check_ps1_syntax.ps1`）；安装和更新另有 CI「Windows 安装和更新」（`.github/workflows/windows-update.yml`，改了部署脚本才跑）：在真的 Windows 上装一遍、用计划任务更新一遍、再用坏版本测自动退回（`scripts/test_windows_update.ps1`）。其他脚本的实际运行效果（改地址、看门狗报警等）还是要请用户在服务器上跑一次留意输出。

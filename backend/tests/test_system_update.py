@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +14,8 @@ import pytest
 
 from app import restore_service, storage_service
 from app import update_service as us
+from app.db import SessionLocal
+from app.models import AuditLog, SystemUpdate
 
 ROOT = Path(__file__).resolve().parents[2]
 OLD, NEW = "a" * 40, "b" * 40
@@ -39,9 +42,17 @@ def github(monkeypatch, tmp_path):
     ver.write_text(f"{OLD} 2026-12-20T10:00:00+01:00\n")
     monkeypatch.setattr(us, "VERSION_FILE", ver)
     clean = lambda: [(storage_service.data_dir() / n).unlink(missing_ok=True) for n in FILES]  # noqa: E731
-    clean()
+    def reset():
+        clean()
+        with SessionLocal() as db:
+            db.query(SystemUpdate).delete()
+            db.commit()
+
+    monkeypatch.setattr(us.threading, "Thread", lambda target, **kw: SimpleNamespace(start=target))  # 后台取更新内容：测试里直接跑
+    monkeypatch.setattr(us, "_backfill", lambda db: None)  # 别的测试留下的操作记录不算；test_history_backfill 单独测
+    reset()
     yield gh
-    clean()
+    reset()
 
 
 @pytest.fixture
@@ -141,6 +152,84 @@ def test_finished_update_is_audited_once(client, admin_h, github):
     os.utime(f, (old, old))
     assert not us.busy() and us.status()["state"] == "failed"
     assert len(rows()) == 2
+
+
+def _history(client, h):
+    r = client.get("/api/system-update/history", headers=h)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _installed(sha):
+    us.VERSION_FILE.write_text(f"{sha} 2026-12-24T08:00:00Z\n")
+
+
+def test_every_update_is_kept_with_its_changes(client, admin_h, leader_h, github):
+    assert client.get("/api/system-update/history", headers=leader_h).status_code == 403
+    assert client.post("/api/system-update/history/1/commits", headers=leader_h).status_code == 403
+    first = _history(client, admin_h)
+    assert [(x["sha"], x["from_sha"], x["commits"]) for x in first] == [(OLD, None, None)]
+    # 网页更新：新版本已经启动、但还没确认能用时先不记（可能自动退回）
+    f = storage_service.data_dir() / us.STATUS
+    st = {"id": "h1", "state": "running", "step": "start", "started": "2026-12-24 20:00:00", "at": "2026-12-24 20:09:00",
+          "sha": NEW, "by": "Admin", "by_id": None, "message": ""}
+    f.write_text(json.dumps(st), encoding="utf-8")
+    _installed(NEW)
+    assert len(_history(client, admin_h)) == 1
+    f.write_text(json.dumps(st | {"state": "done"}), encoding="utf-8")
+    rows = _history(client, admin_h)
+    assert len(rows) == 2 and len(_history(client, admin_h)) == 2  # 只记一次
+    assert (rows[0]["sha"], rows[0]["from_sha"], rows[0]["by_name"]) == (NEW, OLD, "Admin")
+    at = datetime.fromisoformat(rows[0]["installed_at"].replace("Z", "+00:00"))
+    assert at == datetime(2026, 12, 24, 20, 9).astimezone()
+    rows = _history(client, admin_h)
+    assert [c["title"] for c in rows[0]["commits"]] == ["后做的", "先做的"]
+    # 之后在服务器上运行脚本更新，当时 GitHub 连不上：照样记下，内容可以再取
+    third = "d" * 40
+    github[f"compare/{NEW}...{third}"] = (500, {})
+    _installed(third)
+    row = _history(client, admin_h)[0]
+    assert (row["sha"], row["from_sha"], row["by_name"], row["commits"]) == (third, NEW, None, None)
+    url = f"/api/system-update/history/{row['id']}/commits"
+    assert client.post(url, headers=admin_h).status_code == 502
+    github[f"compare/{NEW}...{third}"] = (200, {"status": "ahead", "commits": [commit("第三次")]})
+    assert [c["title"] for c in client.post(url, headers=admin_h).json()["commits"]] == ["第三次"]
+    assert [x["sha"] for x in _history(client, admin_h)] == [third, NEW, OLD]
+
+
+def test_failed_update_is_not_history(client, admin_h, github):
+    _history(client, admin_h)
+    (storage_service.data_dir() / us.STATUS).write_text(json.dumps(
+        {"id": "h2", "state": "failed", "at": "2026-12-24 20:09:00", "sha": NEW, "by": "Admin", "by_id": None, "message": "x"}), encoding="utf-8")
+    assert [x["sha"] for x in _history(client, admin_h)] == [OLD]
+
+
+def test_first_record_uses_previous_version(client, admin_h, github, monkeypatch, tmp_path):
+    ver = tmp_path / "app/backend/app/version.txt"
+    prev = tmp_path / "app-previous/backend/app/version.txt"
+    for p, sha in ((ver, NEW), (prev, OLD)):
+        p.parent.mkdir(parents=True)
+        p.write_text(f"{sha} 2026-12-24T08:00:00Z\n")
+    monkeypatch.setattr(us, "VERSION_FILE", ver)
+    _history(client, admin_h)
+    row, = _history(client, admin_h)
+    assert row["from_sha"] == OLD and len(row["commits"]) == 2
+
+
+def test_history_backfill(client, admin_h, github, monkeypatch):
+    monkeypatch.undo()  # 用真的 _backfill；下面不碰网络和版本文件
+    a, b = "1" * 40, "2" * 40
+    with SessionLocal() as db:
+        start = db.query(SystemUpdate).count()
+        assert start == 0
+        for sha, ok in ((a, True), (b, False), (b, True)):
+            db.add(AuditLog(action="system_update", entity="setting", entity_id="update", new_value=json.dumps(
+                {"sha": sha, "ok": ok, "by": "Admin", "finished": "2026-12-24 20:09:00"})))
+        db.flush()
+        us._backfill(db)
+        rows = [(x.sha, x.from_sha) for x in db.query(SystemUpdate).order_by(SystemUpdate.id)]
+        assert rows[-2:] == [(a, rows[-3][0] if len(rows) > 2 else None), (b, a)]
+        db.rollback()
 
 
 def test_scripts_match_backend():

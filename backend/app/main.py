@@ -33,8 +33,8 @@ async def lifespan(_: FastAPI):
         from . import restore_service, update_service
 
         restore_service.audit_finished(db)  # 刚从备份恢复完（restore.ps1 恢复后启动服务）：把恢复记录补进操作记录
-        update_service.audit_finished(db)  # 网页上的在线更新同理
         db.commit()
+        update_service.sync_history(db)  # 网页上的在线更新同理，另外把新装的版本记进更新记录
     if get_settings().run_scheduler:
         drawing_translate.start()  # 图纸翻译的后台线程
         translation_service.start_workers()  # 翻译队列的后台线程

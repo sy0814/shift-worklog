@@ -904,3 +904,8 @@
   - 顺手修了：角色权限有没保存的改动时切换车间，页面直接重建、改动没提示就丢了（现在先离开页面、问过了才换车间）；账号页给管理账号重设密码提示「≥ 4」、实际要 6 位（名册里的人改用 `AccountDialog.vue`，按登录方式判断）。
   - 坑：`watch(() => route.query)` 在离开页面的那一刻也会触发，拿到的是下一页的参数；要先判断 `route.name` 还是不是自己，不然会把下一页的参数清掉。
   - 负担：不增加服务器负担。
+
+- 2026-12-25 **系统更新加「更新记录」**（用户：每次更新改了什么，管理员账户里都能看到，每次都保存）。装过的每个版本记一行：时间、谁更新的、改了什么，永久保留。规则见 `RULES.md`「更新」。
+  - 迁移 0067（`system_updates`）；`update_service.py` 的 `sync_history`、`fetch_commits`，`routers/system_update.py`；`SystemUpdateHistory.vue`、`SystemUpdateCard.vue`。以前在网页上做过的更新从操作记录补进来。
+  - 坑：新版本第一次启动时更新还没确认成功（可能自动退回），状态是 running 时先不记，等 `update-status.json` 写了 done 再记；第一条记录没有上一条可比，从 `app-previous` 的 `version.txt` 找更新前的版本。
+  - 负担：没有定时任务，每次更新后多访问一次 GitHub，每次多存几 KB。

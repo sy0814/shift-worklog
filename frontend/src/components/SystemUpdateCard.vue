@@ -8,12 +8,14 @@ import {
 } from 'element-plus'
 import api from '../api'
 import { translateError } from '../apiErrors'
+import SystemUpdateHistory from './SystemUpdateHistory.vue'
 
 const { t, locale } = useI18n()
 const st = ref(null) // { current, status, pending, stuck, windows }
 const found = ref(null) // 检查结果 { latest, newer, commits }
 const checking = ref(false)
 const open = ref(false)
+const histOpen = ref(false)
 const form = reactive({ password: '' })
 const busy = ref(false)
 const waiting = ref(null) // { id（刷新页面后接着等时没有）, since }
@@ -107,6 +109,7 @@ async function poll() {
       <el-button :loading="checking" @click="check">{{ t('upd.check') }}</el-button>
       <!-- 一直占位，查到新版本时只是变成能点 -->
       <el-button type="primary" :disabled="!found?.newer || !st.windows" @click="openConfirm">{{ t('upd.btn') }}</el-button>
+      <el-button @click="histOpen = true">{{ t('upd.history') }}</el-button>
     </div>
     <p class="muted su-hint">{{ st.windows ? t('upd.hint') : t('upd.notWindows') }}</p>
     <!-- 检查结果：高度固定，内容多了在里面滚动，出来时下面不跳 -->
@@ -126,6 +129,8 @@ async function poll() {
         <span :class="st.status.state === 'done' ? 'ok' : 'err'">{{ st.status.state === 'done' ? t('upd.ok') : `${t('upd.failed')}：${message(st.status)}` }}</span>
       </template>
     </p>
+
+    <SystemUpdateHistory v-model="histOpen" />
 
     <el-dialog v-model="open" :title="found ? t('upd.confirm', { v: ver(found.latest) }) : ''" width="min(520px, 94vw)" append-to-body :close-on-click-modal="false">
       <ul class="su-warn">
