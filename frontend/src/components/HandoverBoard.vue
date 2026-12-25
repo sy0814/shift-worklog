@@ -8,7 +8,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import api from '../api'
-import { localName } from '../i18n'
+import { localName, localText } from '../i18n'
 import { useAuth } from '../stores/auth'
 import { useOutbox } from '../stores/outbox'
 import { warmTasks } from '../offline'
@@ -46,12 +46,12 @@ async function load() {
     noTeams.value = false
     board.value = r.data
     if (!r.headers['x-from-cache']) { // 联网时顺便缓存任务详情，离线也能打开
-      const ids = [...board.value.received, ...board.value.todo, ...(board.value.planned || [])].filter((x) => ['not_started', 'in_progress'].includes(x.status)).map((x) => x.id)
+      const ids = [...board.value.received, ...board.value.todo, ...(board.value.planned || []), ...(board.value.incoming || [])].filter((x) => ['not_started', 'in_progress'].includes(x.status)).map((x) => x.id)
       setTimeout(() => warmTasks(api, ids), 1500)
     }
     const openIds = new Set(openTasks.value.filter((x) => x.perms?.handover).map((x) => x.id))
-    selected.value = selected.value.filter((id) => openIds.has(id))
-    watchTranslations([...board.value.received, ...board.value.todo, ...board.value.done_recent, ...(board.value.planned || []), ...(board.value.previous_done || [])])
+    if (!hoOpen.value) selected.value = selected.value.filter((id) => openIds.has(id)) // 移交窗口开着时不改，免得悄悄少交几条
+    watchTranslations([...(board.value.incoming || []), ...board.value.received, ...board.value.todo, ...board.value.done_recent, ...(board.value.planned || []), ...(board.value.previous_done || [])])
   } finally {
     loading.value = false
   }
@@ -122,8 +122,35 @@ async function saveItem() {
 
 // 正在看的不是此刻在班的班（不在班 → 它的下一个班；或者从「今日排班」点了别的班组）：标题旁边写明
 const viewing = computed(() => board.value && (props.teamId || !board.value.on_duty))
+// 同一个项目交过来的几条合成一行（项目名 + 进度），点开再一条条看（用户 2026-12-25）
+const openGroups = ref([])
+const toggleGroup = (key) => { openGroups.value = openGroups.value.includes(key) ? openGroups.value.filter((k) => k !== key) : [...openGroups.value, key] }
+function rowsOf(sec) {
+  if (!sec.grouped) return sec.list.map((task) => ({ key: task.id, task }))
+  const byProject = new Map()
+  for (const task of sec.list) if (task.project) byProject.set(task.project.id, [...(byProject.get(task.project.id) || []), task])
+  const rows = [], seen = new Set()
+  for (const task of sec.list) {
+    const same = task.project ? byProject.get(task.project.id) : []
+    if (same.length < 2) { rows.push({ key: task.id, task }); continue }
+    if (seen.has(task.project.id)) continue
+    seen.add(task.project.id)
+    const key = `${sec.key}-${task.project.id}`
+    const ids = same.filter((x) => sec.selectable && x.perms?.handover).map((x) => x.id)
+    const picked = ids.filter((id) => selected.value.includes(id)).length
+    rows.push({ key, group: task.project, tasks: same, ids, all: !!ids.length && picked === ids.length, some: picked > 0 && picked < ids.length,
+      overdue: same.some((x) => x.overdue), phase: sec.key === 'incoming' ? same[0].takeover?.phase : null })
+    if (openGroups.value.includes(key)) rows.push(...same.map((x) => ({ key: x.id, task: x, inner: true })))
+  }
+  return rows
+}
+function toggleMany(ids, v) {
+  selected.value = v ? [...new Set([...selected.value, ...ids])] : selected.value.filter((id) => !ids.includes(id))
+}
 const sections = computed(() => board.value && [
-  { key: 'received', title: t('board.received'), list: board.value.received, selectable: true, folders: [] },
+  // 待接班：上一班还没交过来的。下班前 15 分钟起能看，换班后能接，接完或自动转过来就没有这一栏了
+  ...(board.value.incoming?.length ? [{ key: 'incoming', title: t('takeover.section'), list: board.value.incoming, folders: [], grouped: true }] : []),
+  { key: 'received', title: t('board.received'), list: board.value.received, selectable: true, folders: [], grouped: true },
   { key: 'todo', title: t('board.todo'), list: board.value.todo, selectable: true, folders: (board.value.projects || []).filter((p) => !p.closed) },
   // 四栏标题固定（用户 2026-12-14）：看的不是此刻在班的班时，「本班完成」列这个班组最近上过的那个班，下面一行写明是哪个班
   { key: 'done', title: t('board.doneRecent'), list: board.value.done_recent, folders: (board.value.projects || []).filter((p) => p.closed),
@@ -184,7 +211,22 @@ const sections = computed(() => board.value && [
               <el-button v-if="p.can_add" type="primary" plain size="small" class="hb-fadd" @click.stop="openItem(p)">+ {{ t('proj.addItem') }}</el-button>
             </div>
           </div>
-          <div v-for="task in sec.list" :key="task.id" class="row">
+          <template v-for="{ key, task, inner, ...g } in rowsOf(sec)" :key="key">
+          <div v-if="g.group" class="row">
+            <span class="pick"><el-checkbox :model-value="g.all" :indeterminate="g.some" :disabled="!g.ids.length" @change="(v) => toggleMany(g.ids, v)" /></span>
+            <button type="button" :class="['hb-group', { overdue: g.overdue }]" :aria-expanded="openGroups.includes(key)" @click="toggleGroup(key)">
+              <span class="hb-garrow" aria-hidden="true">{{ openGroups.includes(key) ? '▾' : '▸' }}</span>
+              <span class="hb-gmain">
+                <span class="hb-fname">📁 {{ localText(g.group.name, g.group.source_lang).text }}</span>
+                <span class="hb-fmeta">
+                  <el-tag v-if="g.phase" size="small" :type="g.phase === 'ready' ? 'warning' : 'info'" :effect="g.phase === 'ready' ? 'dark' : 'plain'">⇄ {{ t('takeover.' + g.phase) }}</el-tag>
+                  <el-tag v-if="g.overdue" size="small" type="danger" effect="dark">{{ t('overdue.badge') }}</el-tag>
+                  {{ t('takeover.group', { n: g.tasks.length, done: g.group.done, total: g.group.total }) }}
+                </span>
+              </span>
+            </button>
+          </div>
+          <div v-else :class="['row', { 'hb-inner': inner }]">
             <!-- 每一行都有方框，卡片左边都对齐：能移交的可以勾；不能移交的（不可移交、没权限、已完成）是灰色方框 -->
             <span class="pick">
               <el-checkbox v-if="sec.selectable && task.perms?.handover" :model-value="selected.includes(task.id)" @change="(v) => toggle(task.id, v)" />
@@ -193,8 +235,9 @@ const sections = computed(() => board.value && [
               </el-tooltip>
               <el-checkbox v-else disabled />
             </span>
-            <TaskCard :task="task" class="grow" @click="open(task)" />
+            <TaskCard :task="task" :incoming="sec.key === 'incoming'" class="grow" @click="open(task)" />
           </div>
+          </template>
           <div v-if="!sec.list.length && !sec.folders.length" class="muted empty">{{ t('board.empty') }}</div>
           </div>
         </HomeSection>
@@ -242,6 +285,14 @@ const sections = computed(() => board.value && [
 .empty { padding: 4px 0 8px; }
 .hb-folder { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 6px;
   border-left: 4px solid #409eff; padding: 10px 12px; }
+.hb-group { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; background: #fff; border: 0; border-left: 4px solid #409eff;
+  border-radius: 6px; padding: 10px 12px; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.hb-group:hover { box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.hb-group.overdue { border-left-color: #f56c6c; background: #fef0f0; }
+.hb-garrow { flex: none; width: 12px; color: #606266; }
+.hb-gmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hb-gmain .hb-fname { overflow-wrap: anywhere; }
+.hb-inner { margin-left: 18px; }
 .hb-folder.closed { border-left-color: #67c23a; }
 .hb-fmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
 .hb-fname { font-weight: 600; font-size: 15px; }

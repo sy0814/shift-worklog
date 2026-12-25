@@ -11,7 +11,8 @@ import ShiftTag from './ShiftTag.vue'
 import TransText from './TransText.vue'
 import { ElIcon, ElTag } from 'element-plus'
 
-const props = defineProps({ task: { type: Object, required: true }, showHandoverCount: Boolean })
+const props = defineProps({ task: { type: Object, required: true }, showHandoverCount: Boolean,
+  incoming: Boolean }) // incoming：接班的人在看（交接班「待接班」）
 const { t } = useI18n()
 const auth = useAuth()
 const outbox = useOutbox()
@@ -22,6 +23,12 @@ const status = computed(() => pending.value || (props.task.continued ? 'continue
 const leftover = computed(() => localText(props.task.leftover, props.task.leftover_source_lang))
 // 项目设了计划开始、还没到：写「计划 … 开始」（这之前它不在待办里，只在项目、任务页能看到）
 const pendingDevices = computed(() => (props.task.devices || []).filter((d) => d.result === 'pending').length)
+// 换班：接班的人看到「待接班 / 可接班」，原班下班后看到「待移交」
+const takeover = computed(() => {
+  const phase = props.task.takeover?.phase
+  if (props.incoming || (phase === 'ready' && props.task.perms?.takeover)) return phase
+  return phase === 'ready' ? 'leaving' : null
+})
 const planned = computed(() => props.task.visible_from && (props.task.status === 'not_started' || new Date(props.task.chain_started_at) > new Date()))
 </script>
 
@@ -30,6 +37,7 @@ const planned = computed(() => props.task.visible_from && (props.task.status ===
     <div class="row1">
       <el-tag :type="STATUS_TYPE[status]" size="small" effect="dark">{{ task.continued ? t('continuation.continued') : t(`status.${status}`) }}</el-tag>
       <el-tag v-if="pending" type="warning" size="small" effect="plain">⏳ {{ t('outbox.pendingShort') }}</el-tag>
+      <el-tag v-if="takeover" :type="takeover === 'ready' ? 'warning' : 'info'" size="small" :effect="takeover === 'ready' ? 'dark' : 'plain'">⇄ {{ t('takeover.' + takeover) }}</el-tag>
       <span class="team">{{ auth.teamLabel(task.team_id) }}</span>
       <ShiftTag :kind="task.shift_kind" />
       <span class="muted">{{ task.shift_date.slice(5) }}</span>

@@ -101,7 +101,7 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 Članovi po podrazumevanim pravima mogu da vide zadatke svoje ekipe, da **započnu i završe zadatke u kojima učestvuju** i da **dodaju slike** na te zadatke.
 
 ### 5.1 Pronalaženje svojih zadataka
-- U donjem delu početne strane je „Primopredaja" sa listama „Predato od prethodne smene", „Zadaci smene", „Završeno u ovoj smeni" i „Završeno u prethodnoj smeni" – iste četiri liste za svaku ekipu.
+- U donjem delu početne strane je „Primopredaja" sa listama „Predato od prethodne smene", „Zadaci smene", „Završeno u ovoj smeni" i „Završeno u prethodnoj smeni" – iste četiri liste za svaku ekipu. Oko promene smene, dok prethodna smena još nije predala poslove iz projekata, na vrhu se pojavljuje i lista „Za preuzimanje" (poglavlje 7).
 - Dodirnite karticu smene pri vrhu početne strane da vidite ko je na smeni i pronađete zadatke na kojima radite. U naslovu pregleda pišu datum i smena, na primer „11-25 Treća smena – stanje radnika".
 - Na vrhu strane „Zadaci" birajte **„Moji zadaci" / „Zadaci ekipe"**. „Moji zadaci" prikazuje zadatke koje vodite ili u kojima učestvujete. Taj prikaz se prvi otvara članovima. „Zadaci ekipe" prikazuje zadatke vaše ekipe. Tu u polju „Radnik (svi)" možete da izaberete radnika i vidite koje je zadatke vodio ili u kojima je učestvovao. Upišite ime da ga pronađete. Možete i da pretražujete zadatke i filtrirate ih po statusu ili datumu.
 
@@ -267,6 +267,11 @@ Obe kartice su na strani „Projekti". Kartica „Plan remonta" sadrži termine 
 3. Podprojekti su obični zadaci u primopredaji odgovarajuće ekipe. Na kartici piše „📁 Naziv projekta Završeno/Ukupno".
 4. Ako je osoba slobodna ili odsutna, izaberite „Dodeli drugačije" da pošaljete podprojekat drugoj osobi ili ekipi.
 5. Ako se projekat može predavati, nezavršeni podprojekti se automatski predaju ekipi na smeni 30 minuta po završetku smene. Ako je predaja isključena, ostaju prvobitnoj ekipi i ne mogu se predati ni ručno.
+   - **Pregled na primopredaji.** Od 15 minuta pre kraja smene (06:45, 14:45, 22:45) smena koja preuzima na početnoj strani vidi te poslove u delu „Za preuzimanje". Tada je moguć samo pregled, a prethodna smena radi kao i do sada.
+   - **Početak rada posle promene smene.** Od 07:00, 15:00 ili 23:00 otvorite stavku i izaberite „Preuzmi i započni". Posao prelazi vašoj smeni i počinje da se meri vreme; zatim izaberite radnike. Potrebna je mreža.
+   - **Automatska predaja.** Ako niko ne preuzme, 30 minuta posle kraja smene posao se automatski predaje i pojavljuje u „Predato od prethodne smene".
+   - Ako je prethodna smena zaboravila da izabere „Završi", može to da uradi dok posao ne bude preuzet, ali više ne može da izabere „Započni". Posle preuzimanja o poslu odlučuje nova smena.
+   - Više stavki istog projekta prikazano je u jednom redu (📁 naziv projekta i napredak); dodirnite ga da ga otvorite.
 6. Kada su svi podprojekti „Završeno" ili „Odbačeno", projekat se automatski zatvara. Dodavanje novog podprojekta ga ponovo otvara.
 7. **„Planirani početak".** Pri kreiranju postavite vreme početka (na primer, sledeći ponedeljak u 08:00) i „Prikaži ranije" (podrazumevano 30 minuta). Do vremena prikaza podprojekti se ne pojavljuju na listi za rad u primopredaji i zbog njih radnici nisu označeni kao zauzeti. Na strani projekta i kartici zadatka piše „⏰ Počinje 12-01 08:00". Podprojekti pripadaju smeni u kojoj počinju. Ako promenite vreme početka u detaljima projekta, ono se menja i za nezapočete podprojekte. Ako ga ne postavite, pojavljuju se odmah.
 8. Dodirom na „📁 Naziv projekta" na zadatku otvara se projekat.

@@ -14,8 +14,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import task_equipment
-from .. import audit, departments, permissions, planning_service, roster, task_service, translation_service, work_periods
+from .. import audit, departments, permissions, planning_service, project_service, roster
+from .. import task_equipment, task_service, translation_service, work_periods
 from ..departments import get_dept
 from ..task_plan_service import PlanSlot, plan_slot
 from ..config import get_settings
@@ -39,6 +39,7 @@ from ..schemas import (
     TaskStatusChange,
     TaskPause,
     TaskContinue,
+    TaskTakeover,
     TaskUpdate,
     WorkPeriodIO,
 )
@@ -272,7 +273,7 @@ def list_tasks(
         .order_by(Task.shift_date.desc(), Task.created_at.desc())
         .limit(limit).offset(offset)
     ).all()
-    return TaskPage(items=task_service.tasks_out(db, list(rows), user), total=total)
+    return TaskPage(items=task_service.tasks_out(db, list(rows), user, who=w), total=total)
 
 
 def _check_plan_time(at: datetime, now: datetime) -> None:
@@ -319,8 +320,10 @@ def plan_preview(at: datetime, team_id: int | None = None, db: Session = Depends
 @router.get("/tasks/{task_id}", response_model=TaskOut)
 def get_task(task_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     task = task_service.get_task_or_404(db, task_id)
-    permissions.require(task_service.visible(permissions.who(db, user), task), "not your team's task")
-    return task_service.one_out(db, task, user)
+    w = permissions.who(db, user)
+    now = utcnow()
+    sched = task_service.require_detail(db, task, w, now)
+    return task_service.tasks_out(db, [task], user, who=w, sched=sched, now=now)[0]
 
 
 def _segment_editable(w: "permissions.Who", task: Task) -> bool:
@@ -337,7 +340,7 @@ def _segment_editable(w: "permissions.Who", task: Task) -> bool:
 def get_task_segments(task_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     task = task_service.get_task_or_404(db, task_id)
     w = permissions.who(db, user)
-    permissions.require(task_service.visible(w, task), "not your team's task")
+    task_service.require_detail(db, task, w, utcnow())
 
     ids = task_service.chain_task_ids(db, task)
     rows = {row.id: row for row in db.scalars(select(Task).where(Task.id.in_(ids))
@@ -579,6 +582,8 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
             changes[f] = task_service.to_utc(data[f])
     if "end_at" in changes:
         changes["end_at"] = _end_not_future(changes["end_at"], utcnow())
+        if changes["end_at"] is None and task_service.is_paused(task):  # 清掉结束时间 = 取消暂停
+            _check_shift_start(db, task, utcnow())
     if data.get("transferable") is not None:
         changes["transferable"] = data["transferable"]
     if data.get("kind") is not None:
@@ -743,6 +748,41 @@ def set_devices(task_id: int, body: TaskDevicesIn, db: Session = Depends(get_db)
     return task_service.one_out(db, task_service.get_task_or_404(db, task.id), user)
 
 
+@router.post("/tasks/{task_id}/takeover", response_model=TaskOut)
+def takeover(task_id: int, body: TaskTakeover, db: Session = Depends(get_db),
+             user: User = Depends(get_current_user)):
+    from .handover import perform_handover
+
+    task = task_service.get_task_or_404(db, task_id, lock=True)
+    if task.status not in task_service.OPEN:
+        raise HTTPException(409, f"task is {task.status}")
+    now = utcnow()
+    sched = load_schedule(db)
+    target = project_service.handover_target(task, sched, now)
+    if not target or target.phase != "ready":
+        raise HTTPException(409, "task is not ready for takeover")
+    w = permissions.who(db, user)
+    permissions.require(task_service.can_takeover(w, target), "not your team's task")
+    created, = perform_handover(db, [task], target.team_id, None, body.lang or user.lang, user.id,
+                                receiving_slot=target.slot, now=now, now_local=project_service.to_local(now), sched=sched)
+    start = min(now, max(target.end, task_service.to_utc(body.start_at) or now))
+    audit.log_changes(db, created, {"status": "in_progress", "start_at": start},
+                      user_id=user.id, entity="task", entity_id=created.id, action="status")
+    db.commit()
+    if created.translation_status == "pending":
+        translation_service.enqueue(created.id)
+    return task_service.tasks_out(db, [created], user, who=w, sched=sched, now=now)[0]
+
+
+def _check_shift_start(db, task, now, at=None):
+    """下班后原班不能再开工：从下班起，到自动移交为止（ready 含 AUTO_LAG）；定时任务坏了没移交的，过后原班照常能干。"""
+    if not project_service.handover_candidate(task, now):
+        return
+    target = project_service.handover_target(task, load_schedule(db), now)
+    if target and target.phase == "ready" and (at is None or task_service.to_utc(at) >= target.end):
+        raise HTTPException(409, "shift is over; take over the task instead")
+
+
 @router.post("/tasks/{task_id}/status", response_model=TaskOut)
 def change_status(task_id: int, body: TaskStatusChange, db: Session = Depends(get_db),
                   user: User = Depends(get_current_user)):
@@ -759,6 +799,9 @@ def change_status(task_id: int, body: TaskStatusChange, db: Session = Depends(ge
     if new not in TRANSITIONS.get(task.status, set()):
         raise HTTPException(status.HTTP_409_CONFLICT, f"cannot go from {task.status} to {new}")
     server_now = now = utcnow()
+    if task.status == "not_started" and new == "in_progress":
+        # 离线补报：点的时间和自己选的开始时间都要在下班前
+        _check_shift_start(db, task, now, body.at and max(task_service.to_utc(x) for x in (body.at, body.start_at) if x))
     if new in ("in_progress", "done"):
         planning_service.require_started(task.work_plan, now)
     if body.at is not None:  # 离线时点的：按点的时间记，但不能晚于现在、不早于 3 天前 / 任务录入时间
@@ -819,6 +862,8 @@ def pause_task(task_id: int, body: TaskPause, db: Session = Depends(get_db),
         if task.start_at is None:
             raise HTTPException(400, "segment has no start time")
         _check_times(task_service.aware(task.start_at), end)
+    else:
+        _check_shift_start(db, task, now)
     if audit.log_changes(db, task, {"end_at": end}, user_id=user.id, entity="task",
                          entity_id=task.id, action=body.action):
         work_periods.fit(db, task)
@@ -839,7 +884,10 @@ def continue_task(task_id: int, body: TaskContinue, db: Session = Depends(get_db
     permissions.require(perms["status"] or perms["edit"] or task_service.visible(w, task), "not your team's task")
     if task.status != "in_progress":
         raise HTTPException(409, f"task is {task.status}")
+    _check_shift_start(db, task, utcnow())
     sched = load_schedule(db)
+    if not (perms["status"] or perms["edit"]) and project_service.handover_target(task, sched, utcnow()):
+        raise HTTPException(409, "task is not ready for takeover")  # 提前到岗的接班人：换班前只能看
     now = local_now()
     (target, d, k), on_duty = task_service.continuation_slot(db, sched, w, now)
     if body.team_id is not None:
@@ -864,7 +912,7 @@ def continue_task(task_id: int, body: TaskContinue, db: Session = Depends(get_db
 @router.get("/tasks/{task_id}/history", response_model=list[HistoryOut])
 def task_history(task_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     task = task_service.get_task_or_404(db, task_id)
-    permissions.require(task_service.visible(permissions.who(db, user), task), "not your team's task")
+    task_service.require_detail(db, task, permissions.who(db, user), utcnow())
     names = task_service.names(db)
     rows = db.scalars(select(AuditLog).where(AuditLog.entity == "task", AuditLog.entity_id == str(task_id))
                       .order_by(AuditLog.id)).all()
