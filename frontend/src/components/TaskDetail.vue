@@ -113,14 +113,23 @@ function overlay(tk) {
   const p = tk && outbox.pendingStatus(tk.id)
   return p && p !== tk.status ? { ...tk, status: p, paused: false, pendingSync: true } : tk
 }
-async function load() {
+let loadSeq = 0 // 只认最后一次读取，先发后到的旧数据不覆盖新的
+const cached = ref(false) // 正在看的是缓存（断网）
+const now = ref(Date.now())
+async function load(opts = {}) {
   const id = currentId.value
   if (!id) return
+  const seq = ++loadSeq
   const [fresh, chain] = await Promise.all([
-    api.get(`/tasks/${id}`),
+    api.get(`/tasks/${id}`, opts).catch((e) => { // 已经被接走，本班组看不到了：关掉，不留空窗口和旧按钮
+      if (id === currentId.value && seq === loadSeq && [403, 404].includes(e.response?.status)) { visible.value = false; emit('changed') }
+      throw e
+    }),
     api.get(`/tasks/${id}/segments`, { silent: true }).catch(() => null),
   ])
-  if (id !== currentId.value) return
+  if (id !== currentId.value || seq !== loadSeq) return
+  now.value = Date.now()
+  cached.value = !!fresh.headers['x-from-cache']
   task.value = overlay(fresh.data)
   parts.value = chain?.data ?? null
   if (showHistory.value) await loadHistory()
@@ -231,19 +240,64 @@ async function setStatus(status, endAt, startAt) {
     busy.value = false
   }
 }
+// 换班（用户 2026-12-25）：下班前 15 分钟接班的人能看到，换班后点「接班并开始」；没人接的下班 30 分钟后自动移交
+const HALF_HOUR = 30 * 60_000 // 自动移交 = 下班后 30 分钟
+const leaving = computed(() => {
+  const x = task.value?.takeover
+  return !!x && (x.phase === 'ready' || now.value >= Date.parse(x.auto_at) - HALF_HOUR) // 断网时看的是下班前的缓存，到点了也算
+})
+// 开着详情时换班了 / 别人接走了：每分钟重新读一次（只读会移交的子项目；正在编辑、填窗口时不动）
+const shiftTimer = setInterval(() => {
+  const tk = task.value
+  now.value = Date.now()
+  if (!visible.value || !net.online || busy.value || !tk?.project || tk.transferable === false || !['not_started', 'in_progress'].includes(tk.status)
+    || editOpen.value || hoOpen.value || doneOpen.value || takeOpen.value || workOpen.value || segOpen.value) return
+  load({ silent: true }).catch(() => {})
+}, 60_000)
+onUnmounted(() => clearInterval(shiftTimer))
+const takeoverHint = computed(() => {
+  const x = task.value?.takeover
+  if (!x) return ''
+  const at = new Date(Date.parse(x.auto_at) - (leaving.value ? 0 : HALF_HOUR))
+  const key = !leaving.value ? 'previewHint' : task.value.perms?.status && !task.value.perms?.takeover ? 'leavingHint' : 'readyHint'
+  return t(`takeover.${key}`, { team: teamLabel(x.to_team_id), at: fmtTime(at.toISOString()).slice(-5) })
+})
+async function takeOver() {
+  if (!net.online || busy.value) return
+  busy.value = true
+  const id = task.value.id
+  try {
+    const { data } = await api.post(`/tasks/${id}/takeover`, { lang: locale.value })
+    const pick = !!data.perms?.edit // 能改的人接着选参与人员
+    ElMessage.success(t(pick ? 'takeover.pick' : 'takeover.done'))
+    if (visible.value && currentId.value === id) {
+      goTo(data.id)
+      task.value = data
+      editOpen.value = pick
+    }
+    emit('changed')
+  } catch {
+    emit('changed') // 被别人先接走了等：错误由 api.js 提示，这里换成最新的
+    await load({ silent: true }).catch(() => {})
+  } finally {
+    busy.value = false
+  }
+}
 // 「接着干」放最前面：已暂停，或这一段的班已经下班了（昨天留下的）
 const needsContinue = computed(() => !!task.value && task.value.status === 'in_progress' && task.value.can_continue
   && (task.value.paused || task.value.shift_over))
 // 第 1 个按钮 = 下一步：未开始 → 开始（橙）；今天在做 → 今天先到这（灰）；暂停了 / 昨天留下的 → 接着干（蓝）
-const mainLabel = (k) => t({ start: 'task.start_action', pause: 'continuation.pause', continue: 'continuation.continue' }[k])
+const mainLabel = (k) => t({ takeover: 'takeover.action', start: 'task.start_action', pause: 'continuation.pause', continue: 'continuation.continue' }[k])
 const mainAction = computed(() => {
   const tk = task.value
   if (!tk) return null
   const offline = !net.online || tk.pendingSync
-  if (needsContinue.value) return { key: 'continue', type: 'primary', disabled: offline || busy.value, run: () => askWork('continue') }
+  if (tk.perms?.takeover) return { key: 'takeover', type: 'warning', disabled: offline || cached.value, run: takeOver }
+  // 已经下班（leaving）：原班只能补点完成，「开始 / 接着干」变灰但不消失，后面的按钮不挪位置
+  if (needsContinue.value) return { key: 'continue', type: 'primary', disabled: leaving.value || offline || busy.value, run: () => askWork('continue') }
   if (!tk.perms?.status) return null
-  if (tk.status === 'not_started' && tk.taken_over) return { key: 'continue', type: 'primary', disabled: !!tk.work_plan?.waiting, run: askTake }
-  if (tk.status === 'not_started') return { key: 'start', type: 'warning', disabled: !!tk.work_plan?.waiting, run: () => setStatus('in_progress') }
+  if (tk.status === 'not_started' && tk.taken_over) return { key: 'continue', type: 'primary', disabled: leaving.value || !!tk.work_plan?.waiting, run: askTake }
+  if (tk.status === 'not_started') return { key: 'start', type: 'warning', disabled: leaving.value || !!tk.work_plan?.waiting, run: () => setStatus('in_progress') }
   if (tk.status === 'in_progress' && !tk.paused) return { key: 'pause', type: 'default', disabled: offline, run: () => askWork('pause') }
   return null
 })
@@ -254,11 +308,11 @@ const moreItems = computed(() => {
   const items = []
   const offline = !net.online || tk.pendingSync
   if (tk.perms?.status && tk.status === 'in_progress') {
-    if (tk.paused) items.push({ key: 'resume', label: t('continuation.resume'), disabled: offline })
+    if (leaving.value) { /* 已经下班：不能取消暂停，也不用再暂停 */ } else if (tk.paused) items.push({ key: 'resume', label: t('continuation.resume'), disabled: offline })
     else if (needsContinue.value) items.push({ key: 'pause', label: t('continuation.pause'), disabled: offline })
     items.push({ key: 'undo', label: t('task.undo_start') })
   }
-  if (tk.can_continue && tk.status === 'in_progress' && !needsContinue.value) {
+  if (tk.can_continue && tk.status === 'in_progress' && !needsContinue.value && !leaving.value) {
     items.push({ key: 'continue', label: t('continuation.continue'), disabled: offline })
   }
   if (tk.perms?.discard) items.push({ key: 'discard', label: t('ho.discard') })
@@ -453,15 +507,17 @@ function histText(h) {
         <el-button v-if="task.translation_status !== 'done' && task.can_correct" link type="primary" size="small" :loading="retranslating" @click="retranslate">{{ t('tr.retry') }}</el-button>
       </div>
 
+      <el-alert v-if="takeoverHint" type="info" :closable="false" class="mt" show-icon :title="takeoverHint" />
       <el-alert v-if="task.pendingSync" type="warning" :closable="false" class="mt" show-icon :title="t('outbox.pendingStatus')" />
       <div v-if="task.status === 'done' && !task.perms?.edit && !task.perms?.status" class="muted small mt">🔒 {{ t('task.doneLocked') }}</div>
-      <div v-if="task.perms?.status || task.perms?.edit || task.can_assign_round || task.perms?.handover || task.perms?.discard || needsContinue" class="actions">
+      <div v-if="task.perms?.status || task.perms?.edit || task.can_assign_round || task.perms?.handover || task.perms?.discard || task.perms?.takeover || (needsContinue && !leaving)" class="actions">
         <!-- 位置固定（用户 2026-12-02）：第 1 个 = 下一步（开始 / 今天先到这 / 接着干），第 2 个永远是完成，
              然后编辑、移交、更多。只有第 1 个跟着状态变，颜色按意思固定 -->
         <!-- 第 1 个按钮宽度按三个说法里最长的那个占位，后面的「完成」等在任何状态下都不挪位置 -->
         <el-button v-if="mainAction" :type="mainAction.type" :disabled="mainAction.disabled || busy"
                    class="td-main-action" @click="mainAction.run()">
-          <span class="td-main-label">
+          <template v-if="mainAction.key === 'takeover'">{{ mainLabel('takeover') }}</template>
+          <span v-else class="td-main-label">
             <span v-for="k in ['start', 'pause', 'continue']" :key="k" :class="{ 'reserve-space': k !== mainAction.key }"
                   :aria-hidden="k !== mainAction.key">{{ mainLabel(k) }}</span>
           </span>

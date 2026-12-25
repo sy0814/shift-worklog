@@ -12,7 +12,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..departments import get_dept
 from ..images import InvalidImage, process_spare_photo
-from ..models import SparePart, SpareBalance, SpareUsage, SpareMovement, SpareIssue, Task, User
+from ..models import SparePart, SpareBalance, SpareUsage, SpareMovement, SpareIssue, Task, User, utcnow
 from ..security import get_current_user, verify_spare_photo_token
 from ..spare_schemas import SpareIn, SpareUpdate, UnlinkIn, UsageIn, ReceiveIn, CountIn, TransferIn, ReturnIn, ReverseIn
 
@@ -47,8 +47,9 @@ def commit(db):
 def _task_ids(db, user, dept, task_id):
     from ..departments import dept_of_team
     task = task_service.get_task_or_404(db, task_id)
-    if dept_of_team(db, task.team_id) != dept or not task_service.visible(permissions.who(db, user), task):
+    if dept_of_team(db, task.team_id) != dept:
         raise HTTPException(403, "spare task not allowed")
+    task_service.require_detail(db, task, permissions.who(db, user), utcnow())
     return task_service.chain_task_ids(db, task)
 
 

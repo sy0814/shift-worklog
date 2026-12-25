@@ -26,8 +26,8 @@ from ..schemas import (
     TaskOut,
 )
 from ..security import get_current_user, require_admin
-from ..shifts import ORDER, TeamInfo
-from .. import permissions, task_service
+from ..shifts import ORDER, Schedule, TeamInfo
+from .. import permissions, project_service, task_service
 from ..task_service import LANGS, OPEN, aware, can_transfer, get_task_or_404, overdue_clause, require, tasks_out, to_utc, visible_now
 
 router = APIRouter(prefix="/api", tags=["handover"])
@@ -89,10 +89,10 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
                      actor_id: int, auto: bool = False, *, end_at: datetime | None = None,
                      now_local: datetime | None = None,
                      kind: str = "handover", receiving_slot: tuple | None = None,
-                     now: datetime | None = None) -> list[Task]:
+                     now: datetime | None = None, sched: Schedule | None = None) -> list[Task]:
     """把一批未完成的任务移交出去（不 commit）。to_team_id 为空 = 按交接顺序的默认接班班组。
     auto=True：系统自动移交（项目子项目下班没做完），留痕的操作人记为「系统」，移交记录的操作人记为 actor_id。"""
-    sched = load_schedule(db)
+    sched = sched or load_schedule(db)
     if now is None:
         now = to_utc(now_local) if now_local is not None else utcnow()
     now_local = now_local if now_local is not None else local_now()
@@ -253,8 +253,22 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
     nxt = sched.default_handover_target(main, now_local)
 
     opts = [selectinload(Task.workers), selectinload(Task.attachments), selectinload(Task.lead)]
-    now = utcnow()
-    open_tasks = db.scalars(select(Task).options(*opts).where(Task.team_id.in_(ids), Task.status.in_(OPEN), visible_now(now))
+    now = to_utc(now_local)
+    # 和本班待办一起查。班次很短时，半小时内可能有多个班刚下班。
+    scope = Task.team_id.in_(ids)
+    phase = project_service.handover_phase(to_utc(sched.shift_start(sd, sk)), now)
+    if phase in ("preview", "ready"):
+        dept_ids = [t.id for t in sched.teams if t.dept == main.dept]
+        source_slots = [(pd, pk)]
+        while phase == "ready":
+            start = sched.shift_start(*source_slots[-1])
+            phase = project_service.handover_phase(to_utc(start), now)
+            if phase == "ready":
+                source_slots.append(sched.prev_shift(*source_slots[-1]))
+        slots = or_(*[(Task.shift_date == day) & (Task.shift_kind == kind) for day, kind in source_slots])
+        scope = scope | (Task.team_id.in_(dept_ids) & slots & Task.project.has(transferable=True)
+                         & Task.transferable.is_(True))
+    open_tasks = db.scalars(select(Task).options(*opts).where(scope, Task.status.in_(OPEN), visible_now(now))
                             .order_by(Task.chain_started_at)).all()
     # 归后面某个班的（例如移交给本班组的下一个班、明天接着做）：到那个班再出现，现在这个班不列出来，免得今天又被点开始
     slot_key = lambda day, kind: (day, ORDER.index(kind))
@@ -287,12 +301,13 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
     planned = db.scalars(select(Task).options(*opts).where(
         Task.team_id.in_(ids), Task.status == "not_started", Task.visible_from > now,
     ).order_by(Task.chain_started_at, Task.id).limit(50)).all()
-    all_out = tasks_out(db, [*open_tasks, *done, *planned, *previous_done], user)
+    all_out = tasks_out(db, [*open_tasks, *done, *planned, *previous_done], user, who=w, sched=sched, now=now)
     by_id = {t.id: t for t in all_out}
-    open_out = [by_id[t.id] for t in open_tasks]
+    incoming = [t for t in all_out if t.takeover and t.takeover.to_team_id in ids
+                and (t.takeover.shift_date, t.takeover.shift_kind) == (sd, sk)]
+    open_out = [by_id[t.id] for t in open_tasks if t.team_id in ids]
     key = lambda t: (not t.late_start, not t.overdue, t.chain_started_at)  # 超时的排最前
     # 「小项目由当班自己添加」的项目（例如停送电）：这个班的，本班往里加小项目
-    from .. import project_service
     from ..models import Project
     from ..schemas import BoardProject, Trilingual
 
@@ -342,7 +357,7 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
         return bool(t.handover_in and t.handover_in.kind == "handover" and t.handover_in.team_id not in ids)
 
     return BoardOut(
-        projects=board_projects,
+        projects=board_projects, incoming=sorted(incoming, key=key),
         team_id=main.id, team_ids=ids, shift_date=sd, shift_kind=sk, on_duty=on_duty,
         prev_team_ids=prev_ids, next_team_id=nxt.id if nxt else None,
         received=sorted([t for t in open_out if received(t)], key=key),

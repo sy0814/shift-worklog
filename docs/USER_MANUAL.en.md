@@ -101,7 +101,7 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 By default, members can see their team's tasks, **start and finish tasks they take part in**, and **take photos** for those tasks.
 
 ### 5.1 Find your tasks
-- The bottom half of "Home" shows "Handover": "Received from previous shift", "Team to-do", "Done this shift" and "Done in previous shift" – the same four lists for every team.
+- The bottom half of "Home" shows "Handover": "Received from previous shift", "Team to-do", "Done this shift" and "Done in previous shift" – the same four lists for every team. Around the shift change, while the previous shift still has project work to hand over, an extra list "To take over" appears at the top (see chapter 7).
 - Tap a shift card near the top of "Home". The panel shows who is on shift and the tasks you are working on. Its title includes the date and shift, for example "11-25 Night – people".
 - At the top of "Tasks", switch between **"My tasks" / "Team tasks"**. "My tasks" shows tasks you lead or take part in and is the default for members. "Team tasks" shows your team's tasks. Under "Team tasks", use "Person (all)" to see only the tasks someone led or took part in. You can type their name to find them. You can also search and filter by status or date.
 
@@ -267,6 +267,11 @@ Both are tabs on the "Projects" page. The "Shutdown planning" tab also holds mon
 3. Sub-tasks are ordinary tasks in the relevant team's handover. The task card shows "📁 Project name Done/Total".
 4. If someone is off or on leave, use "Reassign" to send the sub-task to another person or team.
 5. For projects that can be handed over, unfinished sub-tasks go automatically to the team on duty 30 minutes after the shift ends. For other projects they stay with their original team and cannot be handed over manually.
+   - **See it at the handover meeting.** From 15 minutes before the shift ends (06:45, 14:45, 22:45) the incoming team sees this work on the home page under "To take over". It is view only; the outgoing shift keeps working as usual.
+   - **Start when the shift changes.** From 07:00, 15:00 or 23:00, open an item and choose "Take over and start". The work moves to your shift and its time starts counting; then choose the workers. This needs a network connection.
+   - **Automatic handover.** If nobody takes it over, it is handed over automatically 30 minutes after the shift ends and appears under "Received from previous shift".
+   - If the outgoing shift forgot to choose "Done", it can still do so until the work is taken over, but it can no longer choose "Start". After that the incoming shift decides.
+   - Several items of the same project are shown as one row (📁 project name and progress); tap it to expand.
 6. When every sub-task is "Done" or "Discarded", the project closes automatically. Adding a new sub-task reopens it.
 7. **"Planned start".** When creating a project, you can set the start time (for example, next Monday at 08:00) and "Show early" (30 minutes by default). Until the show time, sub-tasks stay out of the handover to-do list and do not count toward people being busy. The project page and task card show "⏰ Starts 12-01 08:00". Sub-tasks belong to the shift that covers the start time. Changing the start time in project details also changes sub-tasks that have not started. If you leave it empty, they appear immediately.
 8. Tapping "📁 Project name" on a task opens the project.
