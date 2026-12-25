@@ -11,14 +11,15 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager
 
 from . import attendance_service as att
 from . import audit, planning_service, translation_service
 from .db import SessionLocal
 from .models import Project, Task, Worker, utcnow
 from .schedule_service import load_schedule, local_now
-from .shifts import ALL
+from .schemas import TakeoverInfo
+from .shifts import Schedule
 from .worker_history import Timelines
 
 OPEN = ("not_started", "in_progress")
@@ -35,7 +36,11 @@ def to_local(d: datetime) -> datetime:
     from .config import get_settings
 
     return _aware(d).astimezone(get_settings().tz).replace(tzinfo=None)
+
+
+PREVIEW = timedelta(minutes=15)
 AUTO_GRACE = timedelta(minutes=30)
+AUTO_LAG = timedelta(minutes=2)  # 定时任务每分钟才跑一次：到点后、真的转走之前仍算「可接班」，免得两边都看不到
 
 
 @dataclass
@@ -174,53 +179,86 @@ def reschedule_subs(db: Session, project: Project) -> None:
 
 
 # ---------------- 自动移交 ----------------
-def due_for_auto_handover(db: Session, now_local: datetime) -> list[Task]:
-    """可移交项目里，所在班次已经结束 AUTO_GRACE 以上、班组现在不在班、还没做完的子项目。
+def handover_candidate(task: Task, now: datetime) -> bool:
+    from .task_service import can_transfer
 
-    点了「今天先到这」（暂停）的也算：可移交的子项目任何班都能接着干，不留在原班组等它下次上班
-    （用户 2026-12-15；只想本班组做的设「不可移交」）。暂停的那一段按暂停时间结束。
-    """
-    sched = load_schedule(db)
-    from .task_service import visible_now
+    return bool(task.project_id and task.status in OPEN and can_transfer(task) and task.project
+                and not planning_service.waiting(task.work_plan, now)
+                and (task.visible_from is None or _aware(task.visible_from) <= now))
 
-    now_utc = now_local.replace(tzinfo=planning_service.get_settings().tz).astimezone(timezone.utc)
-    d, k = sched.shift_at(now_local)
-    rows = db.scalars(select(Task).join(Project, Project.id == Task.project_id).where(
-        Task.status.in_(("not_started", "in_progress")),
-        Project.transferable.is_(True), Task.transferable.is_(True),
-        visible_now(now_utc))).all()
-    out = []
-    for t in rows:
-        team = sched.team(t.team_id)
-        if team is None or sched.is_on(team, d, k):
-            continue
-        end = sched.shift_window(t.shift_date, t.shift_kind)[1]
-        if now_local >= end + AUTO_GRACE:
-            out.append(t)
-    return out
+
+def handover_phase(end: datetime, now: datetime, *, auto: bool = False) -> str | None:
+    """都用 UTC，按实际经过的分钟数算。"""
+    if now < end - PREVIEW:
+        return None
+    if now < end:
+        return "preview"
+    return "ready" if now < end + AUTO_GRACE + (timedelta(0) if auto else AUTO_LAG) else "auto"
+
+
+@dataclass
+class HandoverTarget:
+    phase: str
+    team_id: int
+    slot: tuple[date, str]
+    end: datetime
+
+    def info(self) -> TakeoverInfo:
+        return TakeoverInfo(phase=self.phase, to_team_id=self.team_id, shift_date=self.slot[0],
+                            shift_kind=self.slot[1], auto_at=self.end + AUTO_GRACE)
+
+
+def handover_target(task: Task, sched: Schedule, now: datetime, *, auto: bool = False) -> HandoverTarget | None:
+    """班前预览、人工接班和自动移交共用同一套目标判定。"""
+    from .task_service import to_utc
+
+    if not handover_candidate(task, now):
+        return None
+    end = to_utc(sched.shift_window(task.shift_date, task.shift_kind)[1])
+    phase = handover_phase(end, now, auto=auto)
+    if phase is None or (phase == "auto") != auto:
+        return None
+    team = sched.team(task.team_id)
+    if team is None:
+        return None
+    slot = sched.next_shift(task.shift_date, task.shift_kind) if phase == "preview" else sched.shift_at(to_local(now))
+    if sched.is_on(team, *slot):
+        return None
+    target = sched.main_team_on(*slot, team.dept)
+    if target is None or target.id == team.id:
+        return None
+    return HandoverTarget(phase, target.id, slot, end)
+
+
+def due_for_auto_handover(db: Session, now_local: datetime, *, sched: Schedule | None = None) -> list[Task]:
+    """暂停的子项目也照样移交，上一段按暂停时间结束。"""
+    from .task_service import to_utc, visible_now
+
+    now = to_utc(now_local)
+    rows = db.scalars(select(Task).join(Task.project).options(contains_eager(Task.project)).where(
+        Task.status.in_(OPEN), Project.transferable.is_(True), Task.transferable.is_(True),
+        visible_now(now))).all()
+    if not rows:
+        return []
+    sched = sched or load_schedule(db)
+    return [t for t in rows if handover_target(t, sched, now, auto=True)]
 
 
 def auto_handover(db: Session, now_local: datetime | None = None) -> list[Task]:
-    """把到时间的子项目移交给它所在车间此刻在班的主班组（不 commit 之外的事都在这里做完；返回新任务）。"""
+    """锁定后重新判定，已接班或补完成的任务不会再次移交。"""
     from .routers.handover import perform_handover
+    from .task_service import to_utc
 
     now_local = now_local or local_now()
+    now = to_utc(now_local)
     sched = load_schedule(db)
-    d, k = sched.shift_at(now_local)
     created = []
-    for candidate in due_for_auto_handover(db, now_local):
+    for candidate in due_for_auto_handover(db, now_local, sched=sched):
         t = db.get(Task, candidate.id, with_for_update={"of": Task}, populate_existing=True)
-        if t is None or t.status not in OPEN:
-            continue
-        now_utc = now_local.replace(tzinfo=planning_service.get_settings().tz).astimezone(timezone.utc)
-        if planning_service.waiting(t.work_plan, now_utc) or (t.visible_from and _aware(t.visible_from) > now_utc):
-            continue
-        team = sched.team(t.team_id)
-        target = sched.main_team_on(d, k, team.dept if team else ALL)
-        if target is None or target.id == t.team_id:
-            continue
-        actor = t.project.updated_by if t.project else t.updated_by
-        created += perform_handover(db, [t], target.id, None, t.source_lang, actor, auto=True, now_local=now_local)
+        target = handover_target(t, sched, now, auto=True) if t else None
+        if target:
+            created += perform_handover(db, [t], target.team_id, None, t.source_lang, t.project.updated_by,
+                                        auto=True, now_local=now_local, receiving_slot=target.slot, sched=sched)
     return created
 
 

@@ -19,7 +19,7 @@ from ..models import Task, TaskLog, User, Worker, utcnow
 from ..schedule_service import load_schedule
 from ..schemas import Lang, Trilingual, UTCDateTime
 from ..security import get_current_user
-from ..task_service import TERMINAL, get_task_or_404, task_perms, to_utc, visible
+from ..task_service import TERMINAL, get_task_or_404, require_detail, task_perms, to_utc
 
 router = APIRouter(prefix="/api", tags=["task-logs"])
 UUID = r"^[0-9a-fA-F-]{36}$"
@@ -86,8 +86,7 @@ def _names(db: Session, rows: list[TaskLog]) -> dict:
 def list_logs(task_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     task = get_task_or_404(db, task_id)
     w = permissions.who(db, user)
-    if not visible(w, task):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's task")
+    require_detail(db, task, w, utcnow())
     ids = chain_ids(db, task)
     rows = list(db.scalars(select(TaskLog).where(TaskLog.task_id.in_(ids), TaskLog.deleted_at.is_(None))
                            .order_by(TaskLog.recorded_at, TaskLog.id)))

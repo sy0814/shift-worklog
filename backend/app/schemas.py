@@ -476,7 +476,21 @@ class TaskContinue(BaseModel):
     team_id: int | None = None
 
 
+class TaskTakeover(BaseModel):
+    start_at: datetime | None = None
+    lang: Lang | None = None
+
+
+class TakeoverInfo(BaseModel):
+    phase: Literal["preview", "ready"]
+    to_team_id: int
+    shift_date: date
+    shift_kind: str
+    auto_at: UTCDateTime
+
+
 class TaskOut(BaseModel):
+    takeover: TakeoverInfo | None = None
     work_plan: WorkPlanOut | None = None
     paused: bool = False
     taken_over: bool = False  # 移交过来、前面已经开始干过：显示为进行中
@@ -584,6 +598,7 @@ class BoardOut(BaseModel):
     on_duty: bool
     prev_team_ids: list[int]  # 上一班（交给本班组的班组）
     next_team_id: int | None  # 默认移交对象
+    incoming: list[TaskOut] = Field(default_factory=list)
     received: list[TaskOut]  # 别的班组移交过来、尚未完成
     todo: list[TaskOut]  # 本班组自己的未完成任务
     planned: list[TaskOut] = Field(default_factory=list)

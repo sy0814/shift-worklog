@@ -6,8 +6,9 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.attributes import set_committed_value
 
-from . import app_settings, permissions, planning_service, roster
+from . import app_settings, permissions, planning_service, project_service, roster
 from .config import get_settings
 from .models import Attachment, InspectionTemplate, Task, TaskHandover, User, Worker, utcnow
 from .schemas import (AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskDeviceOut, TaskOut, Trilingual,
@@ -195,23 +196,29 @@ class OutCtx:
     parts: dict
     rounds: dict[int, int]
     sched: Schedule | None
+    takeovers: dict[int, project_service.HandoverTarget]
     continue_slot: tuple[int | None, bool]
     continue_targets: list[int]
     log_counts: dict = None  # 任务 id → 整条移交链上的班次日志条数
     taken_over: set = None  # 移交过来、前面的段已经开始干过的「未开始」段（显示为进行中）
 
 
-def project_briefs(db: Session, ids: set[int]) -> dict:
-    from . import project_service
+def project_briefs(db: Session, tasks: list[Task]) -> dict:
     from .models import Project
 
+    ids = {t.project_id for t in tasks if t.project_id}
     if not ids:
         return {}
+    projects = {p.id: p for p in db.scalars(select(Project).where(Project.id.in_(ids)))}
+    # 共用批量查出的项目，避免 can_transfer 逐条加载。
+    for t in tasks:
+        if t.project_id:
+            set_committed_value(t, "project", projects.get(t.project_id))
     prog = project_service.progress(db, list(ids))
     return {p.id: ProjectBrief(id=p.id, name=Trilingual(zh=p.name_zh, sr=p.name_sr, en=p.name_en),
                                source_lang=p.source_lang, transferable=p.transferable,
                                done=prog[p.id].done + prog[p.id].discarded, total=prog[p.id].total)
-            for p in db.scalars(select(Project).where(Project.id.in_(ids)))}
+            for p in projects.values()}
 
 
 def equipment_briefs(db: Session, ids: set[int]) -> dict:
@@ -274,7 +281,7 @@ def taken_over_ids(db: Session, tasks: list[Task], incoming: dict[int, TaskHando
 
 
 def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
-             *, who: "permissions.Who | None" = None) -> OutCtx:
+             *, who: "permissions.Who | None" = None, sched: Schedule | None = None, now: datetime | None = None) -> OutCtx:
     ids = [t.id for t in tasks]
     hos = db.scalars(select(TaskHandover).where(
         or_(TaskHandover.from_task_id.in_(ids), TaskHandover.to_task_id.in_(ids)))).all() if ids else []
@@ -301,8 +308,18 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         who = permissions.who(db, user)
     from .schedule_service import load_schedule, local_now
 
-    sched = load_schedule(db) if any(t.status == "in_progress" for t in tasks) else None
-    slot, on_duty = continuation_slot(db, sched, who, local_now()) if sched and who else ((None, None, None), False)
+    now = now or utcnow()
+    projects = project_briefs(db, tasks)
+    active = any(t.status == "in_progress" for t in tasks)
+    if sched is None and (active or any(project_service.handover_candidate(t, now) for t in tasks)):
+        sched = load_schedule(db)
+    takeovers = {}
+    if sched:
+        for task in tasks:
+            target = project_service.handover_target(task, sched, now)
+            if target:
+                takeovers[task.id] = target
+    slot, on_duty = continuation_slot(db, sched, who, local_now()) if active and who else ((None, None, None), False)
     from . import task_equipment
 
     devices = task_equipment.rows(db, tasks)
@@ -310,11 +327,12 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         devices=devices,
         rounds=round_numbers(incoming, outgoing, ids),
         sched=sched,
+        takeovers=takeovers,
         continue_slot=(slot[0], on_duty),
         continue_targets=continuation_teams(who, sched) if sched else [],
         inspections=inspections,
         who=who,
-        projects=project_briefs(db, {t.project_id for t in tasks if t.project_id}),
+        projects=projects,
         parts=briefs(db, {r.equipment_part_id for rs in devices.values() for r in rs if r.equipment_part_id}),
         equipment=equipment_briefs(db, {r.equipment_id for rs in devices.values() for r in rs}),
         log_counts=log_counts(db, tasks),
@@ -324,7 +342,7 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         ho_to={h.to_task_id: h for h in hos},
         overdue_hours=cfg["overdue_hours"],
         overdue_handovers=cfg["overdue_handovers"],
-        now=utcnow(),
+        now=now,
     )
 
 
@@ -359,9 +377,27 @@ def _first_device(row, ctx: OutCtx) -> dict:
             "fault_category": row.fault_category, "classify_source": row.classify_source}
 
 
+def require_detail(db: Session, task: Task, w, now: datetime) -> Schedule | None:
+    """看任务详情（各段、修改记录、班次日志、用料）：平时能看的人 + 正要接班的班组。只用在只读接口上。"""
+    if visible(w, task):
+        return None
+    from .schedule_service import load_schedule
+
+    sched = load_schedule(db) if project_service.handover_candidate(task, now) else None
+    target = project_service.handover_target(task, sched, now) if sched else None
+    permissions.require(target and w.team_ok("task.view", target.team_id), "not your team's task")
+    return sched
+
+
+def can_takeover(w, target: project_service.HandoverTarget | None) -> bool:
+    return bool(target and target.phase == "ready" and w and w.team_ok("task.status", target.team_id))
+
+
 def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
     names = ctx.names
     perms = task_perms(ctx.who, task)
+    target = ctx.takeovers.get(task.id)
+    perms["takeover"] = can_takeover(ctx.who, target)
     age = (ctx.now - aware(task.chain_started_at)).total_seconds() / 3600
     late_start = (task.work_plan is None or task.work_plan.mode == "normal") and task.status == "not_started" and task.visible_from is not None and age >= 0
     overdue = planning_service.is_overdue(task, ctx.now, ctx.overdue_hours, ctx.overdue_handovers)
@@ -370,11 +406,13 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
     return TaskOut(
         work_plan=planning_service.out(task.work_plan, ctx.now),
         id=task.id, client_id=task.client_id,
+        takeover=target.info() if target else None,
         paused=is_paused(task),
         taken_over=task.id in (ctx.taken_over or ()),
         continued=ctx.ho_from.get(task.id) is not None and ctx.ho_from[task.id].kind == "continue",
         round_no=ctx.rounds.get(task.id),
-        can_continue=can_continue(ctx.who, task, *ctx.continue_slot),
+        can_continue=can_continue(ctx.who, task, *ctx.continue_slot)
+        and not (target and (target.phase == "ready" or not (perms["status"] or perms["edit"]))),
         continuation_teams=ctx.continue_targets if task.status == "in_progress" else [],
         can_assign_round=can_assign_round(ctx.who, task, ctx.ho_to.get(task.id)),
         continue_end_default=segment_end(ctx.sched, task, ctx.now) if task.status == "in_progress" else None,
@@ -424,8 +462,8 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
 
 
 def tasks_out(db: Session, tasks: list[Task], user: User,
-              *, who: "permissions.Who | None" = None) -> list[TaskOut]:
-    ctx = make_ctx(db, tasks, user, who=who)
+              *, who: "permissions.Who | None" = None, sched: Schedule | None = None, now: datetime | None = None) -> list[TaskOut]:
+    ctx = make_ctx(db, tasks, user, who=who, sched=sched, now=now)
     return [task_out(t, user, ctx) for t in tasks]
 
 
