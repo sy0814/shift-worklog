@@ -6,7 +6,7 @@ function openDrawer(titleHTML, bodyHTML, bind) {
   S.drawerBind = bind; if (bind) bind($('#drBody'));
 }
 function closeDrawer() { const d = $('#drawer'); d.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); $('#main').classList.remove('drawer-open'); S.drawerCur = null; if (AREA.focus) applyFocus(null); if (MAP.sel) { MAP.sel = null; applyMapFocus(); } }
-function refreshDrawer() { if (!S.drawerCur) return; const c = S.drawerCur; if (c.t === 'dev') { if (dev(c.name)) openDevice(c.name, c.sel); else closeDrawer(); } else if (c.t === 'trace') openTrace(c.dev, c.atom); else if (c.t === 'map') { if (CUR === 'map' && MAP.G.nodes.has(c.id)) mapSelect(c.id); else closeDrawer(); } }
+function refreshDrawer() { if (!S.drawerCur) return; const c = S.drawerCur; if (c.t === 'dev') { if (dev(c.name)) openDevice(c.name, c.sel); else closeDrawer(); } else if (c.t === 'trace') openTrace(c.dev, c.atom); else if (c.t === 'map') { if (CUR === 'map' && (MAP.G.nodes.has(c.id) || MAP.G.pairs.some(p => p.id === c.id))) mapSelect(c.id); else closeDrawer(); } }
 
 function portState(d, atom) {
   const L = linksAtPort(d['设备名'], atom);
@@ -27,12 +27,8 @@ function panelPortRows(d, visible) {
   const ports = atoms.map(atom => {
     const match = atom.match(PORT_RE);
     const qualifier = match ? match[2] : '';
-    const explicitFibre = /光|SFP|QSFP/i.test(qualifier || (match ? '' : atom));
     const linkedKind = () => linksAtPort(d['设备名'], atom).map(l => cableKind(l.link['线缆类型'])).find(k => k === 'fiber' || k === 'copper');
-    const media = type === 'ODF' || explicitFibre ? 'fiber'
-      : /电|RJ/i.test(qualifier || (match ? '' : atom)) ? 'copper'
-      : type === '交换机' && match && declared.has(atom) ? 'copper'
-      : linkedKind() || (type === '光纤收发器' && match ? 'copper' : '');
+    const media = portMedia(d, atom, declared) || linkedKind() || (type === '光纤收发器' && match ? 'copper' : '');
     return { atom, label: match ? match[1] : atom, number: match ? +match[1] : null, qualifier, media };
   });
   const layout = [];
@@ -278,7 +274,7 @@ function vpBind(V) {
   w.addEventListener('pointerdown', e => {
     if (e.target.closest('.zoomctl')) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size === 1) { start = { x: e.clientX, y: e.clientY, tx: V.tx, ty: V.ty, item: V.grab ? V.grab(e.target) : null }; V.dragged = false; }
+    if (pts.size === 1) { start = { x: e.clientX, y: e.clientY, tx: V.tx, ty: V.ty, item: V.grab ? V.grab(e.target, e) : null }; V.dragged = false; }
     if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: V.zoom }; }
   });
   w.addEventListener('pointermove', e => {
@@ -288,10 +284,10 @@ function vpBind(V) {
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
     if (!V.dragged && Math.hypot(dx, dy) < 4) return;
     if (!V.dragged) { V.dragged = true; w.classList.add('grabbing'); try { w.setPointerCapture(e.pointerId); } catch (_) {} }
-    if (start.item) { V.moveItem(start.item, dx / V.zoom, dy / V.zoom); return; }
+    if (start.item) { V.moveItem(start.item, dx / V.zoom, dy / V.zoom, e); return; }
     V.tx = start.tx + dx; V.ty = start.ty + dy; vpApply(V);
   });
-  const end = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) { start = null; w.classList.remove('grabbing'); setTimeout(() => V.dragged = false, 0); } };
+  const end = e => { const item = V.dragged && start && start.item; pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) { start = null; w.classList.remove('grabbing'); setTimeout(() => V.dragged = false, 0); } if (item && V.dropItem) V.dropItem(item, e.type === 'pointerup' ? e : null); };
   w.addEventListener('pointerup', end); w.addEventListener('pointercancel', end);
 }
 const ZOOMCTL = `<div class="zoomctl"><button class="btn sm" data-z="in" aria-label="放大" title="放大">＋</button><button class="btn sm" data-z="out" aria-label="缩小" title="缩小">－</button><button class="btn sm" data-z="fit">适应窗口</button></div>`;
@@ -312,7 +308,7 @@ function resolvedCssVars() {
 async function exportSvg(sel, filename) {
   const svg = $(sel), vars = resolvedCssVars(), sub = t => t.replace(/var\((--[\w-]+)\)/g, (_, k) => vars[k] || '#888');
   const css = sub([...document.styleSheets].flatMap(s => { try { return [...s.cssRules]; } catch (_) { return []; } }).map(r => r.cssText).filter(t => t.startsWith('svg')).join('\n'));
-  const clone = svg.cloneNode(true); clone.removeAttribute('style');
+  const clone = svg.cloneNode(true); clone.removeAttribute('style'); clone.querySelectorAll('#aEdit,#mFib').forEach(x => x.remove());
   clone.insertAdjacentHTML('afterbegin', `<rect x="0" y="0" width="100%" height="100%" fill="${vars['--bg']}"/><style>${css}</style>`);
   const txt = '<?xml version="1.0" encoding="UTF-8"?>\n' + sub(new XMLSerializer().serializeToString(clone));
   await offerDownload(filename, new Blob([txt], { type: 'image/svg+xml' }));
@@ -342,13 +338,15 @@ function buildAreaView() {
   const v = $('#v-area'), o = areaOpts();
   if (!AREA.area || !S.idx.areas.includes(AREA.area)) AREA.area = S.idx.areas[0];
   const cabs = cabinetNames(AREA.area), topo = AREA.mode === 'topo';
+  if (topo) { WIRE.on = false; WIRE.act = WIRE.sel = null; }
   if (AREA.cab && AREA.cab !== '-' && !cabs.includes(AREA.cab)) AREA.cab = '';
-  const ck = (id, k, label) => `<label><input type="checkbox" data-o="${k}" id="${id}"${o[k] ? ' checked' : ''}>${label}</label>`;
+  const ck = (id, k, label) => `<label><input type="checkbox" data-o="${k}" id="${id}"${o[k] || (WIRE.on && k !== 'ids') ? ' checked' : ''}${WIRE.on && k !== 'ids' ? ' disabled' : ''}>${label}</label>`;
   v.innerHTML = `<div class="area-tabs" id="aTabs" data-raw="1">${areaTabsHTML()}</div>
     <div class="fbar"><span class="seg" role="group"><button type="button" data-m="topo" aria-pressed="${topo}">连接拓扑</button><button type="button" data-m="panel" aria-pressed="${!topo}">机柜面板</button></span>
     <label>机柜<select id="aCab"><option value="">全部</option>${cabs.map(c => `<option value="${esc(c)}"${c === AREA.cab ? ' selected' : ''}>${esc(c)}</option>`).join('')}<option value="-"${AREA.cab === '-' ? ' selected' : ''}>现场设备 / 终端</option></select></label>
     ${ck('oStubs', 'stubs', '跨区域去向')}${topo ? '' : ck('oWires', 'wires', '显示全部连线') + ck('oIdle', 'idle', '空闲端口') + ck('oIds', 'ids', '线缆编号')}
     <span class="spacer"></span><span class="legend"><span><i class="l"></i>光纤</span><span><i class="lc"></i>网线</span><span><i class="lp"></i>待核实</span></span>
+    ${S.readOnlyHard ? '' : `<button class="btn sm${WIRE.on ? ' primary' : ''}" type="button" id="aWire" data-raw="1" aria-pressed="${WIRE.on}">${L3('编辑连线', 'Edit connections', 'Izmena veza')}</button>`}
     <button class="btn sm" type="button" id="aExp">导出图纸 ▾</button></div>
     <div class="diag-wrap" id="aWrap"><svg id="aSvgEl" data-raw="1" xmlns="http://www.w3.org/2000/svg"></svg><div class="diag-tip" id="aTip"></div><div class="diag-hint" id="aHint"></div>${ZOOMCTL}</div>`;
   $$('#aTabs [data-a]').forEach(b => b.onclick = () => showArea(b.dataset.a));
@@ -356,6 +354,7 @@ function buildAreaView() {
   $('#aCab').onchange = e => { AREA.cab = e.target.value; closeDrawer(); drawArea(true); };
   $$('[data-o]', v).forEach(c => c.onchange = () => { o[c.dataset.o] = c.checked; drawArea(false); });
   $('#aExp').onclick = areaExportDialog;
+  if ($('#aWire')) $('#aWire').onclick = () => wireToggle(!WIRE.on);
   vpBind(AREA); bindZoomCtl(AREA); drawArea(true);
 }
 function areaExportDialog() {
@@ -488,9 +487,9 @@ function layoutArea(area) {
     const isTerm = cn === '', per = isTerm ? 14 : 16, cols = [];
     for (let i = 0; i < list.length; i += per) cols.push(list.slice(i, i + per).map(d => {
       let ports = !isTerm || parsePortConfig(d['端口配置']).length ? devPorts(d) : [];
-      if (!o.idle) ports = ports.filter(p => linksAtPort(d['设备名'], p).length);
+      if (!o.idle && !WIRE.on) ports = ports.filter(p => linksAtPort(d['设备名'], p).length);
       const panelRows = panelPortRows(d, ports);
-      const stubs = o.stubs ? linksOf(d['设备名']).filter(l => { const od = ['A', 'B'].map(s => str(l[s + '端设备'])).find(n => lc(n) !== lc(d['设备名'])); return od !== undefined && !inArea.has(lc(od)); }) : [];
+      const stubs = o.stubs || WIRE.on ? linksOf(d['设备名']).filter(l => { const od = ['A', 'B'].map(s => str(l[s + '端设备'])).find(n => lc(n) !== lc(d['设备名'])); return od !== undefined && !inArea.has(lc(od)); }) : [];
       const cmax = Math.max(0, ...panelRows.map(r => r.slots));
       return { d, panelRows, stubs, w: Math.max(isTerm ? 190 : 170, textW(nmEn(shortName(d)), 12) + 80, PADX * 2 + LABEL + cmax * (PW + PG)), h: Math.max(isTerm && !ports.length ? 26 : HEAD + 8 + panelRows.length * (PH + PG), stubs.length * 15 + 10) };
     }));
@@ -565,8 +564,8 @@ function drawArea(fit) {
   const all = rows('devices').filter(d => d['区域'] === AREA.area).length;
   const title = `<text class="cab-title" x="18" y="${topo ? 28 : 26}" style="font-size:16px">${esc(EN() ? trUI(AREA.area) : AREA.area)}<tspan class="dev-type" dx="12" style="font-size:12px">${L3(`${all} 台设备`, `${all} devices`, `uređaja: ${all}`)}${AREA.cab ? ' · ' + esc(AREA.cab === '-' ? T('现场设备 / 终端') : nmEn(AREA.cab)) : ''}</tspan></text>`;
   svg.setAttribute('width', L.w); svg.setAttribute('height', L.h); svg.setAttribute('viewBox', `0 0 ${L.w} ${L.h}`);
-  svg.innerHTML = title + html + '<g id="aLab"></g>';
-  svg.classList.toggle('showall', !topo && areaOpts().wires);
+  svg.innerHTML = title + html + '<g id="aLab"></g><g id="aEdit"></g>';
+  svg.classList.toggle('showall', !topo && (areaOpts().wires || WIRE.on));
   if (!L.devs.size) svg.innerHTML = title + `<text class="dev-type" x="18" y="64">${esc(T('这里还没有登记设备'))}</text>`;
   AREA.layout = L; AREA.w = Math.max(L.w, 300); AREA.h = L.h;
   bindAreaEvents(svg);
@@ -574,13 +573,14 @@ function drawArea(fit) {
   if (AREA.focusDev) { const n = AREA.focusDev; AREA.focusDev = null; focusDevice(n, true); }
   else if (AREA.hlLink) { const l = linkById(AREA.hlLink); AREA.hlLink = null; if (l) focusLinks([l], true); }
   else applyFocus(AREA.focus);
+  wireDecorate();
 }
 /* focus = {links:Set(link id), devs:Set(device key), label} – kept while the drawer shows the same thing */
 function applyFocus(F) {
   AREA.focus = F; const svg = $('#aSvgEl'), L = AREA.layout; if (!svg || !L) return;
   svg.classList.toggle('focus', !!F); $$('.on', svg).forEach(x => x.classList.remove('on'));
   const lab = $('#aLab'); if (lab) lab.innerHTML = '';
-  const hint = $('#aHint'); if (hint) { hint.innerHTML = F ? `<span data-raw="1">${esc(F.label || '')}</span> <button class="btn sm" type="button">取消选中</button>` : `<span>${AREA.mode === 'topo' ? '点设备看它接了哪里，点线看端口；滚轮缩放，拖动平移' : '点端口显示整条线路；点设备显示它的全部连线'}</span>`; const b = $('button', hint); if (b) b.onclick = () => { closeDrawer(); applyFocus(null); }; }
+  const hint = $('#aHint'); if (hint) { hint.innerHTML = F ? `<span data-raw="1">${esc(F.label || '')}</span> <button class="btn sm" type="button">取消选中</button>` : `<span>${AREA.mode === 'topo' ? '点设备看它接了哪里，点线看端口；滚轮缩放，拖动平移' : '点端口显示整条线路；点设备显示它的全部连线'}</span>`; const b = $('button', hint); if (b) b.onclick = () => { closeDrawer(); applyFocus(null); }; wireHint(); }
   if (!F) return;
   $$('.node', svg).forEach(n => { if (F.devs.has(n.dataset.n.replace(/^R:/, '')) || F.devs.has(n.dataset.n)) n.classList.add('on'); });
   if (AREA.mode === 'topo') {
@@ -645,7 +645,7 @@ function bindAreaEvents(svg) {
     }
     closeDrawer(); applyFocus(null);
   };
-  svg.onclick = e => { if (!AREA.dragged) { showTip(tip); act(e.target); } };
+  svg.onclick = e => { if (!AREA.dragged) { showTip(tip); if (WIRE.on) wireClick(e.target, e); else act(e.target); } };
   $('#aWrap').onclick = e => { if (e.target.id === 'aWrap' && !AREA.dragged) { closeDrawer(); applyFocus(null); } };
   svg.onkeydown = e => { if (e.key === 'Enter' && e.target.closest('.node')) act(e.target); };
 }
@@ -662,7 +662,7 @@ function openLinksDrawer(ls, rs, title) {
 }
 
 /* ===== 总图: areas and the cables between them, then every outside place as a tree ===== */
-const MAP = { wrap: '#mWrap', svg: '#mSvgEl', minZoom: 0.7, zoom: 1, tx: 12, ty: 12, w: 0, h: 0, sel: null, edit: false, pos: null, opts: { port: true, area: true, odf: true, belt: false } };
+const MAP = { wrap: '#mWrap', svg: '#mSvgEl', minZoom: 0.7, zoom: 1, tx: 12, ty: 12, w: 0, h: 0, sel: null, edit: false, fib: null, pos: null, opts: { port: true, area: true, odf: true, belt: false } };
 const CARD_W = 196, CARD_H = 92, CELL_W = 390, CELL_H = 190;
 // default places of the known areas, following the ore: 碎矿 → 中间矿仓 → 磨矿 → 浮选 → 压滤 → 铜精矿
 const MAP_CELL = { '一车间-碎矿区域': [0, 0], '一车间-中间矿仓': [1, 0], '一车间-浮选车间': [0, 1], '一车间-磨矿车间': [1, 1], '一车间-铜精矿泵房': [0, 2], '一车间-压滤车间': [1, 2], '二车间-破碎配电室': [2, 1], '二车间-浮选配电室': [3, 1], '二车间-磨矿配电室': [3, 0], '二车间-尾矿配电室': [3, 2] };
@@ -671,7 +671,7 @@ let ROUTE_REV = null, ROUTE_REV_OF = null;
 function routeEnds(r) {
   const lvl = str(r['层级']), kind = lvl.startsWith('区域') ? 'area' : lvl.startsWith('设备') ? 'belt' : lvl.startsWith('配线架') ? 'odf' : ''; if (!kind) return null;
   const am = aliasMap(), areas = S.idx.areas, as = a => areas.includes(a) ? { area: a } : { place: a };
-  const exact = t => { const a = am.get(lc(t)); return a ? as(a) : null; };
+  const exact = t => { const a = areas.find(x => lc(x) === lc(t)) || am.get(lc(t)); return a ? as(a) : null; };
   const rd = v => { v = str(v).trim(); return v ? dev(v) || dev(v.split(/\s+/)[0]) : null; };
   const from = str(r['起点']).trim(), to = str(r['终点']).trim();
   if (kind !== 'odf') return { kind, r, s: exact(from) || { place: from }, t: exact(to) || { place: to } };
@@ -705,7 +705,7 @@ const endId = e => e.area ? 'A:' + e.area : 'X:' + lc(e.place).trim();
 function mapGraph() {
   const W = MAP.opts, nodes = new Map(), pairs = new Map(), spare = [];
   const node = e => { const id = endId(e); if (!nodes.has(id)) nodes.set(id, { id, area: e.area, label: e.area ? areaShort(e.area) : e.place, nb: [] }); return id; };
-  const pair = (a, b) => { const k = [a, b].sort().join('\u0001'); let p = pairs.get(k); if (!p) { pairs.set(k, p = { id: 'E' + pairs.size, a, b, links: [], cables: [], odf: [] }); nodes.get(a).nb.push(p); nodes.get(b).nb.push(p); } return p; };
+  const pair = (a, b) => { const k = [a, b].sort().join('\u0001'); let p = pairs.get(k); if (!p) { pairs.set(k, p = { id: 'E' + encodeURIComponent(k), a, b, links: [], cables: [], odf: [] }); nodes.get(a).nb.push(p); nodes.get(b).nb.push(p); } return p; };
   S.idx.areas.forEach(a => node({ area: a }));
   if (W.port) for (const l of rows('links')) { const a = dev(l['A端设备']), b = dev(l['B端设备']); if (!a || !b || !a['区域'] || !b['区域'] || a['区域'] === b['区域']) continue; pair(node({ area: a['区域'] }), node({ area: b['区域'] })).links.push(l); }
   for (const r of rows('routes')) {
@@ -776,12 +776,13 @@ function buildMapView() {
   const v = $('#v-map'), o = MAP.opts, ck = (k, t) => `<label><input type="checkbox" data-k="${k}"${o[k] ? ' checked' : ''}>${t}</label>`;
   v.innerHTML = `<div class="fbar">${ck('port', '端口级跨区连线')}${ck('area', '光缆总图（区域级）')}${ck('odf', '配线架级去向')}${ck('belt', '皮带系统')}
     <span class="spacer"></span><span class="legend"><span><i class="l" style="border-top-width:4px"></i>有端口记录</span><span><i class="lc"></i>只有光缆记录</span><span><i class="lp"></i>待核实</span></span>
-    ${MAP.edit ? '<button class="btn sm" id="mReset">恢复默认位置</button><button class="btn sm" id="mCancel">取消</button><button class="btn sm primary" id="mDone">保存布局</button>' : '<button class="btn sm" id="mEdit" title="拖动区域卡片，改变总图上的位置">调整位置</button><button class="btn sm" id="mSvg">导出 SVG</button>'}</div>
+    ${MAP.edit ? '<button class="btn sm" id="mReset">恢复默认位置</button><button class="btn sm" id="mCancel">取消</button><button class="btn sm primary" id="mDone">保存布局</button>' : `${S.readOnlyHard ? '' : `<button class="btn sm${MAP.fib ? ' primary' : ''}" type="button" id="mFibBtn" data-raw="1" aria-pressed="${!!MAP.fib}">${L3('连接光缆', 'Connect cables', 'Povezivanje kablova')}</button>`}<button class="btn sm" id="mEdit" title="拖动区域卡片，改变总图上的位置"${MAP.fib ? ' disabled' : ''}>调整位置</button><button class="btn sm" id="mSvg">导出 SVG</button>`}</div>
     <div class="diag-wrap" id="mWrap"><svg id="mSvgEl" data-raw="1" xmlns="http://www.w3.org/2000/svg"></svg><div class="diag-tip" id="mTip"></div><div class="diag-hint" id="mHint"></div>${ZOOMCTL}</div>`;
   $$('[data-k]', v).forEach(c => c.onchange = () => { o[c.dataset.k] = c.checked; drawMap(false); });
   const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
   const read = () => Object.fromEntries([...mapCards()].map(([k, p]) => [k, { x: Math.round(p.x), y: Math.round(p.y) }]));
   const redo = () => { const z = [MAP.zoom, MAP.tx, MAP.ty]; buildMapView(); [MAP.zoom, MAP.tx, MAP.ty] = z; vpApply(MAP); };
+  on('#mFibBtn', () => fibToggle(!MAP.fib));
   on('#mEdit', () => { MAP.edit = true; MAP.pos = read(); closeDrawer(); MAP.sel = null; redo(); });
   on('#mCancel', () => { MAP.edit = false; MAP.pos = null; redo(); });
   on('#mReset', () => { MAP.pos = {}; MAP.pos = read(); drawMap(false); });
@@ -790,8 +791,9 @@ function buildMapView() {
     if (val !== old) { commit([{ t: 'meta', key: 'layout', old, val }], '保存总图布局'); toast(T('布局已记下，保存后生效')); } redo();
   });
   on('#mSvg', () => exportSvg('#mSvgEl', L3('全厂网络总图.svg', 'site_map.svg', 'mapa_mreze.svg')));
-  MAP.grab = t => { const c = MAP.edit && t.closest('.card-node'); if (!c) return null; const p = mapCards().get(c.dataset.n); return { id: c.dataset.n, x: p.x, y: p.y }; };
-  MAP.moveItem = (it, dx, dy) => { MAP.pos[it.id] = { x: Math.max(30, Math.round((it.x + dx) / 10) * 10), y: Math.max(70, Math.round((it.y + dy) / 10) * 10) }; drawMap(false); };
+  MAP.grab = (t, e) => { if (MAP.fib) return fibGrab(t, e); const c = MAP.edit && t.closest('.card-node'); if (!c) return null; const p = mapCards().get(c.dataset.n); return { id: c.dataset.n, x: p.x, y: p.y }; };
+  MAP.dropItem = (it, e) => { if (it.fib) fibDrop(it, e); };
+  MAP.moveItem = (it, dx, dy, e) => { if (it.fib) { fibMove(it, dx, dy, e); return; } MAP.pos[it.id] = { x: Math.max(30, Math.round((it.x + dx) / 10) * 10), y: Math.max(70, Math.round((it.y + dy) / 10) * 10) }; drawMap(false); };
   vpBind(MAP); bindZoomCtl(MAP); drawMap(true);
 }
 function borderPoint(b, tx, ty) { const cx = b.x + b.w / 2, cy = b.y + b.h / 2, dx = tx - cx, dy = ty - cy, k = Math.min(dx ? b.w / 2 / Math.abs(dx) : 9e9, dy ? b.h / 2 / Math.abs(dy) : 9e9); return [cx + dx * k, cy + dy * k]; }
@@ -832,7 +834,7 @@ function drawMap(fit) {
   for (const t of trees) { tr += `<rect class="tree-bg" x="${20 + t.ox}" y="${oy + t.oy}" width="${t.w}" height="${t.h}" rx="8"/>`; drawT(t, 20 + t.ox, oy + t.oy); }
   MAP.w = Math.max(TW, 20 + Math.max(0, ...trees.map(t => t.ox + t.w)) + 20); MAP.h = trees.length ? oy + th + 10 : coreH; MAP.G = G;
   svg.setAttribute('width', MAP.w); svg.setAttribute('height', MAP.h); svg.setAttribute('viewBox', `0 0 ${MAP.w} ${MAP.h}`);
-  svg.innerHTML = g + e + lab + c + tr; svg.classList.toggle('editing', MAP.edit);
+  svg.innerHTML = g + e + lab + c + tr + '<g id="mFib"></g>'; svg.classList.toggle('editing', MAP.edit);
   bindMapEvents(svg); if (fit) vpFit(MAP, true); else vpApply(MAP);
   if (MAP.sel && !G.nodes.has(MAP.sel) && !G.pairs.some(p => p.id === MAP.sel)) MAP.sel = null;
   applyMapFocus();
@@ -841,13 +843,15 @@ function applyMapFocus() {
   const svg = $('#mSvgEl'), G = MAP.G; if (!svg || !G) return; const id = MAP.sel; svg.classList.toggle('focus', !!id); $$('.on', svg).forEach(x => x.classList.remove('on'));
   $('#mHint').innerHTML = MAP.edit ? '<span>拖动区域卡片到合适的位置，再点“保存布局”</span>' : id ? '<button class="btn sm" type="button">取消选中</button>' : '<span>滚轮缩放，拖动平移；上方搜索可直接定位设备、线缆和地点</span>';
   const b = $('#mHint button'); if (b) b.onclick = () => mapSelect(null);
+  fibDraw();
   if (!id) return; const n = G.nodes.get(id), ps = n ? n.nb : G.pairs.filter(p => p.id === id), ns = new Set(n ? [id] : []); ps.forEach(p => { ns.add(p.a); ns.add(p.b); });
   $$('[data-p]', svg).forEach(x => { if (ps.some(p => p.id === x.dataset.p)) x.classList.add('on'); }); $$('[data-n]', svg).forEach(x => { if (ns.has(x.dataset.n)) x.classList.add('on'); if (x.dataset.n === id) x.classList.add('on'); });
 }
 function mapSelect(id, center) {
   MAP.sel = id; if (!id) { closeDrawer(); applyMapFocus(); return; }
   const G = MAP.G, n = G.nodes.get(id), p = G.pairs.find(p => p.id === id); if (!n && !p) { MAP.sel = null; return; }
-  if (p) openLinksDrawer(p.links, [...p.cables, ...p.odf].map(R => R.r), `<span data-raw="1">${esc(nmEn(G.nodes.get(p.a).label))} ↔ ${esc(nmEn(G.nodes.get(p.b).label))}</span>`);
+  if (p && !S.readOnlyHard) fibDrawer(p);
+  else if (p) openLinksDrawer(p.links, [...p.cables, ...p.odf].map(R => R.r), `<span data-raw="1">${esc(nmEn(G.nodes.get(p.a).label))} ↔ ${esc(nmEn(G.nodes.get(p.b).label))}</span>`);
   else openMapNode(n);
   MAP.sel = id; applyMapFocus(); if (n) vpShow(MAP, MAP.at.get(id), center);
 }
@@ -870,12 +874,13 @@ function bindMapEvents(svg) {
   const tip = $('#mTip');
   svg.onclick = e => {
     if (MAP.dragged || MAP.edit) return; showTip(tip);
+    if (MAP.fib) { const n = e.target.closest('[data-n]'); if (n) { fibClick(n.dataset.n); return; } }
     const en = e.target.closest('[data-enter]'); if (en) { showArea(en.dataset.enter); return; }
     const n = e.target.closest('[data-n]'), p = e.target.closest('[data-p]');
     if (n) { const far = n.classList.contains('ref') || n.classList.contains('isarea'); mapSelect(n.dataset.n, far); } else if (p) mapSelect(p.dataset.p); else mapSelect(null);
   };
-  svg.ondblclick = e => { const n = e.target.closest('[data-n]'); if (n && !MAP.edit && n.dataset.n.startsWith('A:')) showArea(n.dataset.n.slice(2)); };
-  svg.onkeydown = e => { const n = e.target.closest('[data-n]'); if (e.key === 'Enter' && n && !MAP.edit) mapSelect(n.dataset.n); };
+  svg.ondblclick = e => { const n = e.target.closest('[data-n]'); if (n && !MAP.edit && !MAP.fib && n.dataset.n.startsWith('A:')) showArea(n.dataset.n.slice(2)); };
+  svg.onkeydown = e => { const n = e.target.closest('[data-n]'); if (e.key === 'Enter' && n && !MAP.edit) MAP.fib ? fibClick(n.dataset.n) : mapSelect(n.dataset.n); };
   $('#mWrap').onclick = e => { if (e.target.id === 'mWrap' && !MAP.dragged && !MAP.edit) mapSelect(null); };
   svg.onmousemove = e => {
     const x = !MAP.dragged && e.target.closest('[data-p]'), p = x && MAP.G.pairs.find(p => p.id === x.dataset.p), n = !MAP.dragged && e.target.closest('.place'); let h = '';

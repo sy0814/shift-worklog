@@ -434,13 +434,12 @@ def tool_network_device(ctx: Ctx, device: str, port: str = "") -> dict:
         return out | {"port": p, "links_on_port": used[p], "links_allowed_on_port": cap, "can_add_link": used[p] < cap,
                       "links": [_net_link(net, x) for x, *_ in net.ends(d["设备名"], p)],
                       "traced_paths": net.trace(d["设备名"], p)}
-    name = d["设备名"].lower()
     return out | {"links_total": len(ends), "links": [
         {"id": x.get("_id"), "port": p, "to": to, "to_port": tp, "cable": x.get("线缆编号"), "type": x.get("线缆类型"), "status": x.get("状态")}
         | ({"previous_cables": previous} if (previous := topology.previous_cables(x)) else {})
         for x, p, to, tp in ends[:60]],
         "fibre_routes": [_net_route(r) for r in topology.rows(net.data, "routes")
-                         if any(topology.s(r.get(k)).lower().startswith(name) for k in ("起点", "终点"))][:10]}
+                         if any(net.route_device(r.get(k)) is d for k in ("起点", "终点"))][:10]}
 
 
 def tool_network_overview(ctx: Ctx) -> dict:
@@ -542,7 +541,8 @@ TOOL_SPECS = [
             "item": {"type": "string", "enum": ["link", "device", "route", "check"]},
             "target": S | {"description": "for update / delete: the row id from a search result (link: id or cable number; device: full name)"},
             "values": {"type": "object", "description": "only the fields to set. link: a_device, a_port, b_device, b_port, type, status, note, cable "
-                       "(number, leave out = next free one). device: name (area/cabinet/device), type, area, cabinet, ports (e.g. '光口、电口1、电口2', "
+                       "(number, leave out = next free one). Omit link type unless the user specifies it. New and moved links "
+                       "are classified automatically. device: name (area/cabinet/device), type, area, cabinet, ports (e.g. '光口、电口1、电口2', "
                        "'01–24口'), note, alias, u_position. route: from, to, cores, status, note. check: result, date, note. Values in the "
                        "register's own Chinese wording."}},
             "required": ["action", "item"]}}}, ["changes"]),

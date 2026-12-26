@@ -99,6 +99,8 @@ def port_atoms(p) -> list[str]:
     p = s(p)
     if not p or p == UNKNOWN:
         return []
+    if re.fullmatch(r"[A-Za-z][\w-]*(?:/\d+)+|\d+(?:/\d+){2,}", p, re.ASCII):
+        return [p]  # GE1/0/1、1/0/1 是完整接口名
     m = re.match(r"^(\d+)/(\d+)口(.*)$", p)  # 收发成对：01/02口
     if m:
         return [f"{m[1]}口{m[3]}", f"{m[2]}口{m[3]}"]
@@ -138,6 +140,10 @@ def port_config(text) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def use_keys(p) -> list[str]:
+    return list(dict.fromkeys(a.lower() for a in port_atoms(p)))
+
+
 def capacity(d: dict | None) -> int:
     """一个端口能登记几条线：ODF 两条（前面板跳线 + 后面光缆），其他一条。"""
     return 2 if s((d or {}).get("类型")) == "ODF" else 1
@@ -158,12 +164,18 @@ class Network:
         self.links = [x for x in rows(data, "links") if s(x.get("A端设备")) or s(x.get("B端设备"))]
         self.by_name = {s(d["设备名"]).lower(): d for d in reversed(self.devices)}
         self.by_dev: dict[str, list[dict]] = {}
-        self.use, self.ids = Counter(), Counter(s(x.get("线缆编号")).lower() for x in self.links)
+        self.use = Counter()
+        self.ids = Counter(i for x in rows(data, "links") if (i := s(x.get("线缆编号")).lower()))
         for x in self.links:
             for name in {s(x.get("A端设备")).lower(), s(x.get("B端设备")).lower()}:
                 self.by_dev.setdefault(name, []).append(x)
             for e in "AB":
-                self.use[s(x.get(e + "端设备")).lower(), s(x.get(e + "端端口")).lower()] += 1
+                name = s(x.get(e + "端设备")).lower()
+                port = s(x.get(e + "端端口"))
+                if not name or not port:
+                    continue
+                for a in use_keys(port):
+                    self.use[name, a] += 1
 
     def dev(self, name) -> dict | None:
         return self.by_name.get(s(name).lower())
@@ -174,13 +186,15 @@ class Network:
     def problem(self, x: dict) -> str:
         """连接表「检查」列（和网页一致）；没问题 = 空。"""
         a, pa, b, pb = (s(x.get(k)) for k in ("A端设备", "A端端口", "B端设备", "B端端口"))
+        if not any((a, pa, b, pb, s(x.get("线缆编号")))):
+            return ""
         if not all((a, pa, b, pb)):
             return "两端信息不全"
         for e, n in (("A", a), ("B", b)):
             if self.dev(n) is None:
                 return f"{e}端设备不在清单"
         for e, n, p in (("A", a, pa), ("B", b, pb)):
-            if p != UNKNOWN and self.use[n.lower(), p.lower()] > capacity(self.dev(n)):
+            if any(self.use[n.lower(), a] > capacity(self.dev(n)) for a in use_keys(p)):
                 return f"{e}端端口重复"
         i = s(x.get("线缆编号")).lower()
         return "编号重复" if i and self.ids[i] > 1 else ""
@@ -223,8 +237,24 @@ class Network:
         return self.match(text, self.links, lambda x: _fold("|".join(
             [s(v) for k, v in x.items() if not k.startswith("_")] + [self.area(x.get("A端设备")), self.area(x.get("B端设备"))])))
 
+    def route_device(self, place) -> dict | None:
+        """去向端点可带空格和「下块」等说明，优先匹配最长的完整设备名。"""
+        name = s(place).lower()
+        while name:
+            if name in self.by_name:
+                return self.by_name[name]
+            name = name.rpartition(" ")[0]
+        return None
+
     def find_routes(self, text: str) -> list[dict]:
-        return self.match(text, rows(self.data, "routes"), lambda r: _fold("|".join(s(v) for k, v in r.items() if k[0] != "_")))
+        def hay(r):
+            fields = [s(v) for k, v in r.items() if not k.startswith("_")]
+            for k in ("起点", "终点"):
+                if d := self.route_device(r.get(k)):
+                    fields.append(s(d.get("区域")))
+            return _fold("|".join(fields))
+
+        return self.match(text, rows(self.data, "routes"), hay)
 
     def find_checks(self, text: str) -> list[dict]:
         return self.match(text, rows(self.data, "checks"), lambda r: _fold("|".join(s(v) for k, v in r.items() if k[0] != "_")))

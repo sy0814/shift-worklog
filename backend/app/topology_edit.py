@@ -136,6 +136,83 @@ def _new_device(data: dict, net: Network, v: dict) -> dict:
             "U位": v.get("u_position", ""), "端口配置": ports, "备注": v.get("note", "")}
 
 
+# 和网页 core.js 的 portMedia、wire.js 的 cableGroup / autoCable 一致，改一边要改另一边。
+CABLE_DEFAULT = {
+    "patch": "光跳线（接头未记录）", "trunk": "光缆（柜间）", "outdoor": "室外光缆",
+    "fiber": "光纤（类型未记录）", "copper": "网线（类别未记录）",
+}
+
+
+def _port_media(d: dict, port: str) -> str:
+    atom = next(iter(topology.port_atoms(port)), "")
+    m = re.match(r"^[0-9]+口(.*)$", atom)
+    label = m[1] if m else atom
+    kind = s(d.get("类型"))
+    if kind == "ODF" or re.search("光|SFP", label, re.I):
+        return "fiber"
+    if re.search("电|RJ", label, re.I):
+        return "copper"
+    if kind == "交换机" and m and atom in topology.port_config(d.get("端口配置")):
+        return "copper"
+    return ""
+
+
+def _cable_group(t: str) -> str:
+    if re.search(r"网线|Cat\s*[0-9]", t, re.I):
+        return "copper"
+    if "光" not in t:
+        return ""
+    if "室外" in t:
+        return "outdoor"
+    if "光缆" in t:
+        return "trunk"
+    return "patch" if "跳线" in t else "fiber"
+
+
+def _auto_cable(net: Network, link: dict, old: dict) -> str:
+    a, b = link["A端设备"], link["B端设备"]
+    da, db = net.dev(a), net.dev(b)
+    if not da or not db:
+        raise Bad("device missing, ask the user to check both ends")
+    ma, mb = _port_media(da, link["A端端口"]), _port_media(db, link["B端端口"])
+    if ma and mb and ma != mb:
+        raise Bad("fibre and copper ports conflict, ask the user to check the ports and specify the cable type")
+    areas = s(da.get("区域")), s(db.get("区域"))
+    cabinets = s(da.get("柜号")), s(db.get("柜号"))
+    if (ma or mb) != "fiber":
+        group = "copper"
+    elif not all(areas):
+        group = "fiber"
+    elif areas[0] != areas[1]:
+        group = "outdoor"
+    elif not all(cabinets):
+        group = "fiber"
+    else:
+        group = "patch" if cabinets[0] == cabinets[1] else "trunk"
+
+    def fits(t: str) -> bool:
+        g = _cable_group(t)
+        return g == group or (group == "fiber" and g not in ("", "copper"))
+
+    keep = s(old.get("线缆类型"))
+    if fits(keep):
+        return keep
+    same = {t for x, _, other, _ in net.ends(a)
+            if x is not old and other.lower() == b.lower() != a.lower() and fits(t := s(x.get("线缆类型")))}
+    if len(same) == 1:
+        return next(iter(same))
+    opts = _options(net.data, "线缆类型")
+    if CABLE_DEFAULT[group] in opts:
+        return CABLE_DEFAULT[group]
+    for t in opts:
+        if _cable_group(t) == group:
+            return t
+    for t in opts:
+        if fits(t):
+            return t
+    raise Bad(f"no matching cable type, ask the user which type to use. Options: {', '.join(opts)}")
+
+
 def _link(data: dict, net: Network, old: dict, v: dict, today: str) -> dict:
     out = {k: s(old.get(k)) for k in FIELDS["link"].values()}
     out |= {FIELDS["link"][k]: x for k, x in v.items()}
@@ -146,10 +223,12 @@ def _link(data: dict, net: Network, old: dict, v: dict, today: str) -> dict:
             continue  # 这一端没动：原来怎么写就怎么留
         d = _device(net, out[e + "端设备"])
         out[e + "端设备"], out[e + "端端口"] = d["设备名"], _port(net, d, out[e + "端端口"])
-    if "type" in v or not old:
-        if not out["线缆类型"]:
-            raise Bad(f"type missing, one of: {', '.join(_options(data, '线缆类型'))}")
-        out["线缆类型"] = _pick(data, "线缆类型", out["线缆类型"])
+    if v.get("type"):
+        out["线缆类型"] = _pick(data, "线缆类型", v["type"])
+    elif not old or any(out[e + c] != s(old.get(e + c)) for e in "AB" for c in ("端设备", "端端口")):
+        out["线缆类型"] = _auto_cable(net, out, old)
+    else:
+        out["线缆类型"] = s(old.get("线缆类型"))
     if "status" in v or not old:
         out["状态"] = _pick(data, "状态", out["状态"] or "待核实")
     if not out["线缆编号"]:
@@ -163,11 +242,21 @@ def _route(data: dict, net: Network, old: dict, v: dict, today: str) -> dict:
         raise Bad("a fibre route needs from and to")
     if "status" in v or not old:
         out["状态"] = _pick(data, "去向状态", out["状态"] or "待核实")
+    end = out["终点"]
+    if end != s(old.get("终点")):
+        device = net.route_device(end)
+        if device:
+            area = s(device.get("区域"))
+        elif end in _options(data, "区域") or any(end == s(d.get("区域")) for d in net.devices):
+            area = end
+        else:
+            area = ""
+        out["终点对应本表区域"] = area
     if old:
         return out
     levels = _options(data, "光缆层级")
     want = "配线架级（已核实）" if out["状态"] == "已记录" else "配线架级（推断）"
-    return {"层级": want if want in levels or not levels else levels[0], "终点对应本表区域": "", **out, "来源": f"{SOURCE} {today}"}
+    return {"层级": want if want in levels or not levels else levels[0], **out, "来源": f"{SOURCE} {today}"}
 
 
 def _line(r: dict) -> str:
@@ -176,8 +265,7 @@ def _line(r: dict) -> str:
 
 def _in_list(net: Network, place: str) -> bool:
     """起点 / 终点写的是不是清单里的设备（后面可以带「下块」之类）。"""
-    p = place.lower()
-    return any(p == n or p.startswith(n + " ") for n in net.by_name)
+    return net.route_device(place) is not None
 
 
 def _check_links(net: Network, touched: list[dict]) -> list[str]:
@@ -188,10 +276,13 @@ def _check_links(net: Network, touched: list[dict]) -> list[str]:
         for e in "AB":
             d, port = net.dev(x[e + "端设备"]), x[e + "端端口"]
             limit = topology.capacity(d)
-            for atom in topology.port_atoms(port):
-                ends = net.ends(x[e + "端设备"], atom)
-                if len(ends) > limit:
-                    others = "; ".join(f"{s(o.get('线缆编号'))} {_line(o)}" for o, *_ in ends if o is not x)
+            if port == UNKNOWN:
+                continue
+            device = s(x[e + "端设备"])
+            for atom in topology.use_keys(port):
+                if net.use[device.lower(), atom] > limit:
+                    others = "; ".join(f"{s(o.get('线缆编号'))} {_line(o)}" for o, p, *_ in net.ends(device)
+                                       if o is not x and atom in topology.use_keys(p))
                     out.append(f"link {name}: port {atom} of {x[e + '端设备']} is already used by {others}. Ask the user: replace that link or use another port")
         if not out and (p := net.problem(x)):
             out.append(f"link {name}: {p}")
