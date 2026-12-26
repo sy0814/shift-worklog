@@ -87,7 +87,7 @@ const messages = {
     task: {
       person: '人员（全部）', noTeam: '没有班组', scopeMine: '我的任务', scopeTeam: '班组任务',
       kind: '类型', kinds: { fault: '故障维修', maintenance: '计划检修', inspection: '巡查', other: '其他' },
-      transferable: '可移交', notTransferable: '不可移交', transferableHint: '关掉 = 这条任务一直留在本班组，不能移交、不会自动移交',
+      transferable: '可移交', notTransferable: '不可移交', originalShift: '（原 {d} {s}）', transferableHint: '关掉 = 这条任务一直留在本班组，不能移交、不会自动移交',
       new: '新建任务', edit: '编辑任务', content: '工作内容', contentPh: '可以用中文、塞语或英语填写', workers: '参与人员', team: '班组',
       start: '开始时间', end: '完成时间', endFuture: '不能晚于现在', leftover: '遗留问题', status: '状态', publisher: '发布人', updater: '最后修改',
       recorded: '录入', shift: '班次', confirmedBy: '完成确认', start_action: '开始', done_action: '完成', reopen: '重新打开', doneLocked: '已完成的任务只有管理员可以修改', undo_start: '改回未开始',
@@ -490,7 +490,7 @@ const messages = {
     task: {
       person: 'Radnik (svi)', noTeam: 'Bez ekipe', scopeMine: 'Moji zadaci', scopeTeam: 'Zadaci ekipe',
       kind: 'Vrsta', kinds: { fault: 'Kvar', maintenance: 'Planirano održavanje', inspection: 'Obilazak', other: 'Ostalo' },
-      transferable: 'Može se predati', notTransferable: 'bez predaje', transferableHint: 'Isključeno = zadatak ostaje u ovoj ekipi i ne može se predati',
+      transferable: 'Može se predati', notTransferable: 'bez predaje', originalShift: '(prvobitno {d} {s})', transferableHint: 'Isključeno = zadatak ostaje u ovoj ekipi i ne može se predati',
       new: 'Novi zadatak', edit: 'Izmena zadatka', content: 'Opis posla', contentPh: 'Možete pisati na srpskom, kineskom ili engleskom', workers: 'Učesnici', team: 'Smena',
       start: 'Početak', end: 'Završetak', endFuture: 'Ne može biti posle sadašnjeg trenutka', leftover: 'Preostali problemi', status: 'Status', publisher: 'Uneo', updater: 'Poslednja izmena',
       recorded: 'Uneto', shift: 'Smena', confirmedBy: 'Potvrdio završetak', start_action: 'Započni', done_action: 'Završi', reopen: 'Ponovo otvori', doneLocked: 'Završen zadatak može da menja samo administrator', undo_start: 'Vrati na nije započeto',
@@ -893,7 +893,7 @@ const messages = {
     task: {
       person: 'Person (all)', noTeam: 'No team', scopeMine: 'My tasks', scopeTeam: 'Team tasks',
       kind: 'Type', kinds: { fault: 'Breakdown repair', maintenance: 'Planned maintenance', inspection: 'Inspection', other: 'Other' },
-      transferable: 'Can be handed over', notTransferable: 'not transferable', transferableHint: 'Off = the task stays with this team and cannot be handed over',
+      transferable: 'Can be handed over', notTransferable: 'not transferable', originalShift: '(originally {d} {s})', transferableHint: 'Off = the task stays with this team and cannot be handed over',
       new: 'New task', edit: 'Edit task', content: 'Work', contentPh: 'Chinese, Serbian or English', workers: 'Workers', team: 'Team',
       start: 'Start', end: 'Finish', endFuture: 'Cannot be later than now', leftover: 'Open issues', status: 'Status', publisher: 'Posted by', updater: 'Last edited',
       recorded: 'Recorded', shift: 'Shift', confirmedBy: 'Confirmed by', start_action: 'Start', done_action: 'Done', reopen: 'Reopen', doneLocked: 'Only an administrator can change a completed task', undo_start: 'Back to not started',

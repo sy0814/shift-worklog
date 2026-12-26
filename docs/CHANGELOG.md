@@ -952,3 +952,9 @@
   - 迁移 0069（`exam.scores`）；`routers/exam_scores.py`、`permissions.py`；`Workers.vue`、`people.js`、`Layout.vue`。
   - 坑：有考试权限的人不能被安排考试（`exam_papers.blocked` 以前直接用整个 `exam` 组），看成绩的权限不能算进去，不然班长开了就考不了试；现在单独列 `SEES_QUESTIONS`。
   - 负担：没有定时任务，不调 AI；打开名册或换考试时把那一场的答案读一次现算。
+
+- 2026-12-26 **修：不可移交的巡检一直显示派发时的班次**（用户：当时是夜班，现在上早班了还显示夜班；Claude 修，Codex 独立审查）。规则见 `RULES.md`「任务与交接班」的「不可移交」。
+  - 原因：任务只存派发时的班次，可移交的在移交时换成新班次，不可移交的一直不变。现在没做完时显示班组现在（或下一个）的班次，库里不改。
+  - `task_service.current_shifts`、`TaskOut.current_shift`；前端 `format.js` 的 `shownShift`、`TaskCard.vue`（`originalShift`）、`TaskDetail.vue`。没有迁移。
+  - 坑：按日期查任务时要显示归属班次，不然选 21 日出来的卡片写着 23 日；离线点了完成也要马上变回归属班次。`schemas.py` 里已有 `ShiftSlot`，新类不能重名（后定义的会盖掉前面的）。
+  - 负担：没有定时任务；列表里有不可移交的未完成任务时，每次请求最多多读一次排班，不逐条读。

@@ -11,10 +11,10 @@ from sqlalchemy.orm.attributes import set_committed_value
 from . import app_settings, permissions, planning_service, project_service, roster
 from .config import get_settings
 from .models import Attachment, InspectionTemplate, Task, TaskHandover, User, Worker, utcnow
-from .schemas import (AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskDeviceOut, TaskOut, Trilingual,
-                      WorkerOut)
+from .schemas import (AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskDeviceOut, TaskOut, TaskShift,
+                      Trilingual, WorkerOut)
 from .security import file_token
-from .shifts import Schedule
+from .shifts import ORDER, Schedule
 
 
 LANGS = ("zh", "sr", "en")
@@ -199,6 +199,7 @@ class OutCtx:
     takeovers: dict[int, project_service.HandoverTarget]
     continue_slot: tuple[int | None, bool]
     continue_targets: list[int]
+    current_shifts: dict[int, TaskShift]  # 任务 id → 不可移交的任务现在显示的班次
     log_counts: dict = None  # 任务 id → 整条移交链上的班次日志条数
     taken_over: set = None  # 移交过来、前面的段已经开始干过的「未开始」段（显示为进行中）
 
@@ -280,6 +281,33 @@ def taken_over_ids(db: Session, tasks: list[Task], incoming: dict[int, TaskHando
     return out
 
 
+def stays_with_team(task: Task, now: datetime) -> bool:
+    """没做完、不可移交、已经到了待办里的任务：一直留在原班组。"""
+    return (task.status in OPEN and not can_transfer(task) and not planning_service.waiting(task.work_plan, now)
+            and (task.visible_from is None or aware(task.visible_from) <= now))
+
+
+def current_shifts(tasks: list[Task], sched: Schedule, now: datetime) -> dict[int, TaskShift]:
+    """不可移交的任务原来的班过去以后，显示班组现在上的班；不在班就是它的下一个班（和交接班标题一样）。
+    只用于显示：库里的归属班次不改，导出、统计仍按原来的班。"""
+    d, k = sched.shift_at(project_service.to_local(now))
+    key = lambda day, kind: (day, ORDER.index(kind))
+    slots: dict[int, tuple | None] = {}
+    out = {}
+    for t in tasks:
+        if t.team_id not in slots:
+            team = sched.team(t.team_id)
+            try:
+                slots[t.team_id] = (None if team is None else (d, k) if sched.is_on(team, d, k)
+                                    else sched.next_shift_of_team(team, d, k))
+            except ValueError:  # 班组后面没有排班：照旧显示原来的班
+                slots[t.team_id] = None
+        slot = slots[t.team_id]
+        if slot and key(*slot) > key(t.shift_date, t.shift_kind) and key(d, k) > key(t.shift_date, t.shift_kind):
+            out[t.id] = TaskShift(shift_date=slot[0], shift_kind=slot[1])
+    return out
+
+
 def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
              *, who: "permissions.Who | None" = None, sched: Schedule | None = None, now: datetime | None = None) -> OutCtx:
     ids = [t.id for t in tasks]
@@ -311,7 +339,8 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
     now = now or utcnow()
     projects = project_briefs(db, tasks)
     active = any(t.status == "in_progress" for t in tasks)
-    if sched is None and (active or any(project_service.handover_candidate(t, now) for t in tasks)):
+    staying = [t for t in tasks if stays_with_team(t, now)]
+    if sched is None and (active or staying or any(project_service.handover_candidate(t, now) for t in tasks)):
         sched = load_schedule(db)
     takeovers = {}
     if sched:
@@ -328,6 +357,7 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         rounds=round_numbers(incoming, outgoing, ids),
         sched=sched,
         takeovers=takeovers,
+        current_shifts=current_shifts(staying, sched, now) if staying else {},
         continue_slot=(slot[0], on_duty),
         continue_targets=continuation_teams(who, sched) if sched else [],
         inspections=inspections,
@@ -407,6 +437,7 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
         work_plan=planning_service.out(task.work_plan, ctx.now),
         id=task.id, client_id=task.client_id,
         takeover=target.info() if target else None,
+        current_shift=ctx.current_shifts.get(task.id),
         paused=is_paused(task),
         taken_over=task.id in (ctx.taken_over or ()),
         continued=ctx.ho_from.get(task.id) is not None and ctx.ho_from[task.id].kind == "continue",

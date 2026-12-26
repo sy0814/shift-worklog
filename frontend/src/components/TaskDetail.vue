@@ -15,7 +15,7 @@ import { Loading } from '@element-plus/icons-vue'
 import api from '../api'
 import { net, onNetworkRecovery } from '../net'
 import { localName, localText } from '../i18n'
-import { fmtFull, fmtTime, isNarrow, STATUS_TYPE } from '../format'
+import { fmtFull, fmtTime, isNarrow, shownShift, STATUS_TYPE } from '../format'
 import { preparePhotos } from '../photo'
 import { useAuth } from '../stores/auth'
 import { useOutbox } from '../stores/outbox'
@@ -181,6 +181,7 @@ const doneLog = ref('')
 const doneEnd = ref(null)
 const savedDoneEnd = ref(null)
 // 移交过来、上一班已经开始的：显示为进行中；开始时间由接手的人点「接着干」或完成时自己选
+const shift = computed(() => shownShift(task.value))
 const shownStatus = computed(() => task.value?.taken_over ? 'in_progress' : task.value?.status)
 const takeOpen = ref(false)
 const takeStart = ref(null)
@@ -469,10 +470,11 @@ function histText(h) {
       <div class="head">
         <el-tag :type="task.continued ? 'info' : STATUS_TYPE[shownStatus]" effect="dark" :title="task.taken_over ? t('continuation.takenHint') : undefined">{{ task.continued ? t('continuation.continued') : t(`status.${shownStatus}`) }}</el-tag>
         <span class="team">{{ auth.teamLabel(task.team_id) }}</span>
-        <ShiftTag :kind="task.shift_kind" />
+        <ShiftTag :kind="shift.shift_kind" />
         <el-tag v-if="task.round_no" size="small" effect="plain">{{ t('continuation.round', { n: task.round_no }) }}</el-tag>
         <el-tag v-else-if="task.source_task_id != null" size="small" effect="plain">{{ t('ho.continued', { n: task.handover_count + 1 }) }}</el-tag>
-        <span class="muted">{{ task.shift_date }}</span>
+        <span class="muted">{{ shift.shift_date }}</span>
+        <span v-if="shift !== task" class="muted">{{ t('task.originalShift', { d: task.shift_date.slice(5), s: t('shift.' + task.shift_kind) }) }}</span>
         <el-tag v-if="task.inspection_id" size="small" type="success" effect="plain">{{ t('insp.tag') }} · {{ task.inspection_name }}</el-tag>
         <el-tag v-if="task.equipment" class="device" size="small" type="info" effect="plain">⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}<b v-if="task.equipments?.length > 1"> +{{ task.equipments.length - 1 }}</b></el-tag>
         <el-tag v-if="task.project" size="small" type="primary" effect="plain" class="proj-link" role="link" tabindex="0"
