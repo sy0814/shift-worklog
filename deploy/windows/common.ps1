@@ -392,10 +392,22 @@ function Stop-StaleApp {
     }
 }
 
+# 停一个服务，停不下来才报错。程序一启动就崩溃时，Windows 每隔 10～30 秒又把它拉起来（服务配置的 onfailure），
+# 正好在这时候停，Stop-Service 会报「stop failed」；以前自动退回就断在这里。所以报错时看实际状态，没停就再试
+function Stop-OneService([string]$Name) {
+    $why = ''
+    for ($i = 0; $i -lt 6; $i++) {
+        if ($i -gt 0) { Start-Sleep -Seconds 3 }
+        if ((Get-Service -Name $Name).Status -eq 'Stopped') { return }
+        try { Stop-Service -Name $Name -Force -ErrorAction Stop } catch { $why = $_.Exception.Message }
+    }
+    if ((Get-Service -Name $Name).Status -ne 'Stopped') { throw "服务 $Name 停不下来。$why" }
+}
+
 function Stop-AppServices {
     foreach ($n in @($SvcCaddy, $SvcWincc, $SvcApp)) {
         $s = Get-Service -Name $n -ErrorAction SilentlyContinue
-        if ($s -and $s.Status -ne 'Stopped') { Write-Ok "停止服务 $n"; Stop-Service -Name $n -Force }
+        if ($s -and $s.Status -ne 'Stopped') { Write-Ok "停止服务 $n"; Stop-OneService $n }
     }
     if (Get-Service -Name $SvcApp -ErrorAction SilentlyContinue) {
         Start-Sleep -Seconds 2
