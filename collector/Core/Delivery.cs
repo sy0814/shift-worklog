@@ -26,7 +26,7 @@ public sealed class Delivery
     readonly Source source;
     readonly Action<byte[]> send;
     readonly Action<string> log;
-    readonly byte[] key;
+    readonly Sealer seal;
     readonly ulong session;
     readonly TimeProvider clock;
     ulong sequence;
@@ -40,7 +40,7 @@ public sealed class Delivery
         this.send = send;
         this.log = log;
         this.clock = clock ?? TimeProvider.System;
-        key = Convert.FromBase64String(source.Key);
+        seal = new Sealer(Convert.FromBase64String(source.Key), source.Code);
         session = (ulong)this.clock.GetUtcNow().ToUnixTimeMilliseconds();
     }
 
@@ -61,7 +61,7 @@ public sealed class Delivery
     {
         try
         {
-            send(V3.Encode(p, source.Code, flags, session, seq, clock.GetUtcNow().ToUnixTimeMilliseconds(), key));
+            send(V4.Encode(p, source.Code, flags, session, seq, clock.GetUtcNow().ToUnixTimeMilliseconds(), seal));
         }
         catch (Exception e) { Failed(e.Message); }
     }

@@ -97,7 +97,11 @@ class Receiver:
             for s in db.scalars(select(WinccSource).where(WinccSource.enabled)):
                 key = secretbox.decrypt(s.key_enc) if s.key_enc else None
                 if key and s.allowed_ip:
-                    sources[s.code] = (str(IPv4Address(s.allowed_ip)), base64.b64decode(key))
+                    ip, raw_key = str(IPv4Address(s.allowed_ip)), base64.b64decode(key)
+                    old = self.sources.get(s.code)
+                    # 没改过的来源沿用原来的 Opener，否则每 5 秒重载都会忘掉防重放记录
+                    same = old and old[0] == ip and old[1].key == raw_key
+                    sources[s.code] = old if same else (ip, protocol.Opener(raw_key, s.code))
                     self.live.setdefault(s.code, {"values": {}})
             if sources != self.sources:
                 self.waiting.clear()
@@ -210,14 +214,14 @@ class Receiver:
         return True
 
     def receive(self, raw, ip, now):
-        if not 56 <= len(raw) <= protocol.MAX_PACKET:
+        if not protocol.MIN_PACKET <= len(raw) <= protocol.MAX_PACKET:
             return False
-        src = chr(raw[5])
+        src = chr(raw[4])
         auth = self.sources.get(src)
         if not auth or ip != auth[0]:
             return False
         try:
-            p = protocol.decode(raw, auth[1])
+            p = auth[1].open(raw)
         except ValueError:
             return False
         live = self.live[src]

@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Tests")]
+
 namespace MicaCollector;
 
 public record Tag(string ItemID, string Alias = "", string Unit = "", byte Kind = 1);
@@ -22,19 +24,65 @@ public record Reading(object? Value, ushort Quality, long? SourceMs = null)
 // 只保留包体。每次真正发出前再填发送时间、标志并签名。
 public record Packet(byte Type, uint Version, ushort Count, byte[] Body);
 public record Heartbeat(string protocol, string state, string error, int points, int good,
-    int period_ms, long spool_oldest, string app = "1.0.0");
+    int period_ms, long spool_oldest, string app = "1.1.0");
 
-public static class V3
+/// <summary>
+/// AES-256-GCM 加密。每次启动随机取 salt，由来源密钥派生这次专用的密钥。
+/// 每发一个包（包括重发）计数器加一，同一把密钥下 nonce 绝不重复。
+/// </summary>
+public sealed class Sealer : IDisposable
 {
-    public const int MaxBody = 1200 - 40 - 16;
-    public static byte[] Encode(Packet packet, char source, ushort flags, ulong session,
-        ulong sequence, long sentMs, byte[] key)
+    public readonly char Source;
+    readonly byte[] salt;
+    readonly AesGcm aes;
+    ulong counter;
+
+    public Sealer(byte[] key, char source) : this(key, source, RandomNumberGenerator.GetBytes(16), 0) { }
+
+    // 固定 salt 只用于和接收端对测试向量，正式程序不能调用。
+    internal Sealer(byte[] key, char source, byte[] salt, ulong counter)
     {
-        if (source is < 'A' or > 'Z' || sequence == 0 || flags > 3 || key.Length != 32 || packet.Body.Length > MaxBody)
+        if (key.Length != 32 || salt.Length != 16 || source is < 'A' or > 'Z')
+            throw new ArgumentException("来源或密钥长度错误");
+        Source = source;
+        this.salt = salt;
+        this.counter = counter;
+        aes = new AesGcm(HKDF.DeriveKey(HashAlgorithmName.SHA256, key, 32, salt,
+            Encoding.ASCII.GetBytes("MICA-WINCC-V4" + source)), 16);
+    }
+
+    public byte[] Seal(ReadOnlySpan<byte> plain)
+    {
+        ulong number = Interlocked.Increment(ref counter);
+        if (number == 0) throw new CryptographicException("计数器用尽，请重启程序");
+        var packet = new byte[32 + plain.Length + 16];
+        "MWC4"u8.CopyTo(packet);
+        packet[4] = (byte)Source;
+        salt.CopyTo(packet, 8);
+        BinaryPrimitives.WriteUInt64LittleEndian(packet.AsSpan(24), number);
+        Span<byte> nonce = stackalloc byte[12];
+        nonce.Clear();
+        packet.AsSpan(24, 8).CopyTo(nonce[4..]);
+        lock (aes) aes.Encrypt(nonce, plain, packet.AsSpan(32, plain.Length), packet.AsSpan(32 + plain.Length), packet.AsSpan(0, 32));
+        return packet;
+    }
+
+    public void Dispose() => aes.Dispose();
+}
+
+public static class V4
+{
+    // 外层 32 + 内层包头 40 + 校验 16
+    public const int MaxBody = 1200 - 32 - 40 - 16;
+
+    public static byte[] Encode(Packet packet, char source, ushort flags, ulong session,
+        ulong sequence, long sentMs, Sealer seal)
+    {
+        if (source != seal.Source || sequence == 0 || flags > 3 || packet.Body.Length > MaxBody)
             throw new ArgumentException("来源、密钥或包长度错误");
         using var stream = new MemoryStream(1200);
         using var w = new BinaryWriter(stream);
-        w.Write("MWC3"u8);
+        w.Write("MWC4"u8);
         w.Write(packet.Type);
         w.Write((byte)source);
         w.Write(flags);
@@ -45,9 +93,7 @@ public static class V3
         w.Write(packet.Count);
         w.Write((ushort)0);
         w.Write(packet.Body);
-        var mac = HMACSHA256.HashData(key, stream.GetBuffer().AsSpan(0, (int)stream.Length));
-        w.Write(mac, 0, 16);
-        return stream.ToArray();
+        return seal.Seal(stream.GetBuffer().AsSpan(0, (int)stream.Length));
     }
 
     static readonly JsonSerializerOptions HeartbeatJson = new()

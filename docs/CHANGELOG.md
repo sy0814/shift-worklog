@@ -1039,3 +1039,9 @@
   - 迁移 0074（`wincc_reports.ai`）；`backend/app/wincc/ai.py`、`reports.py`、`routers/wincc.py`（`POST /reports/{id}/ai`）；前端报表页「末尾附 AI 总结」「试写 AI 总结」，能看到实际发出去的内容。用虚构数据真实调用过 DeepSeek，中文、塞语各一次，20～26 秒。
   - 坑：接收服务是单独的进程，网页上改了 AI 设置它不知道，写总结前要 `llm_config.invalidate()`；报表和报警原来排同一个队，等 AI 会耽误报警，已分开。
   - 负担：开了的报表每期调用一次 AI（失败多一次），手动试写另算；CPU、硬盘几乎不变。
+
+- 2026-12-26 **WinCC 采集数据加密（UDP V4）**（用户：数据是不是明文，能不能用后量子加密。Claude 和 GPT 讨论后定 AES-256-GCM，理由见 `WINCC_DESIGN.md` 第 2 节）。
+  - `collector/Core/V4.cs`（`Sealer`）、`backend/app/wincc/protocol.py`（`Sealer`、`Opener`）、`receiver.py`；测试向量改为 `wincc_v4_vectors.json`。没有迁移。原来每个来源的密钥不变，不用重新生成。
+  - **采集程序和 MICA 要一起换新版**，不收 V3；V3 没有在现场装过。
+  - 坑：重发的包内容一样，但计数器必须加 1，否则同一个 nonce 用两次，GCM 就不安全；接收端每 5 秒重载配置，来源没变时要沿用原来的 `Opener`，不然防重放记录会丢。
+  - 负担：几乎不变（每个包多几十微秒）。

@@ -16,7 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.wincc import protocol as v3
+from app.wincc import protocol as v4
 
 
 def get_key(source):
@@ -76,8 +76,8 @@ def main():
     ):
         parser.error("检查点数、丢包率和来源代号")
     tags = {s: points(s, (opt.points + i) // len(sources)) for i, s in enumerate(sources)}
-    keys = {s: get_key(s) for s in sources}
-    versions = {s: v3.table_version(tags[s]) for s in sources}
+    sealers = {s: v4.Sealer(get_key(s), s) for s in sources}
+    versions = {s: v4.table_version(tags[s]) for s in sources}
     session = time.time_ns() // 1_000_000
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     queue = []
@@ -85,14 +85,14 @@ def main():
 
     def send(p):
         if random.random() >= opt.drop:
-            sock.sendto(v3.encode(p, keys[p.source]), (opt.host, opt.port))
+            sock.sendto(v4.encode(p, sealers[p.source]), (opt.host, opt.port))
 
     def packet(src, typ, **fields):
         nonlocal seq
         seq += 1
-        p = v3.Packet(typ, src, 0, session, seq, sec * 1000, versions[src], **fields)
+        p = v4.Packet(typ, src, 0, session, seq, sec * 1000, versions[src], **fields)
         send(p)
-        if typ == v3.DATA:
+        if typ == v4.DATA:
             for delay in (2, 60, 900):
                 heapq.heappush(queue, (sec + delay, seq, p))
 
@@ -103,14 +103,14 @@ def main():
             if (sec - first) % 30 == 0:
                 chunks = [tuple(items[i : i + 20]) for i in range(0, len(items), 20)]
                 for part, chunk in enumerate(chunks, 1):
-                    packet(s, v3.TABLE, part=part, total=len(chunks), points=chunk)
+                    packet(s, v4.TABLE, part=part, total=len(chunks), points=chunk)
             values = samples(items, sec)
-            for i in range(0, len(values), 56):
-                packet(s, v3.DATA, sample_ms=sec * 1000, values=tuple(values[i : i + 56]))
+            for i in range(0, len(values), v4.MAX_VALUES):
+                packet(s, v4.DATA, sample_ms=sec * 1000, values=tuple(values[i : i + v4.MAX_VALUES]))
             if (sec - first) % 5 == 0:
                 packet(
                     s,
-                    v3.HEARTBEAT,
+                    v4.HEARTBEAT,
                     heartbeat=dict(
                         protocol="da" if s == "A" else "ua",
                         state="running",

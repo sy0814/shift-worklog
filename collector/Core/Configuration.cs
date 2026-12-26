@@ -144,7 +144,7 @@ public static class PointFile
             if (string.IsNullOrWhiteSpace(t.ItemID) || t.Kind is not (1 or 2) ||
                 (t.ItemID + t.Alias + t.Unit).Any(char.IsControl))
                 throw new ArgumentException("位号为空、类型错误或含控制字符");
-        V3.Table(tags);
+        V4.Table(tags);
     }
 
     public static Tag[] Load(string path)
