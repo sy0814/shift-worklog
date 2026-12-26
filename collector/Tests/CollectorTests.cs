@@ -78,7 +78,14 @@ public class CollectorTests : IDisposable
         File.AppendAllText(path, "MWC3断电残帧");
         var next = V3.Table([new Tag("DEMO_B")]);
         archive.Append(3000, next, V3.Data(next[0].Version, 3000, [(1, Reading.Bad)]).ToArray());
-        Assert.Equal("MWC3", Encoding.ASCII.GetString(File.ReadAllBytes(path), (int)valid, 4));
+        // 存档仍在写：Windows 上读者必须允许别人写，否则打不开（和 Archive.OpenRead 一样）
+        using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            var magic = new byte[4];
+            file.Position = valid;
+            file.ReadExactly(magic);
+            Assert.Equal("MWC3", Encoding.ASCII.GetString(magic));
+        }
         archive.Append(3600000, Table, Data(3600000));
         Assert.Equal(2, root.GetFiles("*.mwc").Length);
         var packets = archive.Replay(2000, 3600000).ToArray();
