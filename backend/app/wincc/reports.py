@@ -10,6 +10,7 @@ from ..config import get_settings
 from ..db import SessionLocal
 from ..models import WinccPoint, WinccReport
 from ..shifts import NIGHT
+from . import ai
 from .store import Summary, expected, history, periods
 
 log = logging.getLogger("wincc")
@@ -135,10 +136,17 @@ def _line(row, digits, lang):
     return f"{row['name']} {row['unit']}   {LABELS['stats'][i]} {values}   {LABELS['received'][i]} {received}%"
 
 
+def ai_input(db, report, body):
+    """本期和上一段同样长的时间一起给 AI，它才说得出变化"""
+    start, end = body["start"] // 1000, body["end"] // 1000
+    return ai.payload(db, report, body, preview(db, report, (2 * start - end, start, "")))
+
+
 def send(db, report, user_id, window=None):
     config = feishu.config(db)
     result = "unconfigured"
     end = None
+    ai_ok = None
     if config[0]:
         body = preview(db, report, window)
         end = body["end"]
@@ -146,6 +154,12 @@ def send(db, report, user_id, window=None):
             db.execute(select(WinccPoint.id, WinccPoint.decimals).where(WinccPoint.id.in_(report.point_ids))).all()
         )
         texts = [_line(row, digits[row["point_id"]], report.lang) for row in body["rows"]]
+        if report.ai:
+            content, names = ai_input(db, report, body)
+            lang = report.lang
+            db.commit()  # 等 AI 时不占着数据库连接
+            extra, ai_ok = ai.scheduled(content, names, lang)
+            texts += extra
         try:
             _post(config, body["title"], texts)
             result = "sent"
@@ -157,7 +171,7 @@ def send(db, report, user_id, window=None):
         action="feishu",
         entity="wincc_report",
         entity_id=report.id,
-        new=dict(result=result, period=end),
+        new=dict(result=result, period=end) | ({} if ai_ok is None else dict(ai=ai_ok)),
     )
     db.commit()
     return result

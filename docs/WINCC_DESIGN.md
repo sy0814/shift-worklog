@@ -86,9 +86,10 @@ WinCC B ─┴→ MicaCollector（采集机，Windows 服务，x64）
 | `GET /export.csv?points=&start=&end=&step=` | CSV，UTF-8 BOM；第一列本地时间，第二列 UTC 毫秒；防公式注入 |
 | `GET /screens`、`POST /screens`、`PUT /screens/{id}`、`DELETE /screens/{id}` | 画面 `{id, version, name_zh, name_sr, name_en, sort, data}`；PUT 带 `base_version`，不是最新 → 409 `wincc screen was changed by someone else` |
 | `GET /events?limit=200` | `[{id, kind:"offline"|"online"|"hi"|"lo"|"normal", source, point_id, value, limit, at}]` |
-| `GET /reports`、`PUT /reports` | 报表 `[{id, name, kind:"shift"|"daily"|"weekly"|"monthly", time:"HH:MM", lang, point_ids, feishu, enabled}]`，外面包一层 `{rev, items}`，整份替换；`rev` 不是最新 → 409 `wincc reports were changed by someone else` |
+| `GET /reports`、`PUT /reports` | 报表 `[{id, name, kind:"shift"|"daily"|"weekly"|"monthly", time:"HH:MM", lang, point_ids, feishu, enabled, ai}]`，外面包一层 `{rev, items}`，整份替换；`rev` 不是最新 → 409 `wincc reports were changed by someone else` |
 | `GET /reports/{id}/preview` | 最近一期 `{title, start, end, rows:[{point_id, name, unit, kind, avg, min, max, last, run_hours, starts, completeness}]}` |
 | `POST /reports/{id}/send` | 立即发飞书 → `{ok:true}`；没设机器人 → 400 `feishu is not configured` |
+| `POST /reports/{id}/ai` | 试写 AI 总结，返回 `{summary, items:[…], sent}`（`sent` = 实际发给模型的内容）。要 `wincc.edit`，最长等 4 分钟；报表的 `ai` = 发飞书时附上 |
 | `GET /settings`、`PUT /settings`（管理员） | `{rev, port, sec_days, minute_days, hour_days, alarm_feishu, alarm_lang, sources:[{code, name, allowed_ip, enabled, has_key}], usage:{sec_bytes, minute_bytes, hour_bytes, disk_free}}`；PUT 带 `rev`，不是最新 → 409 `wincc settings were changed by someone else` |
 | `POST /sources/{code}/key`（管理员） | 生成新密钥 → `{key}`，只显示这一次，加密存库 |
 
