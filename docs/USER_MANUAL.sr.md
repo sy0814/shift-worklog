@@ -543,6 +543,10 @@ Na računaru: pređite mišem preko „Topologija" i izaberite „Topologija mre
 
 - **„Mapa"**: optički kablovi između zona i ka drugim mestima. Klik na zonu prikazuje detalje, dvoklik otvara šemu.
 - **„Šema zone"**: „Topologija" pokazuje odakle dokle ide linija, „Paneli u ormaru" pokazuje portove po ormarima. Klik na uređaj pokazuje njegove veze, klik na port celu liniju.
+- **Izmena veza na šemi** (potrebna je dozvola za izmenu): u „Šema zone" kliknite „Izmena veza". Prevucite od jednog porta do drugog da dodate vezu; kliknite liniju i prevucite tačku na njenom kraju na drugi port da premestite taj kraj. Zeleni okvir označava portove koji mogu da se koriste. Na telefonu dodirnite dva porta jedan za drugim. Klik na port koji već ima vezu nudi šta možete da premestite ili obrišete.
+  - Drugi kraj u drugoj zoni: kliknite prvi port, pređite u tu zonu i kliknite drugi, ili izaberite „Izaberi sa liste…".
+  - Proverite oba kraja u prozoru; ništa se ne menja dok ne potvrdite. „Poništi" vraća izmenu, a na kraju kliknite „Sačuvaj". Nove veze počinju kao „Za proveru".
+  - **Tip kabla se popunjava automatski** prema optičkim / bakarnim portovima i tome da li su ormar i zona isti: spojni kabl, kabl između ormara, spoljni kabl ili mrežni kabl. Možete izabrati drugi. Ako je jedan kraj optički, a drugi bakarni, tip birate sami.
 - **Pretraga**: upišite naziv uređaja, IP, broj kabla ili mesto i pritisnite Enter.
 - **„Uređaji", „Veze", „Trase optike", „Stavke za proveru"**: šeme se crtaju iz ovih tabela. Kliknite ćeliju da je izmenite; „Poništi" vraća izmenu.
 - **„IP adrese"**: jedan red za svaku adresu, filter po mreži, a kolona „Kontrola" označava ponovljene i neispravne adrese. Kliknite „Uvezi IP tabelu", izaberite svoj Excel (.xlsx, .xls, .csv), proverite gde ide svaka kolona, kliknite „Uvezi", pa „Sačuvaj". Ponovni uvoz samo dopunjava i ažurira iste adrese, ne briše druge redove; kolone sa lozinkama se ne uvoze. „Preuzmi iz spiska uređaja" dodaje adrese upisane u nazivima uređaja; „Preuzmi prazan šablon" daje praznu tabelu.

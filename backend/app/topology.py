@@ -89,6 +89,8 @@ def port_atoms(p) -> list[str]:
     p = s(p)
     if not p or p == UNKNOWN:
         return []
+    if re.fullmatch(r"[A-Za-z][\w-]*(?:/\d+)+|\d+(?:/\d+){2,}", p, re.ASCII):
+        return [p]  # GE1/0/1、1/0/1 是完整接口名
     m = re.match(r"^(\d+)/(\d+)口(.*)$", p)  # 收发成对：01/02口
     if m:
         return [f"{m[1]}口{m[3]}", f"{m[2]}口{m[3]}"]
@@ -128,6 +130,10 @@ def port_config(text) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def use_keys(p) -> list[str]:
+    return list(dict.fromkeys(a.lower() for a in port_atoms(p)))
+
+
 # ---------------- 查询 ----------------
 def _fold(v) -> str:
     """比较用：小写、去空格和斜杠；OFD / ODF 是同一种东西（现场标签写 OFD）。"""
@@ -143,12 +149,18 @@ class Network:
         self.links = [x for x in rows(data, "links") if s(x.get("A端设备")) or s(x.get("B端设备"))]
         self.by_name = {s(d["设备名"]).lower(): d for d in reversed(self.devices)}
         self.by_dev: dict[str, list[dict]] = {}
-        self.use, self.ids = Counter(), Counter(s(x.get("线缆编号")).lower() for x in self.links)
+        self.use = Counter()
+        self.ids = Counter(i for x in rows(data, "links") if (i := s(x.get("线缆编号")).lower()))
         for x in self.links:
             for name in {s(x.get("A端设备")).lower(), s(x.get("B端设备")).lower()}:
                 self.by_dev.setdefault(name, []).append(x)
             for e in "AB":
-                self.use[s(x.get(e + "端设备")).lower(), s(x.get(e + "端端口")).lower()] += 1
+                name = s(x.get(e + "端设备")).lower()
+                port = s(x.get(e + "端端口"))
+                if not name or not port:
+                    continue
+                for a in use_keys(port):
+                    self.use[name, a] += 1
 
     def dev(self, name) -> dict | None:
         return self.by_name.get(s(name).lower())
@@ -159,13 +171,16 @@ class Network:
     def problem(self, x: dict) -> str:
         """连接表「检查」列（和网页一致）；没问题 = 空。"""
         a, pa, b, pb = (s(x.get(k)) for k in ("A端设备", "A端端口", "B端设备", "B端端口"))
+        if not any((a, pa, b, pb, s(x.get("线缆编号")))):
+            return ""
         if not all((a, pa, b, pb)):
             return "两端信息不全"
         for e, n in (("A", a), ("B", b)):
             if self.dev(n) is None:
                 return f"{e}端设备不在清单"
         for e, n, p in (("A", a, pa), ("B", b, pb)):
-            if p != UNKNOWN and self.use[n.lower(), p.lower()] > (2 if s(self.dev(n).get("类型")) == "ODF" else 1):
+            limit = 2 if s(self.dev(n).get("类型")) == "ODF" else 1
+            if any(self.use[n.lower(), a] > limit for a in use_keys(p)):
                 return f"{e}端端口重复"
         i = s(x.get("线缆编号")).lower()
         return "编号重复" if i and self.ids[i] > 1 else ""

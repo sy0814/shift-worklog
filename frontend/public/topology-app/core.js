@@ -57,6 +57,7 @@ const PORT_RE = /^(\d+)口(.*)$/;
 function portAtoms(p) {
   p = str(p).trim();
   if (!p || p === '未记录') return [];
+  if (/^[A-Za-z][\w-]*(\/\d+)+$|^\d+(\/\d+){2,}$/.test(p)) return [p]; // GE1/0/1、1/0/1 是一个端口的名字，不是几个端口
   if (p.includes('/')) {
     const m = p.match(/^(\d+)\/(\d+)口(.*)$/);
     if (m) return [m[1] + '口' + m[3], m[2] + '口' + m[3]];
@@ -114,6 +115,21 @@ function portFlags(note) {
 }
 
 /* ---------- index ---------- */
+// 端口本身是光口还是电口（只看设备类型和端口写法，不看接了什么线）；看不出来 = ''
+function portMedia(d, atom, declared) {
+  const type = str(d['类型']), m = str(atom).match(PORT_RE), q = m ? m[2] : '';
+  if (type === 'ODF' || /光|SFP|QSFP/i.test(q || (m ? '' : atom))) return 'fiber';
+  if (/电|RJ/i.test(q || (m ? '' : atom))) return 'copper';
+  return type === '交换机' && m && (declared || new Set(parsePortConfig(d['端口配置']))).has(atom) ? 'copper' : '';
+}
+// 查占用按一个个端口算：01/02口 占 01口 和 02口
+const portUseKeys = p => [...new Set(portAtoms(p).map(lc))];
+function countPorts(use, l) {
+  for (const s of ['A', 'B']) {
+    const n = lc(l[s + '端设备']), p = l[s + '端端口']; if (!n || !str(p)) continue;
+    for (const a of portUseKeys(p)) { const k = n + '\u0001' + a; use.set(k, (use.get(k) || 0) + 1); }
+  }
+}
 function rebuildIndex() {
   const st = S.state, D = rows('devices'), L = rows('links');
   const devByName = new Map(), devNameCount = new Map();
@@ -128,8 +144,7 @@ function rebuildIndex() {
     const a = lc(l['A端设备']), b = lc(l['B端设备']);
     if (a) add(linksByDev, a, l);
     if (b && b !== a) add(linksByDev, b, l);
-    if (a && str(l['A端端口'])) { const k = a + '\u0001' + lc(l['A端端口']); portUse.set(k, (portUse.get(k) || 0) + 1); }
-    if (b && str(l['B端端口'])) { const k = b + '\u0001' + lc(l['B端端口']); portUse.set(k, (portUse.get(k) || 0) + 1); }
+    countPorts(portUse, l);
     const id = lc(l['线缆编号']); if (id) idCount.set(id, (idCount.get(id) || 0) + 1);
   }
   const check = new Map();
@@ -148,9 +163,9 @@ function checkLink(l, devByName, portUse, idCount) {
   const da = devByName.get(lc(B)), db = devByName.get(lc(Dd));
   if (!da) return 'A端设备不在清单';
   if (!db) return 'B端设备不在清单';
-  const lim = d => str(d['类型']) === 'ODF' ? 2 : 1;
-  if (C !== '未记录' && (portUse.get(lc(B) + '\u0001' + lc(C)) || 0) > lim(da)) return 'A端端口重复';
-  if (E !== '未记录' && (portUse.get(lc(Dd) + '\u0001' + lc(E)) || 0) > lim(db)) return 'B端端口重复';
+  const lim = d => str(d['类型']) === 'ODF' ? 2 : 1, over = (d, n, p) => portUseKeys(p).some(a => (portUse.get(lc(n) + '\u0001' + a) || 0) > lim(d));
+  if (over(da, B, C)) return 'A端端口重复';
+  if (over(db, Dd, E)) return 'B端端口重复';
   if (A && (idCount.get(lc(A)) || 0) > 1) return '编号重复';
   return 'OK';
 }
@@ -164,8 +179,8 @@ function devPorts(d) {
     if (lc(l['A端设备']) === name) used.push(...portAtoms(l['A端端口']));
     if (lc(l['B端设备']) === name) used.push(...portAtoms(l['B端端口']));
   }
-  const set = new Set(declared);
-  const extra = [...new Set(used)].filter(p => !set.has(p)).sort(coll.compare);
+  const seen = new Set(declared.map(lc)); // 大小写不同（ge1/0/1、GE1/0/1）是同一个端口
+  const extra = used.filter(p => !seen.has(lc(p)) && seen.add(lc(p))).sort(coll.compare);
   return [...declared, ...extra];
 }
 // links touching a given (device, atom); returns [{link, side:'A'|'B', other:{dev,port}}]
@@ -175,7 +190,7 @@ function linksAtPort(devName, atom) {
     for (const side of ['A', 'B']) {
       if (lc(l[side + '端设备']) !== k) continue;
       const p = l[side + '端端口'];
-      if (atom === null ? str(p) === '未记录' : portAtoms(p).includes(atom)) {
+      if (atom === null ? str(p) === '未记录' : portAtoms(p).some(a => lc(a) === lc(atom))) {
         const o = side === 'A' ? 'B' : 'A';
         out.push({ link: l, side, other: { dev: str(l[o + '端设备']), port: str(l[o + '端端口']) } });
       }

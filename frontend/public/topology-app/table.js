@@ -754,7 +754,7 @@ function rowForm(sheet, row, prefill = {}, insertAt) {
     html += `<h4>A 端</h4><label for="${fieldId('A端设备')}">设备</label>${ctl('A端设备')}<label for="${fieldId('A端端口')}">端口</label>${ctl('A端端口')}<div class="help" id="hA"></div>`;
     html += `<h4>B 端</h4><label for="${fieldId('B端设备')}">设备</label>${ctl('B端设备')}<label for="${fieldId('B端端口')}">端口</label>${ctl('B端端口')}<div class="help" id="hB"></div>`;
     html += `<h4>其他</h4>`;
-    for (const c of C) if (!['线缆编号', 'A端设备', 'A端端口', 'B端设备', 'B端端口'].includes(c)) html += `<label for="${fieldId(c)}">${esc(c)}</label>${ctl(c)}`;
+    for (const c of C) if (!['线缆编号', 'A端设备', 'A端端口', 'B端设备', 'B端端口'].includes(c)) html += `<label for="${fieldId(c)}">${esc(c)}</label>${ctl(c)}${c === '线缆类型' ? '<div class="help" id="hT" data-raw="1"></div>' : ''}`;
     html += `<div></div><div class="err" id="chkPreview"></div><div class="device-inline-host" id="device-inline-host"></div>`;
   } else {
     for (const c of C) { html += `<label for="${fieldId(c)}">${esc(c)}</label>${ctl(c)}`; if (spec(sheet, c).help) html += `<div class="help">${esc(spec(sheet, c).help)}</div>`; }
@@ -783,12 +783,20 @@ function rowForm(sheet, row, prefill = {}, insertAt) {
       }
       const idEl = $('#' + fieldId('线缆编号'), wrap);
       if (isNew && !idEl.dataset.touched && data['A端设备']) { const s = suggestLinkId(data['A端设备']); if (s) { idEl.value = s; data['线缆编号'] = s; } }
+      // 线缆类型按两端自动填，手动选过就不再动
+      const typeEl = $('#' + fieldId('线缆类型'), wrap), moved = ['A端设备', 'A端端口', 'B端设备', 'B端端口'].some(c => data[c] !== base[c]);
+      if (typeEl && !typeEl.dataset.touched && (isNew || moved || !base['线缆类型'])) {
+        const full = ['A', 'B'].every(s => data[s + '端端口'] && dev(data[s + '端设备'])), end = s => ({ dev: data[s + '端设备'], port: data[s + '端端口'] });
+        const auto = full ? autoCable(end('A'), end('B'), base['线缆类型'], row ? row._id : '') : { type: base['线缆类型'], why: '' };
+        typeEl.value = data['线缆类型'] = auto.type; $('#hT', wrap).textContent = auto.why && (auto.conflict ? '' : L3('自动分类：', 'Set automatically: ', 'Automatski: ')) + auto.why;
+      }
+      else if (typeEl && !typeEl.dataset.touched) { typeEl.value = data['线缆类型'] = base['线缆类型']; $('#hT', wrap).textContent = ''; } // 端口改回原样，类型也回来
       // preview check against current data
       const tmp = { ...data, _id: '__tmp' };
       const L = rows('links').filter(l => !row || l._id !== row._id).concat([tmp]);
       const pu = new Map(), ic = new Map();
       for (const l of L) {
-        for (const s of ['A', 'B']) { const k = lc(l[s + '端设备']) + '\u0001' + lc(l[s + '端端口']); if (str(l[s + '端设备']) && str(l[s + '端端口'])) pu.set(k, (pu.get(k) || 0) + 1); }
+        countPorts(pu, l);
         const id = lc(l['线缆编号']); if (id) ic.set(id, (ic.get(id) || 0) + 1);
       }
       const c = checkLink(tmp, S.idx.devByName, pu, ic);
@@ -815,7 +823,7 @@ function rowForm(sheet, row, prefill = {}, insertAt) {
       refresh();
     });
   });
-  wrap.addEventListener('input', e => { if (!e.target.dataset.c) return; if (e.target.dataset.c === '线缆编号') e.target.dataset.touched = '1'; refresh(); });
+  wrap.addEventListener('input', e => { if (!e.target.dataset.c) return; if (['线缆编号', '线缆类型'].includes(e.target.dataset.c)) e.target.dataset.touched = '1'; if (e.target.dataset.c === '线缆类型' && $('#hT', wrap)) $('#hT', wrap).textContent = ''; refresh(); });
   wrap.addEventListener('change', e => { const t = e.target; if (!t.dataset.c) return; if (t.tagName === 'SELECT' && t.value === NEW_OPT) { inlineNewOption(t, sheet, data); return; } refresh(); });
   openModal({
     title: (isNew ? '新增' : '编辑') + ' · ' + SHEET_TITLE[sheet], body: wrap, onOpen: refresh,

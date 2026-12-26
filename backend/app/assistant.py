@@ -537,7 +537,8 @@ TOOL_SPECS = [
             "item": {"type": "string", "enum": ["link", "device", "route", "check"]},
             "target": S | {"description": "for update / delete: the row id from a search result (link: id or cable number; device: full name)"},
             "values": {"type": "object", "description": "only the fields to set. link: a_device, a_port, b_device, b_port, type, status, note, cable "
-                       "(number, leave out = next free one). device: name (area/cabinet/device), type, area, cabinet, ports (e.g. '光口、电口1、电口2', "
+                       "(number, leave out = next free one). Omit link type unless the user specifies it. New and moved links "
+                       "are classified automatically. device: name (area/cabinet/device), type, area, cabinet, ports (e.g. '光口、电口1、电口2', "
                        "'01–24口'), note, alias, u_position. route: from, to, cores, status, note. check: result, date, note. Values in the "
                        "register's own Chinese wording."}},
             "required": ["action", "item"]}}}, ["changes"]),

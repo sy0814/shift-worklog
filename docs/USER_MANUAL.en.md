@@ -543,6 +543,10 @@ On a computer: hover over "Topology" and choose "Network topology". On a phone: 
 
 - **"Site map"**: fibre cables between areas and to other places. Click an area for details, double-click to open its diagram.
 - **"Area diagram"**: "Topology" shows where a line goes; "Cabinet panels" shows every port by cabinet. Click a device for its connections, click a port for the whole line.
+- **Changing connections on the diagram** (needs edit permission): in "Area diagram" click "Edit connections". Drag from one port to another to add a connection; click a line and drag the dot at one end to another port to move that end. Green frames show ports you can use. On a phone, tap the two ports one after the other. Clicking a port that already has a connection lists what you can move or delete.
+  - Other end in another area: click the first port, switch to that area and click the second, or use "Choose from list…".
+  - Check both ends in the dialog; nothing changes until you confirm. "Undo" takes it back; click "Save" at the end. New connections start as "To verify".
+  - **The cable type is filled in automatically** from fibre / copper ports, same or different cabinet and area: patch cord, cable between cabinets, outdoor cable or network cable. You can choose another. If one end is fibre and the other copper, you must choose it yourself.
 - **Search**: type a device name, IP, cable number or place and press Enter.
 - **The tables (devices, connections, fibre routes, site checks)**: the diagrams are drawn from them. Click a cell to edit it; "Undo" takes it back.
 - **"IP addresses"**: one row per address, filter by network; the "Check" column marks duplicate and invalid addresses. Click "Import IP table", pick your own Excel file (.xlsx, .xls, .csv), check where each column goes, click "Import", then "Save". Importing again only completes and updates the same addresses and deletes no other rows; password columns are never imported. "Pick up from device list" adds addresses written in device names; "Download empty template" gives an empty table.

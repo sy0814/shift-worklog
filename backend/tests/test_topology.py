@@ -128,6 +128,18 @@ def test_ports_and_trace():
     assert [topology.Network(bad).problem(x) for x in bad["sheets"]["links"]["rows"]][::5] == ["A端端口重复", "B端设备不在清单"]
 
 
+@pytest.mark.parametrize("port", ["GE1/0/1", "1/0/1"])
+def test_slash_interface_ports_ends_and_trace(port):
+    data = _data()
+    link = topology.rows(data, "links")[-1]
+    link["B端端口"] = port
+    name = link["B端设备"]
+    net = topology.Network(data)
+    assert net.ports(net.dev(name)) == ["X1P1", port]
+    assert net.ends(name, port) == [(link, port, link["A端设备"], link["A端端口"])]
+    assert net.trace(name, port)[0][0]["cable"] == "T-005"
+
+
 def test_ai_tools(client, admin_h, ledger):
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.role == "admin"))
@@ -311,3 +323,87 @@ def test_ip_table_is_optional_logged_and_searchable(client, admin_h, ledger):
     assert client.put("/api/topology", headers=admin_h, json={"base_version": 2, "data": _data()}).status_code == 200
     kept = client.get("/api/topology", headers=admin_h).json()["data"]["sheets"]["ips"]["rows"]
     assert [r["_id"] for r in kept] == ["i1", "i2", "i3"]
+
+
+def test_paired_port_occupancy():
+    """01/02口 占 01口 和 02口：和单独登记的 01口 算重复；名字里本来就有斜杠的端口不拆（用户 2026-12-26）。"""
+    data = _data()
+    row = lambda i, a, pa, b, pb: {"_id": i, "线缆编号": i, "A端设备": a, "A端端口": pa, "B端设备": b, "B端端口": pb, "线缆类型": "网线", "状态": "已核实"}
+    sw, odf, plc = "甲区/1#柜/1#交换机", "甲区/1#柜/11#OFD", "乙区/网络柜/1#PLC"
+    a, b = row("P1", sw, "01/02口", odf, "01/02口"), row("P2", odf, "03口", sw, "02口")
+    g1, g2 = row("G1", plc, "GE1/0/1", odf, "05口"), row("G2", plc, "GE1/0/2", odf, "06口")
+    data["sheets"]["links"]["rows"] += [a, b, g1, g2]
+    net = topology.Network(data)
+    assert net.problem(a) == "A端端口重复" and net.problem(b) == "B端端口重复"
+    assert net.problem(g1) == net.problem(g2) == ""
+    b["B端端口"] = "04口"
+    assert topology.Network(data).problem(a) == ""
+
+
+@pytest.mark.parametrize("a,pa,b,pb,cabinet,expected", [
+    (2, "01/02口", 3, "01/02口", "1#柜", "光跳线（接头未记录）"),
+    (2, "01口", 3, "01口", "2#柜", "光缆（柜间）"),
+    (4, "01口", 3, "01口", "", "室外光缆"),
+    (2, "01口", 3, "01口", "", "光纤（类型未记录）"),
+    (0, "01口", 5, "电口2", "", "网线（类别未记录）"),
+])
+def test_auto_cable(a, pa, b, pb, cabinet, expected):
+    data = _full()
+    topology.rows(data, "devices")[3]["柜号"] = cabinet
+    data["options"]["线缆类型"] += list(topology_edit.CABLE_DEFAULT.values())
+    change = _add(a_device=DEVICES[a][0], a_port=pa, b_device=DEVICES[b][0], b_port=pb)
+    result, _, errors = topology_edit.plan(data, [change], "2026-12-26")
+    assert not errors
+    assert topology.rows(result, "links")[-1]["线缆类型"] == expected
+
+
+def test_auto_cable_conflict_and_explicit_type():
+    change = _add(a_device=DEVICES[0][0], a_port="01口", b_device=DEVICES[3][0], b_port="01口")
+    _, _, errors = _plan(change)
+    assert "conflict" in errors[0] and "ask the user" in errors[0]
+    change["values"]["type"] = "光跳线"
+    result, _, errors = _plan(change)
+    assert not errors and topology.rows(result, "links")[-1]["线缆类型"] == "光跳线"
+
+
+def test_auto_cable_move_and_keep():
+    data = _full()
+    data["options"]["线缆类型"].append("光跳线 LC-LC")
+    topology.rows(data, "links")[1]["线缆类型"] = "光跳线 LC-LC"
+    move = {"action": "update", "item": "link", "target": "T-002", "values": {"b_port": "06口"}}
+    data, _, errors = topology_edit.plan(data, [move], "2026-12-26")
+    assert not errors and topology.rows(data, "links")[1]["线缆类型"] == "光跳线 LC-LC"
+    move["values"] = {"b_device": DEVICES[4][0]}
+    data, _, errors = topology_edit.plan(data, [move], "2026-12-26")
+    assert not errors and topology.rows(data, "links")[1]["线缆类型"] == "室外光缆"
+    topology.rows(data, "links")[1]["线缆类型"] = "光跳线"
+    move["values"] = {"note": "待查", "b_port": "6"}
+    data, _, errors = topology_edit.plan(data, [move], "2026-12-26")
+    assert not errors and topology.rows(data, "links")[1]["线缆类型"] == "光跳线"
+
+
+def test_auto_cable_existing_and_options():
+    data = _full()
+    data["options"]["线缆类型"] = ["Cat 6", "网线（类别未记录）", "网线", "光跳线"]
+    change = _add(a_device=DEVICES[1][0], a_port="电口2", b_device=DEVICES[0][0], b_port="01口")
+    result, _, errors = topology_edit.plan(data, [change], "2026-12-26")
+    assert not errors and topology.rows(result, "links")[-1]["线缆类型"] == "网线"  # 反向沿用 T-001
+    change["values"]["a_device"] = DEVICES[5][0]
+    data["options"]["线缆类型"].remove("网线（类别未记录）")
+    result, _, errors = topology_edit.plan(data, [change], "2026-12-26")
+    assert not errors and topology.rows(result, "links")[-1]["线缆类型"] == "Cat 6"
+    data["options"]["线缆类型"] = ["光跳线"]
+    _, _, errors = topology_edit.plan(data, [change], "2026-12-26")
+    assert "ask the user" in errors[0]
+
+
+def test_ai_slash_port_occupancy():
+    data = _full()
+    topology.rows(data, "devices")[6]["端口配置"] += "；GE1/0/1、GE1/0/2"
+    changes = [_add(a_device=DEVICES[6][0], a_port=f"GE1/0/{i}", b_device=DEVICES[0][0], b_port=str(i))
+               for i in (1, 2)]
+    _, _, errors = topology_edit.plan(data, changes, "2026-12-26")
+    assert not errors
+    changes[1]["values"]["a_port"] = "GE1/0/1"
+    _, _, errors = topology_edit.plan(data, changes, "2026-12-26")
+    assert "already used" in errors[0]
