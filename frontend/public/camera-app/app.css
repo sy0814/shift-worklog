@@ -86,6 +86,7 @@ nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 14px
 #drawingPanel{border-width:0;border-radius:0;box-shadow:none}
 .board-head{padding:6px 14px;gap:6px 18px;background:#fff}.board-head .actions{margin-left:auto}#previewStatus:empty{display:none}
 #cableLegend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px}#cableLegend span{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+#drawingCanvas.has-route [data-cable],#drawingCanvas.has-route .cable-dot{opacity:.2}
 .cable-mark{display:inline-block;width:26px;height:0;flex:none}
 .pnl-cable{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #c9d1db;border-radius:8px;overflow:hidden}
 .pnl-cable button.ux-btn{display:flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:0;background:#fff;padding:7px 4px}.pnl-cable button.ux-btn+button.ux-btn{border-left:1px solid #c9d1db}
