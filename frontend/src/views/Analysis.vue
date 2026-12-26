@@ -184,7 +184,7 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
     </el-card>
 
     <div class="cols">
-      <aside class="history no-print">
+      <aside v-rove="'.hitem'" class="history no-print">
         <h4>{{ t('ai.history') }}</h4>
         <div v-if="!list.length" class="muted">{{ t('ai.empty') }}</div>
         <div v-for="r in list" :key="r.id" :class="['hitem', { active: current?.id === r.id }]" @click="open(r.id)">

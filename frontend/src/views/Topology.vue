@@ -4,10 +4,10 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessageBox } from 'element-plus'
 import api from '../api'
 import { menuName } from '../branding'
 import { useAuth } from '../stores/auth'
+import { confirmBox } from '../confirm'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -34,7 +34,7 @@ onBeforeRouteLeave(async () => {
   if (!auth.user || !app()?.dirty()) return true
   app().keepDraft()
   try {
-    await ElMessageBox.confirm(t('topo.leave'), menuName('topology'), {
+    await confirmBox(t('topo.leave'), menuName('topology'), {
       type: 'warning', confirmButtonText: t('topo.leaveOk'), cancelButtonText: t('topo.stay'), lockScroll: false,
     })
     return true

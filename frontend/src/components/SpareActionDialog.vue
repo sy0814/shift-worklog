@@ -72,10 +72,10 @@ async function save() {
 }
 </script>
 <template>
-  <el-dialog v-model="visible" :title="t('spare.' + (kind || 'receive'))" width="min(480px, 96vw)" append-to-body :close-on-click-modal="false">
+  <el-dialog v-model="visible" data-enter="cancel" :title="t('spare.' + (kind || 'receive'))" width="min(480px, 96vw)" append-to-body :close-on-click-modal="false">
     <p v-if="current" class="spa-part"><b>{{ spareName(current) }}</b><br>{{ current.model }} · {{ current.code }}</p>
     <p v-if="kind === 'reverse'" class="spa-hint">{{ t('spare.reverseQuestion') }}</p>
-    <el-form v-loading="loading" label-position="top" @submit.prevent="save">
+    <el-form v-loading="loading" label-position="top" @submit.prevent>
       <el-form-item v-if="['count','transfer'].includes(kind)" :label="t(kind === 'transfer' ? 'spare.fromLocation' : 'spare.location')" required>
         <el-select v-model="form.balance_id" :disabled="loading" style="width:100%"><el-option v-for="b in balances" :key="b.id" :value="b.id" :label="b.location + ' · ' + t('spare.available') + ' ' + qty(b.available_qty)" /></el-select>
       </el-form-item>

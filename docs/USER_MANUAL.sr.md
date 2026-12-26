@@ -93,6 +93,12 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 - Za problem ili predlog kliknite ikonu „Povratne informacije” gore desno (na telefonu i pod „Još”), vidi [5.7](#57-povratne-informacije).
 - Kolona „Radnje" je skroz desno u tabeli. Na računaru su sva dugmad u jednom redu. Na telefonu se vidi jedno ili dva najčešće korišćena dugmeta. Za ostala dodirnite „⋯". Crveno dugme „Obriši" uvek je poslednje.
 - Na telefonu su dugmad pri vrhu strane iste širine, po dva u redu.
+- **Na računaru možete raditi tastaturom** (kliknite svoje ime gore desno → „Rad sa tastaturom”):
+  - **Strelice**: kretanje kroz liste i tabele (zadaci, projekti, prisustvo, raspored, radnici) i levo/desno između dugmadi. Kad se strana otvori, ↓ vodi pravo u listu.
+  - **Enter**: otvara izabranu stavku ili pritiska izabrano dugme. U polju malog prozora čuva unos.
+  - **Ctrl + Enter**: čuva veliki obrazac (na primer novi zadatak) ili dodaje belešku u dnevnik smene. U polju sa više redova sam Enter prelazi u novi red.
+  - **Esc** zatvara prozor, **Tab** vodi na sledeće polje, **razmak** štiklira.
+  - Kod brisanja, završavanja zadatka i ulaza/izlaza rezervnih delova prvo je izabrano „Otkaži”. Pritisnite → do dugmeta za potvrdu, pa Enter. Tako nema slučajne potvrde.
 - Kalendar smena na telefonu prikazuje smene jednim znakom (na kineskom: 白 / 中 / 夜 / 休, na srpskom: 1 / 2 / 3 / /, kao u fabričkoj tabeli prisustva). Dodirnite i držite da vidite pun naziv.
 
 ## 5. Članovi ekipe: svakodnevni rad
@@ -144,7 +150,7 @@ Veliki tekst zadatka je na jeziku koji trenutno koristite u sistemu. Ispod je si
 3. Dodirnite odgovor. Gde piše „može biti više tačnih”, možete označiti više njih. Kod dopune upišite tekst. Gore desno se menja jezik, a slika se uvećava dodirom.
 4. Svaki odgovor se odmah čuva. Redosled pitanja: jedan odgovor, tačno/netačno, više odgovora, dopuna. Unutar iste vrste redosled može biti različit za svakoga.
    - **Telefon**: prevucite levo ili desno za drugo pitanje, ili „Prethodno” i „Sledeće”. Brojevi pitanja su gore; traka se prevlači, a dodir vodi na to pitanje.
-   - **Računar**: posle odgovora (jedan odgovor, tačno/netačno) test sam prelazi na sledeće pitanje; brojevi su desno. Kod dopune Enter vodi na sledeću prazninu.
+   - **Računar**: posle odgovora (jedan odgovor, tačno/netačno) test sam prelazi na sledeće pitanje; brojevi su desno. Kod dopune Enter vodi na sledeću prazninu. Može i tastaturom: ↑ ↓ za kretanje, razmak za izbor, ← → za drugo pitanje.
    - Prekidač „Posle odgovora odmah na sledeće” možete sami da uključite ili isključite; na telefonu je na početku isključen.
    - Obojen broj = odgovoreno, dopola obojen = dopuna nije cela. Ako niste sigurni, dodirnite „Za kasnije” i broj dobija narandžastu tačku.
 5. Bez mreže možete da nastavite; odgovori ostaju na uređaju i šalju se kad se veza vrati. **Morate se povezati pre isteka vremena**, inače se neposlati odgovori ne računaju.
@@ -551,9 +557,12 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 ### 10.4 Topologija video-nadzora
 „Topologija“ → „Topologija video-nadzora“ (na telefonu: „Još“). Postoji jedna za celu fabriku. Jezik prati sistem; nazivi kamera ostaju u originalu.
 
-- **Pregled / Mapa oblasti**: izbor je gore levo. Pregled pokazuje kako je svaki EVS povezan i koliko kamera ima. Kliknite na EVS i desno se otvara lista kamera: traženje, dodavanje, izmena otvaranjem reda, ili označite više njih i izaberite „Premesti na EVS…“. „Bez EVS-a“ su IP adrese za koje se ne zna koji ih EVS snima. Oba prikaza koriste iste podatke; menja se samo evidencija, ne i sam EVS.
+- **Boje veza**: plava je bakarni kabl, zlatna je optika, crvena isprekidana linija znači „za proveru“. Dok se ne promeni, veza sa uređajem u drugoj oblasti prikazuje se kao optika, a u istoj oblasti kao bakar. Za izmenu kliknite na uređaj i desno izaberite u polju „Kabl do nadređenog“; čuva se automatski i može da se opozove. Ako se promeni nadređeni uređaj, ponovo važi pravilo. Deo linije koji deli više uređaja prikazuje se kao optika ako je bar jedna veza optička.
+- **Pretraga**: sva polja za pretragu rade isto. Prvo su stavke koje počinju unetim tekstom, a pronađena slova su označena narandžasto; pogoci u sredini reči su na kraju (za „MI“, KeraMIcka je poslednja). „MI-“ sa crticom daje samo nazive koji počinju sa MI-. „D1“ daje D01, pa D10–D19; „D01“ daje samo D01. Više reči razdvojenih razmakom moraju sve da se poklope; kvačice nisu obavezne. U „Neraspoređeno“ su delimična poklapanja ispod napomene i „Izaberi sve“ ih preskače.
+- **Dodela neraspoređenih IP adresa**: kliknite „Neraspoređeno“, filtrirajte, pa označite stavke ili „Izaberi sve“. Izabrane ostaju na vrhu i kad se filter promeni; skinite oznaku sa nepotrebnih ili kliknite „Poništi izbor“; pražnjenje polja za filter takođe poništava ceo izbor. Izaberite uređaj, kliknite „Dodeli uređaju“, proverite spisak IP adresa i uređaj, pa kliknite „Dodeli“. „Opozovi“ vraća nazad.
 - **Pregled**: točkić za zumiranje, prevlačenje za pomeranje (telefon: pomeranje jednim prstom, zumiranje sa dva prsta), izbor oblasti ili pretraga po broju, delu IP adrese, nazivu ili oblasti. Klik na uređaj otvara desno panel sa IP adresama, nadređenim uređajem i fotografijama; zatvara se klikom na prazno mesto, dugmetom „Zatvori“ ili tasterom Esc. U kom okviru pogona se oblast crta određuje polje **Pogon** u podešavanjima oblasti, a ne naziv, pa promena naziva ne pomera oblast. Za promenu: klik na naziv oblasti → Podešavanja oblasti → izaberite Pogon → Primeni. Karta prvo prikazuje pregled; ponovo kliknite Primeni da sačuvate. Veze ostaju iste. Za oblasti van pogona izaberite Bez pogona. Polje **Red** se menja na isti način: Glavni proces za oblasti kao što su drobljenje, flotacija i odvodnjavanje, a Pomoćna oblast za oblasti kao što je obrada vode, koje se crtaju u donjem redu. Za novu oblast treba popuniti oba polja; podrazumevana je Pomoćna oblast.
 - **Izmene**: dodavanje je u traci na vrhu („＋ Dodaj“), sve ostalo je u panelu desno i čuva se automatski kad napustite polje. Izmenu poništava „Opozovi“ u traci na vrhu. Uređaj se premešta dugmetom ili prevlačenjem na crtežu (na telefonu prvo zadržite prst na uređaju oko pola sekunde).
+- **Naslovi grupa**: kod nekih uređaja jedan red sa naslovom okuplja više IP adresa (na primer „No.1 Switch“). Ako vam taj red ne treba, kliknite „Obriši samo naslov, zadrži IP“ pored njega. IP adrese tada stoje direktno pod uređajem, sa istim podacima, fotografijama i redosledom, a „Opozovi“ vraća naslov. „Obriši naslov i IP adrese“ briše i IP adrese ispod njega.
 - **Neraspoređeno**: IP adrese koje još nisu povezane sa uređajem. **Provera podataka**: podsetnici, npr. duple IP adrese; ništa se ne menja automatski.
 - **Uvoz / izvoz** (jedan meni u traci na vrhu):
   - „Preuzmi HTML“: verzija za pregled bez mreže, jedna datoteka. Otvara se u Chrome-u i prikazuje sve uređaje, IP adrese i fotografije, sa pretragom, zumiranjem i izborom jezika. Samo pregled.
@@ -585,7 +594,7 @@ Otvorite meni „Upravljanje".
 ### 11.1 Spisak radnika
 Otvorite „Ljudi i raspored" → „Radnici".
 
-- **Dodirnite polje da ga direktno promenite**, kao u tabeli. Za čuvanje pritisnite Enter ili kliknite van polja.
+- **Dodirnite polje da ga direktno promenite**, kao u tabeli. Za čuvanje pritisnite Enter ili kliknite van polja. Na računaru možete i strelicama: Enter počinje izmenu, a Tab čuva i prelazi na sledeće polje. Za ulogu i status prvo pritisnite Enter da uđete u polje.
 - Pomoću „Dodaj red" dodajte osobu. Novi radnici **automatski dobijaju nalog**:
   - Uloge sa ličnim nalogom prijavljuju se podrazumevanom lozinkom.
   - Za naloge rukovodstva korisničko ime je broj radnika.

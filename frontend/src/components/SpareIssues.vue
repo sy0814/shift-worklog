@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox,
+  ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElMessage,
   ElOption, ElPagination, ElSelect, ElTable, ElTableColumn, ElTag,
 } from 'element-plus'
 import api from '../api'
@@ -15,6 +15,7 @@ import { uuid } from '../offline'
 import { asItems, requireStockOnline, spareEquipmentLabel, spareName } from '../spareUi'
 import RowActions from './RowActions.vue'
 import SpareMergeDialog from './SpareMergeDialog.vue'
+import { confirmBox } from '../confirm'
 
 const emit = defineEmits(['count', 'open-spare', 'edit-spare', 'merged'])
 const { t, te, locale } = useI18n()
@@ -217,7 +218,7 @@ async function runBatch(action, note = '') {
 }
 async function batchStatus(action) {
   const label = t(action === 'resolve' ? 'spare.alert.batchResolve' : 'spare.alert.batchReopen')
-  try { await ElMessageBox.confirm(t('spare.alert.batchConfirm', { n: selCount.value, action: label }), label, { type: 'warning' }) } catch { return }
+  try { await confirmBox(t('spare.alert.batchConfirm', { n: selCount.value, action: label }), label, { type: 'warning' }) } catch { return }
   await runBatch(action)
 }
 const batchOpen = ref(false), batchAction = ref('note'), batchNote = ref('')
@@ -311,7 +312,7 @@ defineExpose({ load })
       <template #footer><el-button @click="unlinkOpen = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="unlinking" :disabled="!unlinkNote.trim()" @click="unlink">{{ t('common.confirm') }}</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="dialog" :title="t(editing ? 'spare.alert.edit' : 'spare.alert.add')" width="min(620px, 96vw)" append-to-body :close-on-click-modal="false">
+    <el-dialog v-model="dialog" data-enter="ctrl" :title="t(editing ? 'spare.alert.edit' : 'spare.alert.add')" width="min(620px, 96vw)" append-to-body :close-on-click-modal="false">
       <el-form label-position="top" v-loading="formLoading" @submit.prevent="save">
         <template v-if="editing">
           <p class="spi-problem">{{ problemText(editing) }}</p>

@@ -3,7 +3,7 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { ElButton, ElDatePicker, ElDialog, ElForm, ElFormItem, ElMessage, ElMessageBox, ElRadio, ElRadioGroup, ElSwitch, ElTable, ElTableColumn, ElTag } from 'element-plus'
+import { ElButton, ElDatePicker, ElDialog, ElForm, ElFormItem, ElMessage, ElRadio, ElRadioGroup, ElSwitch, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import dayjs from 'dayjs'
 import api from '../api'
 import CycleEditor from '../components/CycleEditor.vue'
@@ -15,6 +15,7 @@ import { isNarrow } from '../format'
 import { localName } from '../i18n'
 import { useActionsWidth } from '../rowActions'
 import { useAuth } from '../stores/auth'
+import { confirmBox } from '../confirm'
 
 const { t } = useI18n()
 const auth = useAuth()
@@ -52,7 +53,7 @@ async function saveTeam() {
   ElMessage.success(t('common.saved'))
 }
 async function deleteTeam(team) {
-  await ElMessageBox.confirm(t('schedule.teamUsedHint'), t('schedule.teamDelConfirm', { n: localName(team) }), { type: 'warning' })
+  await confirmBox(t('schedule.teamUsedHint'), t('schedule.teamDelConfirm', { n: localName(team) }), { type: 'warning' })
   await api.delete(`/teams/${team.id}`)
   await auth.loadTeams()
   ElMessage.success(t('common.saved'))
@@ -101,7 +102,7 @@ watch(() => route.query, applyQuery)
     </el-table>
     <p class="muted">{{ t('schedule.teamUsedHint') }}</p>
 
-    <el-dialog v-model="teamDlg" :title="teamEditing ? t('schedule.editTeam') : t('schedule.addTeam')" width="min(720px, 96vw)" :fullscreen="isNarrow()" append-to-body>
+    <el-dialog v-model="teamDlg" data-enter="ctrl" :title="teamEditing ? t('schedule.editTeam') : t('schedule.addTeam')" width="min(720px, 96vw)" :fullscreen="isNarrow()" append-to-body>
       <el-form label-width="auto">
         <el-form-item :label="t('schedule.teamName')">
           <TriNames v-model="tf" />

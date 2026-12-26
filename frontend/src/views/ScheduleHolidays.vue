@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { ElButton, ElDatePicker, ElInput, ElInputNumber, ElOption, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import dayjs from 'dayjs'
 import api from '../api'
+import { confirmBox } from '../confirm'
 import RowActions from '../components/RowActions.vue'
 import ScheduleBack from '../components/ScheduleBack.vue'
 import { useActionsWidth } from '../rowActions'
@@ -24,8 +25,9 @@ async function addHoliday() {
   newHoliday.kind = 'holiday'
   await loadHolidays()
 }
-async function removeHoliday(day) {
-  await api.delete(`/holidays/${day}`)
+async function removeHoliday(row) {
+  try { await confirmBox([row.day, row.name].filter(Boolean).join(' · '), t('common.delete'), { type: 'warning' }) } catch { return }
+  await api.delete(`/holidays/${row.day}`)
   await loadHolidays()
 }
 watch(year, loadHolidays)
@@ -54,7 +56,7 @@ onMounted(loadHolidays)
       </el-table-column>
       <el-table-column prop="name" :label="t('schedule.holidayName')" />
       <el-table-column :label="t('common.actions')" :width="actW3">
-        <template #default="{ row }"><RowActions :items="[{ label: t('common.delete'), type: 'danger', onClick: () => removeHoliday(row.day) }]" /></template>
+        <template #default="{ row }"><RowActions :items="[{ label: t('common.delete'), type: 'danger', onClick: () => removeHoliday(row) }]" /></template>
       </el-table-column>
     </el-table>
   </div>

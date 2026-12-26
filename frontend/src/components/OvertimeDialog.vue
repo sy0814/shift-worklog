@@ -61,7 +61,7 @@ async function save() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="t(preset?.existing ? 'ot.edit' : 'ot.add')" width="min(620px, 96vw)" append-to-body>
+  <el-dialog v-model="visible" data-enter="ctrl" :title="t(preset?.existing ? 'ot.edit' : 'ot.add')" width="min(620px, 96vw)" append-to-body>
     <el-form label-width="auto">
       <el-form-item :label="t('ot.target')">
         <el-radio-group v-model="form.mode" :disabled="!!preset?.existing">

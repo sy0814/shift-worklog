@@ -44,8 +44,10 @@ const total = ref(0)
 const loading = ref(false)
 const PAGE = 30
 
+let loadNo = 0
 async function load(append = false) {
   if (!auth.user) return // 退出过程中别的监听触发的加载
+  const mine = ++loadNo
   loading.value = true
   try {
     const params = new URLSearchParams()
@@ -63,6 +65,7 @@ async function load(append = false) {
     params.append('limit', PAGE)
     params.append('offset', append ? items.value.length : 0)
     const { data, headers } = await api.get('/tasks', { params })
+    if (mine !== loadNo) return // 用方向键连着换筛选：旧的结果后到也不要
     if (!headers['x-from-cache']) { // 联网时缓存未完成任务的详情，离线也能打开
       const ids = data.items.filter((x) => ['not_started', 'in_progress'].includes(x.status)).map((x) => x.id)
       setTimeout(() => warmTasks(api, ids), 2000)
@@ -71,7 +74,7 @@ async function load(append = false) {
     total.value = data.total
     watchTranslations(items.value)
   } finally {
-    loading.value = false
+    if (mine === loadNo) loading.value = false
   }
 }
 watch(() => [filters.scope, filters.team_id, filters.worker_id, filters.statusSet, filters.dates], () => load())
@@ -136,13 +139,13 @@ function open(task) {
       <el-date-picker v-model="filters.dates" type="daterange" value-format="YYYY-MM-DD" unlink-panels
                       :start-placeholder="t('task.dateRange')" :end-placeholder="t('task.dateRange')" style="max-width: 260px" />
       <el-input v-model="filters.q" :placeholder="t('task.search')" clearable style="width: 180px"
-                @keyup.enter="load()" @clear="load()" />
+                @keydown.enter="load()" @clear="load()" />
       <span class="spacer" />
       <el-button v-if="auth.can('export')" @click="exportOpen = true">{{ t('exp.title') }}</el-button>
       <el-button v-if="auth.can('task.create')" class="new-btn" type="primary" :icon="Plus" @click="formOpen = true">{{ t('task.new') }}</el-button>
     </div>
 
-    <div v-loading="loading" class="list">
+    <div v-rove="'.card'" v-loading="loading" class="list">
       <TaskCard v-for="task in items" :key="task.id" :task="task" :original-shift="!!filters.dates?.length" @click="open(task)" />
       <el-empty v-if="!loading && !items.length" :description="t('task.empty')" />
       <el-button v-if="items.length < total" class="more" text @click="load(true)">{{ t('task.loadMore') }} ({{ items.length }}/{{ total }})</el-button>

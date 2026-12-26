@@ -2,7 +2,7 @@
 // 顶栏的「待同步」提示：有离线草稿时显示数量，可手动同步或丢弃
 import { onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElBadge, ElButton, ElMessage, ElMessageBox, ElPopover, ElTag } from 'element-plus'
+import { ElBadge, ElButton, ElMessage, ElPopover, ElTag } from 'element-plus'
 import { Upload } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import { onNetworkRecovery } from '../net'
@@ -10,6 +10,7 @@ import { useOutbox, waitForSync } from '../stores/outbox'
 import { useAuth } from '../stores/auth'
 import { localName } from '../i18n'
 import { translateError } from '../apiErrors'
+import { confirmBox } from '../confirm'
 
 const { t, locale } = useI18n()
 const outbox = useOutbox()
@@ -19,7 +20,7 @@ async function bind(e) {
   const dept = auth.dept
   const label = localName(auth.currentDept)
   try {
-    await ElMessageBox.confirm(e.task.content + ' → ' + label, t('outbox.syncNow'), { type: 'warning' })
+    await confirmBox(e.task.content + ' → ' + label, t('outbox.syncNow'), { type: 'warning' })
   } catch { return }
   try { await outbox.bindDepartment(e.key, dept) } catch { /* error is shown on the draft */ }
 }
@@ -33,7 +34,7 @@ async function sync(manual = false) {
   else if (manual && !outbox.online) ElMessage.warning(t('outbox.offline'))
 }
 async function discard(e) {
-  await ElMessageBox.confirm(t('outbox.confirmDiscard'), t('outbox.discard'), { type: 'warning' })
+  await confirmBox(t('outbox.confirmDiscard'), t('outbox.discard'), { type: 'warning' })
   await outbox.discard(e.key)
 }
 

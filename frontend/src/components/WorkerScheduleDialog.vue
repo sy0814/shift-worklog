@@ -5,7 +5,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElDatePicker, ElDialog, ElForm, ElFormItem,
-  ElInput, ElMessage, ElMessageBox, ElOption, ElRadio,
+  ElInput, ElMessage, ElOption, ElRadio,
   ElRadioGroup, ElSelect, ElTag,
 } from 'element-plus'
 import dayjs from 'dayjs'
@@ -15,6 +15,7 @@ import { isNarrow } from '../format'
 import { useAuth } from '../stores/auth'
 import CycleEditor from './CycleEditor.vue'
 import { shortEntry } from '../cycle'
+import { confirmBox } from '../confirm'
 
 const props = defineProps({ worker: { type: Object, default: null } })
 const visible = defineModel({ type: Boolean })
@@ -55,14 +56,14 @@ async function save() {
   emit('saved')
 }
 async function remove(r) {
-  await ElMessageBox.confirm(`${r.effective_from} · ${summary(r)}`, t('common.delete'), { type: 'warning' })
+  await confirmBox(`${r.effective_from} · ${summary(r)}`, t('common.delete'), { type: 'warning' })
   rows.value = (await api.delete(`/workers/${props.worker.id}/schedule/${r.effective_from}`)).data
   emit('saved')
 }
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="worker ? t('ws.title', { n: worker.name }) : ''" width="min(720px, 96vw)"
+  <el-dialog v-model="visible" data-enter="ctrl" :title="worker ? t('ws.title', { n: worker.name }) : ''" width="min(720px, 96vw)"
              :fullscreen="isNarrow()" append-to-body>
     <div class="hist">
       <div v-for="(r, i) in rows" :key="r.effective_from" :class="['h', { cur: r === currentRow }]">

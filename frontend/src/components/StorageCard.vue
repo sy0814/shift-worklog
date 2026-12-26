@@ -197,7 +197,7 @@ async function archiveNow() {
       <el-form-item><el-button type="primary" :loading="busy.save" @click="save">{{ t('common.save') }}</el-button></el-form-item>
     </el-form>
 
-    <el-dialog v-model="rsOpen" :title="t('stor.restoreTitle')" width="min(520px, 94vw)" append-to-body :close-on-click-modal="false">
+    <el-dialog v-model="rsOpen" data-enter="cancel" :title="t('stor.restoreTitle')" width="min(520px, 94vw)" append-to-body :close-on-click-modal="false">
       <div v-if="picked" class="sc-restore-dlg">
         <p class="big">{{ backupLabel(picked) }}</p>
         <ul>

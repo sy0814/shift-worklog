@@ -32,6 +32,7 @@ import TaskLogs from './TaskLogs.vue'
 import TaskSpareParts from './TaskSpareParts.vue'
 import TaskDevices from './TaskDevices.vue'
 import TranslationEditor from './TranslationEditor.vue'
+import { confirmBox } from '../confirm'
 
 const props = defineProps({ taskId: { type: Number, default: null } })
 const visible = defineModel({ type: Boolean })
@@ -401,7 +402,7 @@ function openProject(id) {
 }
 
 async function deletePhoto(p) {
-  await ElMessageBox.confirm(t('photo.confirmRemove'), { type: 'warning' })
+  await confirmBox(t('photo.confirmRemove'), { type: 'warning' })
   await api.delete(`/attachments/${p.id}`)
   await changed()
 }
@@ -625,7 +626,7 @@ function histText(h) {
         <el-button type="primary" :loading="busy" :disabled="!takeStart" @click="confirmTake">{{ t('common.confirm') }}</el-button>
       </template>
     </el-dialog>
-    <el-dialog v-model="doneOpen" :title="t('task.confirmDone')" width="min(480px, 94vw)" append-to-body>
+    <el-dialog v-model="doneOpen" data-enter="cancel" :title="t('task.confirmDone')" width="min(480px, 94vw)" append-to-body>
       <el-form v-if="needsStart" label-position="top">
         <el-form-item :label="t('continuation.myStart')">
           <DateTimeField v-model="doneStart" :min="task.created_at" :max="'now'" :clearable="false" style="width: 100%" />

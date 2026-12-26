@@ -3,7 +3,7 @@
 // 列出整条移交链上的日志（前面几个班写的也在）；离线写的先存手机，联网后自动提交（发件箱 type = log）。
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElButton, ElIcon, ElInput, ElMessage, ElMessageBox, ElTag } from 'element-plus'
+import { ElButton, ElIcon, ElInput, ElMessage, ElTag } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
 import api from '../api'
 import { onNetworkRecovery } from '../net'
@@ -13,6 +13,7 @@ import { translateError } from '../apiErrors'
 import { fmtTime } from '../format'
 import ShiftTag from './ShiftTag.vue'
 import TransText from './TransText.vue'
+import { confirmBox } from '../confirm'
 
 const props = defineProps({ task: { type: Object, required: true } })
 const { t, locale } = useI18n()
@@ -57,7 +58,7 @@ async function submit() {
   }
 }
 async function remove(x) {
-  await ElMessageBox.confirm(t('tlog.confirmDelete'), { type: 'warning' })
+  await confirmBox(t('tlog.confirmDelete'), { type: 'warning' })
   await api.delete(`/task-logs/${x.id}`)
   await load()
 }
@@ -83,7 +84,7 @@ async function remove(x) {
       <div class="meta"><el-tag size="small" type="warning">⏳ {{ t('outbox.pendingShort') }}</el-tag><span class="muted">{{ fmtTime(e.log.recorded_at) }}</span></div>
       <div class="pre">{{ e.log.content }}</div>
     </div>
-    <div v-if="task.perms?.log" class="add">
+    <div v-if="task.perms?.log" class="add" data-enter="ctrl">
       <el-input v-model="text" type="textarea" :autosize="{ minRows: 2, maxRows: 8 }" maxlength="5000" :placeholder="t('tlog.placeholder')" />
       <el-button type="primary" :loading="busy" :disabled="!text.trim()" @click="submit">{{ t('tlog.add') }}</el-button>
     </div>

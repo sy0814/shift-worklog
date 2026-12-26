@@ -38,7 +38,7 @@ async function save() {
 }
 </script>
 <template>
-  <el-dialog v-model="visible" :title="part ? t('common.edit') + ' · ' + part.code : t('spare.add')" width="min(600px, 96vw)" append-to-body :close-on-click-modal="false">
+  <el-dialog v-model="visible" data-enter="ctrl" :title="part ? t('common.edit') + ' · ' + part.code : t('spare.add')" width="min(600px, 96vw)" append-to-body :close-on-click-modal="false">
     <el-form label-position="top" @submit.prevent="save" class="spare-form">
       <el-form-item :label="t('spare.code')"><el-input v-model="form.code" :placeholder="t('spare.autoCode')" maxlength="60" /></el-form-item>
       <el-form-item :label="t('spare.name')" required><el-input v-model="form.name" maxlength="200" /></el-form-item>

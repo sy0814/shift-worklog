@@ -93,6 +93,12 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 - For a problem or suggestion, click the "Feedback" icon at the top right (also under "More" on a phone), see [5.7](#57-feedback).
 - The "Actions" column is on the far right of tables. On a computer, all buttons fit in one row. On a phone, the one or two most common buttons are visible. Tap "⋯" for the rest. The red "Delete" button always comes last.
 - On phones, buttons at the top of the page have the same width and appear two to a row.
+- **On a computer you can work from the keyboard** (click your name at the top right → "Keyboard shortcuts"):
+  - **Arrow keys**: move through lists and tables (tasks, projects, attendance, schedule, workers), and left or right between buttons. When a page has just opened, ↓ goes straight into the list.
+  - **Enter**: open the selected item or press the selected button. In a field of a small window it saves.
+  - **Ctrl + Enter**: save a large form (such as a new task) or add a shift log entry. In a multi-line field, Enter alone starts a new line.
+  - **Esc** closes the window, **Tab** goes to the next field, **Space** ticks a box.
+  - For deleting, finishing a task and spare part stock changes, "Cancel" is selected first. Press → to reach the confirm button, then Enter. This prevents accidents.
 - On a phone, the shift calendar uses one character per shift (in Chinese: 白 / 中 / 夜 / 休; in Serbian: 1 / 2 / 3 / /, as on the factory attendance sheet). Press and hold to see the full name.
 
 ## 5. Members: everyday use
@@ -144,7 +150,7 @@ The large text on each task is in your current interface language. The smaller t
 3. Tap an option to answer. Where it says "more than one may be correct" you can choose several. For fill-in questions, type the answer. Change the language at the top right; tap a picture to enlarge it.
 4. Every answer is saved right away. Questions are ordered: single choice, true/false, multiple choice, fill in. Within a type, the order may differ per person.
    - **Phone**: swipe left or right to change question, or use "Previous" and "Next". The question numbers are at the top; slide the strip and tap a number to go there.
-   - **Computer**: after a single choice or true/false answer the next question opens by itself; the numbers are on the right. In fill-in questions Enter goes to the next blank.
+   - **Computer**: after a single choice or true/false answer the next question opens by itself; the numbers are on the right. In fill-in questions Enter goes to the next blank. You can also use the keyboard: ↑ ↓ to move, Space to choose, ← → to change question.
    - You can turn "Go to the next question after answering" on or off; on a phone it starts off.
    - A coloured number is answered, half coloured means a fill-in is incomplete. If unsure, tap "For later" and the number gets an orange dot.
 5. Without a network you can continue; answers stay on the device and are sent when the connection returns. **You must be connected before time runs out**; answers that have not been sent do not count.
@@ -551,9 +557,12 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 ### 10.4 Camera topology
 "Topology" → "Camera topology" (on a phone under "More"). There is one for the whole plant. The language follows the system; camera names stay as they are.
 
-- **Overview / Area map**: switch at the top left. The overview shows how each EVS is connected and how many cameras it has. Click an EVS to list its cameras on the right: find, add, open a row to edit, or tick several and use “Move to EVS…”. “No EVS” lists IPs whose recorder is not known yet. Both views use the same data; only the records change, not the EVS itself.
+- **Line colours**: blue is copper cable, gold is fiber, dashed red is to be verified. Until someone changes it, a link to a device in another area shows as fiber and a link within the same area as copper. To change it, click the device and choose under “Cable to uplink” on the right; it is saved automatically and can be undone. Moving a device to another uplink resets it to the rule. A stretch shared by several devices is shown as fiber if any of them uses fiber.
+- **Search**: every search box follows the same rules. Entries that start with your text come first and the matching letters are marked orange; matches inside a word come last (for “MI”, KeraMIcka is at the end). “MI-” with the dash lists only names starting with MI-. “D1” lists D01, then D10–D19; “D01” lists only D01. Several words separated by spaces must all match; Serbian letters can be typed without diacritics. In “Unassigned”, partial matches are listed under a note and “Select all” skips them.
+- **Assigning unassigned IPs**: click “Unassigned”, filter, then tick entries or use “Select all”. Ticked entries stay at the top even when the filter changes; untick the ones you do not want, or click “Clear selection”; emptying the filter box also clears all ticks. Choose a device, click “Assign to device”, check the listed IPs and the device, then click “Assign”. “Undo” reverts it.
 - **View**: scroll to zoom, drag to pan (phone: swipe with one finger to pan, pinch with two to zoom), pick an area to jump to it, or search by number, part of an IP, name or area. Click a device and a panel with its IPs, uplink and photos slides in on the right; click an empty spot, "Close" or press Esc to put it away. The **Workshop** setting in Area settings decides which workshop frame an area is drawn in; the area name does not matter, so renaming never moves it. To change it: click the area name → Area settings → choose the Workshop → Apply. The map first shows a preview; click Apply again to save. Uplinks stay the same. For areas that belong to neither, choose No workshop. The **Row** setting works the same way: Main process for areas such as crushing, flotation and dewatering; Auxiliary for areas such as water treatment, which go in the bottom row. A new area needs both settings; the default row is Auxiliary.
 - **Edit**: add with "＋ Add" in the toolbar; everything else is in the details panel on the right and is saved automatically when you leave the field. "Undo" in the toolbar takes it back. Move a device with the move button or by dragging it on the map (on a phone, hold your finger on the device for about half a second first).
+- **Group titles**: some devices have a title line that groups several IPs (for example "No.1 Switch"). To remove only that line, click "Delete title only, keep IPs" next to it. The IPs then sit directly under the device with the same details, photos and order, and "Undo" brings the title back. "Delete title and IPs" removes the IPs under it as well.
 - **Unassigned**: IPs not yet connected to a device. **Data check**: reminders such as duplicate IPs; nothing is changed automatically.
 - **Import / export** (one menu in the toolbar):
   - "Download HTML": an offline copy in one file. Opens in Chrome without a network and shows all devices, IPs and photos, with search, zoom and language switch. View only.
@@ -585,7 +594,7 @@ Open "Admin".
 ### 11.1 Worker roster
 Open "People & schedule" → "Workers".
 
-- **Click a cell to edit it**, as in a spreadsheet. Press Enter or click elsewhere to save.
+- **Click a cell to edit it**, as in a spreadsheet. Press Enter or click elsewhere to save. On a computer you can also move with the arrow keys: Enter starts editing, Tab saves and goes to the next cell. For the role and active status, press Enter first to go into the cell.
 - Use "Add row" to add a person. New people get **an account automatically**:
   - Roles with personal accounts sign in with the default password.
   - For management accounts, the username is the employee number.

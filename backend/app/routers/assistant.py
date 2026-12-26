@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import ai_changes, assistant, dispatch, permissions, task_service
-from ..db import get_db
+from ..db import begin_sqlite_write, get_db
 from ..departments import get_dept
 from ..models import AiQuestion, User, Worker, utcnow
 from ..schedule_service import load_schedule, local_now
@@ -127,6 +127,7 @@ def _public(p: dict | None) -> dict | None:
 def decide(qid: int, body: DecideIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """确认 / 取消 AI 提出的改动：只有提问的人能点，确认时再查一次权限。"""
     w = _require_ask(db, user)
+    begin_sqlite_write(db)
     row = db.scalar(select(AiQuestion).where(AiQuestion.id == qid).with_for_update())
     if row is None or row.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND)

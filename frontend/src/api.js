@@ -8,7 +8,14 @@ import { getDept } from './dept'
 
 const api = axios.create({ baseURL: '/api', timeout: 20000 })
 
+// 正在保存的请求，按发出的先后编号：键盘保存用（keyboard.js），这个弹窗上一次没存完不再点第二次
+let lastWrite = 0
+const writing = new Set()
+export const writes = { last: () => lastWrite, busy: (from, to) => [...writing].some((n) => n > from && n <= to) }
+const isWrite = (cfg) => cfg && !['get', 'head'].includes(cfg.method)
+
 api.interceptors.request.use((cfg) => {
+  if (isWrite(cfg)) writing.add(cfg.writeNo = ++lastWrite)
   const token = localStorage.getItem('token')
   if (token) cfg.headers.Authorization = `Bearer ${token}`
   const dept = getDept()
@@ -18,10 +25,12 @@ api.interceptors.request.use((cfg) => {
 
 api.interceptors.response.use(
   (r) => {
+    writing.delete(r.config.writeNo)
     noteResponse(r)
     return r
   },
   (err) => {
+    writing.delete(err.config?.writeNo)
     if (!err.response) {
       // 没有响应 = 网络不通；离线时不弹错误，由页面顶部的离线提示说明
       net.online = false
