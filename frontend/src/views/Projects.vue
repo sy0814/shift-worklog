@@ -148,11 +148,20 @@ async function saveAdd() {
 // 改派
 const asOpen = ref(false)
 const asTask = ref(null)
+const asOnly = ref(null)
 const asTarget = reactive({ mode: 'person', team_id: null, worker_id: null })
 function openAssign(task) {
   asTask.value = task
   Object.assign(asTarget, { mode: task.lead ? 'person' : 'team', team_id: task.team_id, worker_id: task.lead?.id ?? null })
+  asOnly.value = null
   asOpen.value = true
+  if (!task.current_shift || task.status !== 'not_started') return
+  api.get('/assignable', { params: { task_id: task.id }, silent: true }).then(({ data }) => {
+    if (!data.restricted || asTask.value !== task) return
+    asOnly.value = { team_id: data.team_id, ids: data.worker_ids }
+    // 原来的人现在不在岗：清掉，重新选
+    if (asTarget.worker_id === task.lead?.id && !data.worker_ids.includes(asTarget.worker_id)) asTarget.worker_id = null
+  }).catch(() => {}) // 查不到就都列出来，保存时服务器再检查
 }
 async function saveAssign() {
   await api.post(`/projects/${detail.value.id}/subs/${asTask.value.id}/assign`,
@@ -341,7 +350,7 @@ const open = (s) => ['not_started', 'in_progress'].includes(s.status)
 
     <el-dialog v-model="asOpen" :title="t('proj.reassign')" width="min(480px, 94vw)" append-to-body>
       <p v-if="asTask" class="muted small">{{ localText(asTask.content, asTask.source_lang).text }}</p>
-      <TargetPicker v-model="asTarget" :workers="workers" :slots="slots" />
+      <TargetPicker v-model="asTarget" :workers="workers" :slots="slots" :only="asOnly" />
       <p class="muted small">{{ t('proj.reassignHint') }}</p>
       <template #footer>
         <el-button @click="asOpen = false">{{ t('common.cancel') }}</el-button>

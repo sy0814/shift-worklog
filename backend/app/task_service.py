@@ -1,7 +1,8 @@
 """任务查询、权限、可分配人员和响应数据。"""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from typing import Sequence
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
@@ -12,10 +13,10 @@ from . import app_settings, permissions, planning_service, project_service, rost
 from .config import get_settings
 from .db import begin_sqlite_write
 from .models import Attachment, InspectionTemplate, Task, TaskHandover, User, Worker, utcnow
-from .schemas import (AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskDeviceOut, TaskOut, Trilingual,
-                      WorkerOut)
+from .schemas import (AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskDeviceOut, TaskOut, TaskShift,
+                      Trilingual, WorkerOut)
 from .security import file_token
-from .shifts import Schedule
+from .shifts import ORDER, RECORDING_GRACE_HOURS, Schedule
 
 
 LANGS = ("zh", "sr", "en")
@@ -200,6 +201,7 @@ class OutCtx:
     takeovers: dict[int, project_service.HandoverTarget]
     continue_slot: tuple[int | None, bool]
     continue_targets: list[int]
+    current_shifts: dict[int, TaskShift]  # 任务 id → 不可移交的任务现在显示的班次
     log_counts: dict = None  # 任务 id → 整条移交链上的班次日志条数
     taken_over: set = None  # 移交过来、前面的段已经开始干过的「未开始」段（显示为进行中）
 
@@ -281,6 +283,81 @@ def taken_over_ids(db: Session, tasks: list[Task], incoming: dict[int, TaskHando
     return out
 
 
+def stays_with_team(task: Task, now: datetime) -> bool:
+    """没做完、不可移交、已经到了待办里的任务：一直留在原班组。"""
+    return (task.status in OPEN and not can_transfer(task) and not planning_service.waiting(task.work_plan, now)
+            and (task.visible_from is None or aware(task.visible_from) <= now))
+
+
+Slot = tuple[date, str]
+
+
+def slot_order(slot: Slot) -> tuple[date, int]:
+    return slot[0], ORDER.index(slot[1])
+
+
+def carried_over(task: Task, current: Slot, now: datetime) -> bool:
+    """留到后面班次的不可移交任务，当前班和未来班仍按原归属处理。"""
+    return (slot_order((task.shift_date, task.shift_kind)) < slot_order(current)
+            and stays_with_team(task, now))
+
+
+def _team_slot(sched: Schedule, team_id: int, current: Slot, now: datetime, *,
+               start_floor: Slot | None = None) -> Slot | None:
+    """开工时只往回找到原归属。显示和派人只回看补录期，过了就找下一班。"""
+    team = sched.team(team_id)
+    if team is None:
+        return None
+    if sched.is_on(team, *current):
+        return current
+    cutoff = (to_utc(sched.shift_window(*start_floor)[1]) if start_floor
+              else now - timedelta(hours=RECORDING_GRACE_HOURS))
+    slot = sched.prev_shift(*current)
+    while to_utc(sched.shift_window(*slot)[1]) >= cutoff:
+        if sched.is_on(team, *slot):
+            return slot
+        slot = sched.prev_shift(*slot)
+    if start_floor:
+        return None
+    try:
+        return sched.next_shift_of_team(team, *current)
+    except ValueError:  # 不固定班组没有下一班
+        return None
+
+
+def effective_shifts(tasks: Sequence[Task], sched: Schedule, now: datetime, *,
+                     display: bool = False) -> dict[int, Slot]:
+    """只返回和归属不同的有效班次。派人和人员状态只看未开始，显示还包括进行中。"""
+    current = sched.shift_at(project_service.to_local(now))
+    slots: dict[int, Slot | None] = {}
+    out = {}
+    for t in tasks:
+        if not display and t.status != "not_started":
+            continue
+        original = (t.shift_date, t.shift_kind)
+        if not carried_over(t, current, now):
+            continue
+        if t.team_id not in slots:
+            slots[t.team_id] = _team_slot(sched, t.team_id, current, now)
+        slot = slots[t.team_id]
+        if slot and slot_order(slot) > slot_order(original):
+            out[t.id] = slot
+    return out
+
+
+def assignment_slot(task: Task, sched: Schedule, now: datetime) -> Slot:
+    return effective_shifts([task], sched, now).get(task.id, (task.shift_date, task.shift_kind))
+
+
+def start_slot(task: Task, sched: Schedule, at: datetime) -> Slot:
+    """首次开工或直接完成，按实际时间回溯，最多回到原归属。"""
+    original = (task.shift_date, task.shift_kind)
+    current = sched.shift_at(project_service.to_local(at))
+    if slot_order(current) <= slot_order(original):
+        return original
+    return _team_slot(sched, task.team_id, current, at, start_floor=original) or original
+
+
 def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
              *, who: "permissions.Who | None" = None, sched: Schedule | None = None, now: datetime | None = None) -> OutCtx:
     ids = [t.id for t in tasks]
@@ -306,14 +383,16 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
     from .equipment_parts import briefs
 
     if who is None and user is not None:
-        who = permissions.who(db, user)
+        who = permissions.who(db, user, sched=sched)
     from .schedule_service import load_schedule, local_now
 
     now = now or utcnow()
     projects = project_briefs(db, tasks)
     active = any(t.status == "in_progress" for t in tasks)
-    if sched is None and (active or any(project_service.handover_candidate(t, now) for t in tasks)):
-        sched = load_schedule(db)
+    staying = any(stays_with_team(t, now) for t in tasks)
+    if sched is None and (active or staying or any(project_service.handover_candidate(t, now) for t in tasks)):
+        sched = (who and who.sched) or load_schedule(db)
+    current = effective_shifts(tasks, sched, now, display=True) if staying else {}
     takeovers = {}
     if sched:
         for task in tasks:
@@ -329,6 +408,7 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         rounds=round_numbers(incoming, outgoing, ids),
         sched=sched,
         takeovers=takeovers,
+        current_shifts={tid: TaskShift(shift_date=d, shift_kind=k) for tid, (d, k) in current.items()},
         continue_slot=(slot[0], on_duty),
         continue_targets=continuation_teams(who, sched) if sched else [],
         inspections=inspections,
@@ -351,6 +431,33 @@ def visible_now(now: datetime | None = None):
     """还没到显示时间的预订和计划子项目不显示（待办、人员状态忙碌）。"""
     now = now or utcnow()
     return or_(Task.visible_from.is_(None), Task.visible_from <= now) & planning_service.visible_clause(now)
+
+
+def worker_tasks(db: Session, ids: set[int], sched: Schedule, now: datetime, *,
+                 since: date | None = None, exclude_task_id: int | None = None) -> dict[int, list[tuple[Task, Slot]]]:
+    """按人批量取未完成的任务和班次。历史待办可能仍算在今天，应用有效班次后才能按日过滤。"""
+    if not ids:
+        return {}
+    query = select(Task).options(selectinload(Task.workers), selectinload(Task.project)).where(
+        Task.status.in_(OPEN), visible_now(),
+        or_(Task.lead_worker_id.in_(ids), Task.workers.any(Worker.id.in_(ids))))
+    if since is not None:
+        query = query.where(or_(Task.shift_date >= since, Task.status == "not_started"))
+    if exclude_task_id is not None:
+        query = query.where(Task.id != exclude_task_id)
+    rows = db.scalars(query).all()
+    shifts = effective_shifts(rows, sched, now)
+    out: dict[int, list[tuple[Task, Slot]]] = {}
+    for t in rows:
+        slot = shifts.get(t.id, (t.shift_date, t.shift_kind))
+        if since is not None and slot[0] < since:
+            continue
+        people = {w.id for w in t.workers}
+        if t.lead_worker_id is not None:
+            people.add(t.lead_worker_id)
+        for wid in people & ids:
+            out.setdefault(wid, []).append((t, slot))
+    return out
 
 
 def overdue_clause(db: Session, now: datetime):
@@ -384,7 +491,7 @@ def require_detail(db: Session, task: Task, w, now: datetime) -> Schedule | None
         return None
     from .schedule_service import load_schedule
 
-    sched = load_schedule(db) if project_service.handover_candidate(task, now) else None
+    sched = (w.sched or load_schedule(db)) if project_service.handover_candidate(task, now) else None
     target = project_service.handover_target(task, sched, now) if sched else None
     permissions.require(target and w.team_ok("task.view", target.team_id), "not your team's task")
     return sched
@@ -408,6 +515,7 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
         work_plan=planning_service.out(task.work_plan, ctx.now),
         id=task.id, client_id=task.client_id,
         takeover=target.info() if target else None,
+        current_shift=ctx.current_shifts.get(task.id),
         paused=is_paused(task),
         taken_over=task.id in (ctx.taken_over or ()),
         continued=ctx.ho_from.get(task.id) is not None and ctx.ho_from[task.id].kind == "continue",
@@ -511,3 +619,13 @@ def assignable_ids(db: Session, sched, team_id: int, d, k: str) -> set[int]:
 def unrestricted(w: "permissions.Who") -> bool:
     """管理员、车间管理员（新建和修改任务的范围都是本车间或全厂）可以把任务分给任何人。"""
     return w.scope("task.edit") in ("dept", "all") and w.scope("task.create") in ("dept", "all")
+
+
+def check_assignable(db: Session, w: permissions.Who, sched: Schedule, team_id: int, slot: Slot, new_ids: set[int]) -> None:
+    """班长只能把任务分给同一班次在岗的人（管理员 / 车间管理员不限）。"""
+    if not new_ids or unrestricted(w):
+        return
+    bad = new_ids - assignable_ids(db, sched, team_id, *slot)
+    if bad:
+        names = ", ".join(n for (n,) in db.execute(select(Worker.name).where(Worker.id.in_(bad))).all())
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{names} is not on duty in this shift")

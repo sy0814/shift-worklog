@@ -146,7 +146,7 @@ function open(task) {
     </div>
 
     <div v-rove="'.card'" v-loading="loading" class="list">
-      <TaskCard v-for="task in items" :key="task.id" :task="task" @click="open(task)" />
+      <TaskCard v-for="task in items" :key="task.id" :task="task" :original-shift="!!filters.dates?.length" @click="open(task)" />
       <el-empty v-if="!loading && !items.length" :description="t('task.empty')" />
       <el-button v-if="items.length < total" class="more" text @click="load(true)">{{ t('task.loadMore') }} ({{ items.length }}/{{ total }})</el-button>
     </div>

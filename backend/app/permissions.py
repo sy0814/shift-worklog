@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Role, Task, User, Worker
+from .shifts import Schedule
 
 SCOPES = ("none", "self", "team", "dept", "all")
 RANK = {s: i for i, s in enumerate(SCOPES)}
@@ -152,6 +153,7 @@ class Who:
     group: set[int] | None  # 本班组 + 合并显示的班组；管理员为 None
     dept_id: int | None = None  # 自己的车间；系统管理员为 None
     dept_teams: set[int] = field(default_factory=set)  # 本车间的所有班组
+    sched: Schedule | None = None  # 供同一次请求里的派工、人员状态等复用
 
     @property
     def is_admin(self) -> bool:
@@ -211,14 +213,14 @@ def role_of(db: Session, worker: Worker | None) -> Role | None:
     return db.scalar(select(Role).where(Role.code == "member"))
 
 
-def group_ids(db: Session, team_id: int | None) -> set[int]:
+def group_ids(db: Session, team_id: int | None, sched: Schedule | None = None) -> set[int]:
     """本班组 + 合并显示的班组：今天它上的那个班、首页交接班正在显示的那个班（当前或下一个）；
     昨天上夜班的话，凌晨也算昨天夜班合并的。"""
     from .schedule_service import load_schedule, local_now
 
     if team_id is None:
         return set()
-    sched = load_schedule(db)
+    sched = sched or load_schedule(db)
     team = sched.team(team_id)
     if team is None:
         return {team_id}
@@ -235,9 +237,9 @@ def group_ids(db: Session, team_id: int | None) -> set[int]:
     return out
 
 
-def who(db: Session, user: User) -> Who:
+def who(db: Session, user: User, *, sched: Schedule | None = None) -> Who:
     if user.role == "admin":
-        return Who(user, {}, user.worker_id, None)
+        return Who(user, {}, user.worker_id, None, sched=sched)
     worker = db.get(Worker, user.worker_id) if user.worker_id else None
     role = role_of(db, worker)
     from . import departments
@@ -245,11 +247,15 @@ def who(db: Session, user: User) -> Who:
     perms = normalize(role.permissions if role else MEMBER_PERMS)
     team_id = worker.team_id if worker else user.team_id
     dept = (worker.department_id if worker else None) or departments.dept_of_team(db, team_id)
-    return Who(user, perms, user.worker_id, group_ids(db, team_id) | on_duty_group(db, worker), dept,
-               departments.team_ids(db, dept))
+    if sched is None and (team_id is not None or worker is not None):
+        from .schedule_service import load_schedule
+
+        sched = load_schedule(db)
+    group = group_ids(db, team_id, sched) | on_duty_group(db, worker, sched)
+    return Who(user, perms, user.worker_id, group, dept, departments.team_ids(db, dept), sched)
 
 
-def on_duty_group(db: Session, worker: Worker | None) -> set[int]:
+def on_duty_group(db: Session, worker: Worker | None, sched: Schedule | None = None) -> set[int]:
     """此刻在当前班次在岗的人，也算这个班那一组（这个班的主班组 + 合并显示的班组；统一规则，见 app/roster.py）：
     例如常白班的人时间段跨进中班，中班时能看、能操作中班那一组的任务（权限范围是「本班组」的那些）。"""
     if worker is None:
@@ -257,7 +263,7 @@ def on_duty_group(db: Session, worker: Worker | None) -> set[int]:
     from . import roster
     from .schedule_service import load_schedule, local_now
 
-    sched = load_schedule(db)
+    sched = sched or load_schedule(db)
     cur = roster.current(db, sched, worker, local_now())
     if cur is None:
         return set()

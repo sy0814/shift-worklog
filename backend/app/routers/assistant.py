@@ -163,13 +163,14 @@ def recommend(task_id: int | None = None, team_id: int | None = None, equipment_
               team_chosen: bool = False, shift_date: date | None = None, shift_kind: str | None = None,
               db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """新建 / 编辑任务时「推荐人员」：只在这条任务那个班次能分配的人里排（同 GET /api/assignable）。"""
-    from .tasks import assignable
+    from .tasks import assignment_options
 
+    sched = load_schedule(db)
+    who = permissions.who(db, user, sched=sched)
     exclude = None
     if task_id:
         task = task_service.get_task_or_404(db, task_id)
-        permissions.require(permissions.who(db, user).task_ok("task.view", task) or
-                            permissions.who(db, user).task_ok("task.edit", task))
+        permissions.require(who.task_ok("task.view", task) or who.task_ok("task.edit", task))
         exclude = task.id
         equipment_id = equipment_id if equipment_id is not None else task.equipment_id
         if part_id is None:
@@ -179,13 +180,10 @@ def recommend(task_id: int | None = None, team_id: int | None = None, equipment_
             part_id = first.equipment_part_id if first and first.equipment_id == equipment_id else None
         kind = kind or task.kind
         text = text or (getattr(task, f"content_{task.source_lang}") or "")
-    slot = assignable(team_id=team_id, task_id=task_id, at=None, team_chosen=team_chosen,
-                      shift_date=shift_date, shift_kind=shift_kind, db=db, user=user)
-    ids = set(slot.worker_ids)
-    if not slot.restricted and not ids:
-        sched = load_schedule(db)
-        ids = task_service.assignable_ids(db, sched, slot.team_id, slot.shift_date, slot.shift_kind)
-    items = dispatch.recommend(db, ids, today=local_now().date(), equipment_id=equipment_id, part_id=part_id,
-                               kind=kind, text=text, exclude_task_id=exclude)
+    slot = assignment_options(db, who, team_id, task_id, team_chosen=team_chosen,
+                              shift_date=shift_date, shift_kind=shift_kind)
+    now = local_now()
+    items = dispatch.recommend(db, set(slot.worker_ids), today=now.date(), sched=sched, now=task_service.to_utc(now),
+                               equipment_id=equipment_id, part_id=part_id, kind=kind, text=text, exclude_task_id=exclude)
     return RecPage(shift_date=slot.shift_date.isoformat(), shift_kind=slot.shift_kind,
                    items=[RecOut(**r) for r in items])

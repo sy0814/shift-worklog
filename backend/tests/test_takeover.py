@@ -270,8 +270,13 @@ def test_batch_uses_prefetched_projects(client, admin_h, source, clock, teams, m
         assert not queries
         for t in rows:
             t.transferable = False
+        clock(121)  # 补录期过了才显示下一班
+        ctx = task_service.make_ctx(db, rows, user)  # 不可移交的要排班算现在的班次，也只加载一次
+        assert loads == [db, db] and not ctx.takeovers and set(ctx.current_shifts) == {source, other}
+        for t in rows:
+            t.status = "done"
         assert task_service.make_ctx(db, rows, user).sched is None
-        assert loads == [db]
+        assert loads == [db, db]
 
 
 def test_no_continue_before_shift_change(client, source, clock, teams, monkeypatch):
@@ -295,3 +300,39 @@ def test_auto_handover_not_running(client, source, clock):
     clock(33)
     r = client.post(f"/api/tasks/{source}/status", headers=login(client, "t4_leader1", "t4_leader1"), json={"status": "in_progress"})
     assert r.status_code == 200
+
+
+@pytest.mark.parametrize("fixed", ["project", "task"])
+def test_not_transferable_shows_current_shift(client, source, clock, teams, admin_h, fixed):
+    """不可移交的留在原班组：以后上别的班时显示现在的班，不再一直显示派发时的夜班；库里的归属班次不变。"""
+    url = f"/api/tasks/{source}"
+    with SessionLocal() as db:
+        t = db.get(Task, source)
+        sched = schedule_service.load_schedule(db)
+        team = sched.team(teams["T4"])
+        original = (t.shift_date, t.shift_kind)
+        d, k = sched.next_shift_of_team(team, *original)
+        while k == "night":  # 找到它后面第一个不是夜班的班
+            d, k = sched.next_shift_of_team(team, d, k)
+        start = sched.shift_start(d, k)
+    in_shift = (start - END).total_seconds() / 60 + 60
+    clock(in_shift)
+    assert client.get(url, headers=admin_h).json()["current_shift"] is None  # 可移交的照旧
+    with SessionLocal() as db:
+        t = db.get(Task, source)
+        (t.project if fixed == "project" else t).transferable = False
+        db.commit()
+    clock(-60)  # 原来的夜班还没下班
+    assert client.get(url, headers=admin_h).json()["current_shift"] is None
+    clock(5)  # 补录期内仍是原班
+    assert client.get(url, headers=admin_h).json()["current_shift"] is None
+    clock(121)  # 超过两小时才显示下一班
+    data = board(client, admin_h, teams["T4"])
+    row = next(t for t in data["todo"] if t["id"] == source)
+    assert row["current_shift"] == {"shift_date": data["shift_date"], "shift_kind": data["shift_kind"]}
+    clock(in_shift)
+    row = next(t for t in board(client, admin_h, teams["T4"])["todo"] if t["id"] == source)
+    assert row["current_shift"] == {"shift_date": str(d), "shift_kind": k}
+    assert (row["shift_date"], row["shift_kind"]) == (str(original[0]), original[1])
+    assert client.post(url + "/status", headers=admin_h, json={"status": "done"}).status_code == 200
+    assert client.get(url, headers=admin_h).json()["current_shift"] is None  # 做完了按归属班次显示

@@ -11,6 +11,7 @@ const props = defineProps({
   workers: { type: Array, default: () => [] },
   slots: { type: Object, default: () => ({}) }, // worker_id → { next_date, next_kind, on_now }
   allowDefault: { type: Boolean, default: false }, // 定期巡查的小项目：可以不指定（跟巡查这次派给的班组）
+  only: { type: Object, default: null }, // { team_id, ids }：这个班组只列这些人（留到后面的班的任务，只能派现在在岗的）
   perm: { type: String, default: 'project.manage' }, // 能分给哪些班组按这个权限算
 })
 const { t } = useI18n()
@@ -18,7 +19,7 @@ const auth = useAuth()
 
 const teams = computed(() => auth.teams.filter((tm) => auth.teamOk(props.perm, tm.id)))
 const groups = computed(() => teams.value.map((tm) => ({
-  label: localName(tm), list: props.workers.filter((w) => w.team_id === tm.id),
+  label: localName(tm), list: props.workers.filter((w) => w.team_id === tm.id && (props.only?.team_id !== tm.id || props.only.ids.includes(w.id))),
 })).filter((g) => g.list.length))
 function slotText(id) {
   const s = props.slots[id]

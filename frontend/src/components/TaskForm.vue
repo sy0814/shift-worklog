@@ -226,10 +226,13 @@ function devicesBody(edit) {
   })
 }
 
+// 按已保存的任务查能派谁：普通任务；没改计划、已经留到后面的班的不可移交预订（服务器按现在的班次检查）
+const byTask = computed(() => !!props.task && (form.booked
+  ? !!original.value.booked && !!props.task.current_shift && !planChanged.value : !original.value.booked))
 // 能分配的人：同一班次在岗的人（班长只能选这些；管理员不限，但「本班在岗」排在最前）
 const assignable = ref(null) // { shift_date, shift_kind, restricted, worker_ids }
-watch(() => [visible.value, form.booked, form.planned_at, form.plan_auto, fixedTeam.value, teamChosen.value, slotPick.value, slotRefresh.value],
-  async ([open, booked, at, auto, team, chosen, picked], _, onCleanup) => {
+watch(() => [visible.value, form.booked, form.planned_at, form.plan_auto, fixedTeam.value, teamChosen.value, slotPick.value, byTask.value, slotRefresh.value],
+  async ([open, booked, at, auto, team, chosen, picked, saved], _, onCleanup) => {
     let current = true
     onCleanup(() => { current = false })
     preview.value = null
@@ -249,8 +252,7 @@ watch(() => [visible.value, form.booked, form.planned_at, form.plan_auto, fixedT
     // 网络不好时最多等 4 秒，之后照样能保存（不带旧的班次，由服务器按录入时间算）
     const timer = checkSlot && setTimeout(() => { if (current) { slot.value = null; slotBusy.value = false } }, 4000)
     try {
-      const params = booked ? { at, team_id: team } : props.task && !original.value.booked
-        ? { task_id: props.task.id } : { team_id: team, team_chosen: chosen, ...slotBody(picked) }
+      const params = saved ? { task_id: props.task.id } : booked ? { at, team_id: team } : { team_id: team, team_chosen: chosen, ...slotBody(picked) }
       const { data } = await api.get('/assignable', { params, silent: true })
       if (!current) return
       assignable.value = data
@@ -340,8 +342,8 @@ function endError() {
 
 // 推荐人员：点一个人 = 没带队人时设为带队人，否则加进参与人员
 const recQuery = computed(() => ({
-  task_id: props.task && !original.value?.booked ? props.task.id : null,
-  team_id: props.task && !original.value?.booked ? null : fixedTeam.value,
+  task_id: byTask.value ? props.task.id : null,
+  team_id: byTask.value ? null : fixedTeam.value,
   // 和「归属班次」一致：选了班组 / 班次，就推荐那个班次的人
   ...(!props.task && !form.booked ? { team_chosen: teamChosen.value, ...slotBody(slotPick.value) } : {}),
   equipment_id: form.equipment_id || null, part_id: form.devices[0]?.part_id || null, kind: form.kind,

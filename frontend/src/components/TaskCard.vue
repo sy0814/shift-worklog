@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Picture } from '@element-plus/icons-vue'
 import { localName, localText } from '../i18n'
-import { fmtTime, STATUS_TYPE } from '../format'
+import { fmtTime, shownShift, STATUS_TYPE } from '../format'
 import { useAuth } from '../stores/auth'
 import { useOutbox } from '../stores/outbox'
 import ShiftTag from './ShiftTag.vue'
@@ -12,6 +12,7 @@ import TransText from './TransText.vue'
 import { ElIcon, ElTag } from 'element-plus'
 
 const props = defineProps({ task: { type: Object, required: true }, showHandoverCount: Boolean,
+  originalShift: Boolean, // 按日期查的地方（任务页选了日期、出勤某天的任务）：显示归属班次，和查的日期对得上
   incoming: Boolean }) // incoming：接班的人在看（交接班「待接班」）
 const { t } = useI18n()
 const auth = useAuth()
@@ -29,6 +30,7 @@ const takeover = computed(() => {
   if (props.incoming || (phase === 'ready' && props.task.perms?.takeover)) return phase
   return phase === 'ready' ? 'leaving' : null
 })
+const shift = computed(() => (props.originalShift ? props.task : shownShift(props.task, pending.value || props.task.status)))
 const planned = computed(() => props.task.visible_from && (props.task.status === 'not_started' || new Date(props.task.chain_started_at) > new Date()))
 </script>
 
@@ -39,8 +41,8 @@ const planned = computed(() => props.task.visible_from && (props.task.status ===
       <el-tag v-if="pending" type="warning" size="small" effect="plain">⏳ {{ t('outbox.pendingShort') }}</el-tag>
       <el-tag v-if="takeover" :type="takeover === 'ready' ? 'warning' : 'info'" size="small" :effect="takeover === 'ready' ? 'dark' : 'plain'">⇄ {{ t('takeover.' + takeover) }}</el-tag>
       <span class="team">{{ auth.teamLabel(task.team_id) }}</span>
-      <ShiftTag :kind="task.shift_kind" />
-      <span class="muted">{{ task.shift_date.slice(5) }}</span>
+      <ShiftTag :kind="shift.shift_kind" />
+      <span class="muted">{{ shift.shift_date.slice(5) }}</span>
       <el-tag v-if="task.late_start" type="danger" size="small" effect="plain">⏰ {{ t('booking.late', { at: fmtTime(task.chain_started_at) }) }}</el-tag>
       <el-tag v-else-if="planned" type="warning" size="small" effect="plain">⏰ {{ t('proj.startTag', { t: fmtTime(task.chain_started_at) }) }}</el-tag>
       <el-tag v-if="task.overdue && !task.late_start" type="danger" size="small" effect="dark">{{ task.work_plan ? t('workPlan.plannedLate') : t('overdue.badge') + ' ' + Math.floor(task.age_hours) + 'h' }}</el-tag>

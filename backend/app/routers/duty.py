@@ -5,8 +5,8 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from .. import attendance_service as att, permissions, roster, work_hours
 from ..config import get_settings
@@ -17,8 +17,7 @@ from ..schedule_service import load_schedule, local_now
 from ..departments import get_dept
 from ..schemas import Trilingual, WorkerOut
 from ..security import get_current_user
-from ..shifts import ORDER
-from ..task_service import OPEN, visible_now
+from ..task_service import Slot, slot_order, to_utc, worker_tasks
 
 router = APIRouter(prefix="/api", tags=["duty"])
 ON_DUTY = ("busy", "assigned", "idle")
@@ -127,7 +126,7 @@ def _overtime(db: Session, slot: _Slot, workers: list[Worker]) -> dict[int, tupl
     """员工 id → (加班到几点, 是不是上个班留下来的)。当前班次还要算上个班留下来、还没到点的人。"""
     pd, pk = slot.sched.prev_shift(slot.d, slot.k)
     ot: dict[int, tuple[datetime, bool]] = {}
-    for x in expand_overtime(db, pd, slot.d, workers):
+    for x in expand_overtime(db, pd, slot.d, workers, sched=slot.sched):
         if (x.day, x.shift_kind) == (slot.d, slot.k):
             ot[x.worker_id] = (x.until_local, False)
         elif slot.current and (x.day, x.shift_kind) == (pd, pk) and x.end_local <= slot.now < x.until_local:
@@ -140,7 +139,6 @@ def _place(db: Session, slot: _Slot, workers: list[Worker], eff: dict, ot: dict,
     sched, d, k, now = slot.sched, slot.d, slot.k, slot.now
     out = _Placed()
     pd, pk = sched.prev_shift(d, k)
-    prev_eff = att.effective(db, workers, pd, pd) if any(p for _u, p in ot.values()) else {}
     for w in workers:
         days = eff[w.id]
         a = days[d]
@@ -151,7 +149,7 @@ def _place(db: Session, slot: _Slot, workers: list[Worker], eff: dict, ot: dict,
             out.extra_slots[w.id] = {(own_day, p.row.shift_kind)}
         if w.id in ot and ot[w.id][1]:  # 上个班留下来加班
             out.extra_slots.setdefault(w.id, set()).add((pd, pk))
-            a = prev_eff[w.id][pd]
+            a = days[pd]
             team = a.team_id or w.team_id
             out.add(team, w, "on", team != w.team_id)
             continue
@@ -183,32 +181,8 @@ def _place(db: Session, slot: _Slot, workers: list[Worker], eff: dict, ot: dict,
     return out
 
 
-def _open_tasks(db: Session, ids: list[int]) -> dict[int, list[Task]]:
-    """员工 id → 手上未完成的任务（未开始也算，进行中的排前面）。"""
-    if not ids:
-        return {}
-    tasks = db.scalars(select(Task).options(selectinload(Task.workers)).where(
-        Task.status.in_(OPEN), visible_now(),
-        or_(Task.lead_worker_id.in_(ids), Task.workers.any(Worker.id.in_(ids))),
-    ))
-    out: dict[int, list[Task]] = {}
-    for t in tasks:
-        people = {w.id for w in t.workers}
-        if t.lead_worker_id is not None:
-            people.add(t.lead_worker_id)
-        for worker_id in people:
-            out.setdefault(worker_id, []).append(t)
-    for lst in out.values():
-        lst.sort(key=lambda t: (t.status != "in_progress", t.id))
-    return out
-
-
 def _local(dt: datetime | None) -> datetime | None:
     return dt.replace(tzinfo=get_settings().tz) if dt is not None else None
-
-
-def _slot_order(slot: tuple[date, str]) -> tuple[date, int]:
-    return slot[0], ORDER.index(slot[1])
 
 
 def _task_links(tasks: list[Task], worker_id: int) -> list[DutyTask]:
@@ -217,17 +191,16 @@ def _task_links(tasks: list[Task], worker_id: int) -> list[DutyTask]:
                      team_id=t.team_id) for t in tasks[:5]]
 
 
-def _row(w: Worker, st: str, support: bool, tid, placed: _Placed, ot: dict, mine: list[Task],
+def _row(w: Worker, st: str, support: bool, tid, placed: _Placed, ot: dict, mine: list[tuple[Task, Slot]],
          member_role: int | None, slot: _Slot) -> DutyWorker:
     slots = {(slot.d, slot.k)} | placed.extra_slots.get(w.id, set())
-    earliest = min(map(_slot_order, slots))
+    earliest = min(map(slot_order, slots))
     current, leftover = [], []
-    for t in mine:
-        task_slot = (t.shift_date, t.shift_kind)
+    for t, task_slot in sorted(mine, key=lambda pair: (pair[0].status != "in_progress", pair[0].id)):
         if task_slot in slots:
             if t.status != "in_progress" or t.end_at is None:
                 current.append(t)
-        elif _slot_order(task_slot) < earliest:
+        elif slot_order(task_slot) < earliest:
             leftover.append(t)
         # Future slots and gaps between worked slots are ignored.
     if st == "on":
@@ -245,9 +218,9 @@ def _row(w: Worker, st: str, support: bool, tid, placed: _Placed, ot: dict, mine
     )
 
 
-def _can_add(db: Session, user: User, slot_ids: set) -> bool:
+def _can_add(db: Session, user: User, slot_ids: set, sched) -> bool:
     """能不能在首页这个班次快捷添加任务。"""
-    w = permissions.who(db, user)
+    w = permissions.who(db, user, sched=sched)
     # 这个班在岗的人也算这个班那一组（permissions.on_duty_group），能新建任务就能在这里加
     return w.has("task.create") and (w.is_admin or w.scope("task.create") in ("dept", "all", "team")
                                      and any(w.team_ok("task.create", t) for t in slot_ids)
@@ -283,7 +256,7 @@ def duty(which: str = Query(default="current", pattern="^(current|next)$"), db: 
     # 用户 2026-12-10 要求）；只有不属于本车间班组的才放进管理人员
     is_mgr_row = lambda w, tid: is_mgr(w) and not (on_top(w) and tid in dept_ids)
 
-    eff = att.effective(db, workers, d - timedelta(days=1), d + timedelta(days=1))
+    eff = att.effective(db, workers, d - timedelta(days=1), d + timedelta(days=1), sched)
     ot = _overtime(db, slot, workers)
     placed = _place(db, slot, workers, eff, ot, slot_ids)
 
@@ -291,7 +264,8 @@ def duty(which: str = Query(default="current", pattern="^(current|next)$"), db: 
     mgr_rows = [(w, st, sup, tid) for tid, rs in placed.rows.items() for w, st, sup in rs if is_mgr_row(w, tid)]
     rows = {tid: [r for r in rs if not is_mgr_row(r[0], tid)] for tid, rs in placed.rows.items() if tid in dept_ids}
     unscheduled = sorted(w.name for w in workers if is_mgr_row(w, w.team_id) and eff[w.id][d].status is None)
-    by_worker = _open_tasks(db, [w.id for rs in rows.values() for w, _s, _x in rs] + [w.id for w, *_ in mgr_rows])
+    ids = {w.id for rs in rows.values() for w, _s, _x in rs} | {w.id for w, *_ in mgr_rows}
+    by_worker = worker_tasks(db, ids, sched, to_utc(now))
     row = lambda w, st, sup, tid: _row(w, st, sup, tid, placed, ot, by_worker.get(w.id, []), member, slot)
 
     order = [t.id for t in sorted(slot_teams, key=lambda t: not t.is_main)]
@@ -331,5 +305,5 @@ def duty(which: str = Query(default="current", pattern="^(current|next)$"), db: 
         planned_count=planned_count,
         which=which, shift_date=d, shift_kind=k, start=_local(start), end=_local(end),
         main_team_id=main.id if main else None, teams=teams, managers=managers, managers_unscheduled=unscheduled,
-        top=top, counts=DutyCounts(**counts), can_add=_can_add(db, user, slot_ids),
+        top=top, counts=DutyCounts(**counts), can_add=_can_add(db, user, slot_ids, sched),
     )
