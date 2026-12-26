@@ -139,6 +139,11 @@ def test_ai_tools(client, admin_h, ledger):
         assert r["port"] == "03口" and r["traced_paths"][0][-1]["device"] == "乙区/网络柜/1#PLC"
         r = run("network_device", device="乙区/网络柜/2#OFD")
         assert r["ports_used"] == 1 and "07口" not in r["ports_free"] and len(r["ports_free"]) == 11
+        assert r["ports_with_room_for_one_more_link"] == []  # 07口 前后都接了
+        r = run("network_device", device="乙区/网络柜/2#OFD", port="7")
+        assert (r["links_on_port"], r["links_allowed_on_port"], r["can_add_link"]) == (2, 2, False)
+        r = run("network_device", device="甲区/1#柜/1#交换机", port="3")
+        assert (r["links_on_port"], r["links_allowed_on_port"], r["can_add_link"]) == (1, 1, False)
         assert len(run("network_device", device="OFD")["candidates"]) == 3
         assert run("search_network", keyword="不存在的")["areas"]
         r = run("network_overview")
@@ -191,6 +196,26 @@ def test_ai_plan_link():
     assert not errors and items[0]["fields"] == [{"field": "A端端口", "old": "03口", "new": "04口"}]
     _, items, errors = _plan({"action": "delete", "item": "link", "target": "l0"})
     assert not errors and items[0]["name"] == "T-001" and items[0]["line"].startswith("甲区/1#柜/1#交换机 [03口]")
+
+
+def test_ai_joins_two_odf_ports_that_have_patch_cords(client, admin_h, ledger):
+    """用户 2026-12-26：两边 OFD 的口前面都有跳线，后面的光缆还能加，追线要能贯通。"""
+    data = _data()
+    data["sheets"]["links"]["rows"].pop(2)  # 去掉中间的光缆 T-003
+    with SessionLocal() as db:
+        db.scalar(select(TopologyLedger)).data = data
+        db.commit()
+        user = db.scalar(select(User).where(User.role == "admin"))
+        ctx = assistant.Ctx(db=db, user=user, who=permissions.who(db, user), dept=None, lang="zh")
+        r = json.loads(assistant.run_tool(ctx, "network_device", json.dumps({"device": "乙区/网络柜/2#OFD", "port": "7"})))
+        assert (r["links_on_port"], r["can_add_link"]) == (1, True)
+        r = json.loads(assistant.run_tool(ctx, "network_device", json.dumps({"device": "乙区/网络柜/2#OFD"})))
+        assert r["ports_with_room_for_one_more_link"] == ["07口"] and "07口" not in r["ports_free"]
+        db.rollback()
+    new, _, errors = topology_edit.plan(data, [_add(a_device="甲区/1#柜/1#OFD", a_port="5", b_device="乙区/网络柜/2#OFD",
+                                                    b_port="7", type="室外光缆")], "2026-12-26")
+    assert not errors
+    assert topology.Network(new).trace("甲区/1#柜/1#交换机", "03口")[0][-1]["device"] == "乙区/网络柜/1#PLC"
 
 
 @pytest.mark.parametrize("change, why", [

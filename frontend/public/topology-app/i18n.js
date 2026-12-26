@@ -232,7 +232,7 @@ const UI_EN = {
   '可以用“撤销”恢复。': 'You can bring it back with Undo.',
   // column headers
   '设备名': 'Device', '别名': 'Alias', '类型': 'Type', '区域': 'Area', '柜号': 'Cabinet', 'U位': 'U pos.', '端口配置': 'Ports', '连接数': 'Links', '备注': 'Remarks',
-  '线缆编号': 'Cable ID', 'A端设备': 'End A device', 'A端端口': 'End A port', 'B端设备': 'End B device', 'B端端口': 'End B port', '线缆类型': 'Cable type', '状态': 'Status', '检查': 'Check', '来源': 'Source',
+  '线缆重新编号': 'Renumber cables', '线缆编号规则': 'Cable numbering rules', '原编号': 'Old no.', '线缆编号': 'Cable ID', 'A端设备': 'End A device', 'A端端口': 'End A port', 'B端设备': 'End B device', 'B端端口': 'End B port', '线缆类型': 'Cable type', '状态': 'Status', '检查': 'Check', '来源': 'Source',
   '序号': 'No.', '类别': 'Category', '位置': 'Location', '现在的记录 / 问题': 'Current record / issue', '图表里的处理': 'How it is drawn', '现场核对结果': 'Field check result', '核对日期': 'Check date',
   '层级': 'Level', '起点': 'From', '光缆 / 芯数': 'Cable / cores', '终点': 'To', '终点对应本表区域': 'To (area in this register)', '说明': 'Notes',
   '项目': 'Item', '选择': 'Choice', '线缆': 'Cable',
