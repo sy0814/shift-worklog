@@ -117,7 +117,7 @@ onNetworkRecovery(() => { if (!open.value) load() })
         <div v-for="w in flags(r)" :key="w" class="xb-warn">{{ t('exam.warn.' + w) }}</div>
       </article>
     </div>
-    <el-table v-else v-loading="loading" :data="rows" border size="small" class="xb-table" :empty-text="loaded ? t(counts.all ? 'exam.empty' : 'exam.emptyBank') : ' '" @row-click="rowClick">
+    <el-table v-else v-rove="'.el-table__body tbody tr'" v-loading="loading" :data="rows" border size="small" class="xb-table" :empty-text="loaded ? t(counts.all ? 'exam.empty' : 'exam.emptyBank') : ' '" @row-click="rowClick">
       <el-table-column column-key="pick" width="44" align="center"><template #header><el-checkbox :model-value="rows.length > 0 && onPage === rows.length" :indeterminate="onPage > 0 && onPage < rows.length" :disabled="!rows.length" :aria-label="t('exam.pickPage')" @change="(v) => pick(rows, v)" /></template>
         <template #default="{ row }"><el-checkbox :model-value="picked.has(row.id)" :aria-label="row.code" @click.stop @change="toggle(row)" /></template></el-table-column>
       <el-table-column :label="t('exam.code')" width="100"><template #default="{ row }"><b>{{ row.code }}</b></template></el-table-column>

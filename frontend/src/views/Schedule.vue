@@ -8,6 +8,7 @@ import { useI18n } from 'vue-i18n'
 import { ElAlert, ElButton, ElDatePicker, ElDialog, ElDropdown, ElDropdownItem, ElDropdownMenu, ElForm, ElFormItem, ElIcon, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTable, ElTableColumn } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
+import { confirmBox } from '../confirm'
 import api from '../api'
 import { localName } from '../i18n'
 import { isNarrow } from '../format'
@@ -152,6 +153,7 @@ async function confirmShift() {
   } finally { savingShift.value = false }
 }
 async function restoreTeamShift(teamId, start, end) {
+  try { await confirmBox(`${localName(auth.teamById(teamId))} · ${start === end ? start : `${start} ~ ${end}`}`, t('schedule.restore'), { type: 'warning' }) } catch { return }
   await api.delete('/team-shifts', { params: { team_id: teamId, start, end } })
   tsOpen.value = false
   ElMessage.success(t('common.saved'))
@@ -184,7 +186,7 @@ onMounted(async () => {
       <div v-for="(p, i) in coverage.slice(0, 8)" :key="i">{{ covText(p) }}</div>
       <div v-if="coverage.length > 8">…（{{ coverage.length }}）</div>
     </el-alert>
-    <el-table :data="days" size="small" border :class="['cal', { hidden: !calReady }]" :row-class-name="({ row }) => [row.day === todayStr ? 'is-today' : '', covAt.has(row.day) ? 'is-gap' : ''].join(' ')">
+    <el-table v-rove="{ item: 'span.cell', start: '.is-today' }" :data="days" size="small" border :class="['cal', { hidden: !calReady }]" :row-class-name="({ row }) => [row.day === todayStr ? 'is-today' : '', covAt.has(row.day) ? 'is-gap' : ''].join(' ')">
       <el-table-column :label="t('schedule.date')" :width="narrow ? 86 : 110" fixed>
         <template #default="{ row }">{{ row.day.slice(5) }} <small :class="{ weekend: !row.workday }">{{ weekday(row.day) }}</small></template>
       </el-table-column>

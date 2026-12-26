@@ -93,6 +93,12 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 - Za problem ili predlog kliknite ikonu „Povratne informacije” gore desno (na telefonu i pod „Još”), vidi [5.7](#57-povratne-informacije).
 - Kolona „Radnje" je skroz desno u tabeli. Na računaru su sva dugmad u jednom redu. Na telefonu se vidi jedno ili dva najčešće korišćena dugmeta. Za ostala dodirnite „⋯". Crveno dugme „Obriši" uvek je poslednje.
 - Na telefonu su dugmad pri vrhu strane iste širine, po dva u redu.
+- **Na računaru možete raditi tastaturom** (kliknite svoje ime gore desno → „Rad sa tastaturom”):
+  - **Strelice**: kretanje kroz liste i tabele (zadaci, projekti, prisustvo, raspored, radnici) i levo/desno između dugmadi. Kad se strana otvori, ↓ vodi pravo u listu.
+  - **Enter**: otvara izabranu stavku ili pritiska izabrano dugme. U polju malog prozora čuva unos.
+  - **Ctrl + Enter**: čuva veliki obrazac (na primer novi zadatak) ili dodaje belešku u dnevnik smene. U polju sa više redova sam Enter prelazi u novi red.
+  - **Esc** zatvara prozor, **Tab** vodi na sledeće polje, **razmak** štiklira.
+  - Kod brisanja, završavanja zadatka i ulaza/izlaza rezervnih delova prvo je izabrano „Otkaži”. Pritisnite → do dugmeta za potvrdu, pa Enter. Tako nema slučajne potvrde.
 - Kalendar smena na telefonu prikazuje smene jednim znakom (na kineskom: 白 / 中 / 夜 / 休, na srpskom: 1 / 2 / 3 / /, kao u fabričkoj tabeli prisustva). Dodirnite i držite da vidite pun naziv.
 
 ## 5. Članovi ekipe: svakodnevni rad
@@ -144,7 +150,7 @@ Veliki tekst zadatka je na jeziku koji trenutno koristite u sistemu. Ispod je si
 3. Dodirnite odgovor. Gde piše „može biti više tačnih”, možete označiti više njih. Kod dopune upišite tekst. Gore desno se menja jezik, a slika se uvećava dodirom.
 4. Svaki odgovor se odmah čuva. Redosled pitanja: jedan odgovor, tačno/netačno, više odgovora, dopuna. Unutar iste vrste redosled može biti različit za svakoga.
    - **Telefon**: prevucite levo ili desno za drugo pitanje, ili „Prethodno” i „Sledeće”. Brojevi pitanja su gore; traka se prevlači, a dodir vodi na to pitanje.
-   - **Računar**: posle odgovora (jedan odgovor, tačno/netačno) test sam prelazi na sledeće pitanje; brojevi su desno. Kod dopune Enter vodi na sledeću prazninu.
+   - **Računar**: posle odgovora (jedan odgovor, tačno/netačno) test sam prelazi na sledeće pitanje; brojevi su desno. Kod dopune Enter vodi na sledeću prazninu. Može i tastaturom: ↑ ↓ za kretanje, razmak za izbor, ← → za drugo pitanje.
    - Prekidač „Posle odgovora odmah na sledeće” možete sami da uključite ili isključite; na telefonu je na početku isključen.
    - Obojen broj = odgovoreno, dopola obojen = dopuna nije cela. Ako niste sigurni, dodirnite „Za kasnije” i broj dobija narandžastu tačku.
 5. Bez mreže možete da nastavite; odgovori ostaju na uređaju i šalju se kad se veza vrati. **Morate se povezati pre isteka vremena**, inače se neposlati odgovori ne računaju.
@@ -584,7 +590,7 @@ Otvorite meni „Upravljanje".
 ### 11.1 Spisak radnika
 Otvorite „Ljudi i raspored" → „Radnici".
 
-- **Dodirnite polje da ga direktno promenite**, kao u tabeli. Za čuvanje pritisnite Enter ili kliknite van polja.
+- **Dodirnite polje da ga direktno promenite**, kao u tabeli. Za čuvanje pritisnite Enter ili kliknite van polja. Na računaru možete i strelicama: Enter počinje izmenu, a Tab čuva i prelazi na sledeće polje. Za ulogu i status prvo pritisnite Enter da uđete u polje.
 - Pomoću „Dodaj red" dodajte osobu. Novi radnici **automatski dobijaju nalog**:
   - Uloge sa ličnim nalogom prijavljuju se podrazumevanom lozinkom.
   - Za naloge rukovodstva korisničko ime je broj radnika.

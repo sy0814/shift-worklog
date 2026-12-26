@@ -93,6 +93,12 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 - For a problem or suggestion, click the "Feedback" icon at the top right (also under "More" on a phone), see [5.7](#57-feedback).
 - The "Actions" column is on the far right of tables. On a computer, all buttons fit in one row. On a phone, the one or two most common buttons are visible. Tap "⋯" for the rest. The red "Delete" button always comes last.
 - On phones, buttons at the top of the page have the same width and appear two to a row.
+- **On a computer you can work from the keyboard** (click your name at the top right → "Keyboard shortcuts"):
+  - **Arrow keys**: move through lists and tables (tasks, projects, attendance, schedule, workers), and left or right between buttons. When a page has just opened, ↓ goes straight into the list.
+  - **Enter**: open the selected item or press the selected button. In a field of a small window it saves.
+  - **Ctrl + Enter**: save a large form (such as a new task) or add a shift log entry. In a multi-line field, Enter alone starts a new line.
+  - **Esc** closes the window, **Tab** goes to the next field, **Space** ticks a box.
+  - For deleting, finishing a task and spare part stock changes, "Cancel" is selected first. Press → to reach the confirm button, then Enter. This prevents accidents.
 - On a phone, the shift calendar uses one character per shift (in Chinese: 白 / 中 / 夜 / 休; in Serbian: 1 / 2 / 3 / /, as on the factory attendance sheet). Press and hold to see the full name.
 
 ## 5. Members: everyday use
@@ -144,7 +150,7 @@ The large text on each task is in your current interface language. The smaller t
 3. Tap an option to answer. Where it says "more than one may be correct" you can choose several. For fill-in questions, type the answer. Change the language at the top right; tap a picture to enlarge it.
 4. Every answer is saved right away. Questions are ordered: single choice, true/false, multiple choice, fill in. Within a type, the order may differ per person.
    - **Phone**: swipe left or right to change question, or use "Previous" and "Next". The question numbers are at the top; slide the strip and tap a number to go there.
-   - **Computer**: after a single choice or true/false answer the next question opens by itself; the numbers are on the right. In fill-in questions Enter goes to the next blank.
+   - **Computer**: after a single choice or true/false answer the next question opens by itself; the numbers are on the right. In fill-in questions Enter goes to the next blank. You can also use the keyboard: ↑ ↓ to move, Space to choose, ← → to change question.
    - You can turn "Go to the next question after answering" on or off; on a phone it starts off.
    - A coloured number is answered, half coloured means a fill-in is incomplete. If unsure, tap "For later" and the number gets an orange dot.
 5. Without a network you can continue; answers stay on the device and are sent when the connection returns. **You must be connected before time runs out**; answers that have not been sent do not count.
@@ -584,7 +590,7 @@ Open "Admin".
 ### 11.1 Worker roster
 Open "People & schedule" → "Workers".
 
-- **Click a cell to edit it**, as in a spreadsheet. Press Enter or click elsewhere to save.
+- **Click a cell to edit it**, as in a spreadsheet. Press Enter or click elsewhere to save. On a computer you can also move with the arrow keys: Enter starts editing, Tab saves and goes to the next cell. For the role and active status, press Enter first to go into the cell.
 - Use "Add row" to add a person. New people get **an account automatically**:
   - Roles with personal accounts sign in with the default password.
   - For management accounts, the username is the employee number.

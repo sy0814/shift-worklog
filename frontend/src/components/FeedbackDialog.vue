@@ -70,7 +70,7 @@ async function send() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="t('fb.title')" width="min(560px, 94vw)" top="6vh" append-to-body
+  <el-dialog v-model="visible" data-enter="ctrl" :title="t('fb.title')" width="min(560px, 94vw)" top="6vh" append-to-body
              :close-on-click-modal="false" class="feedback-dialog">
     <el-tabs v-model="tab" @tab-change="changeTab">
       <el-tab-pane name="write" :label="t('fb.write')">
@@ -85,7 +85,7 @@ async function send() {
           <LocalPhotos :photos="form.photos" :badge="t('fb.photoWait')" @remove="(i) => form.photos.splice(i, 1)" />
           <div class="fb-foot">
             <small>{{ t('fb.auto') }}</small>
-            <el-button type="primary" :loading="sending" :disabled="!form.content.trim() || preparing" @click="send">{{ t('fb.send') }}</el-button>
+            <el-button class="kb-main" type="primary" :loading="sending" :disabled="!form.content.trim() || preparing" @click="send">{{ t('fb.send') }}</el-button>
           </div>
         </div>
       </el-tab-pane>

@@ -4,7 +4,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElTag,
+  ElAlert, ElButton, ElDrawer, ElInput, ElMessage, ElOption, ElSelect, ElTag,
 } from 'element-plus'
 import api, { download } from '../api'
 import DocumentPreview from './DocumentPreview.vue'
@@ -12,6 +12,7 @@ import { localText } from '../i18n'
 import { canPreview, isCad, isPdf } from '../docPreview'
 import { readUnread } from '../cadIndex'
 import { splitHits, termsOf } from '../docSearch'
+import { confirmBox } from '../confirm'
 
 const props = defineProps({ equipment: { type: Object, default: null } })
 const canManage = ref(false) // 角色权限「设备资料（上传、删除）」，服务器按这台设备的车间判断
@@ -202,7 +203,7 @@ async function uploadFiles(input) {
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(t('docs.confirmDelete', { name: displayTitle(row) }), t('common.delete'), { type: 'warning' })
+  await confirmBox(t('docs.confirmDelete', { name: displayTitle(row) }), t('common.delete'), { type: 'warning' })
   await api.delete(`/equipment/docs/${row.id}`)
   await load()
 }

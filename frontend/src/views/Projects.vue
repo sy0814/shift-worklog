@@ -41,12 +41,15 @@ const maintenanceRef = ref()
 const state = ref('open')
 const rows = ref([])
 const loading = ref(false)
+let loadNo = 0
 async function load() {
+  const mine = ++loadNo
   loading.value = true
   try {
-    rows.value = (await api.get('/projects', { params: { state: state.value } })).data
+    const { data } = await api.get('/projects', { params: { state: state.value } })
+    if (mine === loadNo) rows.value = data // 用方向键连着换筛选：旧的结果后到也不要
   } finally {
-    loading.value = false
+    if (mine === loadNo) loading.value = false
   }
 }
 watch(state, load)
@@ -208,7 +211,7 @@ const open = (s) => ['not_started', 'in_progress'].includes(s.status)
     </div>
     <p class="muted small">{{ t('proj.hint') }}</p>
 
-    <div v-loading="loading" class="list">
+    <div v-rove="'.pcard'" v-loading="loading" class="list">
       <div v-if="!rows.length && !loading" class="muted">{{ t('proj.none') }}</div>
       <div v-for="p in rows" :key="p.id" :class="['pcard', { done: p.closed_at, late: overdue(p) }]" @click="openDetail(p.id)">
         <div class="ptop">
@@ -231,7 +234,7 @@ const open = (s) => ['not_started', 'in_progress'].includes(s.status)
     </template>
 
     <!-- 新建项目 -->
-    <el-dialog v-model="formOpen" :title="t('proj.add')" width="min(760px, 96vw)" :fullscreen="isNarrow()" append-to-body :close-on-click-modal="false">
+    <el-dialog v-model="formOpen" data-enter="ctrl" :title="t('proj.add')" width="min(760px, 96vw)" :fullscreen="isNarrow()" append-to-body :close-on-click-modal="false">
       <el-form label-width="auto">
         <el-form-item :label="t('proj.name')"><el-input v-model="form.name" maxlength="200" /></el-form-item>
         <el-form-item :label="t('spare.equipment')"><div class="col" style="width:100%"><el-select v-model="form.equipment_id" clearable filterable style="width:100%"><el-option v-for="e in equipment" :key="e.id" :value="e.id" :label="e.code+' · '+localText(e.name,e.source_lang).text" /></el-select><EquipmentSparePreview :equipment-id="form.equipment_id" /></div></el-form-item>
@@ -318,14 +321,16 @@ const open = (s) => ['not_started', 'in_progress'].includes(s.status)
           <h4>{{ t('proj.subs') }}</h4>
           <el-button v-if="detail.can_add" size="small" :icon="Plus" @click="openAdd">{{ t('proj.addSub') }}</el-button>
         </div>
-        <div v-for="s in detail.subs" :key="s.id" class="drow">
-          <TaskCard :task="s" class="grow" @click="openTask(s)" />
-          <el-button v-if="detail.can_manage && open(s)" size="small" link type="primary" @click="openAssign(s)">{{ t('proj.reassign') }}</el-button>
+        <div v-rove="'.card'">
+          <div v-for="s in detail.subs" :key="s.id" class="drow">
+            <TaskCard :task="s" class="grow" @click="openTask(s)" />
+            <el-button v-if="detail.can_manage && open(s)" size="small" link type="primary" @click="openAssign(s)">{{ t('proj.reassign') }}</el-button>
+          </div>
         </div>
       </template>
     </el-drawer>
 
-    <el-dialog v-model="addOpen" :title="t('proj.addSub')" width="min(640px, 96vw)" append-to-body>
+    <el-dialog v-model="addOpen" data-enter="ctrl" :title="t('proj.addSub')" width="min(640px, 96vw)" append-to-body>
       <div class="subs">
         <div v-for="(s, i) in adding" :key="i" class="sub">
           <span class="no">{{ i + 1 }}</span>
@@ -353,7 +358,7 @@ const open = (s) => ['not_started', 'in_progress'].includes(s.status)
       </template>
     </el-dialog>
 
-    <el-dialog v-model="planOpen" :title="t('workPlan.editPlan')" width="min(540px, 94vw)" append-to-body>
+    <el-dialog v-model="planOpen" data-enter="ctrl" :title="t('workPlan.editPlan')" width="min(540px, 94vw)" append-to-body>
       <el-form label-position="top"><WorkPlanFields v-model="editingPlan" :started="detail?.subs?.some((s) => s.start_at || s.status === 'in_progress')" /></el-form>
       <template #footer>
         <el-button @click="planOpen = false">{{ t('common.cancel') }}</el-button>

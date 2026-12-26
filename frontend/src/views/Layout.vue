@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElDialog, ElDrawer, ElDropdown, ElDropdownItem,
   ElDropdownMenu, ElForm, ElFormItem, ElIcon, ElInput,
-  ElLoading, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup,
+  ElLoading, ElMessage, ElRadioButton, ElRadioGroup,
 } from 'element-plus'
 import { ArrowDown, Box, Calendar, ChatDotRound, ChatLineSquare, Connection, Document, Folder, House, Menu, Reading, Setting, User, VideoCamera } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
@@ -22,6 +22,9 @@ import { useAuth } from '../stores/auth'
 import { useOutbox, waitForSync } from '../stores/outbox'
 import LangSwitch from '../components/LangSwitch.vue'
 import OutboxButton from '../components/OutboxButton.vue'
+import KeyboardHelp from '../components/KeyboardHelp.vue'
+import { desktop } from '../keyboard'
+import { confirmBox } from '../confirm'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
@@ -103,7 +106,7 @@ async function finishLogout(idle = false) {
       if (n && !idle && localStorage.getItem('token') === session) {
         try {
           const title = t(outbox.online && net.online ? 'outbox.title' : 'outbox.offline')
-          await ElMessageBox.confirm(t('outbox.logoutPending', { n }), title, {
+          await confirmBox(t('outbox.logoutPending', { n }), title, {
             type: 'warning',
             confirmButtonText: t('outbox.logoutAnyway'),
             cancelButtonText: t('common.cancel'),
@@ -157,6 +160,7 @@ async function switchDept(id) {
 const feedback = ref(null)
 const openFeedback = () => { drawer.value = false; feedback.value?.open() }
 
+const kbOpen = ref(false)
 const pwDialog = ref(false)
 const pw = reactive({ old_password: '', new_password: '' })
 async function changePassword() {
@@ -215,6 +219,7 @@ async function changePassword() {
             </span>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item v-if="desktop" @click="kbOpen = true">{{ t('kb.title') }}</el-dropdown-item>
                 <el-dropdown-item @click="pwDialog = true">{{ t('nav.password') }}</el-dropdown-item>
                 <el-dropdown-item v-if="inApp" @click="openAppSetup">{{ t('mapp.server') }}</el-dropdown-item>
                 <el-dropdown-item v-if="inApp" @click="checkUpdate">{{ t('mapp.checkUpdate') }}</el-dropdown-item>
@@ -271,7 +276,7 @@ async function changePassword() {
       </div>
     </el-drawer>
 
-    <el-dialog v-model="pwDialog" :title="t('nav.password')" width="min(400px, 92vw)" append-to-body>
+    <el-dialog v-model="pwDialog" data-enter="save" :title="t('nav.password')" width="min(400px, 92vw)" append-to-body>
       <el-form label-position="top">
         <el-form-item :label="t('users.oldPassword')"><el-input v-model="pw.old_password" type="password" show-password /></el-form-item>
         <el-form-item :label="t('users.newPassword')"><el-input v-model="pw.new_password" type="password" show-password /></el-form-item>
@@ -281,6 +286,7 @@ async function changePassword() {
         <el-button type="primary" :disabled="pw.new_password.length < (teamLogin ? 4 : 6)" @click="changePassword">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
+    <KeyboardHelp v-if="desktop" v-model="kbOpen" />
     <FeedbackDialog ref="feedback" />
     <AppUpdate v-if="inApp" ref="appUpdate" />
   </div>

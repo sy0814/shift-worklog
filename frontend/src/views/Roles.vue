@@ -6,13 +6,14 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave } from 'vue-router'
 import {
-  ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElMessageBox, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTag,
+  ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTag,
 } from 'element-plus'
 import api from '../api'
 import { translateError } from '../apiErrors'
 import TriNames from '../components/TriNames.vue'
 import { useNarrow } from '../rowActions'
 import { useAuth } from '../stores/auth'
+import { confirmBox } from '../confirm'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
@@ -50,7 +51,7 @@ const changedKeys = computed(() => new Set(permChanges.value.map((d) => d.key)))
 async function mayLeave() {
   if (!count.value) return true
   try {
-    await ElMessageBox.confirm(t('rp.leave', { n: name(base.value) }), { type: 'warning', confirmButtonText: t('rp.discard'), cancelButtonText: t('rp.stay') })
+    await confirmBox(t('rp.leave', { n: name(base.value) }), { type: 'warning', confirmButtonText: t('rp.discard'), cancelButtonText: t('rp.stay') })
     return true
   } catch { return false }
 }
@@ -124,7 +125,7 @@ const settingsOpen = ref(false)
 async function remove() {
   const r = base.value
   try {
-    await ElMessageBox.confirm(t('rp.delConfirm', { n: name(r) }), t('common.delete'), { type: 'warning' })
+    await confirmBox(t('rp.delConfirm', { n: name(r) }), t('common.delete'), { type: 'warning' })
   } catch { return }
   await api.delete(`/roles/${r.id}`)
   settingsOpen.value = false
@@ -308,7 +309,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
       </template>
     </el-dialog>
 
-    <el-dialog v-model="addOpen" :title="t('rp.add')" width="min(420px, 94vw)" append-to-body>
+    <el-dialog v-model="addOpen" data-enter="save" :title="t('rp.add')" width="min(420px, 94vw)" append-to-body>
       <el-form label-position="top" @submit.prevent>
         <el-form-item :label="t('rp.name')"><el-input v-model="fresh.name" maxlength="50" /></el-form-item>
         <el-form-item :label="t('rp.base')">

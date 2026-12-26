@@ -14,7 +14,7 @@ from .. import attendance_service as att
 from .. import permissions
 from .. import audit
 from ..config import get_settings
-from ..db import get_db
+from ..db import begin_sqlite_write, get_db
 from ..models import Overtime, Team, User, Worker, utcnow
 from ..overtime_service import expand, to_local
 from ..schedule_service import load_schedule, local_hours
@@ -111,11 +111,13 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
     who = permissions.who(db, user)
     permissions.require(who.has("overtime.edit"))
     tz = get_settings().tz
+    # 首次登记还没有加班行可锁。先锁班组或按固定顺序锁员工，再查已有记录。
+    begin_sqlite_write(db)
     created = []
     updated = []
     if body.team_id is not None:
         team = next((t for t in sched.teams if t.id == body.team_id), None)
-        if team is None or db.get(Team, body.team_id) is None:
+        if team is None or db.get(Team, body.team_id, with_for_update=True) is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "team not found")
         if not who.team_ok("overtime.edit", body.team_id):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team")
@@ -123,10 +125,18 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
         if kind not in ("day", "middle", "night"):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "team is off that day; choose a shift")
         until, _h = _until(sched.shift_window(body.day, kind)[1], body.until)
+        until = until.replace(tzinfo=tz).astimezone(timezone.utc)
+        existing = db.scalar(select(Overtime).where(
+            Overtime.team_id == body.team_id, Overtime.day == body.day, Overtime.shift_kind == kind,
+            Overtime.until == until, Overtime.note == body.note.strip(), Overtime.created_by == user.id,
+        ).order_by(Overtime.id.desc()).limit(1))
+        if existing is not None:
+            return _out(db, [existing])
         created.append(Overtime(day=body.day, shift_kind=kind, team_id=body.team_id,
-                                until=until.replace(tzinfo=tz).astimezone(timezone.utc), note=body.note.strip(), created_by=user.id))
+                                until=until, note=body.note.strip(), created_by=user.id))
     else:
-        workers = list(db.scalars(select(Worker).where(Worker.id.in_(body.worker_ids))))
+        workers = list(db.scalars(select(Worker).where(Worker.id.in_(body.worker_ids))
+                                  .order_by(Worker.id).with_for_update(of=Worker)))
         if len(workers) != len(set(body.worker_ids)):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown worker")
         eff = att.effective(db, workers, body.day, body.day)
@@ -176,7 +186,8 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
 
 @router.delete("/{oid}", status_code=204)
 def delete_overtime(oid: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    o = db.get(Overtime, oid)
+    begin_sqlite_write(db)
+    o = db.get(Overtime, oid, with_for_update=True)
     if o is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     who = permissions.who(db, user)

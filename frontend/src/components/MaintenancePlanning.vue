@@ -1,12 +1,13 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElButton, ElDialog, ElForm, ElFormItem, ElMessage, ElMessageBox, ElTag } from 'element-plus'
+import { ElButton, ElDialog, ElForm, ElFormItem, ElMessage, ElTag } from 'element-plus'
 import dayjs from 'dayjs'
 import api from '../api'
 import { useAuth } from '../stores/auth'
 import DateTimeField from './DateTimeField.vue'
 import TaskCard from './TaskCard.vue'
+import { confirmBox } from '../confirm'
 
 const emit = defineEmits(['open-task'])
 const { t } = useI18n()
@@ -54,7 +55,7 @@ async function save() {
   } finally { saving.value = false }
 }
 async function remove(row) {
-  try { await ElMessageBox.confirm(t('workPlan.deleteWindow'), t('common.confirm'), { type: 'warning' }) } catch { return }
+  try { await confirmBox(t('workPlan.deleteWindow'), t('common.confirm'), { type: 'warning' }) } catch { return }
   await api.delete(`/work-planning/windows/${row.id}`)
   ElMessage.success(t('common.deleted'))
   await load()
@@ -82,9 +83,9 @@ defineExpose({ load })
     <h3>{{ t('workPlan.waitingList') }} ({{ waiting.length }})</h3>
     <p class="mp-muted">{{ t('workPlan.waitingHint') }}</p>
     <div v-if="!waiting.length" class="mp-muted">{{ t('workPlan.noWaiting') }}</div>
-    <TaskCard v-for="task in waiting" :key="task.id" :task="task" class="mp-task" @click="emit('open-task', task.id)" />
+    <div v-rove="'.card'"><TaskCard v-for="task in waiting" :key="task.id" :task="task" class="mp-task" @click="emit('open-task', task.id)" /></div>
 
-    <el-dialog v-model="dialog" :title="t(editing ? 'workPlan.editWindow' : 'workPlan.addWindow')" width="min(480px, 94vw)" append-to-body>
+    <el-dialog v-model="dialog" data-enter="ctrl" :title="t(editing ? 'workPlan.editWindow' : 'workPlan.addWindow')" width="min(480px, 94vw)" append-to-body>
       <el-form label-position="top" @submit.prevent="save">
         <div class="mp-date-grid">
           <el-form-item :label="t('workPlan.from')" required>

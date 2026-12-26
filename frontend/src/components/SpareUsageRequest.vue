@@ -44,9 +44,9 @@ async function save(){
 }
 </script>
 <template>
- <el-dialog v-model="visible" :title="t(additional?'spare.additional':'spare.request')" width="min(560px,96vw)" append-to-body :close-on-click-modal="false">
+ <el-dialog v-model="visible" data-enter="ctrl" :title="t(additional?'spare.additional':'spare.request')" width="min(560px,96vw)" append-to-body :close-on-click-modal="false">
   <p class="sur-hint">{{t('spare.requestHint')}}</p>
-  <el-form label-position="top" @submit.prevent="save">
+  <el-form label-position="top" @submit.prevent>
    <el-form-item v-if="!task" :label="t('spare.task')"><el-select v-model="form.task_id" clearable filterable remote :remote-method="searchTasks" :placeholder="t('spare.noTask')" style="width:100%"><el-option v-for="x in tasks" :key="x.id" :value="x.id" :label="'#'+x.id+' · '+localText(x.content,x.source_lang).text" /></el-select></el-form-item>
    <p v-else class="sur-task">{{t('spare.task')}} #{{task.id}} <span v-if="task.equipment">· {{localText(task.equipment.name,task.equipment.source_lang).text}}</span></p>
    <el-checkbox v-if="equipmentId" v-model="allParts">{{t('spare.otherParts')}}</el-checkbox>

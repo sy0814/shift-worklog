@@ -3,7 +3,7 @@ import { menuName } from '../branding'
 import { computed,onMounted,ref,watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute,useRouter } from 'vue-router'
-import { ElButton,ElCheckbox,ElDescriptions,ElDescriptionsItem,ElDrawer,ElInput,ElMessageBox,ElOption,ElPagination,ElSelect,ElTable,ElTableColumn,ElTabPane,ElTabs,ElTag } from 'element-plus'
+import { ElButton,ElCheckbox,ElDescriptions,ElDescriptionsItem,ElDrawer,ElInput,ElOption,ElPagination,ElSelect,ElTable,ElTableColumn,ElTabPane,ElTabs,ElTag } from 'element-plus'
 import api from '../api'
 import { net,onNetworkRecovery } from '../net'
 import { localText } from '../i18n'
@@ -19,6 +19,7 @@ import SpareUsageList from '../components/SpareUsageList.vue'
 import SpareExcelDialog from '../components/SpareExcelDialog.vue'
 import TaskDetail from '../components/TaskDetail.vue'
 import SpareIssues from '../components/SpareIssues.vue'
+import { confirmBox } from '../confirm'
 const {t,locale}=useI18n(),auth=useAuth(),route=useRoute(),router=useRouter(),narrow=useNarrow()
 const stockStatus=ref('all'),incomplete=ref(['any','model','manufacturer','technical_parameters','equipment'].includes(route.query.incomplete)?route.query.incomplete:'all'),issueCount=ref(0)
 const MISSING=['model','manufacturer','technical_parameters','equipment']
@@ -49,7 +50,7 @@ function requested(){usageStatus.value='pending';tab.value='records';changed()}
 function openTask(id){taskId.value=id;taskOpen.value=true}
 async function editIssuePart(id){await show({id});edit(detail.value)}
 function actions(p){return [ ...(p.can_receive?[{label:t('spare.receive'),type:'primary',onClick:()=>act(p,'receive')}]:[]),...(p.can_request&&auth.wide('spare.request')?[{label:t('spare.issue'),onClick:()=>issue(p)}]:[]),{label:t('spare.details'),onClick:()=>show(p)},...(p.can_manage?[{label:t('common.edit'),onClick:()=>edit(p)}]:[])]}
-async function remove(){try{await ElMessageBox.confirm(t('spare.deleteConfirm'),t('common.confirm'),{type:'warning'})}catch{return}await api.delete(`/spares/${detail.value.id}`);detailOpen.value=false;changed()}
+async function remove(){try{await confirmBox(t('spare.deleteConfirm'),t('common.confirm'),{type:'warning'})}catch{return}await api.delete(`/spares/${detail.value.id}`);detailOpen.value=false;changed()}
 function reverse(row){actionPart.value=null;actionMovement.value=row;actionKind.value='reverse';actionOpen.value=true}
 const detailActions=computed(()=>detail.value?[...(detail.value.can_receive?[{label:t('spare.transfer'),onClick:()=>act(detail.value,'transfer')}]:[]),...(detail.value.can_adjust?[{label:t('spare.count'),onClick:()=>act(detail.value,'count')}]:[]),...(detail.value.can_manage?[{label:t('common.edit'),onClick:()=>edit(detail.value)},...(!detail.value.balances.some(b=>b.initialized)?[{label:t('common.delete'),type:'danger',onClick:remove}]:[])]:[])]:[])
 </script>

@@ -13,6 +13,7 @@ import ExamPaperEditor from './ExamPaperEditor.vue'
 import ExamPeople from './ExamPeople.vue'
 import ExamPersonResult from './ExamPersonResult.vue'
 import ExamReview from './ExamReview.vue'
+import { confirmBox } from '../confirm'
 
 const { t, locale } = useI18n(), auth = useAuth()
 const rows = ref([]), loaded = ref(false), editor = ref(false), editing = ref(null), open = ref(false), d = ref(null), tab = ref('progress'), busy = ref(false)
@@ -61,11 +62,11 @@ async function hide(p, hidden) {
       p = (await api.get(`/exams/papers/${p.id}`)).data
       const n = tri(p.title)
       if (live(p)) {
-        await ElMessageBox.confirm(t('exam.hideLive', { n }), t('exam.hide'), { type: 'warning', confirmButtonText: t('exam.opened'), lockScroll: false })
+        await confirmBox(t('exam.hideLive', { n }), t('exam.hide'), { type: 'warning', confirmButtonText: t('exam.opened'), lockScroll: false })
         return await view(p)
       }
       const text = p.status === 'draft' ? t('exam.hideDraft', { n }) : t('exam.hideConfirm', { n }) + (p.pending ? ' ' + t('exam.hidePending', { n: p.pending }) : '')
-      await ElMessageBox.confirm(text, t('exam.hide'), { type: 'warning', confirmButtonText: t('exam.hide'), lockScroll: false })
+      await confirmBox(text, t('exam.hide'), { type: 'warning', confirmButtonText: t('exam.hide'), lockScroll: false })
     }
     const r = (await api.put(`/exams/papers/${p.id}/hidden`, { hidden, revision: p.revision })).data
     rows.value = rows.value.map((x) => (x.id === r.id ? { ...x, title: r.title, status: r.status, people: r.people, revision: r.revision, pending: r.pending, hidden: r.hidden } : x))
@@ -73,7 +74,7 @@ async function hide(p, hidden) {
   } catch (e) { if (e !== 'cancel' && e !== 'close') load().catch(() => {}) /* 错误已提示，换成最新的 */ }
 }
 async function close() {
-  try { await ElMessageBox.confirm(t('exam.closeConfirm'), t('exam.closeEarly'), { type: 'warning', lockScroll: false }) } catch { return }
+  try { await confirmBox(t('exam.closeConfirm'), t('exam.closeEarly'), { type: 'warning', lockScroll: false }) } catch { return }
   d.value = (await api.post(`/exams/papers/${d.value.id}/close`, { revision: d.value.revision })).data
   load()
 }

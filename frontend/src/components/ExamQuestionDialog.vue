@@ -2,9 +2,10 @@
 // 一道题：查看 / 修改 / 核对。核对完自动跳到本页下一题，方便连续核对几百道题。
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElDialog, ElForm, ElFormItem, ElImage, ElInput, ElMessage, ElMessageBox, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTag } from 'element-plus'
+import { ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElDialog, ElForm, ElFormItem, ElImage, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTag } from 'element-plus'
 import api from '../api'
 import { fmtFull } from '../format'
+import { confirmBox } from '../confirm'
 
 const visible = defineModel({ type: Boolean })
 const props = defineProps({ question: { type: Object, default: null }, ids: { type: Array, default: () => [] }, categories: { type: Array, default: () => [] } })
@@ -74,7 +75,7 @@ function answerOf() {
 }
 async function discard() {
   if (!dirty()) return true
-  try { await ElMessageBox.confirm(t('exam.dirty'), t('common.confirm'), { type: 'warning', lockScroll: false }); return true } catch { return false }
+  try { await confirmBox(t('exam.dirty'), t('common.confirm'), { type: 'warning', lockScroll: false }); return true } catch { return false }
 }
 async function cancelEdit() {
   if (!(await discard())) return
@@ -95,7 +96,7 @@ async function save() {
 async function approve() {
   let confirmAll = false
   if (q.value.warnings.includes('all_correct')) {
-    try { await ElMessageBox.confirm(t('exam.allCorrectConfirm'), t('common.confirm'), { type: 'warning', lockScroll: false }); confirmAll = true } catch { return }
+    try { await confirmBox(t('exam.allCorrectConfirm'), t('common.confirm'), { type: 'warning', lockScroll: false }); confirmAll = true } catch { return }
   }
   const at = index.value
   if (!(await run(() => api.post(`/exams/questions/${q.value.id}/approve`, { version: q.value.version, langs: langs.value, confirm_all_correct: confirmAll })))) return
@@ -120,13 +121,13 @@ async function upload(e) {
   await run(() => api.post(`/exams/questions/${q.value.id}/image`, fd, { timeout: 60000 }))
 }
 async function dropImage() {
-  try { await ElMessageBox.confirm(t('exam.removeImageConfirm'), t('common.confirm'), { type: 'warning', lockScroll: false }) } catch { return }
+  try { await confirmBox(t('exam.removeImageConfirm'), t('common.confirm'), { type: 'warning', lockScroll: false }) } catch { return }
   await run(() => api.delete(`/exams/questions/${q.value.id}/image`, { params: { version: q.value.version } }))
 }
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="isNew ? t('exam.add') : q?.code" width="min(820px,96vw)" top="4vh" append-to-body :close-on-click-modal="false" :before-close="beforeClose">
+  <el-dialog v-model="visible" :data-enter="editing ? 'ctrl' : null" :title="isNew ? t('exam.add') : q?.code" width="min(820px,96vw)" top="4vh" append-to-body :close-on-click-modal="false" :before-close="beforeClose">
     <div v-if="q" ref="body" class="xq-body">
       <div class="xq-bar">
         <el-radio-group v-model="lang" size="small"><el-radio-button v-for="l in LANGS" :key="l" :value="l">{{ t('exam.langs.' + l) }}</el-radio-button></el-radio-group>

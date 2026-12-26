@@ -84,6 +84,7 @@
 - 界面文案三语（`i18n.js` 的 zh / sr / en）；用户能看到的服务器错误在 `apiErrors.js` 补三语（`tests/test_api_error_translations.py` 会查）。
 - **页面不能跳**：点击后布局不能跳动（弹窗、标签、提示、勾选框都预留位置）。组件根元素 class 名要独特。
 - 表格「操作」列用 `RowActions.vue`。
+- **电脑端能用键盘操作**（`keyboard.js`）：列表加 `v-rove`，弹窗加 `data-enter`，**确认框用 `confirmBox`、不直接用 `ElMessageBox.confirm`**（危险的先停在「取消」），所有删除都要确认；方向键不能一按就改值。见 `RULES.md`「键盘操作」。
 - **Element Plus 按需引入**：每个 .vue 自己 import 组件，漏了构建不报错、组件不显示 → 跑 `npm run check:element`。样式仍在 `main.js` 整份引入，别改。
 - **选「日期 + 时间」一律用 `components/DateTimeField.vue`**。
 - **塞语最长**：界面改完用塞语在电脑和手机上各看一遍；人名显示用 `$pn(name)`。

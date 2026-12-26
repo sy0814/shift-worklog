@@ -44,7 +44,7 @@ async function submit() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="t('exp.title')" width="min(460px, 94vw)" append-to-body>
+  <el-dialog v-model="visible" data-enter="ctrl" :title="t('exp.title')" width="min(460px, 94vw)" append-to-body>
     <el-form label-position="top">
       <el-form-item :label="t('exp.range')">
         <el-date-picker v-model="form.range" type="daterange" value-format="YYYY-MM-DD" unlink-panels :clearable="false" style="width: 100%" />

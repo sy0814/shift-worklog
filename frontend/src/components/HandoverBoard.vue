@@ -201,7 +201,7 @@ const sections = computed(() => board.value && [
           <div v-for="p in sec.folders" :key="'p' + p.id" class="row">
             <span class="pick"><el-checkbox disabled /></span>
             <div :class="['hb-folder', { closed: p.closed }]">
-              <div class="hb-fmain" role="button" tabindex="0" @click="openProj(p)" @keydown.enter="openProj(p)" @keydown.space.prevent="openProj(p)">
+              <div class="hb-fmain" role="button" tabindex="0" @click="openProj(p)" @keydown.enter.prevent="openProj(p)" @keydown.space.prevent="openProj(p)">
                 <span class="hb-fname">📁 {{ projName(p) }}</span>
                 <span class="hb-fmeta">
                   <ShiftTag v-if="p.shift_kind" :kind="p.shift_kind" /> {{ p.shift_date?.slice(5) }}
@@ -244,7 +244,7 @@ const sections = computed(() => board.value && [
       </template>
     </div>
 
-    <el-dialog v-model="itemOpen" :title="itemProj ? `${projName(itemProj)} · ${t('proj.addItem')}` : ''" width="min(480px, 94vw)" append-to-body>
+    <el-dialog v-model="itemOpen" data-enter="ctrl" :title="itemProj ? `${projName(itemProj)} · ${t('proj.addItem')}` : ''" width="min(480px, 94vw)" append-to-body>
       <el-input v-model="itemText" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="5000" :placeholder="t('proj.itemPh')" />
       <template #footer>
         <el-button @click="itemOpen = false">{{ t('common.cancel') }}</el-button>

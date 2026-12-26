@@ -40,7 +40,7 @@ function changed() { load(); emit('changed') }
 
 <template>
   <el-drawer v-model="visible" :size="isNarrow() ? '100%' : '600px'" :title="name" append-to-body class="proj-drawer-x">
-    <div v-loading="loading" class="pd-body">
+    <div v-rove="'.card'" v-loading="loading" class="pd-body">
       <template v-if="p">
         <div class="pd-row">
           <el-tag effect="plain">{{ localName(auth.teamById(p.team_id)) }}</el-tag>

@@ -2,7 +2,7 @@
 // 编辑考试草稿：名称和时间 → 题目（挑 / 随机抽）→ 考试的人 → 存草稿或发布
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInputNumber, ElMessage, ElMessageBox, ElOption, ElSelect, ElSwitch } from 'element-plus'
+import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInputNumber, ElMessage, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import dayjs from 'dayjs'
 import api from '../api'
 import { byType, triText } from '../examTime'
@@ -10,6 +10,7 @@ import DateTimeField from './DateTimeField.vue'
 import ExamPeople from './ExamPeople.vue'
 import ExamPicker from './ExamPicker.vue'
 import TriNames from './TriNames.vue'
+import { confirmBox } from '../confirm'
 
 const visible = defineModel({ type: Boolean })
 const props = defineProps({ paper: { type: Object, default: null } })
@@ -65,7 +66,7 @@ async function save() {
   try { if (await store()) { ElMessage.success(t('common.saved')); visible.value = false } } catch { /* 已提示 */ } finally { busy.value = '' }
 }
 async function publish() {
-  try { await ElMessageBox.confirm(t('exam.publishConfirm', { n: form.items.length, p: people.value }), t('exam.publish'), { type: 'warning', lockScroll: false }) } catch { return }
+  try { await confirmBox(t('exam.publishConfirm', { n: form.items.length, p: people.value }), t('exam.publish'), { type: 'warning', lockScroll: false }) } catch { return }
   busy.value = 'publish'
   try {
     if (!(await store())) return
@@ -79,13 +80,13 @@ async function publish() {
 }
 async function beforeClose(done) {
   if (saving.value) return
-  if (JSON.stringify(form) !== snap.value) try { await ElMessageBox.confirm(t('exam.dirty'), t('common.confirm'), { type: 'warning', lockScroll: false }) } catch { return }
+  if (JSON.stringify(form) !== snap.value) try { await confirmBox(t('exam.dirty'), t('common.confirm'), { type: 'warning', lockScroll: false }) } catch { return }
   done()
 }
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="t(id ? 'exam.editPaper' : 'exam.newPaper')" width="min(860px,96vw)" top="4vh" append-to-body :close-on-click-modal="false" :before-close="beforeClose">
+  <el-dialog v-model="visible" data-enter="ctrl" :title="t(id ? 'exam.editPaper' : 'exam.newPaper')" width="min(860px,96vw)" top="4vh" append-to-body :close-on-click-modal="false" :before-close="beforeClose">
     <el-form :disabled="saving" :inert="saving" label-position="top" class="xe-body" @submit.prevent>
       <el-form-item :label="t('exam.titleLabel')"><tri-names v-model="form.title" prefix="" :maxlength="100" /></el-form-item>
       <div class="xe-cols">
@@ -123,7 +124,7 @@ async function beforeClose(done) {
       <exam-people v-model:teams="form.team_ids" v-model:workers="form.worker_ids" :groups="groups" />
     </el-form>
     <template #footer>
-      <el-button :disabled="!!busy" :loading="busy === 'save'" @click="save">{{ t('exam.saveDraft') }}</el-button>
+      <el-button class="kb-main" :disabled="!!busy" :loading="busy === 'save'" @click="save">{{ t('exam.saveDraft') }}</el-button>
       <el-button type="primary" :loading="busy === 'publish'" :disabled="!!busy || !form.items.length || !langs.length || !people || !form.closes_at || badItem" @click="publish">{{ t('exam.publish') }}</el-button>
     </template>
     <exam-picker v-model="picker" :exclude="ids" @add="add" />

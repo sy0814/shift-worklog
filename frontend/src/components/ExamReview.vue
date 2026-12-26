@@ -3,9 +3,10 @@
 // AI 只给建议，人点了才算分
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElButton, ElImage, ElMessage, ElMessageBox, ElTag } from 'element-plus'
+import { ElButton, ElImage, ElMessage, ElTag } from 'element-plus'
 import api from '../api'
 import { triText } from '../examTime'
+import { confirmBox } from '../confirm'
 
 const props = defineProps({ paperId: { type: Number, required: true } })
 const emit = defineEmits(['changed'])
@@ -38,7 +39,7 @@ async function ask() { // 一次一批，直到问完
 }
 async function accept() {
   const list = ready.value, right = list.filter((x) => x.correct).length
-  try { await ElMessageBox.confirm(t('exam.aiAcceptConfirm', { r: right, w: list.length - right }), t('exam.aiAccept'), { type: 'warning', lockScroll: false }) } catch { return }
+  try { await confirmBox(t('exam.aiAcceptConfirm', { r: right, w: list.length - right }), t('exam.aiAccept'), { type: 'warning', lockScroll: false }) } catch { return }
   if (await send('/batch', { rulings: list })) ElMessage.success(t('common.saved'))
 }
 watch(() => props.paperId, load, { immediate: true })

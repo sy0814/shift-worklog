@@ -103,7 +103,7 @@ const KIND_TYPE = { fault: 'danger', maintenance: 'warning', inspection: 'succes
     </div>
     <div class="muted small hint">{{ t('eqs.hint', { d: data?.repeat_days ?? 30, n: data?.repeat_n ?? 3 }) }}</div>
 
-    <div v-loading="loading" class="body">
+    <div v-rove="'.bar-row, .tbl .el-table__body tbody tr'" v-loading="loading" class="body">
       <template v-if="data">
         <div class="tiles">
           <div v-for="x in tiles" :key="x.label" class="tile">

@@ -151,7 +151,7 @@ async function save() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="t('seg.title')" width="min(640px, 96vw)" append-to-body class="segment-edit-dialog">
+  <el-dialog v-model="visible" data-enter="ctrl" :title="t('seg.title')" width="min(640px, 96vw)" append-to-body class="segment-edit-dialog">
     <div v-if="segment" class="seg-head muted small">
       {{ segment.shift_date }} · {{ t('shift.' + segment.shift_kind) }} · {{ localName(auth.teamById(segment.team_id)) || '' }}
     </div>
