@@ -3567,7 +3567,7 @@ Object.assign(copy,{
  "camAssign":["分配到所选设备","Assign to device","Dodeli uređaju"],"camAssigned":["已分配 {n} 个 IP 到 {dev}","{n} IPs assigned to {dev}","{n} IP adresa dodeljeno uređaju {dev}"],
  "camTick":["请先勾选要分配的 IP","Tick the IPs first","Prvo označite IP adrese"],"camNoDev":["请选择设备","Choose a device","Izaberite uređaj"],
  "camPoolFilter":["筛选：IP / 名称 / 服务器","Filter: IP / name / server","Filter: IP / naziv / server"],"camPoolNone":["没有待分配的 IP","Nothing to assign","Nema neraspoređenih"],"camAll":["全选","Select all","Izaberi sve"],
- "camPicked":["已选 {n} 个","{n} selected","Izabrano: {n}"],"camClear":["清空已选","Clear selection","Poništi izbor"],"camPickedHead":["已勾选的（换筛选词也会保留）","Selected (kept when the filter changes)","Izabrano (ostaje i kad se filter promeni)"],"camAllPicked":["符合筛选的都已勾选，见上方","All matches are already selected, see above","Sva poklapanja su već izabrana, vidite iznad"],"camAskTitle":["确认把这 {n} 个 IP 分配到：","Assign these {n} IPs to:","Dodeli ovih {n} IP adresa uređaju:"],"camAskYes":["确认分配","Assign","Dodeli"],"camAskBack":["返回修改","Back","Nazad"],"childPicked":["已勾选 {n} 台","{n} selected","Izabrano: {n}"],"camClose":["关闭","Close","Zatvori"],
+ "camPicked":["已选 {n} 个","{n} selected","Izabrano: {n}"],"camClear":["清空已选","Clear selection","Poništi izbor"],"camPickedHead":["已勾选的（换筛选词会保留，清空筛选框会取消）","Selected (kept while you change the filter, cleared when it is emptied)","Izabrano (ostaje kad menjate filter, briše se kad ga ispraznite)"],"camAllPicked":["符合筛选的都已勾选，见上方","All matches are already selected, see above","Sva poklapanja su već izabrana, vidite iznad"],"camAskTitle":["确认把这 {n} 个 IP 分配到：","Assign these {n} IPs to:","Dodeli ovih {n} IP adresa uređaju:"],"camAskYes":["确认分配","Assign","Dodeli"],"camAskBack":["返回修改","Back","Nazad"],"childPicked":["已勾选 {n} 台","{n} selected","Izabrano: {n}"],"camClose":["关闭","Close","Zatvori"],
  "xlTitle":["导入 Excel：先看差异，确认后才写入","Import Excel: review before saving","Uvoz iz Excela: pregled pre čuvanja"],
  "xlRead":["读到 {n} 个 IP（{s} 个服务器分页）","{n} IPs read ({s} server sheets)","Učitano {n} IP adresa ({s} listova)"],
  
@@ -3801,7 +3801,8 @@ const picked=el('div'),rows=el('div');picked.className='cam-picked';rows.classNa
   rows.replaceChildren(...(rest.length?rest.map(r=>line(r.it)):[note(found.length?'camAllPicked':'camPoolNone','')]));if(weak>=0)rows.children[weak].before(note('fzWeak','cam-weak'));
   rows.scrollTop=0;tick();
  }
- search.oninput=()=>{q=search.value;draw()};
+ // 筛选框清空 = 重新来，勾选的一起取消（用户 2026-12-26）；只是改筛选词时保留
+ search.oninput=()=>{const had=q.trim();q=search.value;if(had&&!q.trim())pick.clear();draw()};
  all.onchange=()=>{for(const n of shown())all.checked?pick.add(n.id):pick.delete(n.id);draw()};
  // 分配前列出是哪些 IP、分到哪台，确认了才保存
  const main=el('div'),ask=el('div');main.className=ask.className='cam-step';ask.hidden=true;
