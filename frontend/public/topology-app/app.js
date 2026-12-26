@@ -21,6 +21,8 @@ function go(id) {
   if (!VIEWS.some(v => v.id === id)) id = 'map';
   finishEdit(true);
   CUR = id;
+  if (id !== 'map') MAP.fib = null;
+  if (id !== 'area') WIRE.act = WIRE.sel = null;
   if (location.hash.slice(1) !== id) { try { history.replaceState(null, '', '#' + id); } catch (_) { location.hash = id; } }
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'v-' + (id === 'options' ? 'settings' : id)));
   renderTabs();
@@ -282,7 +284,7 @@ async function save() {
 }
 
 /* single-file HTML: the same page with data, template and libraries inlined */
-const JS_FILES = ['host.js', 'core.js', 'i18n.js', 'i18n-sr.js', 'ips.js', 'cable.js', 'table.js', 'viz.js', 'io.js', 'cad.js', 'app.js'];
+const JS_FILES = ['host.js', 'core.js', 'i18n.js', 'i18n-sr.js', 'ips.js', 'cable.js', 'table.js', 'viz.js', 'wire.js', 'fiber.js', 'io.js', 'cad.js', 'app.js'];
 const LIBS = [['lib-jszip', 'lib/jszip.min.js'], ['lib-xlsx', 'lib/xlsx.full.min.js']];
 async function standaloneParts() {
     if (S.mode === 'file') {
@@ -850,9 +852,9 @@ async function boot() {
   document.addEventListener('keydown', e => {
     const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
-    else if ((e.ctrlKey || e.metaKey) && !inField && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
-    else if ((e.ctrlKey || e.metaKey) && !inField && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
-    else if (e.key === 'Escape' && !inField) { if (modalClose) modalClose(); else closeDrawer(); }
+    else if ((e.ctrlKey || e.metaKey) && !inField && e.key.toLowerCase() === 'z') { e.preventDefault(); if (modalClose) return; e.shiftKey ? redo() : undo(); }
+    else if ((e.ctrlKey || e.metaKey) && !inField && e.key.toLowerCase() === 'y') { e.preventDefault(); if (modalClose) return; redo(); }
+    else if (e.key === 'Escape' && (!inField || modalClose && document.activeElement.matches('select,[type=checkbox]'))) { if (modalClose) modalClose(); else if (!wireEsc() && !fibEsc()) closeDrawer(); }
   });
   window.addEventListener('beforeunload', e => { if (S.dirty) { writeDraft(); e.preventDefault(); e.returnValue = ''; } });
   if (HOST) startServerMode();
