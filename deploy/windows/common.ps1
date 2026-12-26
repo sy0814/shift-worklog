@@ -20,6 +20,7 @@ $Frontend  = Join-Path $AppDir 'frontend'
 $VenvPy    = Join-Path $Backend '.venv\Scripts\python.exe'
 $RunServer = Join-Path $Backend 'run_server.py'   # 服务的启动入口（见 Get-AppServiceXml）
 $EnvFile   = Join-Path $Backend '.env'
+$SvcWincc  = 'WorkRecordWincc'
 $SvcApp    = 'WorkRecordApp'
 $SvcCaddy  = 'WorkRecordCaddy'
 $TaskBackup = 'WorkRecordBackup'
@@ -295,6 +296,15 @@ function Get-BasePython {
     return $VenvPy
 }
 
+# 接收服务做磁盘保护、网页显示剩余空间，两处都应使用 PostgreSQL 数据目录所在盘。
+function Get-WinccDisk([string]$PgService) {
+    if ($PgService) {
+        $service = Get-CimInstance Win32_Service -Filter "Name='$PgService'" -ErrorAction SilentlyContinue
+        if ($service -and $service.PathName -match '(?i)\s-D\s+"?([A-Z]:\\)') { return $Matches[1] }
+    }
+    return [IO.Path]::GetPathRoot($DataDir)
+}
+
 # 程序服务的 WinSW 配置。直接用基础 Python 运行 run_server.py，不用 .venv\Scripts\python.exe：
 # 后者只是个转接程序，会再启动一个真正的 Python；停服务时真正的那个可能留下来一直占着 8000 端口，
 # 之后服务就再也启动不了（日志里报 10048）。install、update 都用这里生成，update 会覆盖旧配置。
@@ -317,11 +327,53 @@ $depend
   <resetfailure>1 hour</resetfailure>
   <stoptimeout>15 sec</stoptimeout>
   <env name="PYTHONIOENCODING" value="utf-8"/>
+  <env name="WINCC_DISK" value="$(Get-WinccDisk $PgService)"/>
   <env name="PYTHONUTF8" value="1"/>
   <logpath>$LogDir</logpath>
   <log mode="roll-by-size"><sizeThreshold>10240</sizeThreshold><keepFiles>8</keepFiles></log>
 </service>
 "@
+}
+
+# 使用 WinSW 默认的 LocalSystem。接收进程每 5 秒读取数据库，只在来源或端口变化时更新专用防火墙规则。
+function Get-WinccServiceXml {
+    $py = Get-BasePython
+    $pg = Get-PgServiceName
+    $depend = ''
+    $disk = Get-WinccDisk $pg
+    if ($pg) { $depend = "  <depend>$pg</depend>" }
+    return @"
+<service>
+  <id>$SvcWincc</id>
+  <name>WorkRecord WinCC</name>
+  <description>MICA WinCC UDP 接收、汇总与报表</description>
+  <executable>$py</executable>
+  <arguments>"$Backend\run_wincc.py"</arguments>
+  <workingdirectory>$Backend</workingdirectory>
+  <startmode>Automatic</startmode>
+$depend
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>30 sec</stoptimeout>
+  <env name="WINCC_SERVICE" value="1"/>
+  <env name="WINCC_DISK" value="$disk"/>
+  <env name="WINCC_STATUS" value="$DataDir\wincc-status.txt"/>
+  <env name="PYTHONUTF8" value="1"/>
+  <logpath>$LogDir</logpath>
+  <log mode="roll-by-size"><sizeThreshold>10240</sizeThreshold><keepFiles>8</keepFiles></log>
+</service>
+"@
+}
+
+# 旧版升级时复用已经安装的同一份 WinSW，不需要停机下载。
+function Install-WinccService {
+    $exe = Join-Path $ToolsDir "$SvcWincc.exe"
+    if (-not (Test-Path $exe)) { Copy-Item (Join-Path $ToolsDir "$SvcApp.exe") $exe }
+    Write-Utf8NoBom (Join-Path $ToolsDir "$SvcWincc.xml") (Get-WinccServiceXml)
+    if (-not (Get-Service -Name $SvcWincc -ErrorAction SilentlyContinue)) {
+        Invoke-Native $exe @('install') "注册服务 $SvcWincc"
+    }
 }
 
 # 服务已经停了、8000 端口却还被 Python 占着（以前的版本停服务后会留下这种进程）：结束它。
@@ -341,7 +393,7 @@ function Stop-StaleApp {
 }
 
 function Stop-AppServices {
-    foreach ($n in @($SvcCaddy, $SvcApp)) {
+    foreach ($n in @($SvcCaddy, $SvcWincc, $SvcApp)) {
         $s = Get-Service -Name $n -ErrorAction SilentlyContinue
         if ($s -and $s.Status -ne 'Stopped') { Write-Ok "停止服务 $n"; Stop-Service -Name $n -Force }
     }
@@ -352,7 +404,7 @@ function Stop-AppServices {
 }
 
 function Start-AppServices {
-    foreach ($n in @($SvcApp, $SvcCaddy)) {
+    foreach ($n in @($SvcApp, $SvcWincc, $SvcCaddy)) {
         $s = Get-Service -Name $n -ErrorAction SilentlyContinue
         if (-not $s) { continue }
         if ($n -eq $SvcApp -and $s.Status -ne 'Running') { Stop-StaleApp }

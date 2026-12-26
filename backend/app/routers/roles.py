@@ -70,7 +70,7 @@ def _out(db: Session, r: Role) -> RoleOut:
 def perm_defs(_: User = Depends(get_current_user)):
     """所有权限和每个权限可选的范围（页面按这个画表格）。"""
     sensitive = {"equipment.retire", "equipment.docs_delete", "ai.import", "spare.adjust",
-                 "worker.assign_role", "worker.account", "topology.edit", "camera.edit"}
+                 "worker.assign_role", "worker.account", "topology.edit", "camera.edit", "wincc.edit"}
     needs = {"ai.import": ["equipment.docs_upload"], "equipment.import": ["equipment.manage"]}
     needs.update({k: ["spare.view"] for k in GROUPS["spare"] if k != "spare.view"})
     return [PermDef(key=k, scopes=list(PERMS[k]), group=g, sensitive=k in sensitive, needs=needs.get(k, []))
@@ -99,7 +99,7 @@ def presets(_: User = Depends(get_current_user)):
         elif group == "ai":
             options = {"off": off, "ask": off | {"ai.ask": "dept"}, "full": full}
         elif group == "topology":
-            options = {"off": off, "view": leader, "edit": dict.fromkeys(keys, "all")}
+            options = {"off": off, "view": leader | {"wincc.view": "all"}, "edit": dict.fromkeys(keys, "all")}
         result[group] = [{"key": key, "permissions": perms} for key, perms in options.items()]
     return result
 

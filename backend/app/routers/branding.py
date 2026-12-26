@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/branding", tags=["settings"])
 KEY = "app_name"
 # 顶部菜单，每个车间各一份（用户 2026-12-24，存 departments.menu），和 branding.js 的 MENU_NAMES 一致
 # people 是「人员与排班」总入口，attendance、schedule 是其中的标签，沿用各自的改名和隐藏设置。
-MENUS = ("home", "tasks", "projects", "equipment", "spares", "assistant", "topo_menu", "topology", "camera_topology",
+MENUS = ("home", "tasks", "projects", "equipment", "spares", "assistant", "topo_menu", "topology", "camera_topology", "wincc",
          "people", "attendance", "schedule", "admin")
 MENU_KEEP = ("home", "admin")  # 只能改名：首页是登录后落脚的页面，「菜单设置」自己在「管理」里，隐藏了就改不回来
 MENU_MAX = 40  # 太长会把顶部菜单挤乱

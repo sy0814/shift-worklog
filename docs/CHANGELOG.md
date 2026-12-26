@@ -1027,3 +1027,10 @@
   - `style.css`（下拉框最宽 = 屏幕减 32、选项换行；弹窗里的标题只有文字那么宽；`.lang-input`）、`selectClose.js`（新）、7 处日期范围加 `:single-panel="narrow"`、`TriNames.vue`、`DocumentReview.vue`。没有迁移。
   - 坑：点表单项标题时，下拉框先收起，浏览器又把这一下转给输入框，马上重新打开；手机上标题原来占满整行，点右边空白也会打开那一项。能搜索的下拉框再点一次不收，是 Element 有意的；滑动页面没有鼠标事件，它也不知道。
   - 负担：不增加服务器负担。
+
+- 2026-12-26 **WinCC 监控：64 位采集程序 + 接收服务 + 监控页面**（用户：把原来的采集程序做成 64 位、OPC UA 和 OPC DA 双协议、开机自启，展示页面做成 HTML，能看到设备运行，报表发飞书；先弄 500 点，A、B 是两台不同的 WinCC。GPT 写采集端和后端，Claude 写前端，互相审查）。规则见 `RULES.md`「WinCC 监控」，设计见 `WINCC_DESIGN.md`。
+  - 迁移 0073；`collector/`（C# .NET 10）、`backend/app/wincc/`、`backend/run_wincc.py`（新服务 `WorkRecordWincc`）、`frontend/public/wincc-app/`、`deploy/windows/wincc-firewall.ps1`，`.github/workflows/collector.yml`（在 GitHub 的 Windows 机器上编译、测试、出安装包）。
+  - 前端审查改了 15 处，主要是：画面数据进页面前按白名单重建（防脚本注入）；请求卡住 10 秒就当断线；两个来源位号相同时必须选来源；故障信号收不到不再显示「运行」；塞语小数逗号不会再存成十倍；设置和报表防两人互相覆盖。
+  - 坑：`Row.t` 是 SQLAlchemy 自己的属性，列名叫 `t` 会取错；采集机和服务器的时钟不能互相比；Windows 上读正在写的文件要允许共享。
+  - 没有验证：真实的 WinCC、OPC DA / DCOM、真实飞书群、正式服务器上的服务和防火墙，要在现场试。
+  - 负担：多一个常驻服务，实测 1000 点约占一个核心的 0.8%、内存约 170 MB。500 点按默认保存时间，硬盘约 16 GB，以后每年约加 1 GB，另加两份汇总备份。打开监控页面时每 2 秒取一次数。不调用 AI。

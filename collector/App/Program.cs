@@ -1,0 +1,240 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.ServiceProcess;
+using System.Text.Json;
+
+namespace MicaCollector;
+
+internal record WorkerStatus(int Pid, Progress Progress, int Points, long SendFailures, long Oldest, string LastError);
+
+internal static class Program
+{
+    internal const string ServiceName = "MicaCollector";
+    internal static readonly Settings Config = new(Path.Combine(Settings.Root, "config.json"), new MachineSecrets());
+    internal static string Status(char code) => Path.Combine(Settings.Root, $"{code}.status.json");
+    internal static string LogPath(string name) => Path.Combine(Settings.Root, name + ".log");
+    internal static string Store(char code) => Path.Combine(Settings.Root, "archive", code.ToString());
+    internal static string Pki(char code) => Path.Combine(Settings.Root, "pki", code.ToString());
+    internal static IReader Reader(Source source, Func<ServerIdentity, bool>? confirm = null) =>
+        source.Protocol == "da" ? new DaReader(source) : new UaReader(source, Pki(source.Code), confirm);
+
+    internal static WorkerStatus? ReadStatus(char code)
+    {
+        try
+        {
+            using var file = new FileStream(Status(code), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return JsonSerializer.Deserialize<WorkerStatus>(file);
+        }
+        catch (Exception) { return null; }
+    }
+
+    static readonly object LogLock = new();
+    internal static void Log(string name, string message)
+    {
+        lock (LogLock)
+        {
+            try
+            {
+                string path = LogPath(name);
+                if (File.Exists(path) && new FileInfo(path).Length >= 2_000_000)
+                    File.Move(path, path + ".1", true);
+                File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {message}\r\n");
+            }
+            catch (Exception) { /* 磁盘故障时仍继续采集。 */ }
+        }
+    }
+
+    // 服务非正常退出时也结束子进程，避免重启后两个进程写同一个小时文件。
+    static Process? ObserveService()
+    {
+        string? id = Environment.GetEnvironmentVariable("MICA_SERVICE_PID");
+        if (id == null) return null;
+        var parent = Process.GetProcessById(int.Parse(id));
+        // 绑定进程句柄并核对创建时间，防止启动窗口中 PID 被别的进程复用。
+        parent.Exited += (_, _) => Process.GetCurrentProcess().Kill();
+        parent.EnableRaisingEvents = true;
+        if (parent.HasExited || parent.StartTime.ToUniversalTime().Ticks.ToString() !=
+            Environment.GetEnvironmentVariable("MICA_SERVICE_START"))
+            throw new InvalidOperationException("父服务已退出或进程身份已改变");
+        return parent;
+    }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        try
+        {
+            switch (args)
+            {
+                case []:
+                    ServiceSetup.PrepareDirectory();
+                    DaReader.Initialize();
+                    ApplicationConfiguration.Initialize();
+                    Application.Run(new MainForm());
+                    break;
+                case ["--service"]:
+                    ServiceBase.Run(new CollectorService());
+                    break;
+                case ["--worker", { Length: 1 } code] when code[0] is >= 'A' and <= 'Z':
+                {
+                    using var parent = ObserveService();
+                    // 跨 Windows 会话互斥，锁的生命周期覆盖整个子进程的采集工作。
+                    using var mutex = new Mutex(true, @$"Global\MicaCollector.Worker.{code}", out bool owner);
+                    if (!owner)
+                    {
+                        Log("service", $"{code} 已有采集子进程，拒绝重复启动");
+                        return 3;
+                    }
+                    var source = Config.Load(code[0]).Single(s => s.Enabled);
+                    source.Validate();
+                    if (source.Protocol == "da") DaReader.Initialize();
+                    Task.Run(() => Worker.RunAsync(source)).GetAwaiter().GetResult();
+                    break;
+                }
+                default: return 2;
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            if (args.Length == 0) MessageBox.Show(ex.Message, "启动失败");
+            else Log("service", string.Join(' ', args) + " 启动失败 " + ex.Message);
+            return 1;
+        }
+    }
+}
+
+internal static class Worker
+{
+    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
+
+    public static async Task RunAsync(Source s)
+    {
+        string name = s.Code.ToString();
+        string lastError = "";
+        void Error(string message)
+        {
+            Volatile.Write(ref lastError, message);
+            Program.Log(name, message);
+        }
+        using var output = new UdpOutput(s.Target, s.Port);
+        var sender = new Delivery(s, output.Send, Error);
+        using var archive = new Archive(Program.Store(s.Code), s.ArchiveDays, s.ArchiveBytes);
+        var publisher = new SamplePublisher(s, Path.Combine(Settings.Root, $"{name}.kinds.json"), archive, sender, Error);
+        var progress = new Progress("connecting", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 0);
+
+        var supervisor = new Supervisor(s, () => Program.Reader(s), publisher.Sample, p =>
+        {
+            if (p.Error != "" && p.Error != Volatile.Read(ref progress).Error) Error(p.Error);
+            Volatile.Write(ref progress, p);
+        });
+        // Windows 默认计时分辨率可能不足以平滑发送 1000 点每秒的四份数据。
+        bool adjusted = timeBeginPeriod(1) == 0;
+        using var stop = new CancellationTokenSource();
+        try
+        {
+            Program.Log(name, "采集子进程已启动");
+            var sending = sender.RunAsync(stop.Token);
+            publisher.Pulse(progress, true);
+            var collecting = Task.Run(() => supervisor.RunAsync(stop.Token));
+            int tick = 0;
+            while (true)
+            {
+                if (collecting.IsCompleted) { await collecting; return; }
+                if (sending.IsCompleted) { await sending; return; }
+                var p = Volatile.Read(ref progress);
+                if (tick > 0) publisher.Pulse(p, tick % 6 == 0);
+                tick++;
+                // 进度时间只能由采集循环更新。即使本循环还能响应，也不能掩盖 DCOM 卡死。
+                try
+                {
+                    Settings.AtomicJson(Program.Status(s.Code), new WorkerStatus(Environment.ProcessId,
+                        p, s.Tags.Length, sender.Failures, archive.Oldest, Volatile.Read(ref lastError)));
+                }
+                catch (Exception ex) { Error("状态更新失败 " + ex.Message); }
+                await Task.Delay(5000);
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            if (adjusted) timeEndPeriod(1);
+        }
+    }
+}
+
+internal sealed class CollectorService : ServiceBase
+{
+    readonly CancellationTokenSource stop = new();
+    readonly List<Task> tasks = [];
+
+    public CollectorService()
+    {
+        ServiceName = Program.ServiceName;
+        CanShutdown = true;
+        AutoLog = false;
+    }
+
+    protected override void OnStart(string[] args)
+    {
+        var sources = Program.Config.EnabledCodes();
+        if (sources.Length == 0) Program.Log("service", "没有启用的来源，服务空闲。启用后请重启服务。");
+        foreach (var code in sources) tasks.Add(Task.Run(() => Watch(code, stop.Token)));
+        Program.Log("service", "服务启动");
+    }
+
+    static async Task Watch(char code, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+                using var self = Process.GetCurrentProcess();
+                info.Environment["MICA_SERVICE_PID"] = self.Id.ToString();
+                info.Environment["MICA_SERVICE_START"] = self.StartTime.ToUniversalTime().Ticks.ToString();
+                info.ArgumentList.Add("--worker");
+                info.ArgumentList.Add(code.ToString());
+                using var child = Process.Start(info)!;
+                Program.Log("service", $"{code} 已启动，进程号 {child.Id}");
+                var timer = Stopwatch.StartNew();
+                var watchdog = new WorkerWatchdog(child.Id);
+                try
+                {
+                    while (!child.HasExited)
+                    {
+                        await Task.Delay(1000, token);
+                        var state = Program.ReadStatus(code);
+                        if (watchdog.TimedOut(timer.ElapsedMilliseconds, state?.Pid, state?.Progress.Sequence))
+                        {
+                            Program.Log("service", $"{code} 采集心跳超过 60 秒未更新，结束并重启");
+                            break;
+                        }
+                    }
+                }
+                finally
+                {
+                    if (!child.HasExited) child.Kill();
+                    child.WaitForExit(5000);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+            catch (Exception e) { Program.Log("service", $"{code} 监督异常 {e.Message}"); }
+            if (!token.IsCancellationRequested)
+            {
+                Program.Log("service", $"{code} 子进程退出，稍后重启");
+                await Task.Delay(3000, token);
+            }
+        }
+    }
+
+    protected override void OnStop()
+    {
+        stop.Cancel();
+        try { Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(12)).GetAwaiter().GetResult(); }
+        catch (OperationCanceledException) { }
+        Program.Log("service", "服务已停止");
+    }
+    protected override void OnShutdown() => OnStop();
+}

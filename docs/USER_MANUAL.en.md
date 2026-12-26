@@ -595,6 +595,28 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 
 The exported files (the downloaded HTML too) contain real IP addresses and site photos. Do not share them publicly.
 
+### 10.5 WinCC monitoring
+Menu "WinCC monitoring". The collector sends WinCC data to this server in one direction only, and you view it on this page. **You can only look; equipment cannot be controlled from here.** At first only the system administrator sees it. Give other roles access under "Roles & permissions → Topology & WinCC".
+
+- **Top right** shows the state of each source and how much data arrived in the last hour. When it says "Offline" or "Data not updating", the equipment fades and values show "—". Old values are never shown as current.
+- **Process diagram**: green is running (and moves), grey is stopped, blinking red is a fault, faded means no data. Zoom with the wheel or two fingers, drag to move. Click a machine for its values, then "Show trend". "Full screen" suits a large display.
+- **Download HTML**: saves the diagram and the current values as one file that opens without a network. It contains real tags, so do not publish it.
+- **List**: search tags and names. "Problems only" keeps bad, outdated and out-of-limit points. Tick up to 8 points, then "Show trends".
+- **Trends**: each point has its own lane on a shared time axis. Hover to read a moment. Where data did not arrive the line breaks; it is not zero. The last minute or so appears with a short delay. "Export CSV" opens in Excel.
+- **Alarms**: connection lost and restored, and points outside their limits.
+
+**Drawing a diagram** (edit permission, on a computer): click "Edit diagram", pick a symbol on the left and drag it into place. On the right, enter its name and choose points for "Running signal", "Fault signal", "Level" and "Value shown". "Draw pipe": click to add a point, double-click to finish. Then "Save"; "Undo" takes back a mistake. The first time you can choose "Start from the sample".
+
+**Reports to Feishu**: "Reports → New report", then choose every shift / daily / weekly / monthly, the time, language and points. "Preview" shows the latest period and "Send now" sends it at once. An administrator sets up the Feishu bot once.
+
+**First setup (administrator)**:
+1. "Settings → Add source", enter a name and the collector's IP, tick "Enabled" and click "Save".
+2. Click "Generate key" and enter it in the program on the collector. The key is shown only once.
+3. Install the collector program (64-bit, OPC DA and OPC UA, starts with Windows). See `collector/README.md`.
+4. When the top right says "Online", fill in names, units and limits for the points in "List".
+
+You can change how long data is kept; a shorter time deletes the older data. The collector resends lost packets and fills gaps from a few minutes offline or a server update by itself. After a longer break, choose the period on the collector and send it again.
+
 ## 11. Administrators
 
 Open "Admin".

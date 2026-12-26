@@ -28,6 +28,7 @@ const routes = [
       { path: 'spares', name: 'spares', component: () => import('./views/SpareParts.vue'), meta: { perm: 'spare.view' } },
       { path: 'topology', name: 'topology', component: () => import('./views/Topology.vue'), meta: { perm: 'topology.view' } },
       { path: 'camera-topology', name: 'camera-topology', component: () => import('./views/CameraTopology.vue'), meta: { perm: 'camera.view' } },
+      { path: 'wincc', name: 'wincc', component: () => import('./views/Wincc.vue'), meta: { perms: ['wincc.view', 'wincc.edit'] } },
       { path: 'exams', name: 'exams', component: () => import('./views/Exams.vue') },
       { // 人员与排班：meta.tab = 所在的标签；meta.back = 没权限时退回哪里（默认首页）
         path: 'people', name: 'people', component: () => import('./views/People.vue'),

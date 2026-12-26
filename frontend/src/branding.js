@@ -27,7 +27,7 @@ export function windowTitle(lang = i18n.global.locale.value) {
 // 键 → 默认名称，和后端 branding.MENUS 一致
 export const MENU_NAMES = {
   home: 'nav.home', tasks: 'nav2.tasks', projects: 'proj.title', equipment: 'eq.title', spares: 'spare.title', assistant: 'asst.title',
-  topo_menu: 'topo.menu', topology: 'topo.network', camera_topology: 'topo.camera', people: 'people.title', attendance: 'att.title', schedule: 'nav.schedule', admin: 'menu.admin',
+  topo_menu: 'topo.menu', topology: 'topo.network', camera_topology: 'topo.camera', wincc: 'wincc.menu', people: 'people.title', attendance: 'att.title', schedule: 'nav.schedule', admin: 'menu.admin',
 }
 const EMPTY = { zh: '', sr: '', en: '', hidden: false }
 export const menus = reactive(Object.fromEntries(Object.keys(MENU_NAMES).map((k) => [k, { ...EMPTY }])))
