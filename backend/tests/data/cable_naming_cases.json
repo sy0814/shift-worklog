@@ -1,0 +1,40 @@
+{
+  "kinds": [
+    ["室外光缆", "outdoor"],
+    ["室外光缆（柜间）", "outdoor"],
+    ["光缆（柜间）", "intercabinet"],
+    ["柜间光缆跳线", "intercabinet"],
+    ["光跳线 LC-SC", "patch"],
+    ["网线跳线", "patch"],
+    ["跳线", "patch"],
+    ["网线 Cat6", "ethernet"],
+    ["光纤（类型未记录）", "other"],
+    ["其他", "other"],
+    ["", "other"]
+  ],
+  "words": [
+    ["一车间-磨矿车间", "Grinding"],
+    ["二车间-磨矿配电室", "Grinding2"],
+    ["一车间-浮选车间", "Flotation"],
+    ["二车间-浮选配电室", "Flotation2"],
+    ["一车间-压滤车间", "Dewatering"],
+    ["三车间-脱水", "Dewatering3"],
+    ["一车间-碎矿区域", "Crushing"],
+    ["二车间-破碎配电室", "Crushing2"],
+    ["二车间-尾矿配电室", "Tailings2"],
+    ["一车间-中间矿仓", "OreBin"],
+    ["一车间-铜精矿泵房", "CuConcentrate"],
+    ["水处理", "WaterTreatment"],
+    ["化验楼", "Laboratory"],
+    ["调度中心", "Dispatch"],
+    ["新区", ""]
+  ],
+  "next": [
+    {"data": {"sheets": {"devices": {"rows": [{"_id": "dA", "设备名": "A", "区域": "甲"}, {"_id": "dB", "设备名": "B", "区域": "乙"}, {"_id": "dC", "设备名": "C", "区域": "丙"}]}, "links": {"rows": [{"_id": "r1", "A端设备": "A", "B端设备": "B", "线缆编号": "MK-009"}, {"_id": "r2", "A端设备": "B", "线缆编号": "grinding-fo-012", "原编号": "XX-2\nGRINDING-PC-999"}, {"_id": "r3", "线缆编号": "Grinding-PC-010"}]}, "checks": {"rows": []}, "routes": {"rows": []}}, "cableNaming": {"areas": {"甲": "Grinding", "乙": "Grinding"}, "kinds": {"outdoor": "FO", "intercabinet": "CC", "patch": "PC", "ethernet": "ETH", "other": "OT"}}}, "a": "A", "b": "B", "type": "光跳线", "want": "Grinding-PC-1000"},
+    {"data": {"sheets": {"devices": {"rows": [{"_id": "dA", "设备名": "A", "区域": "甲"}, {"_id": "dB", "设备名": "B", "区域": "乙"}, {"_id": "dC", "设备名": "C", "区域": "丙"}]}, "links": {"rows": [{"_id": "r1", "A端设备": "A", "B端设备": "B", "线缆编号": "MK-009"}, {"_id": "r2", "A端设备": "B", "线缆编号": "grinding-fo-012", "原编号": "XX-2\nGRINDING-PC-999"}, {"_id": "r3", "线缆编号": "Grinding-PC-010"}]}, "checks": {"rows": []}, "routes": {"rows": []}}, "cableNaming": {"areas": {"甲": "Grinding", "乙": "Grinding"}, "kinds": {"outdoor": "FO", "intercabinet": "CC", "patch": "PC", "ethernet": "ETH", "other": "OT"}}}, "a": "X", "b": "B", "type": "室外光缆", "want": "Grinding-FO-013"},
+    {"data": {"sheets": {"devices": {"rows": [{"_id": "dA", "设备名": "A", "区域": "甲"}, {"_id": "dB", "设备名": "B", "区域": "乙"}, {"_id": "dC", "设备名": "C", "区域": "丙"}]}, "links": {"rows": [{"_id": "r1", "A端设备": "A", "B端设备": "B", "线缆编号": "MK-009"}, {"_id": "r2", "A端设备": "B", "线缆编号": "grinding-fo-012", "原编号": "XX-2\nGRINDING-PC-999"}, {"_id": "r3", "线缆编号": "Grinding-PC-010"}]}, "checks": {"rows": []}, "routes": {"rows": []}}, "cableNaming": {"areas": {"甲": "Grinding", "乙": "Grinding"}, "kinds": {"outdoor": "FO", "intercabinet": "CC", "patch": "PC", "ethernet": "ETH", "other": "OT"}}}, "a": "A", "b": "B", "type": "网线", "want": "Grinding-ETH-001"},
+    {"data": {"sheets": {"devices": {"rows": [{"_id": "dA", "设备名": "A", "区域": "甲"}, {"_id": "dB", "设备名": "B", "区域": "乙"}, {"_id": "dC", "设备名": "C", "区域": "丙"}]}, "links": {"rows": [{"_id": "r1", "A端设备": "A", "B端设备": "B", "线缆编号": "MK-009"}, {"_id": "r2", "A端设备": "B", "线缆编号": "grinding-fo-012", "原编号": "XX-2\nGRINDING-PC-999"}, {"_id": "r3", "线缆编号": "Grinding-PC-010"}]}, "checks": {"rows": []}, "routes": {"rows": []}}, "cableNaming": {"areas": {"甲": "Grinding", "乙": "Grinding"}, "kinds": {"outdoor": "FO", "intercabinet": "CC", "patch": "PC", "ethernet": "ETH", "other": "OT"}}}, "a": "C", "b": "A", "type": "网线", "want": ""},
+    {"data": {"sheets": {"devices": {"rows": [{"_id": "dA", "设备名": "A", "区域": "甲"}, {"_id": "dB", "设备名": "B", "区域": "乙"}, {"_id": "dC", "设备名": "C", "区域": "丙"}]}, "links": {"rows": [{"_id": "r1", "A端设备": "A", "B端设备": "B", "线缆编号": "MK-009"}, {"_id": "r2", "A端设备": "B", "线缆编号": "grinding-fo-012", "原编号": "XX-2\nGRINDING-PC-999"}, {"_id": "r3", "线缆编号": "Grinding-PC-010"}]}, "checks": {"rows": []}, "routes": {"rows": []}}, "cableNaming": {"areas": {"甲": "Grinding", "乙": "Grinding"}, "kinds": {"outdoor": "FO", "intercabinet": "CC", "patch": "PC", "ethernet": "ETH", "other": "OT"}}}, "a": "A", "b": "B", "type": "", "want": ""},
+    {"data": {"sheets": {"devices": {"rows": [{"_id": "dA", "设备名": "A", "区域": "甲"}, {"_id": "dB", "设备名": "B", "区域": "乙"}, {"_id": "dC", "设备名": "C", "区域": "丙"}]}, "links": {"rows": [{"_id": "r1", "A端设备": "A", "B端设备": "B", "线缆编号": "MK-009"}, {"_id": "r2", "A端设备": "B", "线缆编号": "grinding-fo-012", "原编号": "XX-2\nGRINDING-PC-999"}, {"_id": "r3", "线缆编号": "Grinding-PC-010"}]}, "checks": {"rows": []}, "routes": {"rows": []}}}, "a": "A", "b": "B", "type": "光跳线", "want": "MK-010"}
+  ]
+}

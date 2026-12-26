@@ -29,8 +29,12 @@ def s(v) -> str:
 
 def valid(data) -> bool:
     """能不能存：各张表都在（后来加的可以没有），每行都是「列 → 值」。"""
+    from .topology_naming import valid_shape
+
     try:
         sheets = data["sheets"]
+        if "cableNaming" in data and not valid_shape(data["cableNaming"]):
+            return False
         return all(isinstance(sheets[k]["rows"], list) and len(sheets[k]["rows"]) <= MAX_ROWS
                    and all(isinstance(r, dict) for r in sheets[k]["rows"]) for k in SHEETS if k in sheets or k not in LATER)
     except (KeyError, TypeError):
@@ -39,6 +43,10 @@ def valid(data) -> bool:
 
 def rows(data: dict, sheet: str) -> list[dict]:
     return data["sheets"].get(sheet, {}).get("rows", []) if data else []
+
+
+def previous_cables(row: dict) -> list[str]:
+    return [v.strip() for v in s(row.get("原编号")).splitlines() if v.strip()]
 
 
 def row_name(sheet: str, r: dict) -> str:
@@ -68,6 +76,8 @@ def diff(old: dict | None, new: dict) -> tuple[list[dict], dict]:
                 continue
             fields = [k for k in dict.fromkeys([*a[i], *r]) if not k.startswith("_") and s(a[i].get(k)) != s(r.get(k))]
             n["changed"] += bool(fields)
+            if sheet == "links" and "线缆编号" in fields:
+                n["cable_renumbered"] += 1
             out += [{"action": "update", "sheet": sheet, "name": row_name(sheet, a[i]), "field": k,
                      "old": a[i].get(k), "new": r.get(k)} for k in fields]
         for i, r in a.items():
@@ -276,8 +286,11 @@ class Network:
                     for a in port_atoms(tp):
                         m = re.match(r"^(\d+口)\((光|电)\)$", a)
                         more += self.ends(to, f"{m[1]}({'电' if m[2] == '光' else '光'})") if m else []
-                walk(more, path + [{"cable": s(x.get("线缆编号")), "type": s(x.get("线缆类型")), "status": s(x.get("状态")),
-                                    "device": to, "port": tp}], left - 1)
+                step = {"cable": s(x.get("线缆编号")), "type": s(x.get("线缆类型")), "status": s(x.get("状态")),
+                        "device": to, "port": tp}
+                if previous := previous_cables(x):
+                    step["previous_cables"] = previous
+                walk(more, path + [step], left - 1)
 
         walk(self.ends(name, port), [], depth)
         return paths

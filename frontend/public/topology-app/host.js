@@ -27,6 +27,7 @@ const HOST = document.querySelector('meta[name="topo-host"]') ? (() => {
       const d = await call('', { method: 'PUT', body: JSON.stringify({ base_version: H.version, data, template, summary }) });
       H.version = d.version; H.savedAt = d.saved_at;
     },
+    cableNumbers: ({ saveHistory, ...data }, naming) => call('/cable-numbers/preview', { method: 'POST', body: JSON.stringify({ data, naming }) }),
     versions: () => call('/versions'),
     version_: async v => (await call('/versions/' + encodeURIComponent(v))).data,
     time: s => s ? new Date(s).toLocaleString(L3('zh-CN', 'en-GB', 'sr-Latn'), { dateStyle: 'short', timeStyle: 'short' }) : '',

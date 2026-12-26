@@ -55,6 +55,16 @@ function nm(s) {
 function enOf(s) { const e = enName(s, false, CADLANG); return e.full ? e.text : ''; }
 
 /* text width estimate for the CN (simsun) style */
+// sorted numbers, “~” only for consecutive ones: Grinding-FO-001~004、007 (a gap belongs to another pair of devices)
+function cadIdRange(ids) {
+  const runs = [];
+  for (const id of ids) {
+    const m = id.match(/^(.*?)(\d+)$/), p = m ? m[1] : id, n = m ? +m[2] : NaN, last = runs[runs.length - 1];
+    if (last && last.p === p && n === last.n + 1) { last.n = n; last.to = m[2]; } else runs.push({ p, n, from: m ? m[2] : '', to: m ? m[2] : '' });
+  }
+  const s = runs.map((r, i) => (i && runs[i - 1].p === r.p ? '' : r.p) + r.from + (r.to !== r.from ? '~' + r.to : '')).join('、');
+  return s.length <= 45 ? s : ids[0] + ' … ' + ids[ids.length - 1]; // the overview has a fixed width between two areas
+}
 function cadTextW(s, h) { let w = 0; for (const ch of String(s)) w += /[\u0000-ÿ]/.test(ch) ? 0.55 : 1.0; return w * h; }
 // generous width, for placing a second text right after a first one
 function cadTextWide(s, h) { let w = 0; for (const ch of String(s)) w += ch.charCodeAt(0) < 256 ? 0.7 : 1.45; return w * h; }
@@ -261,7 +271,7 @@ function cadAreaSheet(area) {
         const levels = [];
         for (const g of gl) { let lv = levels.findIndex(e => e < g.a - 2); if (lv < 0) { lv = levels.length; levels.push(-Infinity); } levels[lv] = g.end; g.lv = lv; }
         const nL = levels.length;
-        const maxLab = Math.max(...info.up.map(it => cadTextW(it.label, 1.6)), 3);
+        const maxLab = Math.max(...info.up.map(it => Math.max(cadTextW(it.label, 1.6), cadTextW(it.id, 1.2))), 3);
         const bracketBottom = y - 8.2 - 6 * (nL - 1) - 2;
         const tip = bracketBottom - 2.5 - maxLab;
         devTop = tip - 7.4;
@@ -309,12 +319,12 @@ function cadAreaSheet(area) {
           G.circle(it.layer, [x, yE - 0.9], 0.9);
           G.text(it.layer, x + 2, yE - 2.2, 1.6, it.label, { rot: 90, ha: 2 });
           G.text(it.layer, x - 0.35, yE - 2.2, 1.2, it.id, { rot: 90, ha: 2, color: 8 });
-          maxDown = Math.max(maxDown, bottom - (yE - 2.2 - cadTextW(it.label, 1.6)));
+          maxDown = Math.max(maxDown, bottom - (yE - 2.2 - Math.max(cadTextW(it.label, 1.6), cadTextW(it.id, 1.2))));
         } else {
           G.arrow(it.layer, x, yE, -1, it.link);
           G.text(it.layer, x + 2, yE - 2.4, 1.6, it.label, { rot: 90, ha: 2, link: it.link });
           G.text(it.layer, x - 0.35, yE - 2.4, 1.2, it.id, { rot: 90, ha: 2, color: 8, link: it.link });
-          maxDown = Math.max(maxDown, bottom - (yE - 2.4 - cadTextW(it.label, 1.6)));
+          maxDown = Math.max(maxDown, bottom - (yE - 2.4 - Math.max(cadTextW(it.label, 1.6), cadTextW(it.id, 1.2))));
         }
       }
       for (const p of info.marks) {
@@ -323,6 +333,9 @@ function cadAreaSheet(area) {
         G.text('待核对', pp.cx + 1, y0 - 3.4, 2.0, '？？', { rot: 90, ha: 2 });
         maxDown = Math.max(maxDown, bottom - (y0 - 3.4 - 4));
       }
+      // room for the cable numbers written along the lines inside the cabinet
+      for (const [r, pos] of [...info.routesOut.map(r => [r, r.fromPos]), ...info.routesIn.map(r => [r, r.toPos])])
+        maxDown = Math.max(maxDown, bottom - (rowBot(pos.ri) - (pos.pair ? 3.5 : 1.5) - cadTextW(str(r.l['线缆编号']), 1.2)) - 2.5);
       let low = bottom - maxDown - 2.5;
       info.routesOut.forEach((r, k) => { r.laneA = low - 3 * k; });
       if (info.routesOut.length) low -= 3 * info.routesOut.length;
@@ -433,7 +446,7 @@ function cadOverviewSheet(sheetList) {
   for (const [, p] of pairs) {
     const ids = p.links.map(l => str(l['线缆编号'])).filter(Boolean).sort(coll.compare);
     const core = CADMODE === 'en' ? ` (${p.links.length} ${cadTx('芯')})` : `（${p.links.length} 芯${CADMODE === 'bi' ? ' / ' + cadTx('芯') : ''}）`;
-    const txt = (ids.length > 1 ? ids[0] + '~' + ids[ids.length - 1] : ids[0] || '') + core;
+    const txt = cadIdRange(ids) + core;
     addEdge(p.x['区域'], { to: { area: p.y['区域'] }, left: devLabel(p.x), right: devLabel(p.y), text: txt, layer: p.links.some(l => l['状态'] === '待核实') ? '待核实' : '光缆', localDev: p.x['设备名'], lDev: p.x, rDev: p.y });
   }
   for (const r of rows('routes')) {
