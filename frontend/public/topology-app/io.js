@@ -252,7 +252,14 @@ async function buildXlsx() {
     const lastRow = Math.max(1, ...sp.rows.map(rowNum));
     const tplF = {}; for (const L in c2) { const f = (c2[L].inner.match(/<f>([\s\S]*?)<\/f>/) || [])[1]; if (f) tplF[L] = unXml(decodeEnt(f)); }
     if (EN) for (const L in tplF) tplF[L] = trFormula(tplF[L], pair);
-    parsed[k] = { name, path: sheetPath[name], xml, sp, r1, headers, styles, lastRow, tplF };
+    // columns added after the template was made go on the right (原编号)
+    let r1x = '';
+    if (k === 'links' && cols(k).includes(OLD_NO) && !headers.some(h => h.name === OLD_NO)) {
+      const last = headers[headers.length - 1], L = colLetter(colIndex(last.L) + 1);
+      headers.push({ L, name: OLD_NO }); styles[L] = styles[last.L];
+      r1x = cellXml(L + '1', (hc[last.L] || {}).s, EN ? pair(uiDict()[OLD_NO] || OLD_NO, OLD_NO) : OLD_NO);
+    }
+    parsed[k] = { r1x, name, path: sheetPath[name], xml, sp, r1, headers, styles, lastRow, tplF };
   }
   const n = k => rows(k).length;
   const caps = {
@@ -292,6 +299,7 @@ async function buildXlsx() {
     const expectedHeaders = P.headers.map(h => h.name);
     const compL = COMPUTED[k] ? (P.headers.find(h => h.name === COMPUTED[k]) || {}).L : null;
     let body = EN && P.r1 ? relabelRow(P.r1, shared, h => pair(uiDict()[h] || h, h)) : (P.r1 || '');
+    if (P.r1x) body = body.replace(/<\/row>\s*$/, P.r1x + '</row>').replace(/\sspans="[^"]*"/, '');
     for (let i = 0; i < cap - 1; i++) {
       const r = i + 2, row = R[i];
       let cells = '';
@@ -397,6 +405,13 @@ async function importXlsx(file) {
       const aoa = XLSX.utils.sheet_to_json(sheetOf('绘图要求'), { header: 1, defval: '' });
       next.drawing = aoa.slice(1).filter(r => str(r[0])).map(r => ({ '项目': un(fmt(r[0])), '选择': un(fmt(r[1])), '说明': un(fmt(r[2])) }));
     }
+    // a workbook without the old numbers says nothing about them: keep them where the number is the same
+    if (!next.sheets.links.cols.includes(OLD_NO) && rows('links').some(r => str(r[OLD_NO]))) {
+      const no = r => lc(str(r['线缆编号']).trim()), count = R => { const n = new Map(); for (const r of R) n.set(no(r), (n.get(no(r)) || 0) + 1); return n; };
+      const was = new Map(rows('links').map(r => [no(r), r[OLD_NO]])), before = count(rows('links')), after = count(next.sheets.links.rows);
+      for (const r of next.sheets.links.rows) { const id = no(r); if (id && before.get(id) === 1 && after.get(id) === 1 && was.get(id)) r[OLD_NO] = was.get(id); }
+    }
+    placeOldNumberCol(next);
     ensureIpSheet(next);
     ensureOptionLists(next);
     importDeviceWorkbookTables(next, sheetOf, un);

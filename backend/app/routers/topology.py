@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import permissions, topology, topology_store
+from .. import permissions, topology, topology_naming, topology_store
 from ..db import get_db
 from ..models import TopologyLedger, TopologyVersion, User, Worker
 from ..schemas import UTCDateTime
@@ -31,6 +31,11 @@ class SaveIn(BaseModel):
     data: dict
     template: str | None = Field(default=None, max_length=MAX_TEMPLATE)
     summary: dict | None = None  # 网页自己算的摘要，不用（后端重新算）
+
+
+class PreviewIn(BaseModel):
+    data: object
+    naming: dict | None = None
 
 
 class SavedOut(BaseModel):
@@ -66,6 +71,19 @@ def read(w: permissions.Who = Depends(viewer), db: Session = Depends(get_db)):
 @router.get("/template")
 def template(_: permissions.Who = Depends(viewer), db: Session = Depends(get_db)):
     return {"template": db.scalar(select(TopologyLedger.template).where(TopologyLedger.id == 1))}
+
+
+@router.post("/cable-numbers/preview")
+def preview(body: PreviewIn, _: permissions.Who = Depends(editor)):
+    data = body.data
+    if not topology.valid(data) or (body.naming is not None and not topology_naming.valid_shape(body.naming)):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "bad topology data")
+    ids = [r.get("_id") for r in topology.rows(data, "links")]
+    opts = data.get("options") or {}
+    if (not all(isinstance(i, str) and i.strip() for i in ids) or len(set(ids)) != len(ids)
+            or not isinstance(opts, dict) or not isinstance(opts.get("区域", []), list)):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "bad topology data")
+    return topology_naming.preview(data, body.naming)
 
 
 @router.put("", response_model=SavedOut)
