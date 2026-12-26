@@ -1097,15 +1097,9 @@ function clearLookup(id){
  $(id+'Search').value='';const list=$(id+'List');list.replaceChildren();list.hidden=true;
 }
 function lookup(id){
- const input=$(id+'Search'),list=$(id+'List'),select=$(id),query=normalize(input.value);
- list.replaceChildren();list.hidden=!query;if(!query)return;
- const {map}=indexes(),matches=[];
- for(const opt of select.options){
-  const n=map.get(opt.value),fields=n?[n.code,n.name,n.en,n.sr,label(n),n.sourceName,n.ip]:[opt.text];
-  const values=fields.filter(Boolean).map(normalize);
-  if(values.some(v=>v.includes(query)))matches.push({opt,n,exact:values.includes(query)});
- }
- matches.sort((a,b)=>Number(b.exact)-Number(a.exact));
+ const input=$(id+'Search'),list=$(id+'List'),select=$(id),query=fzTokens(input.value);
+ list.replaceChildren();list.hidden=!query.length;if(!query.length)return;
+ const {map}=indexes(),matches=fzRank([...select.options].map(opt=>({opt,n:map.get(opt.value)})),({opt,n})=>n?[n.code,label(n),n.name,n.en,n.sr,n.sourceName,n.ip]:[opt.text],query).map(r=>r.it);
  if(!matches.length)list.append(el('small',t('noRelation')));
  for(const {opt,n} of matches){
   const owner=n&&map.get(n.parent),text=n?relationLabel(n)+(owner?'　‹ '+relationLabel(owner):''):opt.text;
@@ -1188,12 +1182,10 @@ async function stagePhotos(files){
  }catch{b.photoError=true}finally{b.reading--;if(bundle===b)drawPhotos()}
 }
 function showChildOptions(){
- const b=bundle,query=normalize($('childFilter').value).replace(/^d0*(\d+)$/,'d$1'),{map}=indexes();
+ const b=bundle,{map}=indexes(),options=data.filter(n=>n.code&&n.id!==editing);
  const upstream=new Set(path($('parent').value,map).map(n=>n.id)),list=$('childOptions');list.replaceChildren();
- for(const n of data){
-  if(!n.code||n.id===editing)continue;
+ for(const {it:n} of fzRank(options,n=>[n.code,label(n),n.name,n.en,n.sr,n.ip],$('childFilter').value)){
   const owner=map.get(n.parent);
-  if(query&&![relationLabel(n),n.code,n.en,n.sr].filter(Boolean).some(s=>normalize(s).replace(/^d0*(\d+)$/,'d$1').includes(query)))continue;
   const check=el('input');check.type='checkbox';check.checked=b.children.has(n.id);check.disabled=upstream.has(n.id)&&!check.checked;
   check.onchange=()=>{if(check.checked)b.children.add(n.id);else b.children.delete(n.id)};
   const desc=relationLabel(n)+(owner?' · '+t('alreadyParent')+' '+(owner.code||label(owner)):'');
@@ -2384,8 +2376,8 @@ function showAreaScope(){
  $('regionError').textContent='';
 }
 function filterAreaDevices(preferred){
- const query=normalize($('areaAnchorFilter').value);
- const options=data.filter(n=>areaDeviceIds.has(n.id)&&[relationLabel(n),n.code,n.name,n.en,n.sr,n.ip].some(v=>v&&normalize(v).includes(query)));
+ const query=fzTokens($('areaAnchorFilter').value).length;
+ const options=fzRank(data.filter(n=>areaDeviceIds.has(n.id)),n=>[n.code,label(n),n.name,n.en,n.sr,n.ip],$('areaAnchorFilter').value).map(r=>r.it);
  const select=$('areaAnchor');
  select.replaceChildren(...options.map(n=>new Option(relationLabel(n),n.id)));
  if(!options.length)select.add(new Option(t('areaNoDevice'),''));
@@ -2678,14 +2670,12 @@ function startMove(id,region=''){
  $('moveSearch').value='';fillMoveTargets('?');$('moveDialog').showModal();refreshMovePreview();
 }
 function fillMoveTargets(preferred){
- const m=moveSession;if(!m)return;const sel=$('moveTarget'),ix=moveIndex(data),q=normalize($('moveSearch').value).replace(/^d0*(\d+)$/,'d$1');
+ const m=moveSession;if(!m)return;const sel=$('moveTarget'),ix=moveIndex(data),q=fzTokens($('moveSearch').value);
  const old=preferred??sel.value,area=$('moveArea').value;sel.replaceChildren(option('?',t('chooseMoveTarget')));
  if(area)sel.append(option('',t('none')));
- for(const n of data){if(!n.code||(area&&ix.area(n.id)?.area!==area))continue;
-  if(q&&![n.code,n.name,n.en,n.sr].filter(Boolean).some(v=>normalize(v).replace(/^d0*(\d+)$/,'d$1').includes(q)))continue;
-  sel.append(option(n.id,relationLabel(n)))}
+ for(const {it:n} of fzRank(data.filter(n=>n.code&&(!area||ix.area(n.id)?.area===area)),n=>[n.code,label(n),n.name,n.en,n.sr],q))sel.append(option(n.id,relationLabel(n)));
  sel.value=[...sel.options].some(o=>o.value===old)?old:'?';
- if(q&&sel.value==='?'&&[...sel.options].filter(o=>o.value&&o.value!=='?').length===1)sel.value=sel.options[sel.options.length-1].value;
+ if(q.length&&sel.value==='?'&&[...sel.options].filter(o=>o.value&&o.value!=='?').length===1)sel.value=sel.options[sel.options.length-1].value;
  fillMoveOrder();
 }
 function fillMoveOrder(){
@@ -3182,8 +3172,8 @@ function pickList(items,ph,init,onPick){
  let val=null,shown=[],act=-1;
  const fill=()=>{
   const tk=val!==null?[]:fzTokens(q.value);
-  shown=items.filter(it=>!tk.length||fzMatch(it.search||it.text,tk));act=-1;
-  list.replaceChildren(...shown.map((it,i)=>{const d=el('div',it.text);d.className='pick-opt'+(it.disabled?' off':'')+(it.value===val?' cur':'');
+  shown=fzRank(items,it=>it.search||[it.text],tk).map(r=>r.it);act=-1;
+  list.replaceChildren(...shown.map((it,i)=>{const d=el('div');d.append(fzMark(it.text,tk));d.className='pick-opt'+(it.disabled?' off':'')+(it.value===val?' cur':'');
    d.onmousedown=e=>{e.preventDefault();if(!it.disabled)choose(it)};return d}));
   if(!shown.length)list.append(Object.assign(el('div',t('mbNoMatch')),{className:'pick-opt off'}));
  };
@@ -3210,12 +3200,12 @@ const codeNum=c=>Number(String(c).replace(/\D/g,''))||0;
 function mbDeviceItems(disabled){
  const ix=moveIndex(data);
  return data.filter(n=>n.code).sort((a,b)=>codeNum(a.code)-codeNum(b.code)||a.code.localeCompare(b.code)).map(n=>{
-  const ar=lsAreaOf(ix,n.id);return {value:n.id,text:n.code+' · '+label(n)+(ar?'　〔'+ar+'〕':''),search:fzHay(n,ix),disabled:disabled.has(n.id)}}).concat([{value:'',text:t('lsTop'),search:t('lsTop')}]);
+  const ar=lsAreaOf(ix,n.id);return {value:n.id,text:n.code+' · '+label(n)+(ar?'　〔'+ar+'〕':''),search:fzFields(n,ix),disabled:disabled.has(n.id)}}).concat([{value:'',text:t('lsTop'),search:[t('lsTop')]}]);
 }
 function mbAreaItems(){
- const items=[...lsAreas()].sort((a,b)=>a[0].localeCompare(b[0],'zh')).map(([name,n])=>({value:name,text:areaTitle(name,n.areaEn,n.areaSr),search:[name,n.areaEn,n.areaSr].join(' ')}));
- items.unshift({value:'',text:t('lsFollow'),search:'跟随 上联 follow uplink prati'});
- return items.concat([{value:'+new',text:t('lsNewArea'),search:'新建 new nova'}]);
+ const items=[...lsAreas()].sort((a,b)=>a[0].localeCompare(b[0],'zh')).map(([name,n])=>({value:name,text:areaTitle(name,n.areaEn,n.areaSr),search:[name,n.areaEn,n.areaSr]}));
+ items.unshift({value:'',text:t('lsFollow'),search:['跟随','上联','follow uplink','prati']});
+ return items.concat([{value:'+new',text:t('lsNewArea'),search:['新建','new','nova']}]);
 }
 let mbPreview=null,mbChanged=new Set();window.mbPreviewing=false;
 function mbFocus(ids){
@@ -3322,38 +3312,81 @@ window.hitCard=(x,y)=>{try{const p=modelPoint(x,y);let best=null,ba=Infinity;
 
 // ===== 模糊搜索（编号 / IP 片段 / 中英塞名称 / 区域；塞语可不打符号；多词同时匹配）=====
 copy.query=["搜索：编号、IP 片段、名称或区域（塞语可不打符号）","Search: code, part of IP, name or area","Pretraga: oznaka, deo IP adrese, naziv ili oblast (bez kvačica)"];
-Object.assign(copy,{"fzNone":["没有找到匹配的设备或 IP","No matching device or IP","Nema rezultata"],"fzMore":["还有 {n} 条，请多输入几个字缩小范围","{n} more — type more to narrow","Još {n} — kucajte više"]});
-const FZ_DROP=/[\s\-_#·・,，。、()（）\[\]【】]/;
-function fzPiece(c){
- if(c==='đ'||c==='Đ')return 'dj';
- if(FZ_DROP.test(c))return '';
- return c.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+Object.assign(copy,{"fzNone":["没有找到匹配的设备或 IP","No matching device or IP","Nema rezultata"],"fzWeak":["以下只是部分相符，「全选」不会选中，需要时单独勾选","Partial matches below: “Select all” skips them, tick them one by one","Ispod su delimična poklapanja: „Izaberi sve“ ih preskače, označite ih pojedinačno"],"fzMore":["还有 {n} 条，请多输入几个字缩小范围","{n} more — type more to narrow","Još {n} — kucajte više"]});
+// 所有搜索框共用这一套匹配。空格、横线、#、括号这些算同一种分隔；不分大小写，塞语可不打符号（đ、dj、d 一样）。
+// 一个词的匹配程度：5 整段相同，4 在一段的开头，3 在一个词的开头，2 开头对但后面数字没完（D1 → D10），1 在词的中间（MI → KeraMIcka）。
+const FZ_SEP=/[\s\-–—_#·・,，。、()（）\[\]【】]/,fzHan=c=>/\p{Script=Han}/u.test(c),fzDigit=c=>c>='0'&&c<='9',fzLatin=c=>/\p{L}/u.test(c)&&!fzHan(c);
+function fzFold(text){
+ const out=[],at=[];
+ [...String(text||'')].forEach((c,i)=>{
+  if(FZ_SEP.test(c)){if(out.length&&out.at(-1)!==' '){out.push(' ');at.push(i)}return}
+  for(const x of c.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d')){
+   if(FZ_SEP.test(x)){if(out.length&&out.at(-1)!==' '){out.push(' ');at.push(i)}continue}
+   if(x==='j'&&out.at(-1)==='d')continue;
+   out.push(x);at.push(i);
+  }
+ });
+ return {f:out.join(''),at};
 }
-function fzFold(s){let o='';for(const c of String(s||''))o+=fzPiece(c);return o}
-function fzTokens(q){return String(q||'').trim().split(/\s+/).map(fzFold).filter(Boolean)}
-function fzMatch(hay,tokens){const h=fzFold(hay);return tokens.every(t=>h.includes(t))}
+// head：以横线结尾的词（MI-），只要名称以它开头的；full：写了补零的编号（D01），不再带出 D10～D19
+function fzTokens(q){
+ return String(q||'').normalize('NFKC').replace(/(\d)[。．](?=\d|$)/g,'$1.').trim().split(/\s+/).map(w=>{
+  const raw=fzFold(w).f.trimStart(),f=raw.replace(/^d0*(\d+)$/,'d$1');return f.trim()&&{f,full:/^d0+[1-9]/.test(raw),head:/[^\s\-–—][\-–—]$/.test(w)};
+ }).filter(Boolean);
+}
+const fzCache=new Map();
+function fzFind(text,tok){
+ let h=fzCache.get(text);if(!h){if(fzCache.size>20000)fzCache.clear();h=fzFold(text);h.code=/^d0+\d+$/.test(h.f)?h.f.replace(/^d0+/,'d'):null;fzCache.set(text,h)}
+ const {f,at}=h,t=tok.f,n=t.length,all=[];
+ if(h.code===t)return {level:5,on:at};
+ if(!tok.full&&h.code&&/^d\d+$/.test(t)&&h.code.startsWith(t))return {level:2,on:at};
+ for(let k=f.indexOf(t);k>=0;k=f.indexOf(t,k+1)){
+  const a=f[k-1],b=f[k],c=f[k+n],start=!k||fzHan(b)||(fzDigit(b)?!fzDigit(a):!fzLatin(b)||!fzLatin(a));
+  const level=k===0&&f.trimEnd().length===t.trimEnd().length?5:!start?1:fzDigit(t[n-1])&&c!==undefined&&fzDigit(c)?2:k?3:4;
+  if(!(tok.full&&level===2))all.push({level,on:at.slice(k,k+n)});
+ }
+ if(!all.length){ // 分隔打得不一样：GF1 / GF-1，从词的开头对得上才算
+  const x=t.replace(/ /g,'');if(tok.head||x.length<3&&![...x].some(fzHan))return {level:0,on:[]};
+  const pos=[];let g='';[...f].forEach((c,i)=>{if(c!==' '){g+=c;pos.push(i)}});
+  for(let k=g.indexOf(x);k>=0;k=g.indexOf(x,k+1)){const i=pos[k];if(!i||f[i-1]===' '||fzHan(f[i])||fzDigit(f[i])!==fzDigit(f[i-1]))return {level:1,on:pos.slice(k,k+x.length).map(i=>at[i])}}
+  return {level:0,on:[]};
+ }
+ const level=Math.max(...all.map(m=>m.level));
+ return {level,on:all.filter(m=>m.level===level).flatMap(m=>m.on)};
+}
+// 筛选并排序。fields(it) = {own:[自己的字段], near:[区域、所属设备]}，或直接给一个数组。
+// 返回 [{it,weak}]：匹配得好的在前，weak = 只是词的中间含有、或数字没打完而另有完全相同的
+function fzRank(items,fields,q){
+ const tokens=Array.isArray(q)?q:fzTokens(q);if(!tokens.length)return items.map(it=>({it,weak:false}));
+ let rows=[];
+ for(const it of items){
+  const all=fields(it),own=(all.own||all).filter(Boolean),near=(all.near||[]).filter(Boolean);let level=9,score=0;
+  for(const t of tokens){
+   const a=Math.max(0,...own.map(x=>fzFind(String(x),t).level)),n=Math.max(0,...near.map(x=>fzFind(String(x),t).level)),b=n===2?0:n; // 所属设备是 D10 的 IP 不算和 D1 有关
+   level=Math.min(level,Math.max(a,b));if(!level)break;score+=Math.max(a*10,b?b*10-35:0);
+  }
+  if(level)rows.push({it,level,score});
+ }
+ if(tokens.some(t=>t.head)){const best=rows.some(r=>r.level>=4)?4:rows.some(r=>r.level>=3)?3:2;rows=rows.filter(r=>r.level>=best)}
+ const top=Math.max(0,...rows.map(r=>r.level)),need=top>=3?3:top;
+ return rows.map(r=>({...r,weak:r.level<need})).sort((a,b)=>a.weak-b.weak||b.score-a.score);
+}
 // 在原文中标出匹配部分
 function fzMark(text,tokens){
- const chars=[...String(text)],map=[];let f='';
- chars.forEach((c,i)=>{const p=fzPiece(c);for(const x of p){f+=x;map.push(i)}});
- const hit=new Array(chars.length).fill(false);
- for(const t of tokens){let k=f.indexOf(t);while(k>=0){for(let j=k;j<k+t.length;j++)hit[map[j]]=true;k=f.indexOf(t,k+1)}}
+ const chars=[...String(text||'')],hit=new Set(tokens.flatMap(t=>fzFind(String(text||''),t).on));
  const frag=document.createDocumentFragment();let buf='',on=false;
  const flush=()=>{if(!buf)return;if(on){const m=el('mark',buf);frag.append(m)}else frag.append(buf);buf=''};
- chars.forEach((c,i)=>{if(hit[i]!==on){flush();on=hit[i]}buf+=c});flush();
+ chars.forEach((c,i)=>{if(hit.has(i)!==on){flush();on=hit.has(i)}buf+=c});flush();
  return frag;
 }
-function fzHay(n,ix){
+function fzFields(n,ix){
  const dev=n.code?n:uxDevice(n),ar=ix.area(n.id);
- return [n.code,n.code?'d'+codeNum(n.code):'',n.ip,label(n),n.name,n.en,n.sr,n.sourceName,ar?.area,ar?.areaEn,ar?.areaSr,dev&&dev!==n?dev.code:''].filter(Boolean).join(' | ');
+ return {own:[n.code,n.ip,label(n),n.name,n.en,n.sr,n.sourceName],near:[ar?.area,ar?.areaEn,ar?.areaSr,dev&&dev!==n?dev.code:'']};
 }
 function fzSearch(q,limit=20){
  const tokens=fzTokens(q);if(!tokens.length)return {tokens,hits:[],total:0};
- const ix=moveIndex(data),out=[];
- for(const n of data){if(!n.code&&!n.ip)continue;if(fzMatch(fzHay(n,ix),tokens))out.push(n)}
- const one=tokens.length===1?tokens[0]:null;
- const score=n=>{let s=0;if(one&&n.code&&fzFold(n.code)===one)s-=100;if(one&&n.code&&('d'+codeNum(n.code))===one.replace(/^d0+/,'d'))s-=90;if(one&&n.ip===one)s-=80;if(n.code)s-=5;return s};
- out.sort((a,b)=>score(a)-score(b)||codeNum(uxDevice(a)?.code||a.code)-codeNum(uxDevice(b)?.code||b.code));
+ const ix=moveIndex(data),list=data.filter(n=>n.code||n.ip).map(n=>[n,codeNum(uxDevice(n)?.code||n.code)]).sort(([a,x],[b,y])=>!a.code-!b.code||x-y).map(x=>x[0]);
+ const out=fzRank(list,n=>fzFields(n,ix),tokens).map(r=>r.it);
  return {tokens,hits:out.slice(0,limit),total:out.length};
 }
 // 顶部搜索框的下拉结果
@@ -3369,7 +3402,10 @@ function fzRender(){
   const main=el('div');main.className='fz-main';
   if(n.code){const c=el('b');c.append(fzMark(n.code,tokens));main.append(c,' · ',fzMark(label(n),tokens))}
   else{const c=el('b');c.append(fzMark(n.ip,tokens));main.append(c,' · ',fzMark(label(n),tokens))}
-  const sub=el('small');sub.append(n.pool?t('ckPool'):n.code?'':(dev?dev.code+' '+label(dev)+'　':''),fzMark(ar,tokens));
+  const sub=el('small');sub.append(...(n.pool?[t('ckPool')]:n.code||!dev?[]:[fzMark(dev.code,tokens),' '+label(dev)+'　']),fzMark(ar,tokens));
+  // 匹配在没显示出来的译名、原名里时，把它写出来，不然看不出为什么会搜到
+  const seen=[n.code||n.ip,label(n),ar,n.code||n.pool?'':dev?.code],f=fzFields(n,ix),best=(xs,k)=>Math.max(0,...xs.filter(Boolean).map(x=>fzFind(String(x),k).level));
+  for(const why of new Set(tokens.filter(k=>best(seen,k)<best([...f.own,...f.near],k)).map(k=>[...f.own,...f.near].filter(Boolean).find(x=>fzFind(String(x),k).level===best([...f.own,...f.near],k)))))sub.append('　',fzMark(why,tokens));
   row.append(main,sub);
   row.onmousedown=e=>{e.preventDefault();fzPick(n)};
   return row;
@@ -3745,11 +3781,13 @@ function camPoolOpen(pre=[]){
  const pick=new Set(pre);let q='';
  const search=el('input'),list=el('div'),all=el('input'),count=el('b');search.type='search';search.placeholder=t('camPoolFilter');all.type='checkbox';list.className='cam-pool';
  const dev=pickList(mbDeviceItems(new Set()).filter(i=>i.value),t('mbSearchDev'));
- const shown=()=>data.filter(n=>n.pool&&fzMatch([n.ip,label(n),n.srv].join(' | '),fzTokens(q))).sort((a,b)=>ipNum(a.srv||'')-ipNum(b.srv||'')||(a.chNo||1e9)-(b.chNo||1e9));
+ const ranked=()=>fzRank(data.filter(n=>n.pool).sort((a,b)=>ipNum(a.srv||'')-ipNum(b.srv||'')||(a.chNo||1e9)-(b.chNo||1e9)),n=>[n.ip,label(n),n.srv],q);
+ const shown=()=>ranked().filter(r=>!r.weak).map(r=>r.it); // 全选只管这些，词中间碰巧含有的要自己勾
  const tick=()=>{count.textContent=uxFill(t('lsSel'),{n:pick.size}).replace(' 台',' 个');const s=shown();all.checked=!!s.length&&s.every(n=>pick.has(n.id))};
  function draw(){
-  const s=shown();list.replaceChildren(...(s.length?s.map(n=>{const r=el('label'),c=el('input');c.type='checkbox';c.checked=pick.has(n.id);c.onchange=()=>{c.checked?pick.add(n.id):pick.delete(n.id);tick()};
-   r.append(c,el('span',n.ip),el('span',camNamed(n)?label(n):'（'+t('xlNoName')+'）'),el('small',(n.srv||'—')+' · '+(n.chNo||'—')),el('small',n.camType||'—'));return r}):[el('p',t('camPoolNone'))]));tick();
+  const s=ranked(),tk=fzTokens(q),weak=s.findIndex(r=>r.weak);list.replaceChildren(...(s.length?s.map(({it:n})=>{const r=el('label'),c=el('input');c.type='checkbox';c.checked=pick.has(n.id);c.onchange=()=>{c.checked?pick.add(n.id):pick.delete(n.id);tick()};
+   const ip=el('span'),name=el('span'),srv=el('small');ip.append(fzMark(n.ip,tk));name.append(camNamed(n)?fzMark(label(n),tk):'（'+t('xlNoName')+'）');srv.append(fzMark(n.srv||'—',tk),' · '+(n.chNo||'—'));
+   r.append(c,ip,name,srv,el('small',n.camType||'—'));return r}):[el('p',t('camPoolNone'))]));if(weak>=0)list.children[weak].before(Object.assign(el('p',t('fzWeak')),{className:'cam-weak'}));tick();
  }
  search.oninput=()=>{q=search.value;draw()};
  all.onchange=()=>{for(const n of shown())all.checked?pick.add(n.id):pick.delete(n.id);draw()};
@@ -3898,14 +3936,14 @@ function ckTable(getRows,view,reopen){
   const kinds=['all',...(issues?['issue']:[]),...ckKinds.filter(k=>rows.some(r=>has(r,k)))];if(!kinds.includes(view.kind))view.kind='all';
   chips.replaceChildren(...kinds.map(k=>{const b=button((k==='all'?t('ckAll'):k==='issue'?t('ckIssues'):t(ckCap[k]))+' '+rows.filter(r=>has(r,k)).length,()=>{view.kind=k;draw()},'ck-chip ck-'+k+(view.kind===k?' on':''));b.setAttribute('aria-pressed',view.kind===k);return b}));
   const servers=[...new Set(rows.map(r=>r.srv).filter(Boolean))].sort((a,b)=>ipNum(a)-ipNum(b));srv.replaceChildren(new Option(t('ckAllSrv'),''),...servers.map(x=>new Option(x,x)));srv.value=servers.includes(view.srv)?view.srv:'';
-  const q=fzTokens(view.q),shown=rows.filter(r=>has(r,view.kind)&&(!srv.value||r.srv===srv.value)&&fzMatch([r.ip,r.name,r.chNo||'',ckCodes(r.nodes),...r.nodes.map(label)].join(' | '),q));
+  const q=fzTokens(view.q),shown=fzRank(rows.filter(r=>has(r,view.kind)&&(!srv.value||r.srv===srv.value)),r=>[r.ip,r.name,r.chNo,...r.nodes.map(n=>camDevice(n)?.code||t('ckPool')),...r.nodes.map(label)],q).map(r=>r.it);
   const table=el('table'),head=el('tr'),excel=rows.some(r=>r.where);table.className='ck-table';
   for(const k of ['ckState',...(excel?['ckWhere']:[]),'camCh','camSrv','ip','name','camType','camModel','ckPlace','ckNote'])head.append(el('th',t(k)));
   const th=el('thead'),tb=el('tbody');th.append(head);
   for(const r of shown){
    const tr=el('tr'),state=el('td'),worst=ckWorst(r);if(worst)tr.className='ck-'+worst;
    for(const k of [...new Set(r.tags.map(x=>x.kind))]){const b=el('span',t(ckCap[k]));b.className='ck-tag ck-'+k;state.append(b)}tr.append(state);if(excel)tr.append(el('td',r.where||'—'));
-   for(const k of ['chNo','srv','ip','name','camType','camModel']){const td=el('td',r[k]||'—'),mark=['bad','held','dup','miss'].find(x=>r.tags.some(y=>y.kind===x&&y.field===k));if(mark)td.className='ck-cell ck-'+mark;tr.append(td)}
+   for(const k of ['chNo','srv','ip','name','camType','camModel']){const td=el('td'),mark=['bad','held','dup','miss'].find(x=>r.tags.some(y=>y.kind===x&&y.field===k));td.append(['chNo','ip','name'].includes(k)?fzMark(r[k]||'—',q):String(r[k]||'—'));if(mark)td.className='ck-cell ck-'+mark;tr.append(td)}
    const place=el('td');for(const n of r.nodes)place.append(button((camDevice(n)?.code||t('ckPool'))+' · '+t('ckLocate'),()=>ckLocate(n.id,reopen,{ips:shown.map(x=>x.ip),at:shown.indexOf(r),open:['issue','bad','held','dup','miss'].includes(view.kind)}),'ck-go'));if(!r.nodes.length)place.textContent='—';
    tr.append(place,el('td',r.tags.map(x=>x.note).filter(Boolean).join('；')||'—'));tb.append(tr);
   }
