@@ -270,6 +270,7 @@ def test_batch_uses_prefetched_projects(client, admin_h, source, clock, teams, m
         assert not queries
         for t in rows:
             t.transferable = False
+        clock(121)  # 补录期过了才显示下一班
         ctx = task_service.make_ctx(db, rows, user)  # 不可移交的要排班算现在的班次，也只加载一次
         assert loads == [db, db] and not ctx.takeovers and set(ctx.current_shifts) == {source, other}
         for t in rows:
@@ -323,7 +324,9 @@ def test_not_transferable_shows_current_shift(client, source, clock, teams, admi
         db.commit()
     clock(-60)  # 原来的夜班还没下班
     assert client.get(url, headers=admin_h).json()["current_shift"] is None
-    clock(5)  # 下班了：和交接班标题一样，显示它的下一个班
+    clock(5)  # 补录期内仍是原班
+    assert client.get(url, headers=admin_h).json()["current_shift"] is None
+    clock(121)  # 超过两小时才显示下一班
     data = board(client, admin_h, teams["T4"])
     row = next(t for t in data["todo"] if t["id"] == source)
     assert row["current_shift"] == {"shift_date": data["shift_date"], "shift_kind": data["shift_kind"]}

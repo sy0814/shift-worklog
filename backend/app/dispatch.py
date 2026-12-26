@@ -9,14 +9,16 @@
 
 import re
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from . import task_equipment, work_periods
 from .models import Task, Worker
-from .task_service import OPEN
+from .schedule_service import load_schedule, local_now
+from .shifts import Schedule
+from .task_service import to_utc, worker_tasks
 
 HISTORY_DAYS = 365
 DONE = ("done", "handed_over", "in_progress")
@@ -37,9 +39,21 @@ def _task_grams(t: Task) -> list[set[str]]:
     return [g for lang in ("zh", "sr", "en") if (g := _bigrams(getattr(t, f"content_{lang}") or ""))]
 
 
+def workload(db: Session, ids: set[int], sched: Schedule, now: datetime, today: date,
+             exclude_task_id: int | None = None) -> dict[int, dict]:
+    """推荐和问答共用原有的近期口径（昨天起）。"""
+    by_worker = worker_tasks(db, ids, sched, now, since=today - timedelta(days=1), exclude_task_id=exclude_task_id)
+    out = {}
+    for wid, tasks in by_worker.items():
+        active = sum(t.status == "in_progress" and t.end_at is None for t, _ in tasks)
+        out[wid] = {"busy": bool(active), "assigned": len(tasks) - active}
+    return out
+
+
 def recommend(db: Session, candidate_ids: set[int], *, today: date, equipment_id: int | None = None,
               part_id: int | None = None, kind: str | None = None, text: str = "",
-              exclude_task_id: int | None = None, limit: int = 8) -> list[dict]:
+              exclude_task_id: int | None = None, limit: int = 8,
+              sched: Schedule | None = None, now: datetime | None = None) -> list[dict]:
     """在 candidate_ids 里按合适程度排序。返回 [{worker_id, name, team_id, score, equipment, part, similar,
     kind, avg_hours, last_date, busy, assigned, total}]。"""
     if not candidate_ids:
@@ -48,7 +62,7 @@ def recommend(db: Session, candidate_ids: set[int], *, today: date, equipment_id
     since = today - timedelta(days=HISTORY_DAYS)
     rows = db.scalars(
         select(Task).options(selectinload(Task.workers))
-        .where(Task.shift_date >= since, Task.workers.any(Worker.id.in_(candidate_ids)))
+        .where(Task.shift_date >= since, Task.status.in_(DONE), Task.workers.any(Worker.id.in_(candidate_ids)))
     ).all()
     query_grams = _bigrams(text)
     devices = task_equipment.rows(db, list(rows)) if equipment_id is not None or part_id is not None else {}
@@ -56,6 +70,9 @@ def recommend(db: Session, candidate_ids: set[int], *, today: date, equipment_id
     parts_of = {tid: {r.equipment_part_id for r in rs} for tid, rs in devices.items()}
     periods = work_periods.load(db, [t.id for t in rows if equipment_id in eq_of.get(t.id, ())])
     stat = {wid: defaultdict(float) for wid in workers}
+    loads = workload(db, candidate_ids, sched or load_schedule(db), now or to_utc(local_now()), today, exclude_task_id)
+    for wid, counts in loads.items():
+        stat[wid].update(counts)
     last = {}
     eq_hours = defaultdict(list)
     for t in rows:
@@ -63,14 +80,6 @@ def recommend(db: Session, candidate_ids: set[int], *, today: date, equipment_id
             continue
         members = [w.id for w in t.workers if w.id in stat]
         if not members:
-            continue
-        if t.status in OPEN and t.shift_date >= today - timedelta(days=1):
-            for wid in members:
-                if t.status == "in_progress" and t.end_at is None:
-                    stat[wid]["busy"] = 1
-                else:
-                    stat[wid]["assigned"] += 1
-        if t.status not in DONE:
             continue
         same_eq = equipment_id is not None and equipment_id in eq_of.get(t.id, ())
         same_part = part_id is not None and part_id in parts_of.get(t.id, ())

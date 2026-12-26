@@ -59,16 +59,6 @@ def _upload_root() -> Path:
     return Path(get_settings().upload_dir)
 
 
-def _check_assignable(db: Session, w: "permissions.Who", team_id: int, d, k: str, new_ids: set[int]) -> None:
-    """班长只能把任务分给同一班次在岗的人（管理员 / 车间管理员不限）。"""
-    if not new_ids or task_service.unrestricted(w):
-        return
-    bad = new_ids - task_service.assignable_ids(db, load_schedule(db), team_id, d, k)
-    if bad:
-        names = ", ".join(n for (n,) in db.execute(select(Worker.name).where(Worker.id.in_(bad))).all())
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{names} is not on duty in this shift")
-
-
 def _load_workers(db: Session, ids: list[int]) -> list[Worker]:
     ids = list(dict.fromkeys(ids))
     if not ids:
@@ -91,7 +81,10 @@ def _set_workers(db: Session, task: Task, user: User, w: "permissions.Who", new_
     added = {x.id for x in new_workers}
     if not check_all:
         added -= {x.id for x in task.workers}
-    _check_assignable(db, w, task.team_id, task.shift_date, task.shift_kind, added)
+    if added and not task_service.unrestricted(w):
+        sched = w.sched or load_schedule(db)
+        slot = task_service.assignment_slot(task, sched, utcnow())
+        task_service.check_assignable(db, w, sched, task.team_id, slot, added)
     names = dict(db.execute(select(Worker.id, Worker.name)).all())
     changed = False
     if new_lead != old_lead:
@@ -201,9 +194,16 @@ def assignable(team_id: int | None = None, task_id: int | None = None, at: datet
                db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """新建 / 编辑任务时可以分配的人：同一班次在岗的人（本班组 + 合并显示的班组 + 来支援的人）；
     新建时也说明任务会归哪个班组、哪个班（表单「归属班次」）。"""
-    sched = load_schedule(db)
+    return assignment_options(db, permissions.who(db, user), team_id, task_id, at=at,
+                              team_chosen=team_chosen, shift_date=shift_date, shift_kind=shift_kind)
+
+
+def assignment_options(db: Session, w: permissions.Who, team_id: int | None, task_id: int | None, *,
+                       team_chosen: bool, shift_date: date | None, shift_kind: str | None,
+                       at: datetime | None = None) -> AssignableOut:
+    user = w.user
+    sched = w.sched or load_schedule(db)
     options: list[SlotOption] = []
-    w = permissions.who(db, user)
     if at is not None:
         team_id = team_id if team_id is not None else user.team_id
         if team_id is None:
@@ -213,7 +213,8 @@ def assignable(team_id: int | None = None, task_id: int | None = None, at: datet
         team_id, d, k = slot.team_id, slot.shift_date, slot.shift_kind
     elif task_id:
         task = task_service.get_task_or_404(db, task_id)
-        team_id, d, k = task.team_id, task.shift_date, task.shift_kind
+        team_id = task.team_id
+        d, k = task_service.assignment_slot(task, sched, utcnow())
     else:
         team_id, d, k, found = _entry_slot(db, sched, w, local_now(), team_id, team_chosen,
                                            shift_date, shift_kind, creating=False)
@@ -464,7 +465,7 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
     recorded = now if planned is not None else (task_service.to_utc(body.recorded_at) or now)
     if not (now - timedelta(days=30) <= recorded <= now + timedelta(minutes=5)):
         recorded = now
-    sched = load_schedule(db)
+    sched = w.sched or load_schedule(db)
     plan_auto = planned is not None and body.plan_auto
     if planned is not None:
         _check_plan_time(planned, now)
@@ -505,7 +506,8 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
         task.leftover_source_lang = body.lang
     lead_id = body.lead_worker_id
     member_ids = [i for i in body.worker_ids if i != lead_id]
-    _check_assignable(db, w, team_id, shift_date, shift_kind, set(member_ids) | ({lead_id} if lead_id else set()))
+    task_service.check_assignable(db, w, sched, team_id, (shift_date, shift_kind),
+                                  set(member_ids) | ({lead_id} if lead_id else set()))
     task.workers = _load_workers(db, member_ids + ([lead_id] if lead_id else []))
     task.lead_worker_id = lead_id
     selected = task_equipment.selection(db, body, [])
@@ -618,7 +620,7 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
         previous_plan = planned
         if "planned_at" in data:
             planned = task_service.to_utc(body.planned_at)
-        sched = load_schedule(db)
+        sched = w.sched or load_schedule(db)
         team = sched.team(task.team_id)
         if planned is None:
             _check_plan_permission(w, task.team_id, team.dept)
@@ -699,7 +701,7 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
     if task.translation_status == "pending" or translation_service.needs_classify(db, task):
         translation_service.enqueue(task.id)
         db.expire_all()
-    return task_service.one_out(db, task_service.get_task_or_404(db, task.id), user)
+    return task_service.tasks_out(db, [task_service.get_task_or_404(db, task.id)], user, who=w)[0]
 
 
 def _classification_given(body) -> bool:
@@ -790,7 +792,7 @@ def change_status(task_id: int, body: TaskStatusChange, db: Session = Depends(ge
     new = body.status
     if new == task.status and body.expect is not None:
         return task_service.one_out(db, task, user)  # 离线发件箱重发（上次其实已经成功，只是没收到回应）
-    task_service.require(db, task, user, "status")
+    w = task_service.require(db, task, user, "status")
     if new == task.status:
         return task_service.one_out(db, task, user)
     if body.expect is not None and body.expect != task.status:
@@ -839,13 +841,20 @@ def change_status(task_id: int, body: TaskStatusChange, db: Session = Depends(ge
         changes |= {"end_at": None, "confirmed_by": None, "confirmed_at": None}
     if new == "not_started":
         changes.update(start_at=None, end_at=None)
+    sched = w.sched
+    if task.status == "not_started" and new in ("in_progress", "done") and task_service.stays_with_team(task, now):
+        # 使用最终写入的时间（含离线点按、手填或编辑时已填的时间），与状态一起留痕。
+        at = changes.get("start_at", task.start_at) or changes.get("end_at", task.end_at) or now
+        sched = sched or load_schedule(db)
+        day, kind = task_service.start_slot(task, sched, task_service.aware(at))
+        changes.update(shift_date=day, shift_kind=kind)
     audit.log_changes(db, task, changes, user_id=user.id, entity="task", entity_id=task.id,
                       action="status")
     work_periods.fit(db, task)  # 起止时间变了（完成、重新打开、退回未开始），单独设的时间跟着剪
     task.updated_by = user.id
     task.updated_at = now
     db.commit()
-    return task_service.one_out(db, task_service.get_task_or_404(db, task.id), user)
+    return task_service.tasks_out(db, [task], user, who=w, sched=sched, now=server_now)[0]
 
 
 @router.post("/tasks/{task_id}/pause", response_model=TaskOut)

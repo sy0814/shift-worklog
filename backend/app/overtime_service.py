@@ -35,7 +35,8 @@ def to_local(d: datetime) -> datetime:
     return d.astimezone(get_settings().tz).replace(tzinfo=None)
 
 
-def expand(db: Session, start: date, end: date, workers: list[Worker] | None = None) -> list[WorkerOvertime]:
+def expand(db: Session, start: date, end: date, workers: list[Worker] | None = None, *,
+           sched=None) -> list[WorkerOvertime]:
     """时间段内（按班次日）每个人的加班。workers 不传 = 所有在职员工。"""
     rows = list(db.scalars(select(Overtime).where(Overtime.day >= start, Overtime.day <= end).order_by(Overtime.day)))
     if not rows:
@@ -43,8 +44,8 @@ def expand(db: Session, start: date, end: date, workers: list[Worker] | None = N
     if workers is None:
         workers = list(db.scalars(select(Worker).where(Worker.is_active.is_(True))))
     by_id = {w.id: w for w in workers}
-    eff = att.effective(db, workers, start, end)
-    sched = load_schedule(db)
+    sched = sched or load_schedule(db)
+    eff = att.effective(db, workers, start, end, sched)
     best: dict[tuple, WorkerOvertime] = {}  # 同一人同一班次有多条（个人 + 全班）时，取加班到最晚的那条
     for o in rows:
         shift_end = sched.shift_window(o.day, o.shift_kind)[1]
