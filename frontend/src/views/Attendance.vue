@@ -368,7 +368,7 @@ const exportOpen = ref(false)
 
         <h4>{{ t('att.dayTasks') }}</h4>
         <div v-loading="cur.loading" class="tasks">
-          <TaskCard v-for="task in cur.tasks" :key="task.id" :task="task" @click="detailId = task.id; detailOpen = true" />
+          <TaskCard v-for="task in cur.tasks" :key="task.id" :task="task" original-shift @click="detailId = task.id; detailOpen = true" />
           <div v-if="!cur.loading && !cur.tasks.length" class="muted">{{ t('att.noTasks') }}</div>
         </div>
       </template>
