@@ -94,7 +94,7 @@ const KIND_TYPE = { fault: 'danger', maintenance: 'warning', inspection: 'succes
 <template>
   <div class="eq-stats">
     <div class="toolbar">
-      <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD" :clearable="false" style="width: 260px" @change="load" />
+      <el-date-picker v-model="range" type="daterange" :single-panel="narrow" value-format="YYYY-MM-DD" :clearable="false" style="width: 260px" @change="load" />
       <el-button-group>
         <el-button v-for="d in [30, 90, 365]" :key="d" size="small" @click="quick(d)">{{ t('eqs.lastDays', { n: d }) }}</el-button>
       </el-button-group>

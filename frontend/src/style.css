@@ -66,11 +66,22 @@ body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", 
   /* 手机上的弹窗：标签放在上面，内容占满整行（左边标签会把按钮组挤成一列一个，塞语尤其明显） */
   .el-dialog .el-form-item { flex-direction: column; align-items: stretch; }
   .el-dialog .el-form-item__label { width: auto !important; justify-content: flex-start; height: auto; line-height: 1.4;
-    margin-bottom: 6px; padding-right: 0; }
+    margin-bottom: 6px; padding-right: 0; align-self: flex-start; } /* 只有文字那么宽：点标题右边的空白不能打开那一项 */
   .el-dialog .el-form-item__content { margin-left: 0 !important; }
   .el-dialog .el-form-item__label-wrap { margin-left: 0 !important; margin-right: 0 !important; }
   .el-dialog .el-radio { white-space: normal; height: auto; min-height: 32px; }
 }
+
+/* 手机：弹出的下拉框不能比屏幕宽。超出去整页会跟着变宽，看起来像自动放大（用户 2026-12-26）。
+   选项文字长（设备名、备件名）就换行。日期范围在手机上只显示一个月（:single-panel="narrow"） */
+@media (max-width: 767px) {
+  .el-select__popper.el-popper { max-width: calc(100vw - 32px); }
+  .el-select__popper .el-select-dropdown__item { height: auto; min-height: 34px; padding-top: 7px; padding-bottom: 7px;
+    line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* 三种语言的输入框：前面的「中 / SR / EN」一样宽，输入框左边对齐 */
+.lang-input .el-input-group__prepend { flex: none; width: 48px; padding: 0; box-sizing: border-box; justify-content: center; }
 
 /* 键盘选中的那一条 / 那一格（keyboard.js；只有用键盘走到时才显示，用 outline 不占位置）。
    scroll-margin：滚到可见时让开顶栏、表头和固定的第一列 */

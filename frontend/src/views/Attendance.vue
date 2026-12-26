@@ -25,8 +25,10 @@ import HoursRanges from '../components/HoursRanges.vue'
 import { fullHours, joinRanges, toRanges } from '../cycle'
 import { fmtFull } from '../format'
 import { confirmBox } from '../confirm'
+import { useNarrow } from '../rowActions'
 
 const { t, locale } = useI18n()
+const narrow = useNarrow()
 const auth = useAuth()
 const route = useRoute()
 const router = useRouter()
@@ -385,7 +387,7 @@ const exportOpen = ref(false)
           </el-select>
         </el-form-item>
         <el-form-item :label="t('att.range')">
-          <el-date-picker v-model="batch.range" type="daterange" value-format="YYYY-MM-DD" unlink-panels style="width: 100%" />
+          <el-date-picker v-model="batch.range" type="daterange" :single-panel="narrow" value-format="YYYY-MM-DD" unlink-panels style="width: 100%" />
         </el-form-item>
         <el-form-item :label="t('att.status')">
           <el-radio-group v-model="batch.status">

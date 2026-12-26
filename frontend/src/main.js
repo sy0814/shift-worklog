@@ -10,6 +10,7 @@ import './style.css'
 import { inApp } from './nativeApp'
 import { installBackClose } from './backClose'
 import { installPinchZoom } from './pinchZoom'
+import { installSelectClose } from './selectClose'
 import { installKeyboard, vRove } from './keyboard'
 
 setLang(i18n.global.locale.value)
@@ -24,6 +25,8 @@ installKeyboard()
 if (inApp || window.matchMedia?.('(display-mode: standalone)').matches) installBackClose()
 // 看大图两指缩放（手机浏览器和 App 都用）
 if ('ontouchstart' in window) installPinchZoom()
+// 手机上下拉框：再点一次、点它的标题、滑动页面都收起
+if ('ontouchstart' in window) installSelectClose()
 
 // PWA：注册 Service Worker；有新版本时提示，由用户点「刷新」（避免冲掉正在填的表单）
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

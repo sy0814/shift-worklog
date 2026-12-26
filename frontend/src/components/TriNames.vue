@@ -35,7 +35,7 @@ async function translate() {
 
 <template>
   <div class="tri">
-    <el-input v-for="[l, label] in LANGS" :key="l" v-model="model[key(l)]" :size="size" :maxlength="maxlength"
+    <el-input v-for="[l, label] in LANGS" :key="l" class="lang-input" v-model="model[key(l)]" :size="size" :maxlength="maxlength"
               :placeholder="placeholders[l] || ''" clearable>
       <template #prepend>{{ label }}</template>
     </el-input>
