@@ -4,10 +4,10 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessageBox } from 'element-plus'
 import api from '../api'
 import { menuName } from '../branding'
 import { useAuth } from '../stores/auth'
+import { confirmBox } from '../confirm'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
@@ -30,7 +30,7 @@ watch(locale, (l) => app()?.setLang(l))
 onBeforeRouteLeave(async () => {
   if (!auth.user || !app()?.dirty() || await app().flush()) return true
   try {
-    await ElMessageBox.confirm(t('topo.leaveCamera'), menuName('camera_topology'), {
+    await confirmBox(t('topo.leaveCamera'), menuName('camera_topology'), {
       type: 'warning', confirmButtonText: t('topo.leaveOk'), cancelButtonText: t('topo.stay'), lockScroll: false,
     })
     return true

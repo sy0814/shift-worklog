@@ -4,7 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElAlert, ElButton, ElCard, ElCheckbox, ElForm,
-  ElFormItem, ElInput, ElInputNumber, ElMessage, ElMessageBox,
+  ElFormItem, ElInput, ElInputNumber, ElMessage,
   ElOption, ElRadioButton, ElRadioGroup, ElSelect,
 } from 'element-plus'
 import api from '../api'
@@ -15,6 +15,7 @@ import SystemUpdateCard from '../components/SystemUpdateCard.vue'
 import DepartmentsCard from '../components/DepartmentsCard.vue'
 import { i18n } from '../i18n'
 import { branding, loadBranding } from '../branding'
+import { confirmBox } from '../confirm'
 
 const { t } = useI18n()
 
@@ -79,7 +80,7 @@ async function save() {
   }
 }
 async function reset() {
-  await ElMessageBox.confirm(t('sys.confirmReset'), t('sys.reset'), { type: 'warning' })
+  await confirmBox(t('sys.confirmReset'), t('sys.reset'), { type: 'warning' })
   cur.value = (await api.delete('/settings/llm')).data
   await loadLLM()
   ElMessage.success(t('common.saved'))

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ElButton, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import api from '../api'
 import { fullHours } from '../cycle'
+import { confirmBox } from '../confirm'
 
 const props = defineProps({ hours: { type: String, required: true } })
 const emit = defineEmits(['apply'])
@@ -27,7 +28,7 @@ function apply(name) {
 }
 
 function confirmChange(key, name) {
-  return ElMessageBox.confirm(t(key, { name }), t('ht.title'), {
+  return confirmBox(t(key, { name }), t('ht.title'), {
     confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel'), type: 'warning',
   }).then(() => true, () => false)
 }

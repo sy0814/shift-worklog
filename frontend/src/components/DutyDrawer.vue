@@ -136,7 +136,7 @@ function addTask() {
 
 <template>
   <el-drawer v-model="visible" :title="title" :size="isNarrow() ? '100%' : '520px'" append-to-body>
-    <div v-loading="loading" class="duty">
+    <div v-rove="'.task'" v-loading="loading" class="duty">
       <template v-if="data">
         <div class="counts">
           <ShiftTag :kind="data.shift_kind" />

@@ -121,7 +121,7 @@ function open(id) {
 </script>
 
 <template>
-  <div class="page">
+  <div v-rove="'.card, .shift-card, .hb-fmain, .hb-group'" class="page">
     <h1 class="page-title">{{ t('home.welcome', { name: $pn(auth.user?.full_name) }) }}</h1>
     <HomeSection v-if="alerts.length" section="system-alerts" :title="t('home.systemAlerts')" :count="alerts.length">
     <el-alert v-for="(a, i) in alerts" :key="i" type="error" show-icon :closable="false" class="sys-alert"
@@ -146,7 +146,7 @@ function open(id) {
         <template #actions><el-button link type="primary" @click="openDuty(c.key)">{{ t('home.viewPeople') }}</el-button></template>
         <el-card shadow="never" :class="['shift-card', { mine: c.s.team_ids.includes(auth.user?.team_id) }]"
                  role="button" tabindex="0" :aria-label="t('home.viewPeople')" @click="openDuty(c.key)"
-                 @keydown.enter="openDuty(c.key)" @keydown.space.prevent="openDuty(c.key)">
+                 @keydown.enter.prevent="openDuty(c.key)" @keydown.space.prevent="openDuty(c.key)">
         <div class="teams">{{ mainTeam(c.s) }}</div>
         <div class="meta"><ShiftTag :kind="c.s.kind" /> {{ fmt(c.s.start) }} – {{ fmt(c.s.end) }}
           <!-- 下一个接班有预订任务：放在时间这一行末尾，不另占一行（两张卡片的人数行要对齐） -->

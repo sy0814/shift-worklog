@@ -7,13 +7,14 @@ import { reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElCard, ElCheckbox, ElDialog, ElForm,
-  ElFormItem, ElMessage, ElMessageBox, ElOption, ElSelect, ElTable, ElTableColumn,
+  ElFormItem, ElMessage, ElOption, ElSelect, ElTable, ElTableColumn,
   ElTag,
 } from 'element-plus'
 import api from '../api'
 import { localName } from '../i18n'
 import { useAuth } from '../stores/auth'
 import TriNames from './TriNames.vue'
+import { confirmBox } from '../confirm'
 
 const { t } = useI18n()
 const actW = useActionsWidth(() => [t('common.edit'), t('common.delete')])
@@ -40,7 +41,7 @@ async function save() {
   ElMessage.success(t('common.saved'))
 }
 async function remove(d) {
-  await ElMessageBox.confirm(t('dept.delConfirm', { n: localName(d) }), t('common.delete'), { type: 'warning' })
+  await confirmBox(t('dept.delConfirm', { n: localName(d) }), t('common.delete'), { type: 'warning' })
   await api.delete(`/departments/${d.id}`)
   await auth.loadTeams()
 }
@@ -77,7 +78,7 @@ async function remove(d) {
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="open" :title="editing ? t('common.edit') : t('dept.add')" width="min(520px, 94vw)" append-to-body>
+    <el-dialog v-model="open" data-enter="save" :title="editing ? t('common.edit') : t('dept.add')" width="min(520px, 94vw)" append-to-body>
       <el-form label-position="top">
         <el-form-item :label="t('dept.name')"><TriNames v-model="form" :maxlength="100" /></el-form-item>
         <el-form-item :label="t('dept.defaultCategory')">

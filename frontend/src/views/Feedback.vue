@@ -80,7 +80,7 @@ async function save() {
       <el-button v-if="rows.length < total" text @click="load(true)">{{ t('fb.more') }} ({{ rows.length }}/{{ total }})</el-button>
     </div>
 
-    <el-dialog v-model="dialog" :title="`${t('fb.handle')} #${form.id}`" width="min(520px, 94vw)" :close-on-click-modal="false">
+    <el-dialog v-model="dialog" data-enter="ctrl" :title="`${t('fb.handle')} #${form.id}`" width="min(520px, 94vw)" :close-on-click-modal="false">
       <el-form label-position="top">
         <el-form-item>
           <el-radio-group v-model="form.status">

@@ -952,3 +952,10 @@
   - 迁移 0069（`exam.scores`）；`routers/exam_scores.py`、`permissions.py`；`Workers.vue`、`people.js`、`Layout.vue`。
   - 坑：有考试权限的人不能被安排考试（`exam_papers.blocked` 以前直接用整个 `exam` 组），看成绩的权限不能算进去，不然班长开了就考不了试；现在单独列 `SEES_QUESTIONS`。
   - 负担：没有定时任务，不调 AI；打开名册或换考试时把那一场的答案读一次现算。
+
+- 2026-12-26 **电脑端键盘操作**（用户：大部分页面能用键盘操控，回车确认、方向键选择；Claude 和 Codex 讨论方案，Codex 写后端，Claude 写前端，互相审查）。规则见 `RULES.md`「前端与开发细节 → 键盘操作」。
+  - 前端：`keyboard.js`（`v-rove`、`data-enter`、按住回车只算一次）、`confirm.js`（`confirmBox`，替换全部 `ElMessageBox.confirm`）、`KeyboardHelp.vue`；任务、首页、项目、出勤、排班、名册、设备、考试等页面。没有迁移。
+  - 后端：任务状态 / 暂停 / 移交 / 接着干 / 废弃、加班、班次日志、AI 改动确认同时提交两次时不再重复写或报 500（`db.begin_sqlite_write`、`routers/overtime.py`、`task_logs.py`、`tasks.py`、`assistant.py`）；备件和考试交卷原来就安全，补了测试 `test_repeat_submit.py`。
+  - 以前就有的问题：删除确认框默认停在「确定」，在「删除」上按住回车 1 秒能连着删掉十几条；节假日删除、撤销班组调班没有确认框；名册网慢时连着改两格，后一格会丢。都改了。
+  - 坑：Element 的确认框 `autofocus: false` 时焦点会停到右上角的 ×，要等它放好焦点再移到「取消」（`queueMicrotask`）；下拉框自己拦住 Esc，要在捕获阶段处理；出勤表有上千格，移动时只改两格的 `tabindex`（1674 格实测每按一下约 3 毫秒）。
+  - 负担：不增加服务器负担。

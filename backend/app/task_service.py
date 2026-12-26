@@ -10,6 +10,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from . import app_settings, permissions, planning_service, project_service, roster
 from .config import get_settings
+from .db import begin_sqlite_write
 from .models import Attachment, InspectionTemplate, Task, TaskHandover, User, Worker, utcnow
 from .schemas import (AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskDeviceOut, TaskOut, Trilingual,
                       WorkerOut)
@@ -472,6 +473,8 @@ def one_out(db: Session, task: Task, user: User) -> TaskOut:
 
 
 def get_task_or_404(db: Session, task_id: int, *, lock: bool = False) -> Task:
+    if lock:
+        begin_sqlite_write(db)
     task = db.get(Task, task_id, options=[selectinload(Task.workers), selectinload(Task.attachments)],
                   with_for_update={"of": Task} if lock else None, populate_existing=lock)
     if task is None:

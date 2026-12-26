@@ -8,6 +8,7 @@ import { ElButton, ElDialog, ElImage, ElInput, ElRadioButton, ElRadioGroup, ElSw
 import api from '../api'
 import { translateError } from '../apiErrors'
 import { useAuth } from '../stores/auth'
+import { desktop } from '../keyboard'
 import { clock, triText, SCORE_TAG, scoreKey } from '../examTime'
 
 const { t, locale } = useI18n(), route = useRoute(), router = useRouter(), auth = useAuth()
@@ -83,8 +84,32 @@ function enter(e) {
   if (e.isComposing || e.keyCode === 229) return
   const all = [...e.target.closest('.xt-blanks').querySelectorAll('input')], next = all[all.indexOf(e.target) + 1]
   if (next) next.focus()
-  else { e.target.blur(); go(at.value + 1) }
+  else { byKey = desktop; e.target.blur(); go(at.value + 1) }
 }
+/** 电脑键盘：↑↓ 在选项里移动（不改答案），空格 / 回车选中，←→ 上一题 / 下一题；换题后光标在第一个选项或第一个空 */
+const main = ref(null)
+const choices = () => [...(main.value?.querySelectorAll('.xt-opts button, .xt-blanks input') || [])]
+let byKey = false
+function keys(e) {
+  if (!desktop || !paper.value || stopped || confirming.value || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+  if (e.key === ' ' || e.key === 'Enter') { byKey = true; return }
+  if (!/^Arrow/.test(e.key) || e.isComposing || document.querySelector('.el-image-viewer__wrapper')) return
+  if (e.target.closest?.('input[type="radio"], .el-radio-group')) return // 换语言的单选组自己用方向键
+  const typing = e.target.matches?.('input[type="text"], textarea')
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    if (typing) return // 左右归输入框里的光标
+    e.preventDefault()
+    byKey = true
+    go(at.value + (e.key === 'ArrowRight' ? 1 : -1))
+    return
+  }
+  const list = choices(), i = list.indexOf(e.target)
+  if (!list.length) return
+  e.preventDefault()
+  list[i < 0 ? 0 : Math.min(list.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus()
+}
+const mouse = () => { byKey = false }
+watch(at, () => { if (byKey) nextTick(() => choices()[0]?.focus({ preventScroll: true })) })
 const unsaved = computed(() => Object.keys(pending).length)
 const offline = ref(false)
 
@@ -199,8 +224,8 @@ watch(done, (v) => { if (v) idle = setTimeout(back, 120_000) })
 function back() { router.replace({ name: 'exams', query: { tab: 'mine' } }) }
 const wake = () => { if (!document.hidden && paper.value && !stopped) { count(); flush() } }
 const leave = (e) => { if (paper.value && !stopped && unsaved.value) e.preventDefault() }
-onMounted(() => { open(); document.addEventListener('visibilitychange', wake); window.addEventListener('online', wake); window.addEventListener('beforeunload', leave) })
-onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); clearTimeout(jump); document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); window.removeEventListener('beforeunload', leave) })
+onMounted(() => { window.addEventListener('keydown', keys); window.addEventListener('pointerdown', mouse, true); open(); document.addEventListener('visibilitychange', wake); window.addEventListener('online', wake); window.addEventListener('beforeunload', leave) })
+onUnmounted(() => { window.removeEventListener('keydown', keys); window.removeEventListener('pointerdown', mouse, true); stop(); clearTimeout(idle); clearTimeout(typing); clearTimeout(jump); document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); window.removeEventListener('beforeunload', leave) })
 </script>
 
 <template>
@@ -222,7 +247,7 @@ onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); clearTimeo
       <nav ref="map" class="xt-map" :aria-label="t('exam.question')">
         <button v-for="(it, i) in paper.items" :key="it.id" type="button" :class="[progress(it), { here: i === at, mark: marks.has(it.id) }]" :aria-current="i === at" :title="marks.has(it.id) ? t('exam.todoMark') : null" @click="go(i)">{{ i + 1 }}</button>
       </nav>
-      <main :key="item.id" :class="['xt-main', dir]" @touchstart.passive="down" @touchmove="move" @touchend="up" @touchcancel.passive="touch = null">
+      <main ref="main" :key="item.id" :class="['xt-main', dir]" @touchstart.passive="down" @touchmove="move" @touchend="up" @touchcancel.passive="touch = null">
        <div class="xt-page">
         <div class="xt-row"><p class="xt-no">{{ at + 1 }} / {{ paper.items.length }} · {{ t('exam.type.' + item.type) }}{{ item.type === 'multi' ? ' · ' + t('exam.multiHint') : '' }}</p><button type="button" :class="['xt-flag', { on: marks.has(item.id) }]" :aria-pressed="marks.has(item.id)" @click="mark">⚑ {{ t('exam.mark') }}</button></div>
         <p class="xt-stem">{{ text(item.stem) }}</p>
@@ -246,7 +271,7 @@ onUnmounted(() => { stop(); clearTimeout(idle); clearTimeout(typing); clearTimeo
         <el-button size="large" :type="at === paper.items.length - 1 ? 'primary' : ''" @click="askSubmit">{{ t('exam.submit') }}</el-button>
       </footer>
     </template>
-    <el-dialog v-model="confirming" :title="t('exam.submitTitle')" width="min(420px,92vw)" append-to-body align-center :lock-scroll="false">
+    <el-dialog v-model="confirming" data-enter="cancel" :title="t('exam.submitTitle')" width="min(420px,92vw)" append-to-body align-center :lock-scroll="false">
       <p>{{ t(finished ? 'exam.submitAll' : 'exam.submitLeft') }}</p>
       <div class="xt-todo"><div v-for="[k, list] in todo" :key="k"><b>{{ t('exam.' + k) }} ({{ list.length }})</b><div class="xt-todos"><button v-for="i in list" :key="i" type="button" @click="confirming = false; go(i)">{{ i + 1 }}</button></div></div></div>
       <p class="xt-warn">{{ unsaved ? t(offline ? 'exam.saveOffline' : 'exam.saving') : '' }}</p>

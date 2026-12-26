@@ -171,7 +171,7 @@ const userLabel = (u) => (u.user_id == null ? t('log.system') : u.name === u.use
         <div class="muted small">{{ total }}</div>
       </aside>
 
-      <section v-loading="loading" class="list">
+      <section v-rove="'.entry.link'" v-loading="loading" class="list">
         <div v-if="!entries.length && !loading" class="muted">{{ t('log.empty') }}</div>
         <div v-for="e in entries" :key="e.id" :class="['entry', { link: e.entity === 'task' }]" @click="openEntity(e)">
           <div class="when">{{ fmtFull(e.at) }}</div>

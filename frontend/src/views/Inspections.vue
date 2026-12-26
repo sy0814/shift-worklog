@@ -8,7 +8,7 @@ import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElCheckboxButton, ElCheckboxGroup, ElDatePicker, ElDialog,
   ElDrawer, ElForm, ElFormItem, ElInput, ElInputNumber,
-  ElMessage, ElMessageBox, ElOption, ElRadio, ElRadioButton,
+  ElMessage, ElOption, ElRadio, ElRadioButton,
   ElRadioGroup, ElSelect, ElSwitch, ElTable, ElTableColumn,
   ElTag, ElTimeSelect,
 } from 'element-plus'
@@ -22,6 +22,7 @@ import TaskDetail from '../components/TaskDetail.vue'
 import TargetPicker from '../components/TargetPicker.vue'
 import WorkPlanFields from '../components/WorkPlanFields.vue'
 import { Plus } from '@element-plus/icons-vue'
+import { confirmBox } from '../confirm'
 
 // embedded：放在「项目」页的标签里时不显示页面标题
 const props = defineProps({ embedded: { type: Boolean, default: false } })
@@ -161,7 +162,7 @@ async function save() {
 }
 async function remove(r) {
   if (r.runs) return ElMessage.warning(t('insp.noDelete'))
-  await ElMessageBox.confirm(t('insp.confirmDelete'), r.name, { type: 'warning' })
+  await confirmBox(t('insp.confirmDelete'), r.name, { type: 'warning' })
   await api.delete(`/inspections/${r.id}`)
   load()
 }
@@ -222,7 +223,7 @@ const runType = { created: 'success', manual: 'primary', skipped: 'info', failed
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dlg" :title="editing ? `${t('common.edit')} · ${editing.name}` : t('insp.add')" width="min(760px, 96vw)" :fullscreen="isNarrow()" append-to-body>
+    <el-dialog v-model="dlg" data-enter="ctrl" :title="editing ? `${t('common.edit')} · ${editing.name}` : t('insp.add')" width="min(760px, 96vw)" :fullscreen="isNarrow()" append-to-body>
       <div class="edit">
         <el-form label-width="auto" class="f">
           <el-form-item :label="t('insp.name')"><el-input v-model="form.name" maxlength="100" /></el-form-item>

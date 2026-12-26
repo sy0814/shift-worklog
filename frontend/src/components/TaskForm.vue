@@ -4,7 +4,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElDialog, ElForm, ElFormItem, ElInput,
-  ElInputNumber, ElMessage, ElMessageBox, ElOption, ElOptionGroup,
+  ElInputNumber, ElMessage, ElOption, ElOptionGroup,
   ElRadioButton, ElRadioGroup, ElSelect, ElSwitch,
 } from 'element-plus'
 import dayjs from 'dayjs'
@@ -24,6 +24,7 @@ import TaskRecommend from './TaskRecommend.vue'
 import TaskDevices from './TaskDevices.vue'
 import WorkPlanBadge from './WorkPlanBadge.vue'
 import { isMaintenancePlan, planBody, planInput, validWorkPlan } from '../workPlanning'
+import { confirmBox } from '../confirm'
 
 // preset：新建时预先填好的人员 / 班组（首页「人员状态」里快捷添加任务用）{ worker_ids, lead_worker_id, team_id }
 const props = defineProps({ task: { type: Object, default: null }, preset: { type: Object, default: null } })
@@ -436,7 +437,7 @@ async function saveEdit() {
   const hasManual = touched.some((f) => (props.task.manual_fields || []).some((m) => m.startsWith(f + '_')))
   if (hasManual) {
     try {
-      await ElMessageBox.confirm(t('tr.keepOrRetranslate'), t('tr.keepOrRetranslateTitle'), {
+      await confirmBox(t('tr.keepOrRetranslate'), t('tr.keepOrRetranslateTitle'), {
         confirmButtonText: t('tr.retry'), cancelButtonText: t('tr.keep'), distinguishCancelAndClose: true, type: 'warning',
       })
       patch.retranslate = true
@@ -453,7 +454,7 @@ async function saveEdit() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="task ? t('task.edit') : t('task.new')" :fullscreen="fullscreen"
+  <el-dialog v-model="visible" data-enter="ctrl" :title="task ? t('task.edit') : t('task.new')" :fullscreen="fullscreen"
              width="min(640px, 96vw)" :close-on-click-modal="false" append-to-body>
     <el-form label-position="top" @submit.prevent>
       <el-form-item v-if="!task && chooseTeam" :label="t('task.team')">

@@ -1,13 +1,14 @@
 <script setup>
 import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElButton, ElMessage, ElMessageBox, ElPagination, ElTag } from 'element-plus'
+import { ElButton, ElMessage, ElPagination, ElTag } from 'element-plus'
 import api from '../api'
 import { onNetworkRecovery } from '../net'
 import { fmtFull } from '../format'
 import { useAuth } from '../stores/auth'
 import { qty, requireStockOnline, spareName } from '../spareUi'
 import SpareActionDialog from './SpareActionDialog.vue'
+import { confirmBox } from '../confirm'
 const props=defineProps({task:{type:Object,default:null},spareId:{type:Number,default:null},status:{type:String,default:null}})
 const emit=defineEmits(['changed','open-task'])
 const {t}=useI18n(),auth=useAuth()
@@ -26,7 +27,7 @@ onNetworkRecovery(load)
 defineExpose({load})
 async function act(row,kind){
  if(busy.value||!requireStockOnline(t))return
- try{await ElMessageBox.confirm(t(kind==='confirm'?'spare.confirmQuestion':'spare.cancelQuestion'),t('common.confirm'),{type:kind==='confirm'?'warning':'info'})}catch{return}
+ try{await confirmBox(t(kind==='confirm'?'spare.confirmQuestion':'spare.cancelQuestion'),t('common.confirm'),{type:kind==='confirm'?'warning':'info',danger:true})}catch{return}
  busy.value=row.id
  try{await api.post(`/spares/usages/${row.id}/${kind}`,{});ElMessage.success(t('common.saved'));await load();emit('changed')}
  finally{busy.value=null}
