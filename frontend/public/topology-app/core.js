@@ -26,13 +26,13 @@ const COLSPEC = {
     '连接数': { computed: true }, '备注': { w: 320, long: true },
   },
   links: {
-    '线缆编号': { w: 90, mono: true }, 'A端设备': { combo: 'devices', w: 230, dev: true }, 'A端端口': { combo: 'portsA', w: 100, mono: true },
+    '线缆编号': { w: 150, mono: true }, '原编号': { computed: true, w: 110, mono: true }, 'A端设备': { combo: 'devices', w: 230, dev: true }, 'A端端口': { combo: 'portsA', w: 100, mono: true },
     'B端设备': { combo: 'devices', w: 230, dev: true }, 'B端端口': { combo: 'portsB', w: 100, mono: true },
     '线缆类型': { sel: '线缆类型', w: 150 }, '状态': { sel: '状态', w: 72 }, '备注': { w: 320, long: true }, '检查': { computed: true }, '来源': { w: 220, long: true },
   },
   checks: {
     '序号': { w: 48, num: true }, '区域': { sel: '区域', w: 130 }, '类别': { sel: '核对类别', w: 120 }, '位置': { w: 230 },
-    '现在的记录 / 问题': { w: 340, long: true }, '图表里的处理': { sel: '图表处理', w: 160, long: true }, '线缆编号': { combo: 'linkIds', w: 90, mono: true },
+    '现在的记录 / 问题': { w: 340, long: true }, '图表里的处理': { sel: '图表处理', w: 160, long: true }, '线缆编号': { combo: 'linkIds', w: 150, mono: true },
     '现场核对结果': { w: 220, long: true }, '核对日期': { w: 100, date: true }, '备注': { w: 240, long: true },
   },
   routes: {
@@ -265,7 +265,8 @@ function setCellOps(sheet, row, col, val) {
   }
   return ops;
 }
-function suggestLinkId(devName) {
+// registers without numbering rules (cable.js): the prefix this area uses most, plus one
+function suggestOldStyleId(devName) {
   const d = dev(devName); const area = d && d['区域'];
   const pref = new Map(); let maxN = new Map(), width = new Map();
   for (const l of rows('links')) {

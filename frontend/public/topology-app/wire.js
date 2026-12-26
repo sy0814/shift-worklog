@@ -216,7 +216,7 @@ function wireConnect(act, name, atom) {
     }
     return out.map(w => `<div class="help err">${esc(w)}</div>`).join('');
   };
-  const body = document.createElement('div'), canPair = !!(pTo || pFrom), id0 = l ? '' : suggestLinkId(fixed.dev);
+  const body = document.createElement('div'), canPair = !!(pTo || pFrom), id0 = l ? '' : suggestLinkId(fixed.dev, to.dev, auto.type);
   body.innerHTML = `<div class="form wire-form" data-raw="1">
     ${l ? `<label>${esc(L3('改之前', 'Before', 'Pre'))}</label><div class="was">${line([sideEnd(l, 'A'), sideEnd(l, 'B')])}</div>` : ''}
     <label>${esc(l ? L3('改之后', 'After', 'Posle') : L3('新连线', 'New connection', 'Nova veza'))}</label><div id="wcLine"></div>
@@ -228,6 +228,10 @@ function wireConnect(act, name, atom) {
     <div class="warns" id="wcWarn"></div></div>`;
   const pair = () => canPair && $('#wcPair', body).checked, show = () => { $('#wcLine', body).innerHTML = line(ends(pair())); $('#wcWarn', body).innerHTML = warnings(pair()); };
   if (canPair) $('#wcPair', body).onchange = show; show();
+  if (!l) { // 编号里有线缆类别：换类型就重新取号，自己写过的不动
+    const no = $('#wcId', body), ty = $('#wcType', body); let own = false; no.oninput = () => { own = true; };
+    ty.onchange = () => { if (!own) no.value = suggestLinkId(fixed.dev, to.dev, ty.value); };
+  }
   openModal({
     title: l ? L3('改接 ', 'Move ', 'Premesti ') + (l['线缆编号'] || T('无编号')) : L3('新增连线', 'Add connection', 'Dodaj vezu'), body,
     buttons: [{ label: '取消' }, { label: l ? L3('确认改接', 'Move', 'Premesti') : '添加', primary: true, onClick: () => {

@@ -64,6 +64,7 @@ backend/
     spare_issue_service.py 备件异常提醒和手动自检
     spare_duplicates.py / spare_merge.py  找重复备件；人工核对后合并（事务内，旧编码进 spare_merges）
     topology.py           网络拓扑台账的查询（纯函数）：两版差别、找设备、端口追线；规则和 topology-app 的 core.js / viz.js 一致，改一边要改另一边
+    topology_naming.py    线缆重新编号预览、按区域和类型取号。与网页共用 backend/tests/data/cable_naming_cases.json 用例
     topology_edit.py      AI 提出的拓扑改动：检查、算出改好的台账和给人看的清单（纯函数）
     topology_store.py     台账保存（版本、历史、留痕），网页保存和 AI 改动共用
     routers/feedback.py   意见反馈：提交（multipart 一次带图，client_id 去重）、我的、管理员处理；翻译队列项 ("feedback", id)，内容和回复各自记原文语言
@@ -105,7 +106,7 @@ frontend/src/
   dept.js                 本机记住的当前车间（api.js 每个请求带 X-Department）
   views/                  页面
   components/             组件
-frontend/public/topology-app/  网络拓扑图（ips.js = IP 地址表和它的 Excel 导入）：原生 JS 静态程序，由 views/Topology.vue 用 iframe 嵌入（地址 /topology，目录不能同名）
+frontend/public/topology-app/  网络拓扑图（ips.js = IP 地址表和它的 Excel 导入，cable.js = 线缆编号规则和重新编号窗口）：原生 JS 静态程序，由 views/Topology.vue 用 iframe 嵌入（地址 /topology，目录不能同名）
   wire.js                 机柜面板上拖动改连线、线缆类型自动分类（autoCable 和 topology_edit._auto_cable 一致）
   host.js                 和系统的连接（/api/topology、语言、草稿）；没有 topo-host 标记时 HOST = null = 离线 HTML
   core / table / viz / io / cad / app.js  数据和撤销 / 表格 / 总图和区域图 / xlsx / CAD / 页面和保存
@@ -311,7 +312,7 @@ npm run build    # 输出到 backend/static
 | 设备 | `/equipment`、`/equipment/export/xlsx`、`/equipment/import/xlsx`（部件按录入语言合并，只新增）；`GET/POST /equipment/{id}/parts`、`PATCH/DELETE /equipment/{id}/parts/{part_id}`、`POST/DELETE/GET /equipment/{id}/parts/{part_id}/photo`（一张图片，压到长边 1600，GET 用签名 `part_photo_token`）、`PUT /equipment/{id}/parts/order`（完整部件 ID 顺序）、`POST /equipment/{id}/parts/copy`（`{equipment_id}` 为来源，复制在用部件，连同 `model`、`manufacturer`、`no_spare` 和图片路径）。部件 `PartOut.spares` = 型号 + 厂家一样的备件（`app/part_match.py`，只给能看备件的人），没图片时 `photo_url` 用备件的（`photo_from_spare`）。写权限同设备管理。 |
 | 导出 / 分析 | `GET /export/tasks`、`/analysis`（报告带 `kind` = manual / daily / weekly / monthly 和 `feishu_status`；`GET/PUT /schedule` 定期报表开关和「隐去人名」、`PUT /feishu` 机器人地址 / 密钥、`POST /feishu/test`、`POST /{id}/feishu` 重发，都只给系统管理员；`/{id}` 返回 `has_html`，`/{id}/retry`，`GET /{id}/html` 按原报告权限返回 HTML，可传逗号分隔的 `sections`，`?download=1` 下载并写导出日志；未完成或历史 Markdown 报告返回 409） |
 | AI 问答 | `POST /assistant/ask`（`{question, lang, history}`）、`GET /assistant/history?all_users&only_bad`、`POST /assistant/{id}/proposal`（`{accept}`：确认 / 取消 AI 提出的改动，只有提问的人能点）、`POST /assistant/{id}/rating` |
-| 网络拓扑 | `GET/PUT /topology`（PUT `{base_version, data, template?}`，不是最新版 409）、`GET /topology/template`、`GET /topology/versions[/{v}]` |
+| 网络拓扑 | `GET/PUT /topology`（PUT `{base_version, data, template?}`，不是最新版 409）、`POST /topology/cable-numbers/preview`（topology.edit，传 `{data, naming}`，naming 为 null 时沿用台账规则并补默认词。只算草稿，按 _id 返回 links / checks，can_apply 为真才可应用，保存仍走 PUT）、`GET /topology/template`、`GET /topology/versions[/{v}]` |
 | 监控视频拓扑 | `GET/PUT /camera-topology`（带版本号，不是最新版 409；`separate` = 导入 / 恢复单独留一条历史）、`GET /camera-topology/versions[/{v}]`、`POST /camera-topology/translate`、`PUT/GET /camera-topology/photos/{id}`（GET 用签名地址） |
 | 设备资料 | `GET/POST /equipment/{id}/docs`（multipart：file、title、kind）、`GET /equipment/docs/{doc_id}/file`、`DELETE /equipment/docs/{doc_id}`；译文 `GET/POST /equipment/docs/{doc_id}/translation`（PDF）、`POST /equipment/docs/{doc_id}/texts`（CAD），`preview` / `file` 加 `?lang=en|sr` 取译文文件 |
 | 推荐人员 | `GET /dispatch/recommend?task_id|team_id&team_chosen&shift_date&shift_kind&equipment_id&part_id&kind&text` |

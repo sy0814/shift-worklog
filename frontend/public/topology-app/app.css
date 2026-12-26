@@ -505,3 +505,18 @@ svg .wire-new{fill:none;stroke:var(--accent);stroke-width:3;stroke-dasharray:7 4
 @media (max-width:700px){.diag-hint.edit{top:8px;bottom:auto;right:12px;max-width:none}}
 .wire-form .warns{grid-column:2;display:grid;gap:4px}
 .wire-form .warns .help{margin:0}
+/* renumber cables: fixed heights, nothing moves while typing */
+.renum p{margin:0 0 10px;color:var(--muted);line-height:1.6}
+.renum .renum-note{margin:4px 0 0;font-size:12px}
+.renum h4{margin:0 0 6px;font-size:13px}
+.renum-rules{display:grid;grid-template-columns:3fr 2fr;gap:8px 20px}
+.renum-list{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:4px 8px;align-items:center;max-height:176px;overflow:auto;padding:4px;font-size:13px}
+.renum-list input{width:100%;min-width:0;padding:4px 7px;border:1px solid var(--line);border-radius:5px;background:var(--bg)}
+.renum-list input.bad{border-color:var(--warn);outline:1px solid var(--warn)}
+.renum-sum{margin:12px 0 6px}
+.renum-issues{height:66px;overflow:auto;font-size:12px;line-height:1.6;color:var(--muted)}
+.renum-issues .error{color:var(--warn);font-weight:600}
+.renum-prev{height:26vh;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.renum-prev thead th{position:sticky;top:0;background:var(--panel)}
+.renum-prev td.mono{white-space:nowrap}
+@media(max-width:640px){.renum-rules{grid-template-columns:1fr}.renum-list{grid-template-columns:minmax(0,1fr) 128px;max-height:150px}}

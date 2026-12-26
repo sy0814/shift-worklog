@@ -77,7 +77,7 @@ function checkDraft() {
   if (!d || !d.state) return;
   d.state.lang=ledgerDefaultLanguage(d.state);
   ensureDeviceLists(d.state); ensureIpSheet(d.state); ensureOptionLists(d.state);
-  const draftKeys = ['sheets', 'options', 'templates', 'areaPrefix', 'cabinets', 'glossary', 'glossarySr', 'aliases', 'lang', 'drawing', 'layout'];
+  const draftKeys = ['sheets', 'options', 'templates', 'areaPrefix', 'cableNaming', 'cabinets', 'glossary', 'glossarySr', 'aliases', 'lang', 'drawing', 'layout'];
   if (draftKeys.every(k => JSON.stringify(d.state[k]) === JSON.stringify(S.state[k])) && !d.tpl) { clearDraft(); return; }
   const same = d.base === S.loadedSavedAt;
   const bn = $('#banner');
@@ -92,7 +92,7 @@ function checkDraft() {
 
 /* ---------- save records ---------- */
 const SAVE_SETTING_LABELS = {
-  options:'下拉选项',templates:'设备模板',areaPrefix:'区域前缀',cabinets:'柜号',
+  options:'下拉选项',templates:'设备模板',areaPrefix:'区域前缀',cableNaming:'线缆编号规则',cabinets:'柜号',
   drawing:'绘图要求',glossary:'术语对照',glossarySr:'术语对照',aliases:'总图地名对照',layout:'总图布局',lang:'文件默认语言',
 };
 let savedSnapshot = null, savedExportTemplate = null, saveInFlight = false;
@@ -283,7 +283,7 @@ async function save() {
 }
 
 /* single-file HTML: the same page with data, template and libraries inlined */
-const JS_FILES = ['host.js', 'core.js', 'i18n.js', 'i18n-sr.js', 'ips.js', 'table.js', 'viz.js', 'wire.js', 'io.js', 'cad.js', 'app.js'];
+const JS_FILES = ['host.js', 'core.js', 'i18n.js', 'i18n-sr.js', 'ips.js', 'cable.js', 'table.js', 'viz.js', 'wire.js', 'io.js', 'cad.js', 'app.js'];
 const LIBS = [['lib-jszip', 'lib/jszip.min.js'], ['lib-xlsx', 'lib/xlsx.full.min.js']];
 async function standaloneParts() {
     if (S.mode === 'file') {
@@ -909,7 +909,7 @@ function replaceLedger(next, label) {
   if (!next.sheets.ips) next.sheets.ips = { cols: cols('ips').slice(), rows: rows('ips').map(({ _id, ...r }) => r) };
   ensureIpSheet(next);
   for (const k of SHEET_KEYS) for (const r of next.sheets[k].rows) if (!r._id) r._id = 'r' + (next.nid = (next.nid || 0) + 1);
-  ensureOptionLists(next); ensureDeviceLists(next);
+  ensureOptionLists(next); ensureDeviceLists(next); placeOldNumberCol(next);
   commit([{ t: 'replace', old: JSON.stringify(S.state), val: JSON.stringify(next) }], label);
   AREA.area = null; go(CUR);
 }
@@ -918,7 +918,7 @@ async function importLedgerHtml(file) {
   let next = null; try { next = JSON.parse(doc.getElementById('embedded-data').textContent); } catch (_) {}
   if (!next || !next.sheets || !SHEET_KEYS.every(k => k === 'ips' && !next.sheets[k] || next.sheets[k] && Array.isArray(next.sheets[k].rows))) { toast(T('这个文件里没有台账数据，不能导入。请选择网络连线台账的 HTML 文件。'), true); return; }
   const lines = SHEET_KEYS.map(k => `${esc(T(SHEET_TITLE[k]))}: ${rows(k).length} → <b>${(next.sheets[k] || S.state.sheets[k]).rows.length}</b>`).join('<br>');
-  if (!await confirmBox(T('用导入的文件替换当前数据'), `<div data-raw="1">${esc(file.name)}<br><br>${lines}<br><br>${esc(T('可以用“撤销”退回。'))}</div>`, T('替换'))) return;
+  if (!await confirmBox(T('用导入的文件替换当前数据'), `<div data-raw="1">${esc(file.name)}<br><br>${lines}<br><br>${S.state.cableNaming && !next.cableNaming ? `<b>${esc(L3('这个文件是线缆重新编号以前的，导入后编号会变回旧的。', 'This file is from before the cables were renumbered: the old numbers come back.', 'Ovaj fajl je od pre nove numeracije kablova: vraćaju se stari brojevi.'))}</b><br><br>` : ''}${esc(T('可以用“撤销”退回。'))}</div>`, T('替换'))) return;
   const tpl = (doc.getElementById('embedded-template') || {}).textContent;
   if (tpl && tpl.trim()) { S.templateB64 = tpl.trim(); S.templateDirty = true; }
   replaceLedger(next, '导入台账 HTML');

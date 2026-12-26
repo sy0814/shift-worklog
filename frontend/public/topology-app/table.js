@@ -346,7 +346,7 @@ function buildSheetView(sheet) {
   const v = $('#v-' + sheet);
   v.innerHTML = `<div class="fbar"><input type="search" placeholder="搜索（空格分隔多个词）" id="q-${sheet}" aria-label="搜索">
     <span id="f-${sheet}" style="display:contents"></span><span class="n" id="n-${sheet}"></span><span class="spacer"></span>
-    ${sheet === 'ips' ? ipToolbar() : ''}<button class="btn sm" id="clr-${sheet}">清除筛选</button><button class="btn sm primary" id="add-${sheet}">＋ 新增一行</button></div>
+    ${sheet === 'ips' ? ipToolbar() : ''}${sheet === 'links' && HOST && !S.readOnlyHard ? '<button class="btn sm" id="renumber" type="button">线缆重新编号</button>' : ''}<button class="btn sm" id="clr-${sheet}">清除筛选</button><button class="btn sm primary" id="add-${sheet}">＋ 新增一行</button></div>
     ${sheetSelectionBar(sheet)}
     <div class="scroll" id="sc-${sheet}"><table class="grid" id="g-${sheet}"></table></div>`;
   const q = $('#q-' + sheet); q.value = UI[sheet].q;
@@ -354,6 +354,7 @@ function buildSheetView(sheet) {
   $('#clr-' + sheet).onclick = () => { UI[sheet] = { q: '', f: {}, sort: null }; buildSheetView(sheet); };
   $('#add-' + sheet).onclick = () => rowForm(sheet, null, {});
   if (sheet === 'ips') bindIpToolbar();
+  if ($('#renumber', v)) $('#renumber', v).onclick = openRenumber;
   renderFilters(sheet); renderGrid(sheet);
   const g = $('#g-' + sheet);
   g.addEventListener('click', e => onGridClick(sheet, e));
@@ -436,7 +437,7 @@ function rowMenu(sheet, r, x, y) {
     const a = dev(r['A端设备']); if (a && a['区域']) items.push({ label: '在区域图中查看', fn: () => showArea(a['区域'], r._id) });
   }
   items.push({ label: '用表单编辑这一行', fn: () => rowForm(sheet, r) });
-  items.push({ label: '复制为新行', fn: () => { const c = { ...r }; delete c._id; if (sheet === 'links') c['线缆编号'] = suggestLinkId(r['A端设备']); if (sheet === 'devices') c['设备名'] = r['设备名'] + '（副本）'; rowForm(sheet, null, c, rows(sheet).indexOf(r) + 1); } });
+  items.push({ label: '复制为新行', fn: () => { const c = { ...r }; delete c._id; if (sheet === 'links') { c['线缆编号'] = suggestLinkId(r['A端设备'], r['B端设备'], r['线缆类型']); delete c[OLD_NO]; } if (sheet === 'devices') c['设备名'] = r['设备名'] + '（副本）'; rowForm(sheet, null, c, rows(sheet).indexOf(r) + 1); } });
   items.push({ label: sheet === 'devices' ? T('在下方插入设备') : '在下方插入空行', fn: () => { if (sheet === 'devices') { rowForm(sheet, null, { '区域': r['区域'], '柜号': r['柜号'] }, rows(sheet).indexOf(r) + 1); return; } const nr = blankRow(sheet); commit([{ t: 'ins', sheet, row: nr, index: rows(sheet).indexOf(r) + 1 }], '插入行'); } });
   items.push({ label: '删除这一行', danger: true, fn: () => deleteRow(sheet, r) });
   popMenu(x, y, items);
@@ -598,6 +599,9 @@ function renameOptionOps(key, oldV, newV) {
       delete prefixes[oldV];
       ops.push(deviceMeta('areaPrefix', prefixes));
     }
+    const N = S.state.cableNaming;
+    if (N && Object.hasOwn(N.areas, oldV))
+      ops.push(deviceMeta('cableNaming', { ...N, areas: Object.fromEntries(Object.entries(N.areas).map(([a, w]) => [a === oldV ? newV : a, w])) }));
     if (S.state.cabinets.some(c => c['区域'] === oldV))
       ops.push(deviceMeta('cabinets', S.state.cabinets.map(c => c['区域'] === oldV ? { ...c, '区域': newV } : c)));
     const a = S.state.aliases != null ? S.state.aliases : DEFAULT_ALIASES;
@@ -737,7 +741,7 @@ function rowForm(sheet, row, prefill = {}, insertAt) {
   const C = editCols(sheet); const isNew = !row;
   const data = {}; C.forEach(c => data[c] = str(row ? row[c] : prefill[c] ?? ''));
   if (sheet==='devices'&&prefill['类型']) data['类型']=prefill['类型'];
-  if (isNew && sheet === 'links') { if (!data['状态']) data['状态'] = '已核实'; if (!data['线缆编号'] && data['A端设备']) data['线缆编号'] = suggestLinkId(data['A端设备']); }
+  if (isNew && sheet === 'links') { if (!data['状态']) data['状态'] = '已核实'; if (!data['线缆编号'] && data['A端设备']) data['线缆编号'] = suggestLinkId(data['A端设备'], data['B端设备'], data['线缆类型']); }
   if (isNew && sheet === 'checks' && !data['序号']) data['序号'] = String(Math.max(0, ...rows('checks').map(r => +r['序号'] || 0)) + 1);
   const wrap = document.createElement('div'); wrap.className = 'form';
   const fieldId = c => 'ff-' + C.indexOf(c);
@@ -782,7 +786,6 @@ function rowForm(sheet, row, prefill = {}, insertAt) {
           : `${d['类型'] || ''} · ${areaShort(d['区域'])} ${d['柜号'] || ''} · 端口 ${used.length}/${ports.length} 在用` + (d['类型'] === 'ODF' ? '（ODF 同一端口可登记两次：前面板跳线 + 后面光缆）' : '');
       }
       const idEl = $('#' + fieldId('线缆编号'), wrap);
-      if (isNew && !idEl.dataset.touched && data['A端设备']) { const s = suggestLinkId(data['A端设备']); if (s) { idEl.value = s; data['线缆编号'] = s; } }
       // 线缆类型按两端自动填，手动选过就不再动
       const typeEl = $('#' + fieldId('线缆类型'), wrap), moved = ['A端设备', 'A端端口', 'B端设备', 'B端端口'].some(c => data[c] !== base[c]);
       if (typeEl && !typeEl.dataset.touched && (isNew || moved || !base['线缆类型'])) {
@@ -791,6 +794,8 @@ function rowForm(sheet, row, prefill = {}, insertAt) {
         typeEl.value = data['线缆类型'] = auto.type; $('#hT', wrap).textContent = auto.why && (auto.conflict ? '' : L3('自动分类：', 'Set automatically: ', 'Automatski: ')) + auto.why;
       }
       else if (typeEl && !typeEl.dataset.touched) { typeEl.value = data['线缆类型'] = base['线缆类型']; $('#hT', wrap).textContent = ''; } // 端口改回原样，类型也回来
+      // 编号要看线缆类型，所以放在自动分类后面
+      if (isNew && !idEl.dataset.touched && (data['A端设备'] || S.state.cableNaming)) { const s = suggestLinkId(data['A端设备'], data['B端设备'], data['线缆类型']); if (s || S.state.cableNaming) { idEl.value = s; data['线缆编号'] = s; } }
       // preview check against current data
       const tmp = { ...data, _id: '__tmp' };
       const L = rows('links').filter(l => !row || l._id !== row._id).concat([tmp]);

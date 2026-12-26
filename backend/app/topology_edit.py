@@ -8,7 +8,7 @@
 import copy
 import re
 
-from . import topology
+from . import topology, topology_naming as naming
 from .topology import UNKNOWN, Network, s
 
 MAX_CHANGES = 30
@@ -70,9 +70,16 @@ def _port(net: Network, d: dict, text: str) -> str:
     raise Bad(f"{d['设备名']} has no port '{text}'; its ports: {', '.join(ports[:60])}")
 
 
-def next_cable(net: Network, device: str) -> str:
-    """和网页 suggestLinkId 一样：这个区域用得最多的前缀 + 最大号 + 1。"""
-    area, use, top, width = net.area(device), {}, {}, {}
+def next_cable(net: Network, a_device: str, b_device: str, type: str) -> str:
+    """和网页 suggestLinkId 一样。没设过规则的台账仍按 A 端区域最常用的前缀取号。"""
+    area = net.area(a_device)
+    if rule := net.data.get("cableNaming"):
+        word = rule["areas"].get(area or net.area(b_device), "")
+        code = rule["kinds"][naming.kind(type)]
+        if not type or not naming.WORD.fullmatch(word) or not naming.CODE.fullmatch(code):
+            return ""
+        return naming.allocate(naming.maxima(net.data), word + "-" + code)
+    use, top, width = {}, {}, {}
     for x in net.links:
         m = re.match(r"^([A-Za-z0-9]+-)(\d+)$", s(x.get("线缆编号")))
         if not m:
@@ -95,6 +102,8 @@ def _row(data: dict, kind: str, target: str) -> dict:
     hit = [r for r in rows if r.get("_id") == target]
     if not hit and kind == "link":
         hit = [r for r in rows if s(r.get("线缆编号")).lower() == target.lower()]
+        if not hit:
+            hit = [r for r in rows if any(n.lower() == target.lower() for n in topology.previous_cables(r))]
     if len(hit) != 1:
         raise Bad(f"{kind} '{target}' " + ("matches several rows, use its id" if hit else "not found; use the id from the search result"))
     return hit[0]
@@ -223,7 +232,7 @@ def _link(data: dict, net: Network, old: dict, v: dict, today: str) -> dict:
     if "status" in v or not old:
         out["状态"] = _pick(data, "状态", out["状态"] or "待核实")
     if not out["线缆编号"]:
-        out["线缆编号"] = next_cable(net, out["A端设备"])
+        out["线缆编号"] = next_cable(net, out["A端设备"], out["B端设备"], out["线缆类型"])
     return out if old else out | {"来源": f"{SOURCE} {today}"}
 
 
@@ -257,7 +266,7 @@ def _check_links(net: Network, touched: list[dict]) -> list[str]:
         name = s(x.get("线缆编号")) or _line(x)
         for e in "AB":
             d, port = net.dev(x[e + "端设备"]), x[e + "端端口"]
-            limit = 2 if s((d or {}).get("类型")) == "ODF" else 1
+            limit = topology.capacity(d)
             if port == UNKNOWN:
                 continue
             device = s(x[e + "端设备"])

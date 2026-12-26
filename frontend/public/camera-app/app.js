@@ -2864,7 +2864,7 @@ function tbClose(){let was=false;for(const [b,m] of tbMenus){was||=!m.hidden;m.h
 function tbOpen(b,m){
  tbClose();m.hidden=false;b.setAttribute('aria-expanded','true');
  const nav=m.offsetParent.getBoundingClientRect(),r=b.getBoundingClientRect();
- m.style.top=r.bottom-nav.top+4+'px';m.style.left=Math.max(8,Math.min(r.left,document.documentElement.clientWidth-m.offsetWidth-8))-nav.left+'px';
+ m.style.maxHeight=Math.max(180,innerHeight-r.bottom-12)+'px';m.style.top=r.bottom-nav.top+4+'px';m.style.left=Math.max(8,Math.min(r.left,document.documentElement.clientWidth-m.offsetWidth-8))-nav.left+'px';
  m.querySelector('button:not(:disabled)')?.focus();
 }
 $('ioBtn').onclick=()=>{if($('ioMenu').hidden)tbOpen($('ioBtn'),$('ioMenu'));else tbClose()};
