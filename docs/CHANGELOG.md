@@ -958,3 +958,8 @@
   - `task_service.current_shifts`、`TaskOut.current_shift`；前端 `format.js` 的 `shownShift`、`TaskCard.vue`（`originalShift`）、`TaskDetail.vue`。没有迁移。
   - 坑：按日期查任务时要显示归属班次，不然选 21 日出来的卡片写着 23 日；离线点了完成也要马上变回归属班次。`schemas.py` 里已有 `ShiftSlot`，新类不能重名（后定义的会盖掉前面的）。
   - 负担：没有定时任务；列表里有不可移交的未完成任务时，每次请求最多多读一次排班，不逐条读。
+
+- 2026-12-26 **不可移交、没开始的任务留到后面的班：派人、忙碌按现在的班次，开始后归到实际做的那个班**（用户定，知道代价：原来那天的导出里不再有它；Codex 写后端，Claude 写前端，互相审查）。规则见 `RULES.md`「任务与交接班」的「不可移交」，取代上一条的「只改显示」。
+  - 后端 `task_service.py`、`routers/tasks.py`、`routers/duty.py`、`dispatch.py`；前端 `format.js` 的 `shownShift`、`TaskDetail.vue`（修改记录显示归属班次的变化）。没有迁移。
+  - 坑：离线点「完成」时，没开始过的会归到现在的班，已经开始过的仍归开始的那个班，两种显示不同。
+  - 负担：没有定时任务，不逐条查库。

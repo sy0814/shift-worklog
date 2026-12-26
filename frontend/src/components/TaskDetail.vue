@@ -111,7 +111,7 @@ const busy = ref(false)
 // 离线时点了开始 / 完成、还没同步的：先按点的状态显示，标「待同步」
 function overlay(tk) {
   const p = tk && outbox.pendingStatus(tk.id)
-  return p && p !== tk.status ? { ...tk, status: p, paused: false, pendingSync: true } : tk
+  return p && p !== tk.status ? { ...tk, status: p, savedStatus: tk.status, paused: false, pendingSync: true } : tk
 }
 let loadSeq = 0 // 只认最后一次读取，先发后到的旧数据不覆盖新的
 const cached = ref(false) // 正在看的是缓存（断网）
@@ -181,7 +181,7 @@ const doneLog = ref('')
 const doneEnd = ref(null)
 const savedDoneEnd = ref(null)
 // 移交过来、上一班已经开始的：显示为进行中；开始时间由接手的人点「接着干」或完成时自己选
-const shift = computed(() => shownShift(task.value))
+const shift = computed(() => shownShift(task.value, task.value?.status, task.value?.savedStatus))
 const shownStatus = computed(() => task.value?.taken_over ? 'in_progress' : task.value?.status)
 const takeOpen = ref(false)
 const takeStart = ref(null)
@@ -229,7 +229,7 @@ async function setStatus(status, endAt, startAt) {
     if (res) {
       await changed()
     } else { // 断网：存在手机上，联网后自动提交
-      task.value = { ...task.value, status, paused: false, pendingSync: true }
+      task.value = { ...task.value, status, savedStatus: task.value.savedStatus || task.value.status, paused: false, pendingSync: true }
       ElMessage.warning({ message: t(outbox.queuedMsg('outbox.statusSaved')), duration: 5000 })
       emit('changed')
     }
@@ -406,10 +406,10 @@ async function deletePhoto(p) {
   await changed()
 }
 
-// 修改记录：状态变更只显示状态那一行（附带的时间、确认人等字段仍在留痕里），语言标记字段不显示
+// 修改记录：状态变更只显示状态和归属班次（不可移交的留到后面的班才开始，会改归属；附带的时间、确认人等字段仍在留痕里），语言标记字段不显示
 const shownHistory = computed(() => history.value.filter((h) => {
   if (['source_lang', 'leftover_source_lang'].includes(h.field)) return false
-  if (h.action === 'status') return h.field === 'status'
+  if (h.action === 'status') return ['status', 'shift_date', 'shift_kind'].includes(h.field)
   if (['handover', 'continue'].includes(h.action)) return !h.field || ['to_team', 'end_at'].includes(h.field)
   if (h.action === 'discard') return /^discard_reason_(zh|sr|en)$/.test(h.field)
   return true
