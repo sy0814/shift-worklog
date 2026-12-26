@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from . import attendance_service as att
 from .models import Worker
 from .schedule_service import local_hours
+from .shifts import RECORDING_GRACE_HOURS
 from .work_hours import overlap, working_now
 
 
@@ -111,7 +112,7 @@ def entry_slot(db: Session, sched, w: Worker | None, team, now: datetime) -> tup
             found = (nd, nk, following) if early else (d, k, p)
         else:
             pd, pk = sched.prev_shift(d, k)
-            just_ended = _own_shift(row, w, pd, pk) if local_hours(start, now) <= 2 else None
+            just_ended = _own_shift(row, w, pd, pk) if local_hours(start, now) <= RECORDING_GRACE_HOURS else None
             for day, kind, own in ((pd, pk, just_ended), (nd, nk, following)):
                 if own is None or own.row.source == "default":
                     continue
@@ -151,7 +152,7 @@ def team_slot(db: Session, sched, w: Worker | None, team, now: datetime, options
     if len(options) == 1:
         return next(iter(options.values()))
     ended = options["ended"]
-    if local_hours(sched.shift_window(*ended)[1], now) <= 2:
+    if local_hours(sched.shift_window(*ended)[1], now) <= RECORDING_GRACE_HOURS:
         return ended
     if w is not None and (cur := current(db, sched, w, now)) is not None:
         p = cur[2]

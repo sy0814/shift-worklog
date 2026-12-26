@@ -23,6 +23,7 @@ CYCLE = (DAY, DAY, MIDDLE, MIDDLE, OFF, NIGHT, NIGHT, OFF)  # 四班三倒的 8 
 WEEKDAYS = (DAY, DAY, DAY, DAY, DAY, OFF, OFF)  # 周一到周五白班（从周一开始）
 ORDER = (NIGHT, DAY, MIDDLE)  # 一个「班次日」内的先后顺序（夜班从前一天晚上开始）
 MAX_CYCLE = 62
+RECORDING_GRACE_HOURS = 2  # 下班后默认补录刚结束的班
 
 # 自定义上班时间：循环里某一天不写 day / middle / night / off，而写时间段，例如 "07:00-12:00,14:00-17:00"
 # （最多 4 段，按时间先后；跨午夜的段、夜班开始（23:00）以后开始的段算前一天晚上，排在最前面，
@@ -403,7 +404,7 @@ class Schedule:
             return self.cycle_shift(personal, d)
         return self.entry_kind(self.team_entry(team, d)) if team else OFF  # 班组自己的排班（不算成员带出来的）
 
-    def recording_slot(self, team: TeamInfo, now: datetime, grace_hours: float = 2) -> tuple[date, str]:
+    def recording_slot(self, team: TeamInfo, now: datetime, grace_hours: float = RECORDING_GRACE_HOURS) -> tuple[date, str]:
         """班组录入任务时，任务归属哪个班次：
         正在上班 → 当前班次；刚下班不久（grace_hours 内，例如下班后补录）→ 刚结束的那个班次；
         否则（提前安排下个班的工作）→ 它的下一个班次。

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import audit, permissions, planning_service, project_service, translation_service
+from .. import audit, permissions, planning_service, project_service, task_service, translation_service
 from ..db import get_db
 from ..models import Equipment, Project, SpareUsage, Task, Team, User, Worker, utcnow
 from ..schedule_service import load_schedule, local_now
@@ -275,7 +275,7 @@ def get_project(pid: int, db: Session = Depends(get_db), user: User = Depends(ge
     subs = list(db.scalars(select(Task).options(selectinload(Task.workers), selectinload(Task.attachments))
                            .where(Task.project_id == p.id, Task.status != "handed_over").order_by(Task.id)))
     base = _out(db, p, prog, who, _names(db))
-    return ProjectDetail(**base.model_dump(), subs=tasks_out(db, subs, user))
+    return ProjectDetail(**base.model_dump(), subs=tasks_out(db, subs, user, who=who))
 
 
 @router.patch("/{pid}", response_model=ProjectDetail)
@@ -380,7 +380,7 @@ def assign_sub(pid: int, task_id: int, body: AssignIn, db: Session = Depends(get
                user: User = Depends(get_current_user)):
     """改派子项目：换班组（清掉原来的人，班长重新安排），或换成某个人（例如原来的人休息）。"""
     p = _get(db, pid)
-    t = get_task_or_404(db, task_id)
+    t = get_task_or_404(db, task_id, lock=True)
     if t.project_id != p.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     if t.status not in OPEN:
@@ -389,9 +389,18 @@ def assign_sub(pid: int, task_id: int, body: AssignIn, db: Session = Depends(get
     permissions.require(who.team_ok("project.manage", p.team_id) or who.team_ok("project.manage", t.team_id))
     team_id, worker = _target_team(db, body)
     _check_target(who, team_id)
-    sched = load_schedule(db)
+    sched = who.sched or load_schedule(db)
     now_local = local_now()
-    slot = project_service.next_slot_of_worker(db, sched, worker, now_local) if worker else None
+    now = task_service.to_utc(now_local)
+    if worker and team_id == t.team_id and t.status == "not_started" and task_service.carried_over(t, sched.shift_at(now_local), now):
+        # 给留在原班组的待办派本班组的人，不随个人排班改归属。改派给别的班组（或别班的人）仍走原逻辑。
+        effective = task_service.assignment_slot(t, sched, now)
+        task_service.check_assignable(db, who, sched, t.team_id, effective, {worker.id})
+        slot = t.shift_date, t.shift_kind
+    elif worker and team_id == t.team_id and t.status == "in_progress" and not task_service.can_transfer(t):
+        slot = t.shift_date, t.shift_kind  # 不可移交的已经归到开始的那个班，换人不再改
+    else:
+        slot = project_service.next_slot_of_worker(db, sched, worker, now_local) if worker else None
     if slot is None:
         team = sched.team(team_id)
         try:
@@ -408,4 +417,4 @@ def assign_sub(pid: int, task_id: int, body: AssignIn, db: Session = Depends(get
     audit.log(db, user_id=user.id, action="assign", entity="task", entity_id=t.id, field="assign", old=old,
               new={"team_id": team_id, "lead": worker.name if worker else None, "shift": f"{slot[0]} {slot[1]}"})
     db.commit()
-    return tasks_out(db, [get_task_or_404(db, t.id)], user)[0]
+    return tasks_out(db, [get_task_or_404(db, t.id)], user, who=who, sched=sched, now=now)[0]

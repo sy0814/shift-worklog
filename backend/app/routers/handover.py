@@ -234,7 +234,7 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
             if rot is None and not dept_teams:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "no teams in this department")
             team_id = rot.id if rot else dept_teams[0].id
-    w = permissions.who(db, user)
+    w = permissions.who(db, user, sched=sched)
     vis = w.visible_team_ids()
     if vis is not None and team_id not in vis:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team")
@@ -376,11 +376,12 @@ def overdue(db: Session = Depends(get_db), user: User = Depends(get_current_user
     rows = db.scalars(select(Task).options(selectinload(Task.workers), selectinload(Task.attachments))
                       .where(overdue_clause(db, utcnow()), Task.team_id.in_(departments.team_ids(db, dept)))
                       .order_by(Task.chain_started_at).limit(200)).all()
-    vis = permissions.who(db, user).visible_team_ids()
+    who = permissions.who(db, user)
+    vis = who.visible_team_ids()
     if vis is not None:  # 只能看本班组的，只显示本班组（和合并班组）的超时任务
         rows = [t for t in rows if t.team_id in vis]
     rows = sorted(rows, key=lambda t: t.team_id != user.team_id)
-    return tasks_out(db, rows, user)
+    return tasks_out(db, rows, user, who=who)
 
 
 @router.get("/settings", response_model=SettingsIO)

@@ -15,7 +15,7 @@ import { Loading } from '@element-plus/icons-vue'
 import api from '../api'
 import { net, onNetworkRecovery } from '../net'
 import { localName, localText } from '../i18n'
-import { fmtFull, fmtTime, isNarrow, STATUS_TYPE } from '../format'
+import { fmtFull, fmtTime, isNarrow, shownShift, STATUS_TYPE } from '../format'
 import { preparePhotos } from '../photo'
 import { useAuth } from '../stores/auth'
 import { useOutbox } from '../stores/outbox'
@@ -111,7 +111,7 @@ const busy = ref(false)
 // 离线时点了开始 / 完成、还没同步的：先按点的状态显示，标「待同步」
 function overlay(tk) {
   const p = tk && outbox.pendingStatus(tk.id)
-  return p && p !== tk.status ? { ...tk, status: p, paused: false, pendingSync: true } : tk
+  return p && p !== tk.status ? { ...tk, status: p, savedStatus: tk.status, paused: false, pendingSync: true } : tk
 }
 let loadSeq = 0 // 只认最后一次读取，先发后到的旧数据不覆盖新的
 const cached = ref(false) // 正在看的是缓存（断网）
@@ -181,6 +181,7 @@ const doneLog = ref('')
 const doneEnd = ref(null)
 const savedDoneEnd = ref(null)
 // 移交过来、上一班已经开始的：显示为进行中；开始时间由接手的人点「接着干」或完成时自己选
+const shift = computed(() => shownShift(task.value, task.value?.status, task.value?.savedStatus))
 const shownStatus = computed(() => task.value?.taken_over ? 'in_progress' : task.value?.status)
 const takeOpen = ref(false)
 const takeStart = ref(null)
@@ -228,7 +229,7 @@ async function setStatus(status, endAt, startAt) {
     if (res) {
       await changed()
     } else { // 断网：存在手机上，联网后自动提交
-      task.value = { ...task.value, status, paused: false, pendingSync: true }
+      task.value = { ...task.value, status, savedStatus: task.value.savedStatus || task.value.status, paused: false, pendingSync: true }
       ElMessage.warning({ message: t(outbox.queuedMsg('outbox.statusSaved')), duration: 5000 })
       emit('changed')
     }
@@ -405,10 +406,10 @@ async function deletePhoto(p) {
   await changed()
 }
 
-// 修改记录：状态变更只显示状态那一行（附带的时间、确认人等字段仍在留痕里），语言标记字段不显示
+// 修改记录：状态变更只显示状态和归属班次（不可移交的留到后面的班才开始，会改归属；附带的时间、确认人等字段仍在留痕里），语言标记字段不显示
 const shownHistory = computed(() => history.value.filter((h) => {
   if (['source_lang', 'leftover_source_lang'].includes(h.field)) return false
-  if (h.action === 'status') return h.field === 'status'
+  if (h.action === 'status') return ['status', 'shift_date', 'shift_kind'].includes(h.field)
   if (['handover', 'continue'].includes(h.action)) return !h.field || ['to_team', 'end_at'].includes(h.field)
   if (h.action === 'discard') return /^discard_reason_(zh|sr|en)$/.test(h.field)
   return true
@@ -469,10 +470,11 @@ function histText(h) {
       <div class="head">
         <el-tag :type="task.continued ? 'info' : STATUS_TYPE[shownStatus]" effect="dark" :title="task.taken_over ? t('continuation.takenHint') : undefined">{{ task.continued ? t('continuation.continued') : t(`status.${shownStatus}`) }}</el-tag>
         <span class="team">{{ auth.teamLabel(task.team_id) }}</span>
-        <ShiftTag :kind="task.shift_kind" />
+        <ShiftTag :kind="shift.shift_kind" />
         <el-tag v-if="task.round_no" size="small" effect="plain">{{ t('continuation.round', { n: task.round_no }) }}</el-tag>
         <el-tag v-else-if="task.source_task_id != null" size="small" effect="plain">{{ t('ho.continued', { n: task.handover_count + 1 }) }}</el-tag>
-        <span class="muted">{{ task.shift_date }}</span>
+        <span class="muted">{{ shift.shift_date }}</span>
+        <span v-if="shift !== task" class="muted">{{ t('task.originalShift', { d: task.shift_date.slice(5), s: t('shift.' + task.shift_kind) }) }}</span>
         <el-tag v-if="task.inspection_id" size="small" type="success" effect="plain">{{ t('insp.tag') }} · {{ task.inspection_name }}</el-tag>
         <el-tag v-if="task.equipment" class="device" size="small" type="info" effect="plain">⚙ {{ task.equipment.code }} {{ localText(task.equipment.name, task.equipment.source_lang).text }}<b v-if="task.equipments?.length > 1"> +{{ task.equipments.length - 1 }}</b></el-tag>
         <el-tag v-if="task.project" size="small" type="primary" effect="plain" class="proj-link" role="link" tabindex="0"

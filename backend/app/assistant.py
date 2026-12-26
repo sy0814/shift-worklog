@@ -57,7 +57,7 @@ class Ctx:
     proposal: dict | None = None  # AI 提出、等人确认的改动（ai_changes.make）
 
     def __post_init__(self):
-        self.sched = self.sched or load_schedule(self.db)
+        self.sched = self.sched or (self.who and self.who.sched) or load_schedule(self.db)
 
 
 # ---------------- 小工具 ----------------
@@ -274,18 +274,8 @@ def tool_worker_work(ctx: Ctx, worker: str, date_from: str = "", date_to: str = 
 
 
 def _busy(ctx: Ctx, ids: set[int]) -> dict[int, str]:
-    rows = ctx.db.scalars(select(Task).options(selectinload(Task.workers)).where(
-        Task.status.in_(OPEN), Task.shift_date >= ctx.now.date() - timedelta(days=1),
-        Task.workers.any(Worker.id.in_(ids or [-1]))))
-    out = {}
-    for t in rows:
-        for w in t.workers:
-            if w.id in ids:
-                if t.status == "in_progress" and t.end_at is None:
-                    out[w.id] = "busy"
-                else:
-                    out.setdefault(w.id, "assigned")
-    return out
+    loads = dispatch.workload(ctx.db, ids, ctx.sched, to_utc(ctx.now), ctx.now.date())
+    return {wid: "busy" if counts["busy"] else "assigned" for wid, counts in loads.items()}
 
 
 def tool_on_duty(ctx: Ctx, which: str = "current") -> dict:
@@ -326,7 +316,8 @@ def tool_recommend_workers(ctx: Ctx, equipment: str = "", kind: str = "", descri
     d, k = ctx.sched.shift_at(ctx.now)
     ids = set(roster.on_duty(ctx.db, ctx.sched, d, k, ctx.dept, ctx.now))
     eq = _equipment_ids(ctx, equipment, 1) if equipment else []
-    recs = dispatch.recommend(ctx.db, ids, today=ctx.now.date(), equipment_id=eq[0].id if eq else None,
+    recs = dispatch.recommend(ctx.db, ids, today=ctx.now.date(), sched=ctx.sched, now=to_utc(ctx.now),
+                              equipment_id=eq[0].id if eq else None,
                               kind=kind if kind in KIND_NAMES else None, text=description)
     teams = _team_names(ctx)
     for r in recs:

@@ -489,8 +489,14 @@ class TakeoverInfo(BaseModel):
     auto_at: UTCDateTime
 
 
+class TaskShift(BaseModel):
+    shift_date: date
+    shift_kind: str
+
+
 class TaskOut(BaseModel):
     takeover: TakeoverInfo | None = None
+    current_shift: TaskShift | None = None  # 不可移交、留到后面的班接着做：班组现在的班次（shift_date / shift_kind 仍是原来的）
     work_plan: WorkPlanOut | None = None
     paused: bool = False
     taken_over: bool = False  # 移交过来、前面已经开始干过：显示为进行中
