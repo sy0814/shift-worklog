@@ -178,7 +178,7 @@ def _check_links(net: Network, touched: list[dict]) -> list[str]:
         name = s(x.get("线缆编号")) or _line(x)
         for e in "AB":
             d, port = net.dev(x[e + "端设备"]), x[e + "端端口"]
-            limit = 2 if s((d or {}).get("类型")) == "ODF" else 1
+            limit = topology.capacity(d)
             for atom in topology.port_atoms(port):
                 ends = net.ends(x[e + "端设备"], atom)
                 if len(ends) > limit:

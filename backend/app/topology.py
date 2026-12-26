@@ -128,6 +128,11 @@ def port_config(text) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def capacity(d: dict | None) -> int:
+    """一个端口能登记几条线：ODF 两条（前面板跳线 + 后面光缆），其他一条。"""
+    return 2 if s((d or {}).get("类型")) == "ODF" else 1
+
+
 # ---------------- 查询 ----------------
 def _fold(v) -> str:
     """比较用：小写、去空格和斜杠；OFD / ODF 是同一种东西（现场标签写 OFD）。"""
@@ -165,7 +170,7 @@ class Network:
             if self.dev(n) is None:
                 return f"{e}端设备不在清单"
         for e, n, p in (("A", a, pa), ("B", b, pb)):
-            if p != UNKNOWN and self.use[n.lower(), p.lower()] > (2 if s(self.dev(n).get("类型")) == "ODF" else 1):
+            if p != UNKNOWN and self.use[n.lower(), p.lower()] > capacity(self.dev(n)):
                 return f"{e}端端口重复"
         i = s(x.get("线缆编号")).lower()
         return "编号重复" if i and self.ids[i] > 1 else ""
