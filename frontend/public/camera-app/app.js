@@ -1184,12 +1184,15 @@ async function stagePhotos(files){
 function showChildOptions(){
  const b=bundle,{map}=indexes(),options=data.filter(n=>n.code&&n.id!==editing);
  const upstream=new Set(path($('parent').value,map).map(n=>n.id)),list=$('childOptions');list.replaceChildren();
- for(const {it:n} of fzRank(options,n=>[n.code,label(n),n.name,n.en,n.sr,n.ip],$('childFilter').value)){
+ // 勾选过的一直排在最上面，换了筛选词也看得见
+ const mine=options.filter(n=>b.children.has(n.id)),rest=fzRank(options,n=>[n.code,label(n),n.name,n.en,n.sr,n.ip],$('childFilter').value).map(r=>r.it).filter(n=>!b.children.has(n.id)),head=el('p');
+ head.className='cam-head';const tally=()=>{head.textContent=uxFill(t('childPicked'),{n:options.filter(n=>b.children.has(n.id)).length})};tally();list.append(head);
+ for(const n of [...mine,...rest]){
   const owner=map.get(n.parent);
   const check=el('input');check.type='checkbox';check.checked=b.children.has(n.id);check.disabled=upstream.has(n.id)&&!check.checked;
-  check.onchange=()=>{if(check.checked)b.children.add(n.id);else b.children.delete(n.id)};
+  check.onchange=()=>{if(check.checked)b.children.add(n.id);else b.children.delete(n.id);caption.classList.toggle('on',check.checked);tally()};
   const desc=relationLabel(n)+(owner?' · '+t('alreadyParent')+' '+(owner.code||label(owner)):'');
-  const caption=el('label');caption.append(check,document.createTextNode(desc));list.append(caption);
+  const caption=el('label');caption.classList.toggle('on',check.checked);caption.append(check,document.createTextNode(desc));list.append(caption);
  }
 }
 function areaChoice(){
@@ -3564,7 +3567,7 @@ Object.assign(copy,{
  "camAssign":["分配到所选设备","Assign to device","Dodeli uređaju"],"camAssigned":["已分配 {n} 个 IP 到 {dev}","{n} IPs assigned to {dev}","{n} IP adresa dodeljeno uređaju {dev}"],
  "camTick":["请先勾选要分配的 IP","Tick the IPs first","Prvo označite IP adrese"],"camNoDev":["请选择设备","Choose a device","Izaberite uređaj"],
  "camPoolFilter":["筛选：IP / 名称 / 服务器","Filter: IP / name / server","Filter: IP / naziv / server"],"camPoolNone":["没有待分配的 IP","Nothing to assign","Nema neraspoređenih"],"camAll":["全选","Select all","Izaberi sve"],
- "camClose":["关闭","Close","Zatvori"],
+ "camPicked":["已选 {n} 个","{n} selected","Izabrano: {n}"],"camClear":["清空已选","Clear selection","Poništi izbor"],"camPickedHead":["已勾选的（换筛选词也会保留）","Selected (kept when the filter changes)","Izabrano (ostaje i kad se filter promeni)"],"camAllPicked":["符合筛选的都已勾选，见上方","All matches are already selected, see above","Sva poklapanja su već izabrana, vidite iznad"],"camAskTitle":["确认把这 {n} 个 IP 分配到：","Assign these {n} IPs to:","Dodeli ovih {n} IP adresa uređaju:"],"camAskYes":["确认分配","Assign","Dodeli"],"camAskBack":["返回修改","Back","Nazad"],"childPicked":["已勾选 {n} 台","{n} selected","Izabrano: {n}"],"camClose":["关闭","Close","Zatvori"],
  "xlTitle":["导入 Excel：先看差异，确认后才写入","Import Excel: review before saving","Uvoz iz Excela: pregled pre čuvanja"],
  "xlRead":["读到 {n} 个 IP（{s} 个服务器分页）","{n} IPs read ({s} server sheets)","Učitano {n} IP adresa ({s} listova)"],
  
@@ -3781,27 +3784,47 @@ function camPoolOpen(pre=[]){
  const pick=new Set(pre);let q='';
  const search=el('input'),list=el('div'),all=el('input'),count=el('b');search.type='search';search.placeholder=t('camPoolFilter');all.type='checkbox';list.className='cam-pool';
  const dev=pickList(mbDeviceItems(new Set()).filter(i=>i.value),t('mbSearchDev'));
- const ranked=()=>fzRank(data.filter(n=>n.pool).sort((a,b)=>ipNum(a.srv||'')-ipNum(b.srv||'')||(a.chNo||1e9)-(b.chNo||1e9)),n=>[n.ip,label(n),n.srv],q);
+ const pool=()=>data.filter(n=>n.pool).sort((a,b)=>ipNum(a.srv||'')-ipNum(b.srv||'')||(a.chNo||1e9)-(b.chNo||1e9));
+ const ranked=()=>fzRank(pool(),n=>[n.ip,label(n),n.srv],q);
  const shown=()=>ranked().filter(r=>!r.weak).map(r=>r.it); // 全选只管这些，词中间碰巧含有的要自己勾
- const tick=()=>{count.textContent=uxFill(t('lsSel'),{n:pick.size}).replace(' 台',' 个');const s=shown();all.checked=!!s.length&&s.every(n=>pick.has(n.id))};
+const picked=el('div'),rows=el('div');picked.className='cam-picked';rows.className='cam-rows';list.append(picked,rows);
+ const clear=button(t('camClear'),()=>{pick.clear();draw()});clear.className='cam-clear';
+ const tick=()=>{count.textContent=uxFill(t('camPicked'),{n:pick.size});clear.style.visibility=pick.size?'':'hidden';const s=shown();all.checked=!!s.length&&s.every(n=>pick.has(n.id));all.indeterminate=!all.checked&&s.some(n=>pick.has(n.id))};
+ // 勾选过的换了筛选词也留在最上面，免得看不见的一起分配出去；一个一个勾的时候行不移动，换筛选词、全选、清空时才重新排
  function draw(){
-  const s=ranked(),tk=fzTokens(q),weak=s.findIndex(r=>r.weak);list.replaceChildren(...(s.length?s.map(({it:n})=>{const r=el('label'),c=el('input');c.type='checkbox';c.checked=pick.has(n.id);c.onchange=()=>{c.checked?pick.add(n.id):pick.delete(n.id);tick()};
-   const ip=el('span'),name=el('span'),srv=el('small');ip.append(fzMark(n.ip,tk));name.append(camNamed(n)?fzMark(label(n),tk):'（'+t('xlNoName')+'）');srv.append(fzMark(n.srv||'—',tk),' · '+(n.chNo||'—'));
-   r.append(c,ip,name,srv,el('small',n.camType||'—'));return r}):[el('p',t('camPoolNone'))]));if(weak>=0)list.children[weak].before(Object.assign(el('p',t('fzWeak')),{className:'cam-weak'}));tick();
+  const tk=fzTokens(q),line=n=>{const r=el('label'),c=el('input'),ip=el('span'),name=el('span'),srv=el('small');c.type='checkbox';c.checked=pick.has(n.id);r.classList.toggle('on',c.checked);
+   c.onchange=()=>{c.checked?pick.add(n.id):pick.delete(n.id);r.classList.toggle('on',c.checked);tick()};
+   ip.append(fzMark(n.ip,tk));name.append(camNamed(n)?fzMark(label(n),tk):'（'+t('xlNoName')+'）');srv.append(fzMark(n.srv||'—',tk),' · '+(n.chNo||'—'));
+   r.append(c,ip,name,srv,el('small',n.camType||'—'));return r};
+  const note=(key,cls)=>Object.assign(el('p',t(key)),{className:cls}),mine=pool().filter(n=>pick.has(n.id)),found=ranked(),rest=found.filter(r=>!pick.has(r.it.id)),weak=rest.findIndex(r=>r.weak);
+  picked.hidden=!mine.length;picked.replaceChildren(...(mine.length?[note('camPickedHead','cam-head'),...mine.map(line)]:[]));
+  rows.replaceChildren(...(rest.length?rest.map(r=>line(r.it)):[note(found.length?'camAllPicked':'camPoolNone','')]));if(weak>=0)rows.children[weak].before(note('fzWeak','cam-weak'));
+  rows.scrollTop=0;tick();
  }
  search.oninput=()=>{q=search.value;draw()};
  all.onchange=()=>{for(const n of shown())all.checked?pick.add(n.id):pick.delete(n.id);draw()};
- const go=button(t('camAssign'),()=>{
-  if(!pick.size){notifyAction(false,'camTick');return}if(!dev.value){notifyAction(false,'camNoDev');return}
+ // 分配前列出是哪些 IP、分到哪台，确认了才保存
+ const main=el('div'),ask=el('div');main.className=ask.className='cam-step';ask.hidden=true;
+ const step=confirming=>{main.hidden=confirming;ask.hidden=!confirming};
+ function assign(){
   const target=indexes().map.get(dev.value),n=pick.size;let loc=target.swLoc;
   let next=data.map(x=>{if(!pick.has(x.id))return x;const m={...x,parent:target.id};delete m.pool;if(m.swLoc){loc||=m.swLoc;delete m.swLoc}return m});
   if(loc!==target.swLoc)next=next.map(x=>x.id===target.id?{...x,swLoc:loc}:x);
-  if(save(next,'saved')){selected=target.id;pick.clear();render();notifyAction(true,'camAssigned',uxFill(t('camAssigned'),{n,dev:target.code}));if(data.some(x=>x.pool))draw();else camDlg.close();if(boundsByNode.has(target.id))applyView(boundsByNode.get(target.id))}
+  if(save(next,'saved')){selected=target.id;pick.clear();render();notifyAction(true,'camAssigned',uxFill(t('camAssigned'),{n,dev:target.code}));if(data.some(x=>x.pool)){step(false);draw()}else camDlg.close();if(boundsByNode.has(target.id))applyView(boundsByNode.get(target.id))}
   else notifyAction(false,'saveFailed',t(status));
+ }
+ const go=button(t('camAssign'),()=>{
+  if(!pick.size){notifyAction(false,'camTick');return}if(!dev.value){notifyAction(false,'camNoDev');return}
+  const target=indexes().map.get(dev.value),mine=pool().filter(n=>pick.has(n.id)),box=el('div'),foot=el('footer'),yes=button(t('camAskYes'),assign,'primary');box.className='cam-pool cam-asked';
+  const area=moveIndex(data).area(target.id);
+  box.append(...mine.map(n=>{const r=el('div');r.append(el('span',n.ip),el('span',camNamed(n)?label(n):'（'+t('xlNoName')+'）'),el('small',(n.srv||'—')+' · '+(n.chNo||'—')));return r}));
+  foot.append(yes,button(t('camAskBack'),()=>step(false)));
+  ask.replaceChildren(el('h2',uxFill(t('camAskTitle'),{n:mine.length})),Object.assign(el('p',target.code+' · '+label(target)+(area?'　〔'+areaTitle(area.area,area.areaEn,area.areaSr)+'〕':'')),{className:'cam-to'}),box,foot);step(true);yes.focus();
  },'primary');
- const head=el('label');head.className='cam-all';head.append(all,document.createTextNode(t('camAll')),count);
+ const head=el('div'),allBox=el('label');head.className='cam-all';allBox.append(all,document.createTextNode(t('camAll')));head.append(allBox,count,clear);
  const foot=el('footer');foot.append(dev,go,button(t('camClose'),()=>camDlg.close()));
- camDlg.className='';camDlg.replaceChildren(el('h2',t('camPoolTitle')),el('p',t('camPoolHelp')),search,head,list,foot);draw();camDlg.showModal();
+ main.append(el('h2',t('camPoolTitle')),el('p',t('camPoolHelp')),search,head,list,foot);
+ camDlg.className='';camDlg.replaceChildren(main,ask);draw();camDlg.showModal();
 }
 // ---- 读 xlsx（只用浏览器自带功能，不联网）----
 async function camUnzip(buf){
