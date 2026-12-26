@@ -13,8 +13,9 @@ public class CollectorTests : IDisposable
         Key = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
         Password = "DEMO_PASSWORD", Enabled = true, Tags = [new("DEMO_A", "量, \"甲\"", "=DEMO_")]
     };
-    static readonly Packet[] Table = V3.Table(Demo.Tags);
-    static Packet[] Data(long ms) => V3.Data(Table[0].Version, ms, [(1, new Reading(12.5, 192))]).ToArray();
+    static byte[] Plain(byte[] raw) => ProtocolTests.Open(raw, Convert.FromBase64String(Demo.Key));
+    static readonly Packet[] Table = V4.Table(Demo.Tags);
+    static Packet[] Data(long ms) => V4.Data(Table[0].Version, ms, [(1, new Reading(12.5, 192))]).ToArray();
 
     sealed class TestSecrets : ISecrets
     {
@@ -47,7 +48,7 @@ public class CollectorTests : IDisposable
     public void RetrySequenceAndFlags()
     {
         var sent = new List<byte[]>();
-        var sender = new Delivery(Demo, sent.Add, _ => { });
+        var sender = new Delivery(Demo, b => sent.Add(Plain(b)), _ => { });
         sender.Post(Table.Concat(Data(1000)));
         Assert.True(sender.Step(0));
         Assert.True(sender.Step(5));
@@ -76,8 +77,8 @@ public class CollectorTests : IDisposable
         var path = root.GetFiles("*.mwc").Single().FullName;
         long valid = new FileInfo(path).Length;
         File.AppendAllText(path, "MWC3断电残帧");
-        var next = V3.Table([new Tag("DEMO_B")]);
-        archive.Append(3000, next, V3.Data(next[0].Version, 3000, [(1, Reading.Bad)]).ToArray());
+        var next = V4.Table([new Tag("DEMO_B")]);
+        archive.Append(3000, next, V4.Data(next[0].Version, 3000, [(1, Reading.Bad)]).ToArray());
         // 存档仍在写：Windows 上读者必须允许别人写，否则打不开（和 Archive.OpenRead 一样）
         using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
@@ -97,7 +98,7 @@ public class CollectorTests : IDisposable
         var sent = new List<long>();
         var sender = new Delivery(Demo, b =>
         {
-            Assert.Equal(2, BitConverter.ToUInt16(b, 6));
+            Assert.Equal(2, BitConverter.ToUInt16(Plain(b), 6));
             sent.Add(watch.ElapsedMilliseconds);
         }, _ => { });
         Assert.Equal(4, await sender.ReplayAsync(packets, default));
@@ -199,7 +200,7 @@ public class CollectorTests : IDisposable
         var errors = new List<string>();
         string path = Path.Combine(root.FullName, "B.kinds.json");
         using var archive = new Archive(root.FullName, 7, 100000);
-        var delivery = new Delivery(source, sent.Add, errors.Add);
+        var delivery = new Delivery(source, b => sent.Add(Plain(b)), errors.Add);
         var publisher = new SamplePublisher(source, path, archive, delivery, errors.Add);
         var state = new Progress("connecting", "", 0, 0);
         void Drain()
@@ -229,7 +230,7 @@ public class CollectorTests : IDisposable
         var reordered = source with { Tags = source.Tags.Reverse().ToArray() };
         new SamplePublisher(reordered, path, archive, delivery, errors.Add).Pulse(state, true);
         Drain();
-        var expected = V3.Table([new Tag("DEMO_VALUE"), new Tag("DEMO_SWITCH", Kind: 2), new Tag("DEMO_BAD", Kind: 2)]);
+        var expected = V4.Table([new Tag("DEMO_VALUE"), new Tag("DEMO_SWITCH", Kind: 2), new Tag("DEMO_BAD", Kind: 2)]);
         Assert.Equal(expected.Single().Body, sent[0][40..^16]);
         sent.Clear();
         new SamplePublisher(source with { Address = "192.0.2.55" }, path, archive, delivery, errors.Add).Pulse(state, true);
@@ -259,7 +260,7 @@ public class CollectorTests : IDisposable
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var messages = new List<byte[]>();
         var errors = new List<string>();
-        var delivery = new Delivery(Demo, messages.Add, errors.Add, clock);
+        var delivery = new Delivery(Demo, b => messages.Add(Plain(b)), errors.Add, clock);
         using var archive = new Archive(root.FullName, 7, 100000);
         var publisher = new SamplePublisher(Demo, Path.Combine(root.FullName, "kinds.json"), archive, delivery, errors.Add);
         var watchdog = new WorkerWatchdog(1);

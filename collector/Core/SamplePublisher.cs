@@ -42,7 +42,7 @@ public sealed class SamplePublisher
 
     // 暂未识别的坏点保留原序号，等首次有效读取后再加入，不影响其他点。
     IEnumerable<int> Known => Enumerable.Range(0, kinds.Length).Where(i => kinds[i] != 0);
-    Packet[] BuildTable() => V3.Table(Known.Select(i =>
+    Packet[] BuildTable() => V4.Table(Known.Select(i =>
         ((ushort)(i + 1), source.Tags[i] with { Kind = kinds[i] })));
 
     public void Pulse(Progress p, bool announce)
@@ -51,7 +51,7 @@ public sealed class SamplePublisher
         if (announce) sender.Post(current);
         var status = new Heartbeat(source.Protocol, p.State, p.Error[..Math.Min(p.Error.Length, 120)],
             source.Tags.Length, p.Good, source.PeriodSeconds * 1000, archive.Oldest);
-        sender.Post([V3.Pulse(current.FirstOrDefault()?.Version ?? 0, status)]);
+        sender.Post([V4.Pulse(current.FirstOrDefault()?.Version ?? 0, status)]);
     }
 
     public void Sample(long stamp, Reading[] values)
@@ -88,7 +88,7 @@ public sealed class SamplePublisher
         if (!seen.Add(stamp)) return;
         recent.Enqueue(stamp);
         if (recent.Count > 3600) seen.Remove(recent.Dequeue());
-        var data = V3.Data(table[0].Version, stamp, Known.Select(i => ((ushort)(i + 1), values[i]))).ToArray();
+        var data = V4.Data(table[0].Version, stamp, Known.Select(i => ((ushort)(i + 1), values[i]))).ToArray();
         sender.Post(data);
         try { archive.Append(stamp, table, data); }
         catch (Exception e) { error("本机存档失败 " + e.Message); }

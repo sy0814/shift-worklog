@@ -7,17 +7,25 @@ from sqlalchemy import select
 from app import secretbox
 from app.db import SessionLocal
 from app.models import WinccEvent, WinccPoint, WinccSource
-from app.wincc import protocol as v3
+from app.wincc import protocol as v4
 from app.wincc import store
 from app.wincc.receiver import Receiver, state
 
 IP = "192.0.2.123"
 KEY = bytes(range(32))
+
+
+SEALERS = {}
+
+
+def seal(p):
+    """像真的采集机：一个来源一直用同一个会话，计数器连续"""
+    return v4.encode(p, SEALERS.setdefault(p.source, v4.Sealer(KEY, p.source)))
 NOW = 1798290000000
 T = NOW // 1000
 TAGS = ((1, 1, "DEMO_TANK", "液位", "m"), (2, 2, "DEMO_PUMP", "泵", ""))
-VERSION = v3.table_version(TAGS)
-TABLE = v3.Packet(2, "X", 0, NOW, 1, NOW, VERSION, points=TAGS)
+VERSION = v4.table_version(TAGS)
+TABLE = v4.Packet(2, "X", 0, NOW, 1, NOW, VERSION, points=TAGS)
 
 
 @pytest.fixture
@@ -41,17 +49,17 @@ def data(ms, value=10.0, index=1, quality=192):
 
 
 def test_rejection(receiver):
-    raw = v3.encode(data(NOW), KEY)
+    raw = seal(data(NOW))
     assert not receiver.receive(raw, "192.0.2.124", NOW)
     assert not receiver.receive(raw[:-1] + bytes([raw[-1] ^ 1]), IP, NOW)
     for ms in (NOW - 7 * 86400000 - 1, NOW + 300001):
-        assert not receiver.receive(v3.encode(data(ms), KEY), IP, NOW)
+        assert not receiver.receive(seal(data(ms)), IP, NOW)
     assert not receiver.waiting and not receiver.pending
 
 
 def test_late_and_duplicate(receiver):
     def send(packet, at=NOW):
-        assert receiver.receive(v3.encode(packet, KEY), IP, at)
+        assert receiver.receive(seal(packet), IP, at)
 
     send(data(NOW))
     send(replace(TABLE, part=2, total=2, points=TAGS[1:]))
@@ -79,7 +87,7 @@ def test_late_and_duplicate(receiver):
     assert receiver.store.live()["X"]["values"][str(pid)][0] == 70
     # 重启后重放旧版本也不能覆盖坏值或改动已入库的秒。
     again = Receiver(NOW + 910000)
-    assert again.receive(v3.encode(data(NOW + 1000, 777), KEY), IP, NOW + 910000)
+    assert again.receive(seal(data(NOW + 1000, 777)), IP, NOW + 910000)
     again.flush(NOW + 910000)
     trend = receiver.store.trend([pid], T, T + 5, 1, 1)
     assert trend["series"][0]["avg"] == [10, None, 30, 50, None]
@@ -90,11 +98,11 @@ def test_late_and_duplicate(receiver):
 
 def test_timeout_and_event_transitions(receiver):
     new = ((9, 1, "DEMO_HI", "测试", "m"),)
-    table = replace(TABLE, points=new, version=v3.table_version(new))
+    table = replace(TABLE, points=new, version=v4.table_version(new))
     p = replace(data(NOW, 20, index=1), version=table.version, values=((9, 1, 192, 0, 20),))
-    assert receiver.receive(v3.encode(p, KEY), IP, NOW)
+    assert receiver.receive(seal(p), IP, NOW)
     receiver.flush(NOW + 60001)
-    assert receiver.receive(v3.encode(table, KEY), IP, NOW + 61000)
+    assert receiver.receive(seal(table), IP, NOW + 61000)
     assert not receiver.pending
     pid = receiver.tables["X", table.version][9]
     with SessionLocal() as db:
@@ -104,12 +112,12 @@ def test_timeout_and_event_transitions(receiver):
     receiver.reload()
     for i, n in enumerate([20, 25, 25, 21, 22, 23, 10]):
         pkt = replace(p, sample_ms=NOW + 62000 + i * 1000, values=((9, 1, 192, 0, n),))
-        assert receiver.receive(v3.encode(pkt, KEY), IP, pkt.sample_ms)
+        assert receiver.receive(seal(pkt), IP, pkt.sample_ms)
     receiver.tick(NOW + 68000)
     live = receiver.live["X"]
     assert state(live, NOW + 68000) == "online" and state(live, NOW + 74000) == "stale"
     beat = replace(TABLE, type=3, points=(), heartbeat=dict(protocol="ua", state="error", points=1, good=0))
-    assert receiver.receive(v3.encode(beat, KEY), IP, NOW + 75000)
+    assert receiver.receive(seal(beat), IP, NOW + 75000)
     assert state(live, NOW + 75000) == "opc_error"
     receiver.tick(NOW + 92000)
     assert state(live, NOW + 92000) == "offline"
@@ -138,14 +146,14 @@ def test_retention_and_disk(client, monkeypatch):
 
 def test_crc_and_renumber(receiver):
     tags = ((15, 1, "DEMO_RENUMBER", "首次", "m"),)
-    v1 = replace(TABLE, points=tags, version=v3.table_version(tags))
+    v1 = replace(TABLE, points=tags, version=v4.table_version(tags))
     wrong = replace(v1, version=v1.version ^ 1)
-    assert not receiver.receive(v3.encode(wrong, KEY), IP, NOW)
+    assert not receiver.receive(seal(wrong), IP, NOW)
     assert ("X", wrong.version) not in receiver.tables
-    assert receiver.receive(v3.encode(v1, KEY), IP, NOW)
+    assert receiver.receive(seal(v1), IP, NOW)
     changed = ((88, 1, "DEMO_RENUMBER", "新版", "cm"),)
-    v2 = replace(TABLE, points=changed, version=v3.table_version(changed))
-    assert receiver.receive(v3.encode(v2, KEY), IP, NOW)
+    v2 = replace(TABLE, points=changed, version=v4.table_version(changed))
+    assert receiver.receive(seal(v2), IP, NOW)
     pid = receiver.tables["X", v2.version][88]
     assert pid == receiver.tables["X", v1.version][15]
     with SessionLocal() as db:
@@ -155,7 +163,15 @@ def test_crc_and_renumber(receiver):
     recent = replace(v2, type=1, values=((88, 1, 192, 0, 10.0),), sample_ms=NOW, points=())
     late = replace(recent, version=v1.version, flags=2, values=((15, 1, 192, 0, 3.0),), sample_ms=NOW - 120000)
     for p in (recent, late):
-        assert receiver.receive(v3.encode(p, KEY), IP, NOW)
+        assert receiver.receive(seal(p), IP, NOW)
     receiver.tick(NOW)
     assert receiver.store.live()["X"]["values"][str(pid)] == [10.0, 192, NOW]
     assert next(receiver.store.rows("minute", [pid], T - 120, T)).avg == 3.0
+
+
+def test_replay_survives_reload(receiver):
+    first, second = seal(data(NOW)), seal(replace(data(NOW), flags=1))
+    assert receiver.receive(first, IP, NOW)
+    receiver.reload()
+    assert not receiver.receive(first, IP, NOW)  # 配置没变，防重放记录还在
+    assert receiver.receive(second, IP, NOW + 900000)  # 15 分钟后的重发是新加密的包，照收

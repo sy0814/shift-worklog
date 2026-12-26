@@ -15,11 +15,19 @@ from sqlalchemy import func, select
 from app import feishu, secretbox
 from app.db import SessionLocal
 from app.models import AuditLog, WinccEvent, WinccPoint, WinccReport, WinccSource
-from app.wincc import protocol as v3
+from app.wincc import protocol as v4
 from app.wincc import receiver, reports, store
 
 IP = "192.0.2.65"
 KEY = bytes(range(32))
+
+
+SEALERS = {}
+
+
+def seal(p):
+    """像真的采集机：一个来源一直用同一个会话，计数器连续"""
+    return v4.encode(p, SEALERS.setdefault(p.source, v4.Sealer(KEY, p.source)))
 URL = "/api/wincc"
 T = receiver.millis() // 3600000 * 3600 - 7200
 NOW = T * 1000
@@ -49,16 +57,16 @@ class Device:
         return self.r.live[self.src]
 
     def send(self, p, at):
-        return self.r.receive(v3.encode(p, KEY), IP, at)
+        return self.r.receive(seal(p), IP, at)
 
     def table(self, kind, seq):
         tags = ((1, kind, self.tag, "原名", "m"),)
-        self.version = v3.table_version(tags)
-        assert self.send(v3.Packet(2, self.src, 0, NOW, seq, NOW, self.version, points=tags), NOW)
+        self.version = v4.table_version(tags)
+        assert self.send(v4.Packet(2, self.src, 0, NOW, seq, NOW, self.version, points=tags), NOW)
 
     def beat(self, at=0, step=1, seq=2, session=NOW, offset=0):
         return self.send(
-            v3.Packet(
+            v4.Packet(
                 3,
                 self.src,
                 0,
@@ -72,7 +80,7 @@ class Device:
         )
 
     def value(self, sec, val=1.0, delay=0, flags=0, quality=192):
-        p = v3.Packet(
+        p = v4.Packet(
             1,
             self.src,
             flags,
