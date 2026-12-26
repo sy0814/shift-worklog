@@ -988,7 +988,7 @@ function render(){
  $('confirmSave').title=t('directSave');
  showSaveState();
  $('query').placeholder=t('query');$('query').setAttribute('aria-label',t('query'));
- $('status').textContent=t(status)+(status==='match'?' '+hits.length:'')+'　·　'+t('total')+' '+data.filter(n=>!n.pool&&!n.areaSlot).length;
+ $('status').textContent=['ready','saved','undone'].includes(status)||status==='match'&&hits.length<2?'':t(status)+(status==='match'?' '+hits.length:'');
  const {map,groups}=indexes();
  const n=map.get(selected),detail=$('detail');$('edit').disabled=$('remove').disabled=!n;
  if(n){
@@ -1014,6 +1014,7 @@ function save(next,message,undoing=false){
  if(!HOST.canEdit||HOST.conflict){status=HOST.canEdit?'newerChanges':'readOnly';notifyAction(false,status);return false}
  if(window.mbGuard?.())return false;
  if(!undoing&&window.camAbsorb)next=camAbsorb(next);
+ if(!undoing){const was=indexes().map;next=next.map(n=>{const o=was.get(n.id);if(!n.cable||!o||o.parent===n.parent||o.cable!==n.cable)return n;const {cable,...rest}=n;return rest})} // 换了上联，手动选的线缆类型作废
  try{
   if(localStorage.getItem(key)!==savedRevision){status='newerChanges';render();return false}
   const maxUsed=Math.max(deviceMaximum(),maxCode(next));
@@ -2039,8 +2040,8 @@ function buildTopologyDrawing(nodes,photos){
  const alloc=()=>(handle++).toString(16).toUpperCase();
  const tags=(...pairs)=>pairs.join('\r\n')+'\r\n';
  const round=n=>Number(n.toFixed(5));
- function geometry(type,layer,body){entities.push(tags(0,type,5,alloc(),330,'29',100,'AcDbEntity',8,layer)+body)}
- function line(x1,y1,x2,y2,layer){geometry('LINE',layer,tags(100,'AcDbLine',10,round(x1),20,round(y1),30,0,11,round(x2),21,round(y2),31,0))}
+ function geometry(type,layer,body,k){entities.push(tags(0,type,5,alloc(),330,'29',100,'AcDbEntity',8,layer,...(k?[62,LINK_ACI[k],420,parseInt(LINK_COLOR[k].slice(1),16)]:[]))+body)}
+ function line(x1,y1,x2,y2,layer,k){geometry('LINE',layer,tags(100,'AcDbLine',10,round(x1),20,round(y1),30,0,11,round(x2),21,round(y2),31,0),k)}
  function textAt(s,x,y,h,layer){
   const literal=String(s).replace(/[\x00-\x1f\x7f]/g,' ');
   geometry('TEXT',layer,tags(100,'AcDbText',10,round(x),20,round(y),30,0,40,h,1,literal,7,'Standard',100,'AcDbText'));
@@ -2057,10 +2058,40 @@ function buildTopologyDrawing(nodes,photos){
   const {x,y,height}=c,right=x+cardWidth;
   geometry('LWPOLYLINE','TOPO_FRAME',tags(100,'AcDbPolyline',90,4,70,1,10,x,20,round(y),10,right,20,round(y),10,right,20,round(y-height),10,x,20,round(y-height)));
  }
- function dotAt(x,y){geometry('CIRCLE','TOPO_LINK',tags(100,'AcDbCircle',10,round(x),20,round(y),30,0,40,1.3))}
+ function dotAt(x,y,k){geometry('CIRCLE','TOPO_LINK',tags(100,'AcDbCircle',10,round(x),20,round(y),30,0,40,1.3),k)}
  plotDrawing(layout,{textAt,line,imageAt,frameAt,dotAt});
+ Object.keys(LINK_KEY).forEach((k,i)=>{const x=420+i*150;line(x,3,x+30,3,'TOPO_LINK',k);textAt(copy[LINK_KEY[k]].slice(0,2).join(' / '),x+36,0,7,'TOPO_TITLE')}); // 图例
  const values={ENTITIES:entities.join(''),IMAGE_ENTRIES:imageEntries.join(''),IMAGE_OBJECTS:imageObjects.join(''),NEXT_HANDLE:alloc(),XMAX:xmax,YMIN:round(ymin),CX:round(xmax/2),CY:round((8+ymin)/2),VIEW_HEIGHT:round(Math.max(8-ymin,xmax/1.4)*1.12),IMAGE_COUNT:imageEntries.length};
  return drawingTemplate.replace(/@@(\w+)@@/g,(_,k)=>String(values[k]));
+}
+// ---- 上联是网线还是光纤（用户 2026-12-26，颜色和网络拓扑图一致） ----
+// 设备的 cable = 手动选的类型；没选过的按规则：上联在别的区域 = 光纤，同一区域 = 网线。换了上联就重新按规则来（save 里清掉）。
+const LINK_COLOR={copper:'#2f6fc0',fiber:'#c68a00',pending:'#c4352b'},LINK_ACI={copper:5,fiber:40,pending:1};
+const LINK_KEY={copper:'cableCopper',fiber:'cableFiber',pending:'cablePending'};
+const cableKind=(set,sameArea)=>LINK_COLOR[set]?set:sameArea?'copper':'fiber';
+// 排好版的连线按两台设备之间实际走的路径上色。几台共用的一段：有光纤画光纤，其次网线。
+function colourWires({cards,cardWidth,segments,dots}){
+ const E=1e-3,eq=(a,b)=>Math.abs(a-b)<E,key=(x,y)=>x.toFixed(2)+','+y.toFixed(2),pts=segments.flatMap(s=>[[s[0],s[1]],[s[2],s[3]]]);
+ const pieces=[],graph=new Map(),link=(k,o)=>{if(!graph.has(k))graph.set(k,[]);graph.get(k).push(o)};
+ for(const [a,b,c,d] of segments){
+  const on=pts.filter(([x,y])=>eq(a,c)?eq(x,a)&&y>Math.min(b,d)-E&&y<Math.max(b,d)+E:eq(y,b)&&x>Math.min(a,c)-E&&x<Math.max(a,c)+E).sort((p,q)=>p[0]-q[0]||p[1]-q[1]);
+  for(let i=1;i<on.length;i++){const p=on[i-1],q=on[i];if(eq(p[0],q[0])&&eq(p[1],q[1]))continue;const w={p,q,kinds:new Set()};pieces.push(w);link(key(...p),[key(...q),w]);link(key(...q),[key(...p),w])}
+ }
+ const byId=new Map(cards.map(c=>[c.n.id,c]));
+ for(const c of cards){
+  const p=byId.get(c.n.parent)||byId.get(c.parent);if(!p)continue;
+  const at=(z,ys)=>[...graph.keys()].filter(k=>{const [x,y]=k.split(',').map(Number);return x>z.x-.02&&x<z.x+cardWidth+.02&&ys(y,z)}),top=(y,z)=>Math.abs(y-z.y)<.02,low=(y,z)=>y<z.y-.02&&y>z.y-z.height-.02;
+  let hit=null,prev;
+  for(const [a,b] of [[top,low],[low,top]]){ // 排版会把车间的主设备提到上联上方，这时线从它下边出去
+   const start=at(c,a),goal=new Set(at(p,b));prev=new Map(start.map(k=>[k,null]));const queue=[...start];
+   for(const k of queue){if(goal.has(k)){hit=k;break}for(const [n,w] of graph.get(k)||[])if(!prev.has(n)){prev.set(n,[k,w]);queue.push(n)}}
+   if(hit!==null)break;
+  }
+  if(hit===null)continue;
+  for(let k=hit;prev.get(k);k=prev.get(k)[0])prev.get(k)[1].kinds.add(cableKind(c.n.cable,c.zoneName===p.zoneName));
+ }
+ const mix=k=>k.has('fiber')?'fiber':k.has('copper')?'copper':'pending';
+ return {lines:pieces.map(w=>[...w.p,...w.q,mix(w.kinds)]),dots:dots.map(([x,y])=>[x,y,mix(new Set((graph.get(key(x,y))||[]).flatMap(([,w])=>[...w.kinds])))])};
 }
 function plotDrawing({cards,cardWidth,segments,dots,zones,plants=[]},{textAt,line,imageAt,frameAt,dotAt,plantAt}){
  for(const p of plants){
@@ -2083,8 +2114,9 @@ function plotDrawing({cards,cardWidth,segments,dots,zones,plants=[]},{textAt,lin
   line(z.x,z.y,z.x,b,'TOPO_FRAME');line(r,z.y,r,b,'TOPO_FRAME');
   z.titleLines.forEach((s,i)=>textAt(s,z.x+8,z.y-12-10*i,7,'TOPO_TITLE',null,z.name,i===0));
  }
- for(const s of segments)line(...s,'TOPO_LINK');
- for(const [x,y] of dots)dotAt(x,y);
+ const wires=colourWires({cards,cardWidth,segments,dots});
+ for(const [a,b,c,d,k] of wires.lines)line(a,b,c,d,'TOPO_LINK',k);
+ for(const [x,y,k] of wires.dots)dotAt(x,y,k);
  for(const c of cards){
   frameAt(c);line(c.x,c.y-c.rule,c.x+cardWidth,c.y-c.rule,'TOPO_FRAME');
   if(c.photo){line(c.x+75,c.y-c.rule,c.x+75,c.y-c.height,'TOPO_FRAME');c.pictures.forEach((p,i)=>imageAt(c,p,i))}
@@ -2258,6 +2290,7 @@ function drawPreview(){
  for(const [n,k] of [[layout.cards.length,'numDevices'],[data.filter(n=>n.ip&&!n.pool).length,'numIp'],[layout.cards.reduce((sum,c)=>sum+c.pictures.length,0),'numPhoto']]){
   const part=el('span');part.append(el('b',n),document.createTextNode(t(k)));counts.append(part)
  }
+ $('cableLegend').replaceChildren(...Object.keys(LINK_KEY).map(k=>{const s=el('span');s.append(cableMark(k),t(LINK_KEY[k]));return s}));
  boundsByNode.clear();
  function shape(tag,attrs,value){
   const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
@@ -2282,11 +2315,11 @@ function drawPreview(){
    if(region){attrs['data-edit-area']=region;attrs.class='editable-region-title';if(firstLine)attrs['data-pencil-anchor']=''}
    shape('text',attrs,s);
   },
-  line(x1,y1,x2,y2,layer){shape('line',{x1,y1:-y1,x2,y2:-y2,stroke:layer==='TOPO_LINK'?'#0f6b66':'#b3c0cc','vector-effect':'non-scaling-stroke','stroke-width':layer==='TOPO_LINK'?1.35:0.68})},
+  line(x1,y1,x2,y2,layer,k){shape('line',{x1,y1:-y1,x2,y2:-y2,stroke:k?LINK_COLOR[k]:'#b3c0cc','vector-effect':'non-scaling-stroke','stroke-width':k?2:0.68,...(k?{'data-cable':k}:{}),...(k==='pending'?{'stroke-dasharray':'6 4'}:{})})},
   imageAt(c,p,i){
    const {x,y,w,h}=drawingPhotoBox(c,p,i);shape('image',{x,y:-y-h,width:w,height:h,href:photoThumb(p.id),'data-id':p.nodeId});
   },
-  dotAt(x,y){shape('circle',{cx:x,cy:-y,r:1.4,fill:'#0f6b66'})}
+  dotAt(x,y,k){shape('circle',{cx:x,cy:-y,r:1.8,fill:LINK_COLOR[k]})}
  });
  if(copy.blankHint)blankDraw(shape);
  labelLayer=shape('g',{});
@@ -2296,6 +2329,7 @@ function drawPreview(){
  drawnData=data;drawnLang=lang;refreshMapSelection();
 }
 Object.assign(copy,{
+ "cable":["到上联设备的线缆","Cable to uplink","Kabl do nadređenog"],"cableCopper":["网线","Copper","Bakar"],"cableFiber":["光纤","Fiber","Optika"],"cablePending":["待核实","To verify","Za proveru"],"cableDone":["线缆类型已修改","Cable type changed","Tip kabla je promenjen"],
  "plantLabel":["所属车间","Workshop","Pogon"],"plantPick":["请选择","Choose","Izaberite"],
  "plant1":["一车间","Workshop 1","Pogon 1"],"plant2":["二车间","Workshop 2","Pogon 2"],"plant0":["不归车间","No workshop","Bez pogona"],
  "plantHint":["决定这个区域排在哪个车间的框里，和区域名无关，不改设备的上联。","Sets which workshop frame the area is drawn in. Independent of the area name; uplinks stay the same.","Određuje u kom okviru pogona se oblast crta. Ne zavisi od naziva; veze ostaju iste."],
@@ -2868,6 +2902,17 @@ function pnlInput(value,ph,onCommit,key){
  return i;
 }
 function pnlField(title,...content){const w=el('div');w.className='pnl-field';w.append(el('label',title),...content);return w}
+// 到上联设备的线：点一下就改
+function cableField(n,up){
+ const ix=moveIndex(data),now=cableKind(n.cable,ix.area(n.id)?.area===ix.area(up.id)?.area),box=el('div');
+ box.className='pnl-cable';box.setAttribute('role','group');box.setAttribute('aria-label',t('cable'));
+ for(const k of Object.keys(LINK_KEY)){
+  const b=pnlBtn(LINK_KEY[k],()=>{if(k!==n.cable&&!uxBusy())pnlPatch(n.id,{cable:k},'cableDone',(n.code||'')+' · '+t(LINK_KEY[k]))});
+  b.prepend(cableMark(k));b.setAttribute('aria-pressed',k===now);b.disabled=!HOST.canEdit||projectWriting||photoBusy;box.append(b)
+ }
+ return pnlField(t('cable'),box);
+}
+function cableMark(k){const i=el('i');i.className='cable-mark';i.style.borderTop='3px '+(k==='pending'?'dashed ':'solid ')+LINK_COLOR[k];return i}
 function pnlRender(n,detail,map,groups){
  const focusKey=document.activeElement?.dataset?.pk,sel=document.activeElement?.selectionStart;
  const wrap=el('div');wrap.className='pnl';
@@ -2886,6 +2931,7 @@ function pnlRender(n,detail,map,groups){
  const upBox=el('div');upBox.className='pnl-ro';upBox.append(el('span',up?relationLabel(up):'—'));
  if(head.code)upBox.append(pnlBtn('actMove',()=>window.mbStart?mbStart(head.id):startMove(head.id)));
  const two=el('div');two.className='pnl-two';two.append(pnlField(t('pnlArea'),areaBox),pnlField(t('pnlUp'),upBox));wrap.append(two);
+ if(head.code&&up)wrap.append(cableField(head,up));
  // IP 表格
  if(dev){
   const ips=[];(function walk(pid,depth){for(const x of groups.get(pid)||[]){if(x.code)continue;if(x.ip)ips.push(x);else if(groups.has(x.id)){ips.push({grp:x,depth});}walk(x.id,depth+1)}})(dev.id,0);
