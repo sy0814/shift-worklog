@@ -1343,6 +1343,7 @@ class WinccReport(Base):
     point_ids: Mapped[list] = mapped_column(JSON)
     feishu: Mapped[bool] = mapped_column(default=False, server_default=false())
     enabled: Mapped[bool] = mapped_column(default=False, server_default=false())
+    ai: Mapped[bool] = mapped_column(default=False, server_default=false())  # 末尾附 AI 总结（wincc/ai.py）
     last_period: Mapped[int | None] = mapped_column(BigInteger)
 
 

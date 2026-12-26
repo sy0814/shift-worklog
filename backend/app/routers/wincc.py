@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, FiniteFloat, field_validator, model_valid
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from .. import audit, feishu, permissions, secretbox, translation_service, translator
+from .. import analysis, audit, feishu, llm_config, permissions, secretbox, translation_service, translator
 from ..config import get_settings
 from ..db import begin_sqlite_write, get_db
 from ..models import (
@@ -29,7 +29,7 @@ from ..models import (
     WinccSource,
 )
 from ..security import get_current_user, require_admin
-from ..wincc import reports, store
+from ..wincc import ai, reports, store
 from ..wincc.receiver import millis, state
 
 router = APIRouter(prefix="/api/wincc", tags=["wincc"])
@@ -76,6 +76,7 @@ def meta(db: DB, w: View):
         now=millis(),
         sources=[dict(code=s.code, name=s.name) for s in _sources(db)],
         feishu_ready=bool(feishu.config(db)[0]),
+        ai_ready=llm_config.current().configured,
     )
 
 
@@ -393,6 +394,7 @@ class Report(BaseModel):
     point_ids: list[int] = Field(min_length=1)
     feishu: bool = False
     enabled: bool = False
+    ai: bool = False
 
 
 def _revision(db, key, *, lock=False):
@@ -460,6 +462,22 @@ def put_reports(body: ReportList, db: DB, uid: Edit):
 @router.get("/reports/{id}/preview")
 def preview(id: int, db: DB, w: View):
     return reports.preview(db, _get(db, WinccReport, id))
+
+
+@router.post("/reports/{id}/ai")
+def ai_summary(id: int, db: DB, uid: Edit):
+    """预览里试写一段 AI 总结。sent = 实际发给 AI 的内容，页面上能看到"""
+    if not llm_config.current().configured:
+        raise HTTPException(400, "AI API not configured")
+    report = _get(db, WinccReport, id)
+    content, names = reports.ai_input(db, report, reports.preview(db, report))
+    lang = report.lang
+    db.commit()  # 等 AI 时不占着数据库连接
+    try:
+        result = ai.summarize(content, names, lang, attempts=1)
+    except analysis.AnalysisError:
+        raise HTTPException(502, "wincc: AI summary failed") from None
+    return result | dict(sent=content)
 
 
 @router.post("/reports/{id}/send")

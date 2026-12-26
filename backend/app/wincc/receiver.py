@@ -25,7 +25,9 @@ from .store import DAY, expected, history, minute_of, settings
 
 log = logging.getLogger("wincc")
 FIREWALL_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-firewall")
-POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-reports")
+POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-alarms")
+# 报表可能要等 AI 几分钟，不能和报警排同一个队
+REPORT_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-reports")
 
 
 def millis():
@@ -577,7 +579,7 @@ def run(stop):
                 receiver.cleanup(now)
                 _status("disk" if receiver.low else "running")
                 if not job or job.done():
-                    job = POOL.submit(reports.run_due)
+                    job = REPORT_POOL.submit(reports.run_due)
                 maintenance_at = now + 60000
             try:
                 raw, address = sock.recvfrom(65535)
