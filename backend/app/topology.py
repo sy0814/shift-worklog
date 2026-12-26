@@ -237,8 +237,24 @@ class Network:
         return self.match(text, self.links, lambda x: _fold("|".join(
             [s(v) for k, v in x.items() if not k.startswith("_")] + [self.area(x.get("A端设备")), self.area(x.get("B端设备"))])))
 
+    def route_device(self, place) -> dict | None:
+        """去向端点可带空格和「下块」等说明，优先匹配最长的完整设备名。"""
+        name = s(place).lower()
+        while name:
+            if name in self.by_name:
+                return self.by_name[name]
+            name = name.rpartition(" ")[0]
+        return None
+
     def find_routes(self, text: str) -> list[dict]:
-        return self.match(text, rows(self.data, "routes"), lambda r: _fold("|".join(s(v) for k, v in r.items() if k[0] != "_")))
+        def hay(r):
+            fields = [s(v) for k, v in r.items() if not k.startswith("_")]
+            for k in ("起点", "终点"):
+                if d := self.route_device(r.get(k)):
+                    fields.append(s(d.get("区域")))
+            return _fold("|".join(fields))
+
+        return self.match(text, rows(self.data, "routes"), hay)
 
     def find_checks(self, text: str) -> list[dict]:
         return self.match(text, rows(self.data, "checks"), lambda r: _fold("|".join(s(v) for k, v in r.items() if k[0] != "_")))

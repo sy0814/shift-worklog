@@ -250,6 +250,67 @@ def test_ai_plan_refuses(change, why):
     assert len(errors) == 1 and why in errors[0], errors
 
 
+def test_find_routes_by_endpoint_area():
+    data = _data()
+    route = topology.rows(data, "routes")[0]
+    route["起点"] += " 下块"
+    net = topology.Network(data)
+    assert net.find_routes("一车间-甲区") == [route]
+    assert net.find_routes("一车间-乙区") == [route]
+    assert not net.find_routes("一车间-丙区")
+
+
+def test_device_routes_match_full_name(monkeypatch):
+    data = _data()
+    topology.rows(data, "devices").extend([{"设备名": "P1"}, {"设备名": "P10"}])
+    topology.rows(data, "routes").extend([
+        {"_id": "a", "起点": "P1", "终点": "外站"},
+        {"_id": "b", "起点": "外站", "终点": "p1 下块"},
+        {"_id": "c", "起点": "P10", "终点": "P10 下块"},
+    ])
+    monkeypatch.setattr(assistant, "_network", lambda ctx: topology.Network(data))
+    result = assistant.tool_network_device(SimpleNamespace(sources={}), "P1")
+    assert [r["id"] for r in result["fibre_routes"]] == ["a", "b"]
+
+
+@pytest.mark.parametrize("action", ["add", "update"])
+@pytest.mark.parametrize("end,area", [
+    ("甲区/1#柜/11#OFD", "一车间-甲区"),
+    ("一车间-甲区", "一车间-甲区"),
+    ("一车间-甲区外站", ""),
+])
+def test_route_area_and_review(action, end, area):
+    data = _full()
+    field = "终点对应本表区域"
+    topology.rows(data, "routes")[0][field] = "一车间-乙区"
+    change = {"action": action, "item": "route", "values": {"to": end}}
+    if action == "add":
+        change["values"]["from"] = "乙区/网络柜/2#OFD"
+    else:
+        change["target"] = "r1"
+    result, items, errors = topology_edit.plan(data, [change], "2026-12-22")
+    assert not errors, errors
+    assert topology.rows(result, "routes")[-1].get(field, "") == area
+    old = "" if action == "add" else "一车间-乙区"
+    changes = [f for f in items[0]["fields"] if f["field"] == field]
+    assert changes == ([{"field": field, "old": old, "new": area}] if old != area else [])
+
+
+@pytest.mark.parametrize("repeat_end", [False, True])
+def test_route_preserves_manual_area_when_end_unchanged(repeat_end):
+    data = _full()
+    row = topology.rows(data, "routes")[0]
+    row["终点对应本表区域"] = "手填区域"
+    values = {"note": "新说明"}
+    if repeat_end:
+        values["to"] = row["终点"]
+    change = {"action": "update", "item": "route", "target": "r1", "values": values}
+    result, items, errors = topology_edit.plan(data, [change], "2026-12-22")
+    assert not errors, errors
+    assert topology.rows(result, "routes")[0]["终点对应本表区域"] == "手填区域"
+    assert items[0]["fields"] == [{"field": "说明", "old": "", "new": "新说明"}]
+
+
 def test_ai_plan_device_route_check():
     data, items, errors = _plan(
         {"action": "add", "item": "device", "values": {"name": "甲区/1#柜/2#交换机", "type": "交换机", "area": "一车间-甲区",

@@ -242,11 +242,21 @@ def _route(data: dict, net: Network, old: dict, v: dict, today: str) -> dict:
         raise Bad("a fibre route needs from and to")
     if "status" in v or not old:
         out["状态"] = _pick(data, "去向状态", out["状态"] or "待核实")
+    end = out["终点"]
+    if end != s(old.get("终点")):
+        device = net.route_device(end)
+        if device:
+            area = s(device.get("区域"))
+        elif end in _options(data, "区域") or any(end == s(d.get("区域")) for d in net.devices):
+            area = end
+        else:
+            area = ""
+        out["终点对应本表区域"] = area
     if old:
         return out
     levels = _options(data, "光缆层级")
     want = "配线架级（已核实）" if out["状态"] == "已记录" else "配线架级（推断）"
-    return {"层级": want if want in levels or not levels else levels[0], "终点对应本表区域": "", **out, "来源": f"{SOURCE} {today}"}
+    return {"层级": want if want in levels or not levels else levels[0], **out, "来源": f"{SOURCE} {today}"}
 
 
 def _line(r: dict) -> str:
@@ -255,8 +265,7 @@ def _line(r: dict) -> str:
 
 def _in_list(net: Network, place: str) -> bool:
     """起点 / 终点写的是不是清单里的设备（后面可以带「下块」之类）。"""
-    p = place.lower()
-    return any(p == n or p.startswith(n + " ") for n in net.by_name)
+    return net.route_device(place) is not None
 
 
 def _check_links(net: Network, touched: list[dict]) -> list[str]:
