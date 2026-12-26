@@ -1,0 +1,102 @@
+# WinCC 监控：设计与接口约定
+
+> 用户 2026-12-26：采集机（64 位，OPC DA + OPC UA，开机自启）经 UDP **只发不收**地把数据送到办公网的 MICA 服务器，保存在本机，网页上看工艺流程图、列表、曲线，报表发飞书。两台不同的 WinCC（来源 A、B），先做 500 个点。
+> 隔离只靠程序和防火墙，**没有单向网闸**。所以：采集端不开任何监听端口、不接受任何命令、没有写值接口；接收端核对来源 IP 和签名。
+> **仓库是公开的：真实位号、IP、密钥不进仓库**，测试和示例一律用编的（`DEMO_…`、`192.0.2.x`）。
+
+## 1. 组成
+
+```
+WinCC A ─┐ OPC DA / OPC UA（只读）
+WinCC B ─┴→ MicaCollector（采集机，Windows 服务，x64）
+                │  UDP V3，只发不收；本机另存一份，可手动补发
+                ▼
+        WorkRecordWincc（MICA 服务器上的接收服务，Python，与网页进程分开）
+                │  PostgreSQL 同一个库的 wincc 结构（schema）
+                ▼
+        网页 /api/wincc/* → /wincc-app/（纯 HTML 页面，嵌在 MICA 里，也能单独全屏打开）
+```
+
+- 采集端在 `collector/`（C#，.NET 10，`win-x64` 自带运行环境，不用装 .NET）。
+- 接收服务和网页共用 `backend/` 代码和 `.venv`，入口 `backend/run_wincc.py`。更新系统时会停几分钟，靠采集端的重复发送补上。
+- 配置表（来源、点名、画面、报表、事件）在 `public`，走 Alembic，随 MICA 备份；**历史数据在 `wincc` 结构里，不走 Alembic，不进每日整库备份**（`pg_dump --exclude-schema=wincc`），另备分钟 / 小时汇总，只留最近 2 份。
+
+## 2. UDP 协议 V3
+
+小端；每个 UDP 包 ≤ 1200 字节，**每个包自成一体**（丢一个包只少一秒里的几十个点，不会整轮作废）。
+
+包头 40 字节：
+
+| 偏移 | 类型 | 内容 |
+|---|---|---|
+| 0 | 4 字节 | `MWC3` |
+| 4 | u8 | 类型：1 数据，2 点表，3 心跳 |
+| 5 | u8 | 来源：ASCII `A` / `B`… |
+| 6 | u16 | 标志：bit0 = 重发的包，bit1 = 手动补发 |
+| 8 | u64 | 会话 = 程序这次启动的 UTC 毫秒 |
+| 16 | u64 | 包序号，会话内从 1 起，**首次发送时**分配；重发的包序号不变（标志变，签名重算） |
+| 24 | i64 | 发送时间（UTC 毫秒） |
+| 32 | u32 | 点表版本（点表内容的 CRC32，见下） |
+| 36 | u16 | 条数 |
+| 38 | u16 | 保留 0 |
+
+包尾 16 字节 = HMAC-SHA256(密钥, 前面全部字节) 的前 16 字节。密钥 32 字节，用 base64 显示和填写。
+
+**数据包**内容：`i64 采样时间（UTC 毫秒，已对齐到采集周期的整数倍）`，然后每条 20 字节：`u16 点序号 | u8 值类型 | u8 0 | u16 OPC DA 质量 | u16 0 | i32 源时间 − 采样时间（毫秒，超界截断，未知 = i32 最小值）| f64 值`。
+值类型：0 空，1 数字，2 开关（0 / 1）。质量不是 Good、NaN、无穷 → 类型 0。OPC UA 状态码换算成 DA 质量：Good → 0xC0，Uncertain → 0x40，Bad → 0x00。文字类型的点不支持，按空值发。点的类型以点表为准：采集端识别到开关量后发新版点表，接收端跟着改（1 ↔ 2）。
+
+**点表包**内容：`u16 第几包（从 1 起）| u16 共几包`，然后每条：`u16 点序号 | u8 类型（1 数字 2 开关）| 三段文字（u16 字节长度 + UTF-8）：位号、别名、单位`。点表版本 = 按点序号排好的全部条目字节连起来的 CRC32（zlib 同款）。启动时、点表变化时、以后每 30 秒发一遍。
+接收端收齐一版点表后才能解释该版本的数据；不认识的版本先缓存最多 60 秒。旧会话的版本仍能用（重发、补发），所以点表版本要存库。
+
+**心跳包**内容：UTF-8 JSON，每 5 秒一次：`{"protocol":"da|ua","state":"running|connecting|error","error":"短文字","points":500,"good":498,"period_ms":1000,"spool_oldest":毫秒,"app":"1.0.0"}`。
+
+### 丢包怎么补
+
+- 每个数据包发 4 次：立即、2 秒、60 秒、15 分钟后（可在采集端改）。接收端按（来源、点、秒）去重，先到的算数，**重复收到不改数**。所以零星丢包、断网几分钟、服务器更新重启都能自动补上。
+- 采集端把数据按小时存在本机（默认 7 天，有容量上限），中断更久时在采集端选时间段「补发」，限速发送。
+- 补不上的保持空缺：曲线断开，**绝不补 0**，网页显示完整率。
+
+### 接收端核对
+
+来源 IP 在白名单、长度、包头、HMAC、采样时间（不早于秒级保留期，不晚于现在 + 5 分钟）都对才收。HMAC 之前不解析内容。重放旧包因为「先到的算数」不会改数；实时值只接受更新的采样时间。
+
+## 3. 存储（`wincc` 结构；SQLite 开发时用单独文件 `data/wincc.db`）
+
+- `sec`：每点每分钟一行，`vals` = 60 个 double（空 = 没收到或质量不好），按天分区，到期整个分区删。`got` = 收到的秒数，`bad` = 质量不好的秒数。
+- `minute`：avg / min / max / last / n / bad；开关量的 avg = 开的比例。`hour`：同样的列。
+- 一分钟结束约 10 秒后写库；晚到的数据合并进已有的行，并重算对应的分钟、小时。
+- `live`：每个来源一行 JSON（UNLOGGED），每秒更新。
+- 保留时间网页可改：秒级默认 7 天，分钟 90 天，小时一直保留（0 = 一直）。磁盘剩余少于 15 GB 时自动先删最旧的秒级分区并报警。
+
+500 点估算：秒级每天约 0.4 GB，分钟每天约 70 MB，小时每年约 0.5 GB。
+
+## 4. 网页接口（`/api/wincc`）
+
+时间一律 UTC 毫秒整数。权限：`wincc.view` 看；`wincc.edit` 改点名、画面、报表；来源、密钥、保留时间只有系统管理员。新权限默认**只有系统管理员有**，在「角色权限」里给别的角色开。
+
+| 接口 | 内容 |
+|---|---|
+| `GET /meta` | `{can_edit, is_admin, now, sources:[{code,name}], feishu_ready}` |
+| `GET /points` | `[{id, source, item_id, alias, name_zh, name_sr, name_en, unit, kind:"number"|"bool", decimals, lo, hi, alarm, active}]`。点表包到了自动建；别名、单位只在第一次带入，之后以网页改的为准 |
+| `PUT /points` | `[{id, 要改的字段…}]` → 改完的列表 |
+| `GET /live` | `{now, sources:[{code, state, last_at, error, protocol, points, good, completeness, clock_offset}], values:{"点id":[值或null, 质量, 采样时间]}}`。`state`：`online` / `stale`（超过 5 秒和 3 个采集周期中较长的一个没有新数据）/ `opc_error`（心跳在、采集出错）/ `offline`（> 15 秒什么都没收到）/ `never`。`completeness` = 最近 1 小时收到的比例 0～1（按采集周期算应收多少）。`clock_offset` = 采集机时钟 − 服务器时钟（毫秒，取首次发送的包）。生产网常常没有校时，**判断断线、停更一律用服务器收到的时间，不拿两台机器的时钟比** |
+| `GET /trend?points=1,2&start=&end=&max=1500` | `{step, series:[{id, t:[…], avg:[…], min:[…], max:[…]}]}`，step 秒 = 1 / 60 / 3600 或其倍数；没有数据的时段也要有点、值为 null。最多 8 个点 |
+| `GET /export.csv?points=&start=&end=&step=` | CSV，UTF-8 BOM；防公式注入 |
+| `GET /screens`、`POST /screens`、`PUT /screens/{id}`、`DELETE /screens/{id}` | 画面 `{id, version, name_zh, name_sr, name_en, sort, data}`；PUT 带 `base_version`，不是最新 → 409 `wincc screen was changed by someone else` |
+| `GET /events?limit=200` | `[{id, kind:"offline"|"online"|"hi"|"lo"|"normal", source, point_id, value, limit, at}]` |
+| `GET /reports`、`PUT /reports` | 报表 `[{id, name, kind:"shift"|"daily"|"weekly"|"monthly", time:"HH:MM", lang, point_ids, feishu, enabled}]`，整份替换 |
+| `GET /reports/{id}/preview` | 最近一期 `{title, start, end, rows:[{point_id, name, unit, kind, avg, min, max, last, run_hours, starts, completeness}]}` |
+| `POST /reports/{id}/send` | 立即发飞书 → `{ok:true}`；没设机器人 → 400 `feishu is not configured` |
+| `GET /settings`、`PUT /settings`（管理员） | `{port, sec_days, minute_days, hour_days, alarm_feishu, alarm_lang, sources:[{code, name, allowed_ip, enabled, has_key}], usage:{sec_bytes, minute_bytes, hour_bytes, disk_free}}` |
+| `POST /sources/{code}/key`（管理员） | 生成新密钥 → `{key}`，只显示这一次，加密存库 |
+
+画面 `data`（前端定义，后端只限大小 ≤ 1 MB、必须是对象）：`{w, h, items:[{id, type, x, y, w, h, rot, label_zh…, bind:{run, fault, value, level}, …}], pipes:[…]}`。
+
+报表按班次口径：夜班归属下班那天（23:00～07:00），见 `RULES.md`「排班」；`shift` 报表在每班结束后发。飞书用现有的群机器人（`feishu.py`）。
+
+## 5. 权限以外的安全
+
+- 采集端账号只要 OPC 读权限；程序没有写值代码。
+- 采集机防火墙：入站不为本程序开任何规则；MICA 服务器只对采集机 IP 放行 UDP 端口（默认 5100）。
+- 签名防伪造，**不加密**：同一网段能抓包的人看得到数值。
+- 没有网闸时两个网络仍是相通的，程序不能代替网络隔离。

@@ -1,0 +1,105 @@
+using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography;
+using System.ServiceProcess;
+using Microsoft.Win32;
+
+namespace MicaCollector;
+
+// 仅在一次性的 Windows CI 机器上运行，使用刚发布的单文件和真实服务管理器。
+internal static class ServiceTests
+{
+    static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+        Console.WriteLine("通过  " + message);
+    }
+
+    static void WaitUntil(Func<bool> ready, string message) =>
+        Check(SpinWait.SpinUntil(ready, TimeSpan.FromSeconds(35)), message);
+
+    static IEnumerable<Control> Children(Control parent) =>
+        parent.Controls.Cast<Control>().SelectMany(c => Children(c).Prepend(c));
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("MICA_CI_RUNNER") != "github-hosted" ||
+            Directory.Exists(Settings.Root) || ServiceController.GetServices().Any(s => s.ServiceName == Program.ServiceName))
+            throw new InvalidOperationException("仅允许在没有安装采集端的 GitHub 托管测试机上运行");
+        var directory = Directory.CreateTempSubdirectory("DEMO_Mica_");
+        string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            directory.Name, "MicaCollector.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+        File.Copy(args.Single(), exe);
+        ServiceSetup.PrepareDirectory();
+        bool installed = false;
+        try
+        {
+            var source = new Source
+            {
+                Code = 'A', Enabled = true, Address = "opc.tcp://localhost:1", SecurityMode = "None", Policy = "None",
+                Tags = [new("ns=2;s=DEMO_SWITCH", Kind: 2)], Target = IPAddress.Loopback.ToString(),
+                Key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            };
+            using (var panel = new SourcePanel(source))
+            {
+                Check(Children(panel).Any(c => c.Visible && c.Text.Contains("不加密、不验证身份")), "None 警告可见");
+                Check(Children(panel).OfType<TextBox>().Count(t => !t.Enabled) == 2, "None 禁用账号和密码");
+            }
+
+            Program.Config.Save([source with { Enabled = false }]);
+            ServiceSetup.Install("", "", exe);
+            installed = true;
+            string key = @$"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\{Program.ServiceName}";
+            Check(Registry.GetValue(key, "DelayedAutoStart", 0) is 1, "安装时启用延迟启动");
+            Check(Registry.GetValue(key, "FailureActions", null) is byte[] { Length: > 0 }, "安装时注册失败恢复动作");
+            using var service = new ServiceController(Program.ServiceName);
+            service.Start();
+            service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
+            Thread.Sleep(2000);
+            service.Refresh();
+            Check(service.Status == ServiceControllerStatus.Running && Program.ReadStatus('A') == null,
+                "未启用来源时服务保持空闲");
+            ServiceSetup.Control("停止");
+            WaitUntil(() => Process.GetProcessesByName(Program.ServiceName).Length == 0, "服务停止后退出进程");
+            File.Copy(args.Single(), exe, true);
+            Check(Program.Config.Load().Single().Key == source.Key, "原地覆盖后保留 DPAPI 配置");
+            Program.Config.Save([source]);
+
+            // 两个同身份进程竞争同一路，后者应在打开存档前退出。
+            using (var first = Process.Start(exe, "--worker A")!)
+            {
+                try
+                {
+                    WaitUntil(() => Program.ReadStatus('A')?.Pid == first.Id, "独立子进程写入进度");
+                    using var second = Process.Start(exe, "--worker A")!;
+                    try { Check(second.WaitForExit(10000) && second.ExitCode == 3, "同路互斥"); }
+                    finally { if (!second.HasExited) second.Kill(); }
+                }
+                finally { if (!first.HasExited) first.Kill(); first.WaitForExit(); }
+            }
+            File.Delete(Program.Status('A'));
+            ServiceSetup.Control("启动");
+            WaitUntil(() => Program.ReadStatus('A') != null, "覆盖程序后服务能启动并采集");
+            using var worker = Process.GetProcessById(Program.ReadStatus('A')!.Pid);
+            using var parent = Process.GetProcessesByName(Program.ServiceName).Single(p => p.Id != worker.Id);
+            parent.Kill();
+            Check(worker.WaitForExit(15000), "服务异常退出后原子进程自行结束");
+            WaitUntil(() => Program.ReadStatus('A') is { } s && s.Pid != worker.Id, "系统自动重启服务并拉起新子进程");
+            Check(Process.GetProcessesByName(Program.ServiceName).Length == 2, "只有一个服务和一个子进程");
+        }
+        catch
+        {
+            foreach (var file in Directory.EnumerateFiles(Settings.Root, "*.log"))
+                Console.Error.WriteLine(File.ReadAllText(file));
+            throw;
+        }
+        finally
+        {
+            if (installed) ServiceSetup.Control("卸载");
+            directory.Delete();
+        }
+    }
+}
