@@ -2770,7 +2770,12 @@ Object.assign(copy,{
  "ipChanged":["已修改","Updated","Izmenjeno"],
  "renamed":["名称已修改","Name updated","Naziv je izmenjen"],
  "delSummary":["删除「{name}」？\n将一并删除 {d} 台下级设备、{i} 个 IP。","Delete “{name}”?\nThis also deletes {d} child devices and {i} IPs.","Obrisati „{name}“?\nBiće obrisano i {d} podređenih uređaja i {i} IP adresa."],
- "delIp":["删除 IP {ip}「{name}」？","Delete IP {ip} “{name}”?","Obrisati IP {ip} „{name}“?"]
+ "delIp":["删除 IP {ip}「{name}」？","Delete IP {ip} “{name}”?","Obrisati IP {ip} „{name}“?"],
+ "titleDel":["只删标题，保留 IP","Delete title only, keep IPs","Obriši samo naslov, zadrži IP"],
+ "titleDelAll":["删除标题和 IP","Delete title and IPs","Obriši naslov i IP adrese"],
+ "titleAsk":["只删除标题「{name}」？\n下面的内容都保留，直接归到 {up}（IP：{i}，设备：{d}）。","Delete only the title “{name}”?\nEverything below it is kept and goes directly under {up} (IPs: {i}, devices: {d}).","Obrisati samo naslov „{name}“?\nSve ispod njega ostaje i ide direktno pod {up} (IP adrese: {i}, uređaji: {d})."],
+ "titleAllAsk":["删除标题「{name}」和它下面的全部内容？\n会删掉的 IP：{i}，设备：{d}。\n只想去掉标题，请点「取消」，再点「只删标题，保留 IP」。","Delete the title “{name}” and everything below it?\nIPs deleted: {i}, devices deleted: {d}.\nTo remove only the title, click Cancel, then “Delete title only, keep IPs”.","Obrisati naslov „{name}“ i sve ispod njega?\nBriše se IP adresa: {i}, uređaja: {d}.\nZa brisanje samo naslova kliknite Otkaži, pa „Obriši samo naslov, zadrži IP“."],
+ "titleDone":["标题已删除，IP 都保留","Title deleted, IPs kept","Naslov je obrisan, IP adrese su zadržane"]
 });
 const uxFill=(s,v)=>s.replace(/\{(\w+)\}/g,(_,k)=>v[k]??'');
 function uxBusy(){return projectWriting||photoBusy||!!document.querySelector('dialog[open]:not(#drawingDialog)')}
@@ -2782,7 +2787,23 @@ function uxCounts(n){
 }
 function deleteMessage(n){
  if(n.ip&&!n.code)return uxFill(t('delIp'),{ip:n.ip,name:label(n)});
- const c=uxCounts(n);return uxFill(t('delDevAsk'),{name:(n.code?n.code+' ':'')+label(n),d:c.d,i:c.i});
+ const c=uxCounts(n);if(isTitle(n))return uxFill(t('titleAllAsk'),{name:label(n),d:c.d,i:c.i});
+ return uxFill(t('delDevAsk'),{name:(n.code?n.code+' ':'')+label(n),d:c.d,i:c.i});
+}
+// 分组标题：设备下面给一组 IP 起的名字，自己没有编号和 IP（用户 2026-12-26）
+function isTitle(n){return !!(n&&n.parent&&!n.code&&!n.ip&&!n.pool&&!n.areaSlot&&data.some(x=>x.parent===n.id))}
+// 只去掉标题：下一级顶上它的位置，直接归到它的上级；标题自己的照片和区域划分也交给它们，不丢
+function removeTitle(id){
+ if(uxBusy()||window.mbGuard())return;
+ const {map}=indexes(),n=map.get(id);if(!isTitle(n))return;
+ const up=map.get(n.parent),c=uxCounts(n),name=label(n);
+ if(!confirm(uxFill(t('titleAsk'),{name,up:relationLabel(up),d:c.d,i:c.i}))){notifyAction(null,'cancelled');return}
+ const area=Object.fromEntries(['area','areaEn','areaSr','areaReview','areaPlant','areaRow','areaStop'].filter(k=>n[k]!==undefined).map(k=>[k,n[k]]));
+ const base=data.map(x=>x.below===id?{...x,below:n.below??null}:x),kids=base.filter(x=>x.parent===id).map(x=>({...(x.area||x.areaStop?{}:area),...x,parent:n.parent}));
+ const next=base.flatMap(x=>x.id===id?kids:x.parent===id?[]:x.id===n.parent&&photoRefs(n).length?[{...x,photoRefs:[...new Set([...photoRefs(x),...photoRefs(n)])]}]:[x]);
+ if(!save(next,'deleted')){notifyAction(false,'delFail',t(status));return}
+ if(selected===id)selected=n.parent;
+ render();notifyAction(true,'titleDone',name);
 }
 function nameField(n){return n.ip?'name':['name','en','sr'][lang]}
 function pnlBtn(key,fn,cls,text){const b=button(text||t(key),e=>{e?.stopPropagation?.();tbClose();fn()},'ux-btn'+(cls?' '+cls:''));return b}
@@ -2875,7 +2896,7 @@ function pnlRender(n,detail,map,groups){
   table.append(Object.assign(el('div'),{className:'pnl-row pnl-th'}));
   table.lastChild.append(el('span','IP'),el('span',t('name')),el('span',''));
   for(const x of ips){
-   if(x.grp){const g=el('div',label(x.grp));g.className='pnl-grp';table.append(g);continue}
+   if(x.grp){const g=el('div');g.className='pnl-grp'+(x.grp.id===n.id?' on':'');g.append(el('span',label(x.grp)),pnlBtn('titleDel',()=>removeTitle(x.grp.id)));table.append(g);continue}
    const row=el('div');row.className='pnl-row'+(x.id===n.id?' on':'');
    const ip=pnlInput(x.ip,t('inlineIpPh'),(v,i)=>{if(v===x.ip)return;if(!ipUsable(v,dev,x.id)){i.value=x.ip;return}pnlPatch(x.id,{ip:v},'ipChanged',v)},'ip:'+x.id);
    const nm=pnlInput(label(x),t('inlineNamePh'),v=>{if(v&&v!==label(x))pnlPatch(x.id,{name:v},'renamed',v)},'nm:'+x.id);
@@ -3997,7 +4018,7 @@ const areaPanelPrev=window.renderPanel;
 window.renderPanel=(n,detail,map,groups)=>{
  if(areaSel&&(n||multi.size||!data.some(x=>x.area===areaSel)))areaSel=null;
  areaPanelPrev(n,detail,map,groups);
- if(!areaSel){if(multi.size)pnlDel.disabled=true;else if(n)pnlDel.textContent=uxFill(t('delDevBtn'),{name:n.code||n.ip||label(n)});return}
+ if(!areaSel){if(multi.size)pnlDel.disabled=true;else if(n)pnlDel.textContent=isTitle(n)?t('titleDelAll'):uxFill(t('delDevBtn'),{name:n.code||n.ip||label(n)});return}
  const name=areaSel,count=areaDevices(name),wrap=el('div');wrap.className='pnl';
  const title=el('div',parentAreaTitle(name));title.className='pnl-title';
  const acts=el('div');acts.className='ux-row';
@@ -4018,7 +4039,7 @@ addEventListener('scroll',viewSize,{passive:true});addEventListener('resize',vie
 const viewWide=()=>matchMedia('(min-width:821px)').matches;
 // 右侧滚到选中的 IP
 function viewRow(){
- if(!viewWide())return;const bar=pnlBar.offsetHeight+6,row=document.querySelector('#detail .pnl-row.on')||document.querySelector('#detail .cam-box');
+ if(!viewWide())return;const bar=pnlBar.offsetHeight+6,row=document.querySelector('#detail :is(.pnl-row,.pnl-grp).on')||document.querySelector('#detail .cam-box');
  aside.scrollTop=row?Math.max(0,aside.scrollTop+row.getBoundingClientRect().top-aside.getBoundingClientRect().top-bar):0;
 }
 // 图和右侧都放进屏幕，不用再上下找
