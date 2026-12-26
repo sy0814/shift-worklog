@@ -242,7 +242,7 @@ async function remove(items) {
         </div>
         <div class="fields">
           <div>
-            <el-input v-for="(field, lang) in { ZH: 'title', EN: 'title_en', SR: 'title_sr' }" :key="field"
+            <el-input v-for="(field, lang) in { ZH: 'title', EN: 'title_en', SR: 'title_sr' }" :key="field" class="lang-input"
               v-model="r[field]" @input="reviewed(r, field)" :disabled="busy || r.state === 'done'" :maxlength="field === 'title' ? 200 : 500">
               <template #prepend>{{ lang }}</template>
             </el-input>

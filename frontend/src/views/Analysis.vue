@@ -17,8 +17,10 @@ import { translateError } from '../apiErrors'
 import { LANGS, localName, personName } from '../i18n'
 import { fmtFull } from '../format'
 import { useAuth } from '../stores/auth'
+import { useNarrow } from '../rowActions'
 
 const { t, locale } = useI18n()
+const narrow = useNarrow()
 const auth = useAuth()
 const route = useRoute()
 
@@ -172,7 +174,7 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
 
     <el-card shadow="never" class="mb no-print">
       <div class="form">
-        <el-date-picker v-model="form.range" type="daterange" value-format="YYYY-MM-DD" unlink-panels :clearable="false" style="max-width: 280px" />
+        <el-date-picker v-model="form.range" type="daterange" :single-panel="narrow" value-format="YYYY-MM-DD" unlink-panels :clearable="false" style="max-width: 280px" />
         <el-select v-model="form.team_id" clearable :placeholder="t('ai.allTeams')" style="width: 140px">
           <el-option v-for="tm in auth.teams" :key="tm.id" :label="localName(tm)" :value="tm.id" />
         </el-select>

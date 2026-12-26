@@ -11,8 +11,10 @@ import { fmtFull } from '../format'
 import { shortEntry } from '../cycle'
 import { useAuth } from '../stores/auth'
 import TaskDetail from '../components/TaskDetail.vue'
+import { useNarrow } from '../rowActions'
 
 const { t, te, locale } = useI18n()
+const narrow = useNarrow()
 const auth = useAuth()
 const PAGE = 100
 const users = ref([])
@@ -166,7 +168,7 @@ const userLabel = (u) => (u.user_id == null ? t('log.system') : u.name === u.use
         <el-select v-model="filters.entity" clearable :placeholder="t('log.entity')" class="w">
           <el-option v-for="e in ENTITIES" :key="e" :value="e" :label="t(`log.ent.${e}`)" />
         </el-select>
-        <el-date-picker v-model="filters.dates" type="daterange" value-format="YYYY-MM-DD" unlink-panels
+        <el-date-picker v-model="filters.dates" type="daterange" :single-panel="narrow" value-format="YYYY-MM-DD" unlink-panels
                         :start-placeholder="t('log.dateRange')" :end-placeholder="t('log.dateRange')" class="w" />
         <div class="muted small">{{ total }}</div>
       </aside>

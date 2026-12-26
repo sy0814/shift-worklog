@@ -12,12 +12,14 @@ import TaskCard from '../components/TaskCard.vue'
 import TaskDetail from '../components/TaskDetail.vue'
 import TaskForm from '../components/TaskForm.vue'
 import ExportDialog from '../components/ExportDialog.vue'
+import { useNarrow } from '../rowActions'
 import {
   ElButton, ElDatePicker, ElEmpty, ElInput, ElOption,
   ElOptionGroup, ElRadioButton, ElRadioGroup, ElSelect,
 } from 'element-plus'
 
 const { t } = useI18n()
+const narrow = useNarrow()
 const auth = useAuth()
 const outbox = useOutbox()
 
@@ -136,7 +138,7 @@ function open(task) {
         <el-radio-button value="done">{{ t('status.done') }}</el-radio-button>
         <el-radio-button value="all">{{ t('status.all') }}</el-radio-button>
       </el-radio-group>
-      <el-date-picker v-model="filters.dates" type="daterange" value-format="YYYY-MM-DD" unlink-panels
+      <el-date-picker v-model="filters.dates" type="daterange" :single-panel="narrow" value-format="YYYY-MM-DD" unlink-panels
                       :start-placeholder="t('task.dateRange')" :end-placeholder="t('task.dateRange')" style="max-width: 260px" />
       <el-input v-model="filters.q" :placeholder="t('task.search')" clearable style="width: 180px"
                 @keydown.enter="load()" @clear="load()" />

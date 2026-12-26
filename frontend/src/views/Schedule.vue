@@ -236,7 +236,7 @@ onMounted(async () => {
           <el-select v-model="ts.team_b"><el-option v-for="tm2 in auth.teams.filter((x) => x.id !== ts.team_id)" :key="tm2.id" :label="localName(tm2)" :value="tm2.id" /></el-select>
         </el-form-item>
         <el-form-item :label="t('schedule.range')">
-          <el-date-picker v-model="ts.range" type="daterange" value-format="YYYY-MM-DD" :clearable="false" style="width: 100%" />
+          <el-date-picker v-model="ts.range" type="daterange" :single-panel="narrow" value-format="YYYY-MM-DD" :clearable="false" style="width: 100%" />
         </el-form-item>
         <el-form-item v-if="ts.mode === 'set'" :label="t('schedule.shiftTo')">
           <el-radio-group v-model="ts.shift_kind">

@@ -10,10 +10,12 @@ import dayjs from 'dayjs'
 import api, { download } from '../api'
 import { LANGS, localName } from '../i18n'
 import { useAuth } from '../stores/auth'
+import { useNarrow } from '../rowActions'
 
 const props = defineProps({ teamId: { type: Number, default: null } })
 const visible = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
+const narrow = useNarrow()
 const auth = useAuth()
 const workers = ref([])
 const busy = ref(false)
@@ -47,7 +49,7 @@ async function submit() {
   <el-dialog v-model="visible" data-enter="ctrl" :title="t('exp.title')" width="min(460px, 94vw)" append-to-body>
     <el-form label-position="top">
       <el-form-item :label="t('exp.range')">
-        <el-date-picker v-model="form.range" type="daterange" value-format="YYYY-MM-DD" unlink-panels :clearable="false" style="width: 100%" />
+        <el-date-picker v-model="form.range" type="daterange" :single-panel="narrow" value-format="YYYY-MM-DD" unlink-panels :clearable="false" style="width: 100%" />
       </el-form-item>
       <el-form-item :label="t('exp.team')">
         <el-select v-model="form.team_id" :disabled="!auth.wide('export')" clearable :placeholder="t('exp.all')" @change="form.worker_id = null">
