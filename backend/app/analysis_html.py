@@ -65,7 +65,11 @@ _TRANSLATIONS = {
     "members": ("人数", "Broj članova", "Members"),
     "tasks_per_member": ("每人任务（最少／中位／最多）", "Zadaci po radniku (min. / med. / maks.)", "Tasks per member (min / median / max)"),
     "members_present_but_no_tasks": ("在岗无任务", "Prisutni bez zadataka", "Present without tasks"),
-    "hours_note": ("总任务工时按任务计一次；人员工时为每位参与者计入完整时长。", "Ukupni sati se računaju jednom po zadatku. Svakom učesniku pripisuje se puno trajanje zadatka.", "Total task hours count each task once. Each participant receives the full duration in the people figures."),
+    "hours_note": (
+        "总任务工时按任务计一次。个人工时按单独设置的时段计算，未设置时按整段计算。同一人多项任务重叠的时间只计一次。",
+        "Ukupni sati se računaju jednom po zadatku. Za svakog radnika računaju se njegovi uneti intervali ili, ako ih nema, celo trajanje zadatka. Vreme preklapanja zadataka računa se samo jednom po radniku.",
+        "Total task hours count each task once. Each worker’s hours use their recorded periods or the full task duration by default. Overlapping time counts once per worker.",
+    ),
     "footer": ("数字由系统计算，分析文字由 AI 撰写。", "Brojeve izračunava sistem, a tekst analize piše AI.", "Numbers are calculated by the system; the analysis text is written by AI."),
 }
 LABELS = {lang: {key: values[i] for key, values in _TRANSLATIONS.items()}

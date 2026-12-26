@@ -93,7 +93,7 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 - Za problem ili predlog kliknite ikonu „Povratne informacije” gore desno (na telefonu i pod „Još”), vidi [5.7](#57-povratne-informacije).
 - Kolona „Radnje" je skroz desno u tabeli. Na računaru su sva dugmad u jednom redu. Na telefonu se vidi jedno ili dva najčešće korišćena dugmeta. Za ostala dodirnite „⋯". Crveno dugme „Obriši" uvek je poslednje.
 - Na telefonu su dugmad pri vrhu strane iste širine, po dva u redu.
-- **Na računaru možete raditi tastaturom** (kliknite svoje ime gore desno → „Rad sa tastaturom”):
+- **Na računaru možete raditi tastaturom** (uputstvo: ikona tastature gore desno, pored „Povratne informacije”):
   - **Strelice**: kretanje kroz liste i tabele (zadaci, projekti, prisustvo, raspored, radnici) i levo/desno između dugmadi. Kad se strana otvori, ↓ vodi pravo u listu.
   - **Enter**: otvara izabranu stavku ili pritiska izabrano dugme. U polju malog prozora čuva unos.
   - **Ctrl + Enter**: čuva veliki obrazac (na primer novi zadatak) ili dodaje belešku u dnevnik smene. U polju sa više redova sam Enter prelazi u novi red.
@@ -709,7 +709,7 @@ Na listi zadataka ili strani za prisustvo izaberite „Izvoz u Excel". Izaberite
 - Dnevnik smene.
 - Provera opreme (jedan red za svaku opremu svakog zadatka: rezultat provere, deo, kategorija kvara).
 
-Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvovao: bez posebnog vremena cela etapa, sa posebnim vremenom samo njegovi periodi (vidi „Vreme po osobi” kod predaje).
+Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvovao: bez posebnog vremena cela etapa, sa posebnim vremenom samo njegovi periodi (vidi „Vreme po osobi” kod predaje). Ako je ista osoba radila na više zadataka istovremeno, vreme koje se preklapa ulazi u njen zbir samo jednom (npr. dva zadatka od 8:00 do 10:00 = ukupno 2 sata).
 
 ### 11.8 Obuka i testovi: baza pitanja
 „Upravljanje” → „Obuka i testovi” (na telefonu pod „Još”). Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Baza pitanja i odgovori”. Svaki pogon ima svoju bazu. U njoj su i odgovori, pa **to pravo nemojte davati ljudima koji polažu test**. Sastavljanje testova i rezultati su opisani u 11.9, a polaganje u 5.6.

@@ -1,7 +1,7 @@
 """Excel 导出：按时间段 / 班组 / 人员，三个工作表（任务明细、人员工作量、出勤表），可选中 / 塞 / 英。
 
-时间段按班次日期（夜班归属下班那天）。工时 = 完成时间 − 开始时间；一条任务有多名参与人员时，
-每人都计这条任务的全部工时（不按人数平摊）。
+时间段按班次日期（夜班归属下班那天）。任务明细按结束时间减开始时间算。
+个人工时按单独设置的时段计算，未设置时按整段计算。同一人多项任务重叠的时间只计一次。
 """
 
 import io
@@ -43,7 +43,8 @@ L = {
         "shift": {"day": "白班", "middle": "中班", "night": "夜班", "off": "休息"},
         "kind": {"fault": "故障维修", "maintenance": "计划检修", "inspection": "巡查", "other": "其他"},
         "code": {"day": "白", "middle": "中", "night": "夜", "off": "休", "leave": "假", "sick": "病", "absent": "缺", None: ""},
-        "from": "来自", "to": "交给", "title": "工作记录导出", "range": "时间段", "note_hours": "多人参与的任务每人都计全部工时",
+        "from": "来自", "to": "交给", "title": "工作记录导出", "range": "时间段",
+        "note_hours": "个人工时按单独设置的时段计算，未设置时按整段计算。同一人多项任务重叠的时间只计一次。",
         "legend": "白/中/夜 = 出勤班次，休 = 休息，假 = 请假，病 = 病假，缺 = 缺勤；斜体 = 手工修改或导入",
     },
     "sr": {
@@ -60,7 +61,8 @@ L = {
         "shift": {"day": "Prva", "middle": "Druga", "night": "Treća", "off": "Slobodno"},
         "kind": {"fault": "Kvar", "maintenance": "Planirano održavanje", "inspection": "Obilazak", "other": "Ostalo"},
         "code": {"day": "P", "middle": "D", "night": "T", "off": "S", "leave": "O", "sick": "B", "absent": "I", None: ""},
-        "from": "od", "to": "za", "title": "Izvoz radnog dnevnika", "range": "Period", "note_hours": "Za zadatke sa više učesnika svakom se računaju svi sati",
+        "from": "od", "to": "za", "title": "Izvoz radnog dnevnika", "range": "Period",
+        "note_hours": "Za svakog radnika računaju se njegovi uneti intervali ili, ako ih nema, celo trajanje zadatka. Vreme preklapanja zadataka računa se samo jednom po radniku.",
         "legend": "P/D/T = prva/druga/treća smena, S = slobodno, O = odsustvo, B = bolovanje, I = izostanak; kurziv = ručno ili uvezeno",
     },
     "en": {
@@ -77,7 +79,8 @@ L = {
         "shift": {"day": "Day", "middle": "Middle", "night": "Night", "off": "Off"},
         "kind": {"fault": "Breakdown repair", "maintenance": "Planned maintenance", "inspection": "Inspection", "other": "Other"},
         "code": {"day": "D", "middle": "M", "night": "N", "off": "O", "leave": "L", "sick": "S", "absent": "A", None: ""},
-        "from": "from", "to": "to", "title": "Work log export", "range": "Period", "note_hours": "Tasks with several workers count full hours for each",
+        "from": "from", "to": "to", "title": "Work log export", "range": "Period",
+        "note_hours": "Each worker’s hours use their recorded periods or the full task duration by default. Overlapping time counts once per worker.",
         "legend": "D/M/N = day/middle/night shift, O = off, L = leave, S = sick, A = absent; italic = edited or imported",
     },
 }
@@ -229,8 +232,7 @@ def build_workbook(db: Session, start: date, end: date, team_id: int | None, wor
         sched_n = planned[w.id]  # 按排班应上的班次
         present = sum(1 for a in eff[w.id].values() if a.status == "present")
         mine = tasks_by_worker.get(w.id, ())
-        # 按人算：单独设了时间的按他自己的时间，没设的按整段（app/work_periods.py）
-        hours = sum(h for t in mine if (h := work_periods.person_hours(t, periods.get(t.id, {}).get(w.id))) is not None)
+        hours = work_periods.person_total_hours(mine, w.id, periods)
         ws2.append([
             w.name, w.employee_no or "", tname(w.team_id), sched_n, present,
             sum(1 for a in eff[w.id].values() if a.status == "leave"),

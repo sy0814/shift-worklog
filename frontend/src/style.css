@@ -72,13 +72,14 @@ body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", 
   .el-dialog .el-radio { white-space: normal; height: auto; min-height: 32px; }
 }
 
-/* 手机：弹出的下拉框不能比屏幕宽。超出去整页会跟着变宽，看起来像自动放大（用户 2026-12-26）。
-   选项文字长（设备名、备件名）就换行。日期范围在手机上只显示一个月（:single-panel="narrow"） */
-@media (max-width: 767px) {
-  .el-select__popper.el-popper { max-width: calc(100vw - 32px); }
-  .el-select__popper .el-select-dropdown__item { height: auto; min-height: 34px; padding-top: 7px; padding-bottom: 7px;
-    line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
-}
+/* 下拉框（el-select）、联想框（el-autocomplete）不跟着最长的选项变宽：设备名、备件名一长，会超出输入框和屏幕，把整页撑宽
+   （用户 2026-12-26，手机、电脑都一样）。宽度 = 输入框那么宽；输入框窄的，最多到 420px。放不下的选项换行。
+   min-content 就是输入框的宽度（Element 写在里面的 min-width），它比 max-width 优先。
+   日期范围在手机上只显示一个月（:single-panel="narrow"） */
+.el-select__popper.el-popper, .el-autocomplete__popper.el-popper { min-width: min-content; max-width: min(420px, calc(100vw - 32px)); }
+.el-select__popper .el-select-dropdown__item, .el-select__popper .el-select-group__title,
+.el-autocomplete__popper .el-autocomplete-suggestion li { height: auto; min-height: 34px; padding-top: 7px; padding-bottom: 7px;
+  line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
 
 /* 三种语言的输入框：前面的「中 / SR / EN」一样宽，输入框左边对齐 */
 .lang-input .el-input-group__prepend { flex: none; width: 48px; padding: 0; box-sizing: border-box; justify-content: center; }

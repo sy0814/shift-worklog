@@ -263,7 +263,7 @@ def tool_worker_work(ctx: Ctx, worker: str, date_from: str = "", date_to: str = 
             Task.workers.any(Worker.id == w.id), Task.shift_date >= d1, Task.shift_date <= d2)
         tasks = list(ctx.db.scalars(q.order_by(Task.shift_date.desc(), Task.id.desc())))
         periods = work_periods.load(ctx.db, [t.id for t in tasks])
-        hours = sum(h for t in tasks if (h := work_periods.person_hours(t, periods.get(t.id, {}).get(w.id))) is not None)
+        hours = work_periods.person_total_hours(tasks, w.id, periods)
         by_kind = {}
         for t in tasks:
             by_kind[t.kind] = by_kind.get(t.kind, 0) + 1
@@ -504,6 +504,7 @@ TOOL_SPECS = [
         "uploaded documents. Use for 'recent faults of X', 'how often does X break'.",
         {"equipment": S | {"description": "equipment code or name"}, "days": {"type": "integer"}}, ["equipment"]),
     _fn("worker_work", "What one person did in a period: number of tasks, hours, by kind, task list. "
+        "Each worker’s hours use their recorded periods or the full task duration by default. Overlapping time counts once per worker. "
         "Default period is this month.",
         {"worker": S, "date_from": S, "date_to": S}, ["worker"]),
     _fn("on_duty", "Who is on duty now (or in the next shift) in the user's workshop and whether each is busy, "

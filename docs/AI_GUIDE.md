@@ -48,7 +48,7 @@ backend/
     worker_history.py     员工班组 / 个人排班变更记录（Timelines）、账号同步
     attendance_service.py 出勤：默认按排班推算 + 例外记录（effective()）
     work_hours.py         自定义上班时间的「实际时间」：午休 / 跨班次分界 / 落在别的班次里
-    work_periods.py       任务每一段里按人记的上班时间（表 task_work_periods）：校验、按人算工时、起止时间 / 人员变了跟着剪（fit）
+    work_periods.py       任务每一段里按人记的上班时间（表 task_work_periods）：校验、按人算工时、个人跨任务合计（person_total_hours：重叠只算一次）、起止时间 / 人员变了跟着剪（fit）
     roster.py             某个班次谁算在岗（统一规则）：presence / on_duty / current / entry_slot；首页在岗、能分配任务、录任务和预订归属、班组权限共用
     overtime_service.py   加班展开
     translator.py         ★ 只负责调翻译接口、校验 JSON（换模型只改这里）

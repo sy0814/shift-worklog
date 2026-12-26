@@ -4,9 +4,10 @@
 - 单独设：某个人可以写最多 4 段时间，按先后不重叠，都在这一段的起止时间里；最后一段的结束可以空着
   = 到这一段结束（进行中的段还没有结束时间时用）。设成和整段一样的不存。
 - 工时：每人 = 他自己那几段之和；没单独设 = 这一段的结束 − 开始。一段的「人工」= 这一段所有人的工时之和。
-  导出的人员工作量、AI 分析的个人工时都用这里；设备统计的处理用时照旧按这一段的总时长算。
+  导出、AI 分析和问答汇总个人工时时，同一人跨任务重叠的时间只计一次；设备统计的处理用时照旧按这一段的总时长算。
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -45,20 +46,47 @@ def load(db: Session, task_ids) -> dict[int, dict[int, list[Period]]]:
     return out
 
 
-def person_hours(task: Task, periods: list[Period] | None) -> float | None:
-    """这个人在这一段的工时（小时）；算不出来（还没开始 / 没结束）返回 None。"""
-    seg_start, seg_end = _utc(task.start_at), _utc(task.end_at)
+def _person_intervals(task: Task, periods: list[Period] | None) -> list[tuple[datetime, datetime]] | None:
+    """解析一个人的 UTC 时段。任一时段起止不全，整条任务的个人工时都无法确定。"""
     if not periods:
-        if seg_start is None or seg_end is None:
+        if task.start_at is None:
             return None
-        return (seg_end - seg_start).total_seconds() / 3600
-    total = 0.0
+        periods = [Period(task.start_at, None)]
+    intervals = []
     for p in periods:
-        end = p.end or seg_end
+        end = p.end or task.end_at
         if end is None:
             return None
-        total += (end - p.start).total_seconds() / 3600
-    return total
+        intervals.append((_utc(p.start).astimezone(timezone.utc), _utc(end).astimezone(timezone.utc)))
+    return intervals
+
+
+def person_hours(task: Task, periods: list[Period] | None) -> float | None:
+    """这个人在这一段的工时（小时）；算不出来（还没开始 / 没结束）返回 None。"""
+    intervals = _person_intervals(task, periods)
+    if intervals is None:
+        return None
+    return sum((end - start).total_seconds() / 3600 for start, end in intervals)
+
+
+def person_total_hours(tasks: Iterable[Task], worker_id: int,
+                       periods: dict[int, dict[int, list[Period]]]) -> float:
+    """传入此人参与的任务和 load 的结果，按 UTC 时间段的并集计算个人工时。"""
+    intervals = []
+    for task in tasks:
+        mine = _person_intervals(task, periods.get(task.id, {}).get(worker_id))
+        if mine:
+            intervals.extend(mine)
+
+    total = timedelta()
+    covered_until = None
+    for start, end in sorted(intervals):
+        if covered_until is not None and start < covered_until:
+            start = covered_until
+        if end > start:
+            total += end - start
+            covered_until = end
+    return total.total_seconds() / 3600
 
 
 def hours_by_worker(task: Task, periods: dict[int, list[Period]] | None) -> dict[int, float | None]:
