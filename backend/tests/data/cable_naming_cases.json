@@ -5,7 +5,7 @@
     ["光缆（柜间）", "intercabinet"],
     ["柜间光缆跳线", "intercabinet"],
     ["光跳线 LC-SC", "patch"],
-    ["网线跳线", "patch"],
+    ["网线跳线", "ethernet"],
     ["跳线", "patch"],
     ["网线 Cat6", "ethernet"],
     ["光纤（类型未记录）", "other"],

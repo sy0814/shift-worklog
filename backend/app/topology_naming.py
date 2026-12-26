@@ -6,7 +6,7 @@ from collections import Counter
 from . import topology
 from .topology import s
 
-KINDS = {"outdoor": "FO", "intercabinet": "CC", "patch": "PC", "ethernet": "ETH", "other": "OT"}
+KINDS = {"outdoor": "FOUT", "intercabinet": "FCAB", "patch": "FPAT", "ethernet": "ETH", "other": "MISC"}
 WORD = re.compile(r"[A-Za-z][A-Za-z0-9]{0,19}")
 CODE = re.compile(r"[A-Z][A-Z0-9]{0,5}")
 NUMBER = re.compile(r"([A-Za-z][A-Za-z0-9]{0,19}-[A-Za-z][A-Za-z0-9]{0,5})-([0-9]+)")
@@ -35,9 +35,9 @@ def kind(t: str) -> str:
         return "outdoor"
     if "光缆" in t and "柜间" in t:
         return "intercabinet"
-    if "跳线" in t:
-        return "patch"
-    return "ethernet" if "网线" in t else "other"
+    if "网线" in t:  # 先认网线：「网线跳线」不是光纤
+        return "ethernet"
+    return "patch" if "跳线" in t else "other"
 
 
 def valid_shape(rule) -> bool:

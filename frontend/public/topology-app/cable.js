@@ -1,5 +1,5 @@
 'use strict';
-/* ===== cable numbers by workshop and cable kind: Grinding-FO-001 =====
+/* ===== cable numbers by workshop and cable kind: Grinding-FOUT-001 =====
    The rules are kept in the register (cableNaming: {areas: {区域: word}, kinds: {kind: code}}). The server works out the whole
    renumbering (POST /api/topology/cable-numbers/preview, backend/app/topology_naming.py); this file shows it, puts the accepted
    result into the register as one undoable step, and gives numbers to connections added later. suggestLinkId and
@@ -12,8 +12,8 @@ function cableNumberKind(type) {
   const t = str(type);
   if (t.includes('室外光缆')) return 'outdoor';
   if (t.includes('光缆') && t.includes('柜间')) return 'intercabinet';
-  if (t.includes('跳线')) return 'patch';
   if (t.includes('网线')) return 'ethernet';
+  if (t.includes('跳线')) return 'patch';
   return 'other';
 }
 // old numbers count too: a label still on site must never point to another cable
@@ -57,8 +57,12 @@ const RENUMBER_ISSUE = {
   empty_number: ['原来没有编号，已补上', 'Had no number, now gets one', 'Nije imao broj, sada ga dobija'],
 };
 const issueText = code => RENUMBER_ISSUE[code] ? L3(...RENUMBER_ISSUE[code]) : code;
-const kindName = k => LANG === 'zh' ? KIND_LABEL[k] : L3('', { outdoor: 'Outdoor fibre cable', intercabinet: 'Fibre cable between cabinets', patch: 'Fibre patch cord', ethernet: 'Ethernet cable', other: 'Other' }[k],
-  { outdoor: 'Spoljni optički kabl', intercabinet: 'Optički kabl između ormara', patch: 'Optički peč kabl', ethernet: 'Mrežni kabl', other: 'Ostalo' }[k]);
+const KIND_NAMES = {
+  zh: KIND_LABEL,
+  en: { outdoor: 'Outdoor fibre cable', intercabinet: 'Fibre cable between cabinets', patch: 'Fibre patch cord', ethernet: 'Ethernet cable', other: 'Other' },
+  sr: { outdoor: 'Spoljni optički kabl', intercabinet: 'Optički kabl između ormara', patch: 'Optički spojni kabl', ethernet: 'Mrežni kabl', other: 'Ostalo' },
+};
+const kindName = (k, lang = LANG) => KIND_NAMES[lang][k];
 
 /* ---------- renumber dialog (only inside the system: the server does the arithmetic) ---------- */
 async function openRenumber() {
@@ -71,7 +75,7 @@ async function openRenumber() {
     <div class="renum-rules"><div><h4>${esc(L3('车间（区域）', 'Workshops (areas)', 'Pogoni (zone)'))}</h4><div class="renum-list">${Object.keys(naming.areas).map((a, i) =>
       `<label for="rnA${i}">${esc(disp('devices', '区域', a))}</label><input id="rnA${i}" class="mono" data-area="${esc(a)}" maxlength="20" autocomplete="off" value="${esc(naming.areas[a])}">`).join('')}</div></div>
     <div><h4>${esc(L3('线缆类别', 'Cable types', 'Vrste kablova'))}</h4><div class="renum-list">${Object.keys(KIND_LABEL).map(k =>
-      `<label for="rnK-${k}">${esc(kindName(k))}</label><input id="rnK-${k}" class="mono" data-kind="${k}" maxlength="6" autocomplete="off" value="${esc(naming.kinds[k])}">`).join('')}</div></div></div>
+      `<label for="rnK-${k}">${esc(kindName(k))}</label><input id="rnK-${k}" class="mono" data-kind="${k}" maxlength="6" autocomplete="off" value="${esc(naming.kinds[k])}">`).join('')}</div><p class="renum-note">${esc(L3('以上为本厂线缆编号约定，可按需要修改。', 'These codes are a plant convention; change them if needed.', 'Ove oznake su interno pravilo fabrike; po potrebi ih promenite.'))}</p></div></div>
     <div class="renum-sum" aria-live="polite"></div><div class="renum-issues"></div>
     <div class="renum-prev"></div>`;
   const draw = () => {

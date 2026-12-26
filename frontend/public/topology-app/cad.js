@@ -55,7 +55,7 @@ function nm(s) {
 function enOf(s) { const e = enName(s, false, CADLANG); return e.full ? e.text : ''; }
 
 /* text width estimate for the CN (simsun) style */
-// sorted numbers, “~” only for consecutive ones: Grinding-FO-001~004、007 (a gap belongs to another pair of devices)
+// sorted numbers, “~” only for consecutive ones: Grinding-FOUT-001~004、007 (a gap belongs to another pair of devices)
 function cadIdRange(ids) {
   const runs = [];
   for (const id of ids) {
@@ -393,11 +393,26 @@ function cadAreaSheet(area) {
   const biShift = CADMODE === 'bi' ? 18 : 0;
   S1.stampText(CAD_STAMPS.area.left.concat(cadHintStamp(-87.2)), 0, bottomAll);
   S1.stampText(CAD_STAMPS.area.right, W, bottomAll - biShift, { '{TITLE}': { zh: titleZh, en: titleEn }, '{AREA}': { zh: area, en: enOf(area) }, '{DATE}': { zh: cadDate(), en: '' } });
+  S1.stamp(cadCodeStamp(184.6, CADMODE === 'bi' ? -78 : -57.5), 0, bottomAll);
   const minRel = Math.min(...CAD_STAMPS.area.left.concat(CAD_STAMPS.area.right).map(cadMinY)) - biShift;
   const bottom = bottomAll + minRel;
   S1.pl('图框', [[0, bottom], [W, bottom], [W, 40], [0, 40]], { closed: true, lw: 70 });
   S1.view(CAD_SHEETVIEW.get(area), 0, 40, W, 40 - bottom);
   return { S: S1, W, bottom, layout: CAD_LAYOUT_OF_AREA[area], area };
+}
+// what the codes in the cable numbers mean (only for registers numbered that way), between the notes and the title block
+function cadCodeStamp(x, y) {
+  const N = S.state.cableNaming; if (!N) return [];
+  const say = (zh, en, sr) => { const f = CADLANG === 'sr' ? sr : en; return CADMODE === 'zh' ? zh : CADMODE === 'en' ? f : zh + ' / ' + f; };
+  const text = (dx, dy, h, t) => ({ t: 'TEXT', layer: '文字', x: x + dx, y: y - dy, h, text: t, rot: 0, ha: 0, va: 1 });
+  const kind = k => say(...['zh', 'en', 'sr'].map(l => kindName(k, l)));
+  const area = Object.keys(N.areas).find(a => N.areas[a]), no = area && `${N.areas[area]}-${N.kinds.outdoor}-001`;
+  const what = l => kindName('outdoor', l), name = enOf(area || '') || area, bi = CADMODE === 'bi', gap = bi ? 12 : 9;
+  const zh = `例：${no} = ${area} · ${what('zh')} · 第 1 条`, foreign = CADLANG === 'sr' ? `Npr. ${no} = ${name} · ${what('sr')} · br. 1` : `E.g. ${no} = ${name} · ${what('en')} · no. 1`;
+  // the example shrinks to stay left of the title block
+  return [text(0, 0, bi ? 2.3 : 3, say('线缆编号（本厂约定）', 'Cable numbers (plant convention)', 'Oznake kablova (interno pravilo)')),
+    ...(!area ? [] : bi ? [zh, foreign] : [CADMODE === 'zh' ? zh : foreign]).map((s, i) => text(0, 4.3 + 3 * i, Math.min(1.7, 65 / cadTextW(s, 1)), s)),
+    ...Object.keys(KIND_LABEL).flatMap((k, i) => [text(0, gap + 4.2 * i, 2.3, N.kinds[k]), text(14, gap + 4.2 * i, 2.3, kind(k))])];
 }
 function cadHintStamp(y) { return [{ hint: true, t: 'TEXT', layer: '文字', x: 9.6, y, h: 2.3, text: '按住 Ctrl 点箭头文字、括号或方框，可跳到对端设备或对应图纸；“视图管理器”里每台设备都有命名视图。', rot: 0, ha: 0, va: 1 }]; }
 function cadMinY(e) { if (e.t === 'TEXT') return e.y; if (e.pts) return Math.min(...e.pts.map(p => p[1])); if (e.a) return Math.min(e.a[1], e.b[1]); if (e.c) return e.c[1] - e.r; return 0; }
@@ -575,6 +590,7 @@ function cadOverviewSheet(sheetList) {
   const biShift = CADMODE === 'bi' ? 12 : 0;
   S1.stampText(CAD_STAMPS.ov.left.concat(cadHintStamp(-67.2).map(e => ({ ...e, x: 10 }))), 0, lowest);
   S1.stampText(CAD_STAMPS.ov.right, W, lowest - biShift, { '{DATE}': { zh: cadDate(), en: '' } });
+  S1.stamp(cadCodeStamp(240, -42), 0, lowest);
   const minRel = Math.min(...CAD_STAMPS.ov.left.concat(CAD_STAMPS.ov.right).map(cadMinY)) - biShift;
   const bottom = lowest + minRel;
   S1.pl('图框', [[0, bottom], [W, bottom], [W, 40], [0, 40]], { closed: true, lw: 70 });

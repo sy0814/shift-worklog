@@ -52,14 +52,14 @@ def test_preview_order_history_and_checks():
     assert list(p["naming"]["areas"]) == ["新区", "浮选", "磨矿"]
     assert p["naming"]["areas"]["新区"] == ""
     assert [r["new"] for r in p["links"]] == ["Grinding-ETH-" + n for n in ("101", "099", "100", "102")] + [
-        "GRINDING-ETH-004", "", "X", "Grinding-OT-001"]
+        "GRINDING-ETH-004", "", "X", "Grinding-MISC-001"]
     assert p["links"][0]["previous"] == "A\nZ-10"
     assert p["links"][5]["warnings"] == [] and "missing_area" in p["links"][6]["warnings"]
     assert {"unknown_type", "area_fallback"} <= set(p["links"][7]["warnings"])
     assert p["checks"] == [{"id": "c0", "old": "z-10", "new": "Grinding-ETH-101"}]
     assert [i["code"] for i in p["issues"] if i["sheet"] == "checks"] == ["ambiguous_check", "unmatched_check"]
     assert p["summary"] == dict(total=8, changed=5, unchanged=1, skipped=2, blocked=0, checks_changed=1,
-                                groups=[dict(prefix="Grinding-ETH", count=5), dict(prefix="Grinding-OT", count=1)])
+                                groups=[dict(prefix="Grinding-ETH", count=5), dict(prefix="Grinding-MISC", count=1)])
     for r, x in zip(rows, p["links"]):
         r.update(线缆编号=x["new"], 原编号=x["previous"])
     d["cableNaming"] = p["naming"]
@@ -73,11 +73,11 @@ def test_preview_order_history_and_checks():
 def test_errors_and_custom_rules():
     d = draft()
     p = naming.preview(d, None)
-    assert p["links"][2]["new"] == "Grinding-FO-001"
+    assert p["links"][2]["new"] == "Grinding-FOUT-001"
     rule = p["naming"]
     rule["areas"].update(磨矿="", 浮选="x-y")
-    rule["kinds"].update(other="PC", outdoor="invalid")
-    assert naming.preview(d, None)["links"][2]["new"] == "Grinding-FO-001"
+    rule["kinds"].update(other="FPAT", outdoor="invalid")
+    assert naming.preview(d, None)["links"][2]["new"] == "Grinding-FOUT-001"
     p = naming.preview(d, rule)
     assert not p["can_apply"] and all(r["status"] == "blocked" and not r["new"] for r in p["links"])
     assert {(i["code"], i["value"]) for i in p["issues"]} == {
