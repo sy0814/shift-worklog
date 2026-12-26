@@ -75,7 +75,7 @@ async function submit() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="`${t('ho.handover')} (${taskIds.length})`" width="min(480px, 94vw)" append-to-body>
+  <el-dialog v-model="visible" data-enter="cancel" :title="`${t('ho.handover')} (${taskIds.length})`" width="min(480px, 94vw)" append-to-body>
     <el-form label-position="top">
       <el-form-item :label="t('ho.to')">
         <el-radio-group v-model="toTeam" class="teams">

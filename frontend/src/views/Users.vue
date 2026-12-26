@@ -15,6 +15,7 @@ import dayjs from 'dayjs'
 import api from '../api'
 import { LANGS, localName } from '../i18n'
 import { useAuth } from '../stores/auth'
+import { confirmBox } from '../confirm'
 
 const { t } = useI18n()
 const auth = useAuth()
@@ -97,7 +98,7 @@ async function save() {
 }
 // 删除管理员账号：只有没用过的（没登录过）能删；用过的服务器会拒绝，提示改成停用
 async function removeUser(u) {
-  await ElMessageBox.confirm(t('users.deleteConfirm', { n: u.username }), t('common.delete'),
+  await confirmBox(t('users.deleteConfirm', { n: u.username }), t('common.delete'),
     { type: 'warning', confirmButtonText: t('common.delete'), cancelButtonText: t('common.cancel'), confirmButtonClass: 'el-button--danger' })
   await api.delete(`/users/${u.id}`)
   ElMessage.success(t('common.deleted'))
@@ -201,7 +202,7 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialog" :title="t('users.addAdmin')" width="min(420px, 94vw)" append-to-body>
+    <el-dialog v-model="dialog" data-enter="save" :title="t('users.addAdmin')" width="min(420px, 94vw)" append-to-body>
       <el-form label-position="top">
         <el-form-item :label="t('users.username')"><el-input v-model="form.username" /></el-form-item>
         <el-form-item :label="t('users.password')"><el-input v-model="form.password" type="password" show-password /></el-form-item>

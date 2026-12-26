@@ -9,8 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
   ElAlert, ElButton, ElCheckbox, ElDialog, ElDrawer, ElDropdown, ElDropdownItem, ElDropdownMenu,
-  ElForm, ElFormItem, ElIcon, ElInput, ElMessage,
-  ElMessageBox, ElRadioButton, ElRadioGroup, ElTable, ElTableColumn,
+  ElForm, ElFormItem, ElIcon, ElInput, ElMessage, ElRadioButton, ElRadioGroup, ElTable, ElTableColumn,
   ElTag,
 } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
@@ -25,6 +24,7 @@ import EquipmentParts from '../components/EquipmentParts.vue'
 import DocumentReview from '../components/DocumentReview.vue'
 import EquipmentDocs from '../components/EquipmentDocs.vue'
 import EquipmentStats from '../components/EquipmentStats.vue'
+import { confirmBox } from '../confirm'
 
 const { t, locale } = useI18n()
 const actW = useActionsWidth(() => [...(canManage.value ? [t('common.edit'), t('parts.title')] : canRetire.value ? [t('eq.retire'), t('common.delete')] : []), t('docs.title'), auth.can('spare.view') && t('spare.seeParts')], 2, true, () => 3)
@@ -98,7 +98,7 @@ async function toggleActive(row) {
   fill(row)
   form.is_active = !row.is_active
   if (row.is_active) {
-    try { await ElMessageBox.confirm(t('eq.retireConfirm', { c: row.code }), { type: 'warning' }) } catch { return }
+    try { await confirmBox(t('eq.retireConfirm', { c: row.code }), { type: 'warning' }) } catch { return }
   }
   save()
 }
@@ -119,7 +119,7 @@ async function save() {
   pollIfPending()
 }
 async function remove() {
-  await ElMessageBox.confirm(t('eq.confirmDelete', { c: editing.value.code }), { type: 'warning' })
+  await confirmBox(t('eq.confirmDelete', { c: editing.value.code }), { type: 'warning' })
   try {
     await api.delete(`/equipment/${editing.value.id}`, { silent: true })
   } catch (err) {
@@ -257,7 +257,7 @@ const fileInput = ref(null)
     <EquipmentDocs v-model="docsOpen" :equipment="docsEquipment" />
     <DocumentReview v-if="canReview" v-model="reviewOpen" />
 
-    <el-dialog v-model="dlg" :title="editing ? `${t('common.edit')} · ${editing.code}` : t('eq.add')" width="min(520px, 94vw)" append-to-body>
+    <el-dialog v-model="dlg" data-enter="save" :title="editing ? `${t('common.edit')} · ${editing.code}` : t('eq.add')" width="min(520px, 94vw)" append-to-body>
       <el-form label-position="top" @submit.prevent>
         <el-form-item :label="t('eq.code')" required><el-input v-model="form.code" maxlength="60" /></el-form-item>
         <el-form-item :label="t('eq.name')" required><TriNames v-model="form" prefix="name_" :maxlength="200" /></el-form-item>
@@ -293,7 +293,7 @@ const fileInput = ref(null)
       <el-button v-if="cur && auth.can('spare.view')" class="mb" @click="openSpares(cur)">{{ t('spare.seeParts') }}</el-button>
       <div v-if="cur" class="muted small mb">{{ tx(cur, 'area').text }} {{ cur.model }}</div>
       <div v-if="!tasks.length" class="muted">{{ t('eq.noTasks') }}</div>
-      <TaskCard v-for="task in tasks" :key="task.id" :task="task" class="tc" @click="openTask(task)" />
+      <div v-rove="'.card'"><TaskCard v-for="task in tasks" :key="task.id" :task="task" class="tc" @click="openTask(task)" /></div>
     </el-drawer>
     </template>
     <TaskDetail v-model="detailOpen" :task-id="detailId" @changed="taskChanged" />

@@ -84,7 +84,7 @@ async function save() {
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="open" :title="`${t('mm.edit')} · ${defaultMenuName(editing)}`" width="min(460px, 94vw)" append-to-body>
+    <el-dialog v-model="open" data-enter="save" :title="`${t('mm.edit')} · ${defaultMenuName(editing)}`" width="min(460px, 94vw)" append-to-body>
       <TriNames v-model="form" prefix="" :maxlength="40" :placeholders="defaults" />
       <p class="menus-hint">{{ t('mm.editHint') }}</p>
       <template #footer>

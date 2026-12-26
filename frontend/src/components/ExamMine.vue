@@ -3,11 +3,12 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { ElButton, ElDialog, ElMessageBox, ElTag } from 'element-plus'
+import { ElButton, ElDialog, ElTag } from 'element-plus'
 import api from '../api'
 import { onNetworkRecovery } from '../net'
 import { SCORE_TAG, range, scoreKey, triText } from '../examTime'
 import ExamResult from './ExamResult.vue'
+import { confirmBox } from '../confirm'
 
 const { t, locale } = useI18n(), router = useRouter()
 const rows = ref([]), loaded = ref(false)
@@ -22,7 +23,7 @@ async function load() {
 async function start(r) {
   if (r.status === 'assigned') {
     try {
-      await ElMessageBox.confirm(t('exam.startConfirm', { n: r.item_count, m: r.duration_min }), triText(r.title, locale.value),
+      await confirmBox(t('exam.startConfirm', { n: r.item_count, m: r.duration_min }), triText(r.title, locale.value),
         { confirmButtonText: t('exam.start'), cancelButtonText: t('common.cancel'), lockScroll: false })
     } catch { return }
   }

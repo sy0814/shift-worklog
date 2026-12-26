@@ -49,7 +49,7 @@ async function save() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="t('tr.correct')" width="min(640px, 96vw)" append-to-body>
+  <el-dialog v-model="visible" data-enter="ctrl" :title="t('tr.correct')" width="min(640px, 96vw)" append-to-body>
     <div v-for="f in fields" :key="f.key" class="field">
       <h4>{{ t(`tr.fields.${f.key}`) }}</h4>
       <div class="src"><b>{{ t('tr.source') }} · {{ LANG_LABEL[f.srcLang] }}</b><div class="pre">{{ f.values[f.srcLang] }}</div></div>

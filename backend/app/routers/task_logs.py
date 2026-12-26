@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit, permissions, translation_service, translator
-from ..db import get_db
+from ..db import begin_sqlite_write, get_db
 from ..models import Task, TaskLog, User, Worker, utcnow
 from ..schedule_service import load_schedule
 from ..schemas import Lang, Trilingual, UTCDateTime
@@ -97,7 +97,7 @@ def list_logs(task_id: int, db: Session = Depends(get_db), user: User = Depends(
 
 @router.post("/tasks/{task_id}/logs", response_model=LogOut, status_code=201)
 def add_log(task_id: int, body: LogIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    task = get_task_or_404(db, task_id)
+    task = get_task_or_404(db, task_id, lock=bool(body.client_id))
     w = permissions.who(db, user)
     text = body.content.strip()
     if not text:
@@ -140,7 +140,8 @@ def add_log(task_id: int, body: LogIn, db: Session = Depends(get_db), user: User
 
 @router.delete("/task-logs/{log_id}", status_code=204)
 def delete_log(log_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    x = db.get(TaskLog, log_id)
+    begin_sqlite_write(db)
+    x = db.get(TaskLog, log_id, with_for_update=True)
     if x is None or x.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     task = get_task_or_404(db, x.task_id)

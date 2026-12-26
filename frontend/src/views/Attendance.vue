@@ -24,6 +24,7 @@ import OvertimeDialog from '../components/OvertimeDialog.vue'
 import HoursRanges from '../components/HoursRanges.vue'
 import { fullHours, joinRanges, toRanges } from '../cycle'
 import { fmtFull } from '../format'
+import { confirmBox } from '../confirm'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
@@ -73,7 +74,7 @@ function openOvertime(preset) {
   otOpen.value = true
 }
 async function delOvertime(o) {
-  await ElMessageBox.confirm(t('ot.del'), t('ot.title'), { type: 'warning' })
+  await confirmBox(t('ot.del'), t('ot.title'), { type: 'warning' })
   await api.delete(`/overtime/${o.id}`)
   load()
 }
@@ -219,7 +220,7 @@ async function importFile(e) {
   if (!f) return
   // 工厂的出勤月表里没有年月：按页面上选的月份算日期（后端用表里的星期核对）
   try {
-    await ElMessageBox.confirm(t('att.importConfirm', { month: month.value, file: f.name }), t('att.import'),
+    await confirmBox(t('att.importConfirm', { month: month.value, file: f.name }), t('att.import'),
       { confirmButtonText: t('att.import'), cancelButtonText: t('common.cancel'), type: 'info' })
   } catch { return }
   const fd = new FormData()
@@ -262,7 +263,7 @@ const exportOpen = ref(false)
     <div class="muted small">{{ t('att.defaultHint') }} · {{ t('att.legend') }}</div>
 
     <ScheduleGuide />
-    <div v-loading="loading" :class="['grid-wrap', { first: !data }]">
+    <div v-rove="{ item: 'td.c', start: '.today' }" v-loading="loading" :class="['grid-wrap', { first: !data }]">
       <table v-if="data" class="grid">
         <thead>
           <tr>
@@ -367,14 +368,14 @@ const exportOpen = ref(false)
         </template>
 
         <h4>{{ t('att.dayTasks') }}</h4>
-        <div v-loading="cur.loading" class="tasks">
+        <div v-rove="'.card'" v-loading="cur.loading" class="tasks">
           <TaskCard v-for="task in cur.tasks" :key="task.id" :task="task" original-shift @click="detailId = task.id; detailOpen = true" />
           <div v-if="!cur.loading && !cur.tasks.length" class="muted">{{ t('att.noTasks') }}</div>
         </div>
       </template>
     </el-dialog>
 
-    <el-dialog v-model="batchOpen" destroy-on-close :title="t('att.batch')" width="min(640px, 96vw)" :fullscreen="isNarrow()" append-to-body>
+    <el-dialog v-model="batchOpen" data-enter="ctrl" destroy-on-close :title="t('att.batch')" width="min(640px, 96vw)" :fullscreen="isNarrow()" append-to-body>
       <el-form label-width="auto">
         <el-form-item :label="t('att.workers')">
           <el-select v-model="batch.worker_ids" multiple filterable style="width: 100%">

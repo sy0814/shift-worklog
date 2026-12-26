@@ -2,8 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  ElAutocomplete, ElInputNumber, ElButton, ElCheckbox, ElDialog, ElDrawer, ElForm, ElFormItem, ElImage, ElInput,
-  ElMessageBox, ElOption, ElSelect, ElTable, ElTableColumn,
+  ElAutocomplete, ElInputNumber, ElButton, ElCheckbox, ElDialog, ElDrawer, ElForm, ElFormItem, ElImage, ElInput, ElOption, ElSelect, ElTable, ElTableColumn,
   ElTag,
 } from 'element-plus'
 import api from '../api'
@@ -13,6 +12,7 @@ import RowActions from './RowActions.vue'
 import TriNames from './TriNames.vue'
 import { useActionsWidth } from '../rowActions'
 import { isNarrow } from '../format'
+import { confirmBox } from '../confirm'
 
 const props = defineProps({ equipment: { type: Object, default: null } })
 const open = defineModel({ type: Boolean })
@@ -191,7 +191,7 @@ function move(row, delta) {
 
 async function remove(row) {
   try {
-    await ElMessageBox.confirm(t('parts.confirmDelete', { name: localText(row.name).text }), { type: 'warning' })
+    await confirmBox(t('parts.confirmDelete', { name: localText(row.name).text }), { type: 'warning' })
   } catch { return }
   return write('delete', `/${row.id}`)
 }
@@ -269,7 +269,7 @@ function actions(row, index) {
     </div>
   </el-drawer>
 
-  <el-dialog v-model="editor" :title="t(editing ? 'parts.rename' : 'parts.add')" width="min(460px, 94vw)" append-to-body>
+  <el-dialog v-model="editor" data-enter="save" :title="t(editing ? 'parts.rename' : 'parts.add')" width="min(460px, 94vw)" append-to-body>
     <el-form label-position="top" @submit.prevent="save">
       <el-form-item :label="t('eq.name')" required>
         <TriNames v-model="name" prefix="" :maxlength="200" />

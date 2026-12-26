@@ -6,10 +6,11 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElAlert, ElButton, ElDialog, ElForm, ElFormItem,
-  ElInput, ElMessage, ElMessageBox, ElTable, ElTableColumn,
+  ElInput, ElMessage, ElTable, ElTableColumn,
   ElTag,
 } from 'element-plus'
 import api from '../api'
+import { confirmBox } from '../confirm'
 
 const { t } = useI18n()
 const actW = useActionsWidth(() => [t('common.edit'), t('common.delete')])
@@ -46,7 +47,7 @@ async function save() {
   load()
 }
 async function remove(row) {
-  await ElMessageBox.confirm(`${row.zh} / ${row.sr} / ${row.en}`, t('common.delete'), { type: 'warning' })
+  await confirmBox(`${row.zh} / ${row.sr} / ${row.en}`, t('common.delete'), { type: 'warning' })
   await api.delete(`/glossary/${row.id}`)
   load()
 }
@@ -110,7 +111,7 @@ async function retryFailed() {
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialog" :title="editing ? t('common.edit') : t('common.add')" width="min(460px, 94vw)">
+    <el-dialog v-model="dialog" data-enter="save" :title="editing ? t('common.edit') : t('common.add')" width="min(460px, 94vw)">
       <el-form label-width="auto">
         <el-form-item v-for="k in ['zh', 'sr', 'en', 'category', 'note']" :key="k" :label="t(`glossary.${k}`)">
           <el-input v-model="form[k]" />

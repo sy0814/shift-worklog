@@ -71,3 +71,14 @@ body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", 
   .el-dialog .el-form-item__label-wrap { margin-left: 0 !important; margin-right: 0 !important; }
   .el-dialog .el-radio { white-space: normal; height: auto; min-height: 32px; }
 }
+
+/* 键盘选中的那一条 / 那一格（keyboard.js；只有用键盘走到时才显示，用 outline 不占位置）。
+   scroll-margin：滚到可见时让开顶栏、表头和固定的第一列 */
+[data-rove] { scroll-margin: 72px 24px 24px 160px; }
+[data-rove]:focus { outline: none; }
+[data-rove]:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 1px; }
+/* 格子用橙色粗框：出勤表「今天」那列本来就是蓝框，要分得清 */
+td[data-rove]:focus-visible, tr[data-rove]:focus-visible { outline: 3px solid var(--el-color-warning); outline-offset: -3px; }
+span.cell[data-rove]:focus-visible { outline: 3px solid var(--el-color-warning); }
+.topbar .nav-link:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.row-actions .el-button:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; border-radius: 3px; }

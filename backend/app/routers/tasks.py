@@ -868,6 +868,9 @@ def pause_task(task_id: int, body: TaskPause, db: Session = Depends(get_db),
     end = None
     if body.action == "pause":
         end = _end_not_future(body.end_at, now) or now
+        if task.end_at is not None and end == now:
+            # 未指定时间或客户端时钟略快，重发沿用首次暂停时间。仍可显式修正历史时间。
+            return task_service.one_out(db, task, user)
         if task.start_at is None:
             raise HTTPException(400, "segment has no start time")
         _check_times(task_service.aware(task.start_at), end)

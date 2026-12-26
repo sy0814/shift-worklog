@@ -5,10 +5,11 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElAlert, ElButton, ElCard, ElForm, ElFormItem,
-  ElInput, ElMessage, ElMessageBox, ElTag,
+  ElInput, ElMessage, ElTag,
 } from 'element-plus'
 import api from '../api'
 import { translateError } from '../apiErrors'
+import { confirmBox } from '../confirm'
 
 const { t, locale } = useI18n()
 const st = ref(null)
@@ -61,7 +62,7 @@ function pick(h) { input.value = h }
 
 async function save() {
   const warn = unknownIp.value.length ? `<p style="color:var(--el-color-danger)">${t('addr.unknownIp', { ip: unknownIp.value.join(', ') })}</p>` : ''
-  await ElMessageBox.confirm(`${warn}<p>${t('addr.confirm', { url: `https://${first(input.value)}` })}</p>`, t('addr.title'),
+  await confirmBox(`${warn}<p>${t('addr.confirm', { url: `https://${first(input.value)}` })}</p>`, t('addr.title'),
     { type: 'warning', dangerouslyUseHTMLString: true, confirmButtonText: t('addr.apply'), cancelButtonText: t('common.cancel') })
   busy.value = true
   try {

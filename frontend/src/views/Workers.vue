@@ -19,6 +19,8 @@ import AccountDialog from '../components/AccountDialog.vue'
 import ExamPersonResult from '../components/ExamPersonResult.vue'
 import dayjs from 'dayjs'
 import { SCORE_TAG, scoreKey, triText } from '../examTime'
+import { confirmBox } from '../confirm'
+import { desktop } from '../keyboard'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
@@ -74,7 +76,7 @@ const accWorker = ref(null)
 function openAccount(w) { accWorker.value = w; accOpen.value = true }
 // 删除：只有完全没用过的人（录错的、测试的）能删，连同账号；用过的服务器会拒绝，提示改成「在职」关掉
 async function removeWorker(w) {
-  await ElMessageBox.confirm(t('workers.deleteConfirm', { n: w.name }), t('common.delete'),
+  await confirmBox(t('workers.deleteConfirm', { n: w.name }), t('common.delete'),
     { type: 'warning', confirmButtonText: t('common.delete'), cancelButtonText: t('common.cancel'), confirmButtonClass: 'el-button--danger' })
   await api.delete(`/workers/${w.id}`)
   ElMessage.success(t('workers.deleted', { n: w.name }))
@@ -129,7 +131,8 @@ function scoreText(x) {
 // 列：name / employee_no / team_id / is_active / x<列id>
 const editing = reactive({ id: null, key: null, value: null })
 const isEditing = (w, key) => editing.id === w.id && editing.key === key
-const valueOf = (w, key) => (key.startsWith('x') ? w.extra?.[key.slice(1)] ?? '' : w[key])
+const waiting = new Map() // 还没存完的格子 → 新值：这时再打开或比较，都按新值算
+const valueOf = (w, key) => (waiting.has(`${w.id}|${key}`) ? waiting.get(`${w.id}|${key}`) : key.startsWith('x') ? w.extra?.[key.slice(1)] ?? '' : w[key])
 async function startEdit(w, key) {
   if (readonly.value) return
   if (isEditing(w, key)) return
@@ -141,9 +144,9 @@ async function startEdit(w, key) {
 function cancel() {
   Object.assign(editing, { id: null, key: null, value: null })
 }
-let committing = false
+let saving = Promise.resolve() // 一格一格按顺序存：上一格还没存完就改了下一格，也不能丢
 async function commit() {
-  if (!editing.key || committing) return
+  if (!editing.key) return
   const w = rows.value.find((x) => x.id === editing.id)
   const { key } = editing
   let v = editing.value
@@ -154,14 +157,15 @@ async function commit() {
   if (key === 'name' && !v) return
   const body = key.startsWith('x') ? { extra: { [key.slice(1)]: v || '' } }
     : { [key]: key === 'employee_no' ? (v || null) : v }
-  committing = true
-  try {
-    const r = (await api.patch(`/workers/${w.id}`, body)).data
-    Object.assign(w, r)
-    flash(w.id, key)
-  } catch { /* 出错时 api 已提示，值保持原样 */ } finally {
-    committing = false
-  }
+  const cell = `${w.id}|${key}`
+  waiting.set(cell, v)
+  await (saving = saving.then(async () => {
+    try {
+      Object.assign(w, (await api.patch(`/workers/${w.id}`, body)).data)
+      flash(w.id, key)
+    } catch { /* 出错时 api 已提示，值保持原样 */ }
+    if (waiting.get(cell) === v) waiting.delete(cell)
+  }))
 }
 // 保存后格子闪一下绿色
 const flashed = ref('')
@@ -169,9 +173,23 @@ function flash(id, key) {
   flashed.value = `${id}|${key}`
   setTimeout(() => { if (flashed.value === `${id}|${key}`) flashed.value = '' }, 1200)
 }
+// 键盘：回车保存、Esc 不改、Tab 保存并到旁边一格；改完光标回到格子上，可以接着用方向键走
 function onKey(e) {
-  if (e.key === 'Enter') { e.preventDefault(); commit() }
-  if (e.key === 'Escape') cancel()
+  const td = e.target.closest('td')
+  let to = td
+  if (e.key === 'Enter') { e.preventDefault(); commit() } else if (e.key === 'Escape') cancel()
+  else if (e.key === 'Tab' && desktop) {
+    e.preventDefault()
+    const row = [...td.parentElement.querySelectorAll('td[data-rove]')]
+    to = row[row.indexOf(td) + (e.shiftKey ? -1 : 1)] || td
+    commit()
+  } else return
+  if (desktop) nextTick(() => to.focus())
+}
+function pickTeam() {
+  const td = document.activeElement?.closest?.('td')
+  commit()
+  if (desktop) nextTick(() => { if (document.activeElement === document.body) td?.focus() })
 }
 
 // ---------------- 加行 ----------------
@@ -193,7 +211,7 @@ async function saveDraft() {
 }
 // 给名册里还没有账号的在职员工都开账号（默认密码）
 async function openAll() {
-  await ElMessageBox.confirm(t('dp.openAllConfirm'), t('dp.openAll'), { type: 'info' })
+  await confirmBox(t('dp.openAllConfirm'), t('dp.openAll'), { type: 'info', danger: true })
   const r = (await api.post('/workers/accounts/open-all')).data
   ElMessageBox.alert(t('dp.openAllDone', { n: r.created, p: r.password }), t('dp.openAll'), { type: 'success' })
 }
@@ -209,7 +227,7 @@ async function colCommand(f, cmd) {
     const { value } = await ElMessageBox.prompt(t('workers.colName'), t('workers.renameCol'), { inputValue: f.label, inputValidator: (v) => !!v?.trim() })
     await api.put(`/workers/fields/${f.id}`, { label: value.trim() })
   } else {
-    await ElMessageBox.confirm(t('workers.delColConfirm', { c: f.label }), t('workers.delCol'), { type: 'warning' })
+    await confirmBox(t('workers.delColConfirm', { c: f.label }), t('workers.delCol'), { type: 'warning' })
     await api.delete(`/workers/fields/${f.id}`)
   }
   load()
@@ -259,7 +277,7 @@ async function importFile(e) {
   const pre = await send(true)
   if (pre.errors.length) return showErrors(pre.errors)
   const cols = pre.columns_added.length ? t('workers.importCols', { cols: pre.columns_added.join('、') }) : ''
-  await ElMessageBox.confirm(t('workers.importPreview', { c: pre.created, u: pre.updated, cols }), t('workers.import'), { type: 'info' })
+  await confirmBox(t('workers.importPreview', { c: pre.created, u: pre.updated, cols }), t('workers.import'), { type: 'info' })
   const r = await send(false)
   if (r.errors.length) return showErrors(r.errors)
   ElMessage.success({ message: t('workers.importDone', { c: r.created, u: r.updated, n: r.unchanged }), duration: 5000 })
@@ -309,7 +327,7 @@ async function saveBulk() {
     </div>
     <div class="muted small">{{ !readonly ? t('workers.editHint') : wide || !auth.can('worker.pin') ? '' : t('workers.leaderHint') }}</div>
 
-    <div v-if="ready" class="sheet-wrap">
+    <div v-if="ready" v-rove="'tr:not(.draft) > td.cell, td.c-role, td.c-ops'" class="sheet-wrap">
       <table class="sheet">
         <thead>
           <tr>
@@ -368,7 +386,7 @@ async function saveBulk() {
             </template>
             <td :class="['cell', { on: isEditing(w, 'team_id'), ok: flashed === `${w.id}|team_id` }]" @click="startEdit(w, 'team_id')">
               <el-select v-if="isEditing(w, 'team_id')" v-model="editing.value" size="small" class="cell-editor" clearable
-                         :placeholder="t('workers.noTeam')" @change="commit" @visible-change="(v) => !v && commit()">
+                         :placeholder="t('workers.noTeam')" @change="pickTeam" @visible-change="(v) => !v && pickTeam()" @keydown.esc.capture="onKey">
                 <el-option v-for="tm in auth.teams" :key="tm.id" :label="localName(tm)" :value="tm.id" />
               </el-select>
               <span :class="{ muted: !w.team_id, ghost: isEditing(w, 'team_id') }">{{ teamName(w.team_id) }}</span>
@@ -420,7 +438,7 @@ async function saveBulk() {
     <WorkerScheduleDialog v-model="wsOpen" :worker="wsWorker" @saved="load" />
     <input ref="avatarInput" type="file" accept="image/*,.heic,.heif" hidden @change="uploadAvatar" />
 
-    <el-dialog v-model="bulkOpen" :title="t('workers.bulk')" width="min(420px, 94vw)">
+    <el-dialog v-model="bulkOpen" data-enter="ctrl" :title="t('workers.bulk')" width="min(420px, 94vw)">
       <el-form label-position="top">
         <el-form-item :label="t('workers.team')">
           <el-select v-model="bulk.team_id" clearable :placeholder="t('workers.noTeam')">

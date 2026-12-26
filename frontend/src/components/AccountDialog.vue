@@ -59,7 +59,7 @@ async function unlock() {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="worker ? t('acc.title', { n: worker.name }) : ''" width="min(440px, 94vw)" append-to-body>
+  <el-dialog v-model="visible" data-enter="save" :title="worker ? t('acc.title', { n: worker.name }) : ''" width="min(440px, 94vw)" append-to-body>
     <template v-if="acc">
       <el-alert :type="pin ? 'info' : 'success'" :closable="false" show-icon class="mb"
                 :title="pin ? t('acc.pinMode') : t('acc.pwMode')" :description="pin ? t('acc.pinHint') : t('acc.pwHint')" />

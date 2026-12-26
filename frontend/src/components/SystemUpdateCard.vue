@@ -132,7 +132,7 @@ async function poll() {
 
     <SystemUpdateHistory v-model="histOpen" />
 
-    <el-dialog v-model="open" :title="found ? t('upd.confirm', { v: ver(found.latest) }) : ''" width="min(520px, 94vw)" append-to-body :close-on-click-modal="false">
+    <el-dialog v-model="open" data-enter="cancel" :title="found ? t('upd.confirm', { v: ver(found.latest) }) : ''" width="min(520px, 94vw)" append-to-body :close-on-click-modal="false">
       <ul class="su-warn">
         <li class="err">{{ t('upd.warn1') }}</li>
         <li>{{ t('upd.warn2') }}</li>

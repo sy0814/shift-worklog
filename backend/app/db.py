@@ -44,6 +44,14 @@ engine = make_engine(get_settings().database_url)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
+def begin_sqlite_write(db: Session) -> None:
+    """SQLite 忽略 FOR UPDATE。在读状态之前取得写锁，同一事务批量锁定时只开始一次。"""
+    if db.get_bind().dialect.name == "sqlite":
+        conn = db.connection()
+        if not conn.connection.driver_connection.in_transaction:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def get_db() -> Iterator[Session]:
     db = SessionLocal()
     try:

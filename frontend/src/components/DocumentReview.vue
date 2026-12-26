@@ -1,9 +1,10 @@
 <script setup>
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElButton, ElCheckbox, ElDrawer, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElTag } from 'element-plus'
+import { ElButton, ElCheckbox, ElDrawer, ElInput, ElMessage, ElOption, ElSelect, ElTag } from 'element-plus'
 import api from '../api'
 import { useAuth } from '../stores/auth'
+import { confirmBox } from '../confirm'
 
 const open = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
@@ -143,7 +144,7 @@ async function recognize(items) {
   const current = generation
   const useOCR = ocr.value
   const message = t('review.retryHint', { n: items.length }) + (useOCR ? ' ' + t('review.ocrPrivacy') : '')
-  if (!await ElMessageBox.confirm(message, t('review.retry')).catch(() => false)) return
+  if (!await confirmBox(message, t('review.retry'), { danger: true }).catch(() => false)) return
   if (current !== generation || !ai.value) return
   await each(items, async row => (await api.post(base + '/' + row.token + '/recognize',
     { ocr: useOCR && supportsOCR(row) }, { timeout: 420000 })).data)
@@ -156,7 +157,7 @@ function revise() {
 async function confirm() {
   const items = [...selected.value]
   const current = generation
-  if (!ready.value || !await ElMessageBox.confirm(t('review.confirm', { n: items.length }), t('review.open')).catch(() => false)) return
+  if (!ready.value || !await confirmBox(t('review.confirm', { n: items.length }), t('review.open'), { danger: true }).catch(() => false)) return
   if (current !== generation) return
   const batch = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
   await each(items, async r => (await api.post(base + '/' + r.token + '/confirm',
@@ -167,7 +168,7 @@ function batchRows(row) {
 }
 async function remove(items) {
   const current = generation
-  if (!await ElMessageBox.confirm(t('review.remove', { n: items.length }), t('review.open')).catch(() => false)) return
+  if (!await confirmBox(t('review.remove', { n: items.length }), t('review.open'), { danger: true }).catch(() => false)) return
   if (current !== generation) return
   await each(items, async r => (await api.delete(base + '/' + r.token)).data)
 }
