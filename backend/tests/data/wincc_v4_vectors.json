@@ -1,0 +1,168 @@
+{
+  "key_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "vectors": [
+    {
+      "type": 2,
+      "source": "A",
+      "flags": 0,
+      "session": 1798290000123,
+      "seq": 1,
+      "sent_ms": 1798290001789,
+      "version": 2130401747,
+      "count": 3,
+      "part": 1,
+      "total": 1,
+      "points": [
+        [
+          1,
+          1,
+          "DEMO_LEVEL",
+          "液位",
+          "m"
+        ],
+        [
+          2,
+          2,
+          "DEMO_PUMP",
+          "Pump Č",
+          ""
+        ],
+        [
+          513,
+          1,
+          "DEMO_FLOW",
+          "Flow",
+          "m³/h"
+        ]
+      ],
+      "salt": "cafaedac4ccd997fa294e0bf45dd65ac",
+      "counter": 1000000007,
+      "hex": "4d57433441000000cafaedac4ccd997fa294e0bf45dd65ac07ca9a3b0000000064e382ac03f88253e1784c66e57db0921bcb53292c260388dcd3f65c1846a4066a71e39f63e8a33ced6f0dbb0a47d42f34b2227f0c0d2b5e6b70fb129e5db46a6a655fcfbcb198dfef4835b4ec472b9f1b93fa1bbb945826021a18de82ee8ad350a21891d74d6fbfd331b0a0fa63dcbac4ae855e4482013a466dffbd903b2b3e376731d55bb984709add"
+    },
+    {
+      "type": 1,
+      "source": "A",
+      "flags": 0,
+      "session": 1798290000123,
+      "seq": 2,
+      "sent_ms": 1798290001789,
+      "version": 2130401747,
+      "count": 3,
+      "sample_ms": 1798290001000,
+      "values": [
+        [
+          1,
+          1,
+          192,
+          -75,
+          12.375
+        ],
+        [
+          2,
+          2,
+          192,
+          100,
+          1.0
+        ],
+        [
+          513,
+          0,
+          0,
+          -2147483648,
+          0.0
+        ]
+      ],
+      "salt": "200518a2fd59b2f4e8ebc0eb98d2f392",
+      "counter": 2000000014,
+      "hex": "4d57433441000000200518a2fd59b2f4e8ebc0eb98d2f3920e943577000000003e6b94d3a8094b3f9cdca243eae796e5ce3f64332b1978e3a822a5a296b1147247adf5c230bbfd3f2aa43d7b9b68ca16f2563fc72b7cfc0ce97fc55b73dc7abeedd43d885b7bf50dbea3bb1eeacd640dcb832d39c8bfc99bfd47035e25688928b93d57de142348ec679a69fb53bbb9548d7223b4330f209e2b516337"
+    },
+    {
+      "type": 1,
+      "source": "A",
+      "flags": 1,
+      "session": 1798290000123,
+      "seq": 2,
+      "sent_ms": 1798290003789,
+      "version": 2130401747,
+      "count": 3,
+      "sample_ms": 1798290001000,
+      "values": [
+        [
+          1,
+          1,
+          192,
+          -75,
+          12.375
+        ],
+        [
+          2,
+          2,
+          192,
+          100,
+          1.0
+        ],
+        [
+          513,
+          0,
+          0,
+          -2147483648,
+          0.0
+        ]
+      ],
+      "salt": "2859ef4d937670c5adf2f702428bcfc5",
+      "counter": 3000000021,
+      "hex": "4d574334410000002859ef4d937670c5adf2f702428bcfc5155ed0b2000000005d65c4cb9201663d5ae9020cd35cddcc85c1299167142e9b990825426071161240f058dd88af5e8f55bdfe2191421a5958426231ff935e3c0ca5f27ce75dae3eef4bf22336f12e722b5a7917fd45dc7f04fd8c8275cfbc66f595ca310ecb1b39ac31ac5becb4c0384cd159ef5240f21a7bbc2d86908fbe96e430c457"
+    },
+    {
+      "type": 1,
+      "source": "A",
+      "flags": 2,
+      "session": 1798290000123,
+      "seq": 2,
+      "sent_ms": 1798290005789,
+      "version": 2130401747,
+      "count": 3,
+      "sample_ms": 1798290001000,
+      "values": [
+        [
+          1,
+          1,
+          192,
+          -75,
+          12.375
+        ],
+        [
+          2,
+          2,
+          192,
+          100,
+          1.0
+        ],
+        [
+          513,
+          0,
+          0,
+          -2147483648,
+          0.0
+        ]
+      ],
+      "salt": "6ed78fd522b10f50ec6b8d81b30ebba1",
+      "counter": 4000000028,
+      "hex": "4d574334410000006ed78fd522b10f50ec6b8d81b30ebba11c286bee00000000e96efcb68f9b5c948e3c5cd0d69809675e9b8b8e4564f6d8eea71637617edcc8ba765e860002b86041c718085bfab38fb26bef7404147e7d8f45dc36de8ecdb02adfcbcccbb18e4895cc704082fe11e19bb34a55b987525d4bf72028c2537b858ee4b2cfdfe076b8b2088979f9456b3d665434c3696a3d86511d370e"
+    },
+    {
+      "type": 3,
+      "source": "A",
+      "flags": 0,
+      "session": 1798290000123,
+      "seq": 3,
+      "sent_ms": 1798290001789,
+      "version": 2130401747,
+      "count": 0,
+      "heartbeat_json": "{\"protocol\":\"ua\",\"state\":\"running\",\"error\":\"\",\"points\":3,\"good\":2,\"period_ms\":1000,\"spool_oldest\":1798290001000,\"app\":\"1.0.0\"}",
+      "salt": "762247a13c87a22130d085fdbe30bbb6",
+      "counter": 5000000035,
+      "hex": "4d57433441000000762247a13c87a22130d085fdbe30bbb623f2052a0100000057ad267ae1ff627a331463fef3f0399b90114d4c570c2ea550e172287e5928ff7f72be76f50acba7c894139a816e60f63008f86efea218b79d6e068222c7e9d8fd997c7012a9ded354e03b1d8bb30e69466d67885f07dc767fba6d56a6982a9971e79a4e1a1168969e61f030d2ab93e354ca6a888ff76863be8d0df1b2f360c080faab35c3fac1c4437525431ebd230ccb312e019ae7a7a00e73d511e687718feebe5a82dd1c02416e5a17b19b0df6c32fe6b0ec1cad"
+    }
+  ]
+}

@@ -557,3 +557,13 @@ cd C:\WorkRecord\app\deploy\windows
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\WorkRecord\app\deploy\windows\uninstall.ps1
 ```
+
+### WinCC nadzor po izboru
+
+Instalacija i ažuriranje registruju servis `WorkRecordWincc` sa automatskim pokretanjem. WinSW ga pokreće kao LocalSystem i koristi isto Python okruženje kao veb aplikacija. U početku pristup imaju samo administratori sistema. U dozvolama uloga mogu posebno odobriti pregled i uređivanje.
+
+1. U podešavanjima za WinCC unesite oznaku izvora i pojedinačnu IPv4 adresu računara za prikupljanje podataka, uključite izvor i sačuvajte. Generišite ključ i odmah ga kopirajte na odgovarajući računar. Prikazuje se jednom. Novi ključ poništava stari.
+2. Servis proverava podešavanja svakih pet sekundi. Pri promeni porta ili adresa ažurira ulazno pravilo `WorkRecordWincc-UDP` samo za uključene izvore sa ključem. Podrazumevani port je UDP 5100. Bez takvih izvora uklanja pravilo i zatvara port. Ručno otvaranje porta nije potrebno. Potpis ne šifruje podatke. Mreže treba izolovati.
+3. Ako prijem ne radi, proverite `logs\WorkRecordWincc.err.log`. Kada ostane manje od 15 GB slobodnog prostora, servis šalje upozorenje i prvo briše najstarije podatke po sekundama. Pre pokretanja proverite prostor na sistemskom disku i disku za PostgreSQL.
+
+Glavna kopija sadrži podešavanja i događaje. Minutni i satni pregledi čuvaju se u datoteci `wincc-datum-vreme.dump` u istom direktorijumu `db`. Na obe lokacije zadržavaju se po dve kopije. Za vraćanje stavite obe datoteke sa istim datumom i vremenom zajedno i izaberite `workrecord-datum-vreme.dump`. Odgovarajući pregled zamenjuje lokalnu istoriju za WinCC. **Podaci po sekundama i trenutne vrednosti ne ulaze u kopiju.** Ako nema odgovarajućeg pregleda, lokalna istorija se čuva. Proverite da li se izvori i oznake i dalje slažu sa vraćenim podešavanjima. Automatsko vraćanje posle neuspelog ažuriranja čuva lokalnu istoriju.

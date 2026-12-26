@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>MicaCollector</RootNamespace>
+    <OpcVersion>1.5.378.210</OpcVersion>
+  </PropertyGroup>
+</Project>

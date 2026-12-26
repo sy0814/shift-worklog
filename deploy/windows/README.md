@@ -534,3 +534,13 @@ cd C:\WorkRecord\app\deploy\windows
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\WorkRecord\app\deploy\windows\uninstall.ps1
 ```
+
+### WinCC 监控（可选）
+
+安装或更新会注册自动启动的 `WorkRecordWincc` 服务。它使用 WinSW 默认的 LocalSystem 身份运行，和网页共用 Python 环境。默认仅系统管理员能看监控。在角色权限里可以单独授权查看和编辑。
+
+1. 管理员在 WinCC 监控的设置里填写来源代号和采集机的单个 IPv4 地址，启用并保存。生成密钥，立即复制到对应采集机。密钥只显示一次，重新生成后旧密钥失效。
+2. 接收服务每 5 秒检查配置。端口或来源地址变化时，它重新设置入站规则 `WorkRecordWincc-UDP`，只放行已启用且配置了密钥的来源地址，默认 UDP 5100。没有有效来源时移除规则并停止监听。无需手工开放端口。签名不加密数据，仍需做好网络隔离。
+3. 接收异常时查 `logs\WorkRecordWincc.err.log`。数据盘可用空间低于 15 GB 时会报警并优先清理最早的秒数据。正式启用前，确认系统盘和 PostgreSQL 数据盘有足够空间。
+
+主备份保存配置和事件。分钟、小时汇总保存在同一 `db` 目录下的 `wincc-日期-时间.dump`，主、副备份各留两份。恢复时请将同一时间的两个文件放在一起，选择 `workrecord-日期-时间.dump`。有配套汇总时会替换本机 WinCC 历史库，**秒数据和实时值没有备份**。没有配套汇总时保留本机历史库，请确认来源和位号仍与恢复的配置一致。更新失败自动退回时保留本机历史库。

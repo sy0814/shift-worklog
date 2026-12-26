@@ -14,6 +14,7 @@
 | [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | 使用说明书（按角色），另有 `USER_MANUAL.sr.md` / `.en.md`，章节一一对应 |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | 历史：最初需求、每一轮修改的经过和当时的决定、踩过的坑 |
 | [docs/SPARE_PARTS_DESIGN.md](docs/SPARE_PARTS_DESIGN.md) | 备件模块设计 |
+| [docs/WINCC_DESIGN.md](docs/WINCC_DESIGN.md) | WinCC 监控：组成、UDP 协议、存储、接口（采集端说明在 `collector/README.md`） |
 | `deploy/windows/README*.md` | 三语部署指南（面向初学者） |
 
 **改完东西要同步的地方：**
@@ -66,6 +67,10 @@
 - 设备部件 ↔ 备件按「型号 + 厂家」匹配（`app/part_match.py`），不建关联表。
 - 一条任务可关联多台设备，**每台各记检查结果、部件、故障类别**（`task_equipment`，读写只走 `app/task_equipment.py`；`tasks.equipment_id` = 第一台，由 `save()` 维护）。设备统计的故障按设备算。
 - 重复备件只能人工核对后合并（`spare_merge.py`，要 `spare.manage` + `spare.adjust`，没有撤销）；自检只记异常。
+
+### WinCC 监控
+- 协议、接口、存储以 `docs/WINCC_DESIGN.md` 为准，采集端（C#）和接收端（Python）用同一份测试向量，改协议要两边一起改。
+- 只看不控制，采集端没有写值代码；断线、坏质量不显示旧值，缺的数据不补 0。历史数据不进每日整库备份。
 
 ### 翻译与 AI
 - 图纸翻译：原文件不动、编号数字对不上的译文不用、已有外文版不重复翻（`drawing_translate.py`）；PDF 处理只在子进程里跑。

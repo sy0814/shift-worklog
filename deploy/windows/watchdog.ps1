@@ -1,5 +1,5 @@
 ﻿# 工作记录系统 · 看门狗：每 5 分钟检查一次（计划任务 WorkRecordWatchdog，以 SYSTEM 运行）
-#  - 服务停了（PostgreSQL 数据库 / WorkRecordApp / WorkRecordCaddy）：先尝试启动，再报警；启动不了时在报警里写出
+#  - 服务停了（PostgreSQL 数据库 / WorkRecordApp / WorkRecordWincc / WorkRecordCaddy）：先尝试启动，再报警；启动不了时在报警里写出
 #    查到的可能原因（程序文件不见了、端口被占、配置文件缺失、依赖的服务没起来、日志里最后的错误……），见「找原因」
 #  - 系统没有响应（服务在跑但 http://127.0.0.1:8000/api/health 不通）
 #  - 备份失败、超过 26 小时没有成功的备份
@@ -336,7 +336,19 @@ if ($dbSvcName) {
     }
 }
 
-foreach ($name in @($SvcApp, $SvcCaddy)) {
+# 未配置时服务只写 idle，不检查端口，也不告警。
+$winccState = ''
+$winccStatus = Join-Path $DataDir 'wincc-status.txt'
+if ((Test-Path $winccStatus) -and (Get-Service -Name $SvcWincc -ErrorAction SilentlyContinue)) {
+    $winccState = Get-Content $winccStatus -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+    if ($winccState -eq 'disk') {
+        $problems['winccDisk'] = T 'WinCC 数据盘可用空间低于 15 GB，正在优先清理最旧的秒数据。' 'WinCC disk ima manje od 15 GB slobodnog prostora. Brišu se najstariji podaci po sekundama.' 'WinCC has less than 15 GB free. The oldest second-level data is being removed first.'
+    }
+    if ($winccState -eq 'error' -or ($winccState -ne 'idle' -and (Get-Item $winccStatus).LastWriteTime -lt (Get-Date).AddMinutes(-5))) {
+        $problems['wincc'] = T "WinCC 接收异常，请检查 UDP 端口、防火墙和数据库。日志 $LogDir\$SvcWincc.err.log" "Greška WinCC prijema. Proverite UDP port, zaštitni zid i bazu. Log: $LogDir\$SvcWincc.err.log" "WinCC receiver error. Check the UDP port, firewall and database. Log: $LogDir\$SvcWincc.err.log"
+    }
+}
+foreach ($name in @($SvcApp, $SvcWincc, $SvcCaddy)) {
     $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
     if (-not $svc) { continue }   # 没装这个服务（例如还没运行 install.ps1）
     if ($svc.Status -ne 'Running') {
@@ -344,10 +356,13 @@ foreach ($name in @($SvcApp, $SvcCaddy)) {
         if ($name -eq $SvcApp) {
             $why = Get-LastErrorLine (Join-Path $LogDir "$SvcApp.err.log") 15 '(Error|Exception)\b|Traceback|ERROR|10048'
             Stop-StaleApp   # 残留进程占着 8000 端口时，不先结束它就启动不了
+        } elseif ($name -eq $SvcWincc) {
+            $why = Get-LastErrorLine (Join-Path $LogDir "$SvcWincc.err.log") 15 'ERROR|Exception|10048'
         } else {
             $why = Get-LastErrorLine (Join-Path $LogDir "$SvcCaddy.err.log") 15 '"level":"(error|fatal)"|Error:'
         }
         $startErr = Start-Svc $name
+        if ($name -eq $SvcWincc -and $winccState -eq 'idle') { continue }
         $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
         $logPath = "$LogDir\$name.err.log"
         if ($svc -and $svc.Status -eq 'Running') {
@@ -355,7 +370,7 @@ foreach ($name in @($SvcApp, $SvcCaddy)) {
             if ($why) { $tail = T "停之前日志里的错误：$why。" "Greška u logu pre zaustavljanja: $why. " "Error in the log before it stopped: $why. " }
             Send-Alert ((T "服务 $name 停了，已自动重新启动。" "Servis $name je stao i automatski je ponovo pokrenut. " "Service $name stopped and was restarted automatically. ") + $tail + (T "日志 $logPath" "Log: $logPath" "Log: $logPath")) $true
         } else {
-            if ($name -eq $SvcApp) { $found = Get-AppCause } else { $found = Get-CaddyCause }
+            if ($name -eq $SvcApp) { $found = Get-AppCause } elseif ($name -eq $SvcWincc) { $found = @($why, (Get-ScmError $SvcWincc)) } else { $found = Get-CaddyCause }
             $causes = Format-Causes (Join-Causes $name $found $startErr) $logPath
             $problems["svc:$name"] = (T "服务 $name 停了，自动启动失败。" "Servis $name je stao i ne može automatski da se pokrene. " "Service $name stopped and could not be started automatically. ") + $causes
         }

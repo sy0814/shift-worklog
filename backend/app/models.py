@@ -8,6 +8,8 @@ from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
+    Float,
     Numeric,
     CheckConstraint,
     Boolean,
@@ -1277,3 +1279,81 @@ class SystemUpdate(Base):
     installed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     by_name: Mapped[str | None] = mapped_column(String(100))  # 在网页上更新的管理员；空 = 在服务器上运行脚本更新的
     commits: Mapped[list | None] = mapped_column(JSON(none_as_null=True))  # [{title, date}]，新的在前；空 = 还没从 GitHub 取到
+
+
+class WinccSource(Base):
+    __tablename__ = "wincc_sources"
+
+    code: Mapped[str] = mapped_column(String(1), primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    allowed_ip: Mapped[str] = mapped_column(String(45))
+    enabled: Mapped[bool] = mapped_column(default=False, server_default=false())
+    key_enc: Mapped[str | None] = mapped_column(Text)
+
+
+class WinccPoint(Base):
+    __tablename__ = "wincc_points"
+    __table_args__ = (UniqueConstraint("source", "item_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(1))
+    item_id: Mapped[str] = mapped_column(Text)
+    alias: Mapped[str] = mapped_column(Text, default="")
+    name_zh: Mapped[str] = mapped_column(Text, default="")
+    name_sr: Mapped[str] = mapped_column(Text, default="")
+    name_en: Mapped[str] = mapped_column(Text, default="")
+    unit: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(10))
+    decimals: Mapped[int] = mapped_column(default=2, server_default="2")
+    lo: Mapped[float | None] = mapped_column(Float)
+    hi: Mapped[float | None] = mapped_column(Float)
+    alarm: Mapped[bool] = mapped_column(default=False, server_default=false())
+    active: Mapped[bool] = mapped_column(default=True, server_default=true())
+
+
+class WinccPointTable(Base):
+    __tablename__ = "wincc_point_tables"
+
+    source: Mapped[str] = mapped_column(String(1), primary_key=True)
+    version: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    # 采集端序号 → 永久点编号；即使改点名或重启也能解释旧包
+    mapping: Mapped[dict] = mapped_column(JSON)
+
+
+class WinccScreen(Base):
+    __tablename__ = "wincc_screens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+    name_zh: Mapped[str] = mapped_column(Text, default="")
+    name_sr: Mapped[str] = mapped_column(Text, default="")
+    name_en: Mapped[str] = mapped_column(Text, default="")
+    sort: Mapped[int] = mapped_column(default=0, server_default="0")
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class WinccReport(Base):
+    __tablename__ = "wincc_reports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(10))
+    time: Mapped[str] = mapped_column(String(5))
+    lang: Mapped[str] = mapped_column(String(2))
+    point_ids: Mapped[list] = mapped_column(JSON)
+    feishu: Mapped[bool] = mapped_column(default=False, server_default=false())
+    enabled: Mapped[bool] = mapped_column(default=False, server_default=false())
+    ai: Mapped[bool] = mapped_column(default=False, server_default=false())  # 末尾附 AI 总结（wincc/ai.py）
+    last_period: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class WinccEvent(Base):
+    __tablename__ = "wincc_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    source: Mapped[str] = mapped_column(String(1))
+    point_id: Mapped[int | None]
+    value: Mapped[float | None] = mapped_column(Float)
+    limit: Mapped[float | None] = mapped_column(Float)
+    at: Mapped[int] = mapped_column(BigInteger, index=True)

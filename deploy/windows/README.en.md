@@ -555,3 +555,13 @@ cd C:\WorkRecord\app\deploy\windows
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\WorkRecord\app\deploy\windows\uninstall.ps1
 ```
+
+### Optional WinCC monitoring
+
+Installation and updates register the automatic `WorkRecordWincc` service. It runs as LocalSystem by default under WinSW and shares the web application's Python environment. Only system administrators have access initially. They can grant viewing and editing separately in role permissions.
+
+1. In WinCC settings, enter each source code and its collector's individual IPv4 address, enable it and save. Generate a key and immediately copy it to the corresponding collector. It is shown once. Generating a replacement invalidates the old key.
+2. Every five seconds the receiver checks the configuration. When the port or addresses change it updates the inbound `WorkRecordWincc-UDP` rule for enabled sources with keys, using UDP 5100 by default. With no eligible sources it removes the rule and closes the port. No manual port opening is needed. Signatures do not encrypt data. Keep the networks isolated.
+3. Check `logs\WorkRecordWincc.err.log` if reception fails. Below 15 GB free, the service raises an alert and removes the oldest second-level data first. Check free space on the system and PostgreSQL drives before enabling collection.
+
+The main backup includes configuration and events. Minute and hour summaries go into `wincc-date-time.dump` in the same `db` directory. Both destinations retain two copies each. For restoration, put both files with matching timestamps together and select `workrecord-date-time.dump`. A matching summary replaces the local WinCC history. **Second-level and live data are not backed up.** Without a match, local history is kept. Check that sources and tags still match the restored configuration. Automatic update rollback keeps local history.

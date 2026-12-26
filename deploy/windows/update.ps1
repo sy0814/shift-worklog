@@ -123,6 +123,10 @@ Invoke-Backup
 $wd = Get-ScheduledTask -TaskName $TaskWatchdog -ErrorAction SilentlyContinue
 $wdWasEnabled = [bool]($wd -and $wd.State -ne 'Disabled')
 $svcXml = Join-Path $ToolsDir "$SvcApp.xml"
+$hadWincc = [bool](Get-Service -Name $SvcWincc -ErrorAction SilentlyContinue)
+$winccXml = Join-Path $ToolsDir "$SvcWincc.xml"
+$oldWinccXml = ''
+if (Test-Path $winccXml) { $oldWinccXml = [IO.File]::ReadAllText($winccXml) }
 $oldXml = ''
 if (Test-Path $svcXml) { $oldXml = [IO.File]::ReadAllText($svcXml) }
 $dump = ''
@@ -162,6 +166,7 @@ try {
         Write-Utf8NoBom $svcXml (Get-AppServiceXml (Get-PgServiceName))
         Write-Ok "已更新服务配置 $SvcApp.xml"
     }
+    Install-WinccService
     Start-AppServices
     Wait-Health
 } catch {
@@ -177,13 +182,19 @@ try {
         Stop-AppServices
         if ($replaced) {
             Copy-Mirror $PreviousDir $AppDir '放回原来的程序'
+            if (-not $hadWincc -and (Get-Service -Name $SvcWincc -ErrorAction SilentlyContinue)) {
+                Invoke-WinSW $SvcWincc 'uninstall'
+                Get-NetFirewallRule -Name 'WorkRecordWincc-UDP' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+            } elseif ($oldWinccXml) {
+                Write-Utf8NoBom $winccXml $oldWinccXml
+            }
             if ($oldXml) { Write-Utf8NoBom $svcXml $oldXml }
             try { Install-PythonDeps $python } catch { Write-Note "原来的依赖没有全部装回（一般不影响）：$($_.Exception.Message)" }
         }
         if ($migrating -and (Get-DbRevision) -ne $dbBefore) {
             # 数据库结构已经是新的，原来的程序用不了：恢复停服务时的备份（restore.ps1 会启动服务并等系统起来）
             $global:LASTEXITCODE = 0
-            & (Join-Path $PSScriptRoot 'restore.ps1') $dump -Yes -SkipSafetyBackup
+            & (Join-Path $PSScriptRoot 'restore.ps1') $dump -Yes -SkipSafetyBackup -UpdateRollback
             if ($LASTEXITCODE -ne 0) { throw '数据库没有恢复成功，见 logs\restore.log' }
         } else {
             Start-AppServices

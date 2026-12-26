@@ -6,7 +6,7 @@
           默认 C:\WorkRecord\backups
 第二份：  C:\WorkRecord\data\backup-copy.txt 里写的目录（可不设）：另一块硬盘、网络共享，或云盘同步文件夹
           （例如 OneDrive / 坚果云 / 百度网盘同步盘的文件夹，云盘客户端会自动传到云上）
-数据库备份保留 30 天；图片是增量复制（只新增不删除）。
+数据库备份保留 30 天；WinCC 分钟和小时汇总另备，主、副目录各留最近两份，不备秒数据和实时值；图片是增量复制（只新增不删除）。
 每次运行的结果写进 C:\WorkRecord\data\backup-status.json，网页上能看到。
 
 注意：备份里的 .env 含数据库密码和密钥，备份目录要放在只有管理员能访问的地方。
@@ -44,6 +44,13 @@ function Write-Status([bool]$Ok, [string]$Msg, $SizeMb, [string]$CopyResult) {
     Write-Utf8NoBom $StatusFile ($st | ConvertTo-Json)
 }
 
+function Remove-OldWinccDumps([string]$Folder) {
+    Get-ChildItem (Join-Path $Folder 'db') -Filter 'wincc-*.dump' -File |
+        Where-Object { $_.Name -match '^wincc-\d{8}-\d{4}\.dump$' } |
+        Sort-Object Name -Descending | Select-Object -Skip 2 |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+}
+
 try {
     # 1. 数据库
     $cfg = Read-EnvFile $EnvFile
@@ -52,7 +59,20 @@ try {
     if (-not $pgBin) { throw '找不到 PostgreSQL 的 pg_dump' }
     $dump = Join-Path $Target "db\workrecord-$stamp.dump"
     $env:PGPASSWORD = $Matches[2]
-    Invoke-Native (Join-Path $pgBin 'pg_dump.exe') @('-h', $Matches[3], '-p', $Matches[4], '-U', $Matches[1], '-d', $Matches[5], '-Fc', '-f', $dump) '数据库备份（pg_dump）'
+    $conn = @('-h', $Matches[3], '-p', $Matches[4], '-U', $Matches[1], '-d', $Matches[5])
+    $pgDump = Join-Path $pgBin 'pg_dump.exe'
+    Invoke-Native $pgDump ($conn + @('-Fc', '--exclude-schema=wincc', '-f', $dump)) '数据库备份（pg_dump）'
+    if (-not $DbOnly) {
+        # 旧版安装和首次启动前可能还没有历史库。按结构导出以保留父表、分区和索引。
+        $exists = Invoke-Native (Join-Path $pgBin 'psql.exe') ($conn + @('-X', '-tAc', "SELECT count(*) FROM pg_namespace WHERE nspname='wincc'")) '检查 WinCC 历史库'
+        if ([int]$exists -gt 0) {
+            $summary = Join-Path $Target "db\wincc-$stamp.dump"
+            Invoke-Native $pgDump ($conn + @('-Fc', '--schema=wincc', '--exclude-table=wincc.sec*', '--exclude-table=wincc.live', '-f', "$summary.tmp")) 'WinCC 分钟和小时备份'
+            Move-Item -LiteralPath "$summary.tmp" -Destination $summary -Force
+            Remove-OldWinccDumps $Target
+            Log "WinCC → $summary"
+        }
+    }
     Remove-Item Env:\PGPASSWORD
     $sizeMb = [math]::Round((Get-Item $dump).Length / 1MB, 1)
     Log "数据库 → $dump（$sizeMb MB）"
@@ -93,6 +113,7 @@ try {
             $global:LASTEXITCODE = 0
             $oldCopy = Get-ChildItem (Join-Path $Copy 'db') -Filter 'workrecord-*.dump' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) }
             foreach ($f in $oldCopy) { Remove-Item $f.FullName -Force }
+            Remove-OldWinccDumps $Copy
             $copyResult = 'ok'
             Log "第二份 → $Copy"
         } catch {

@@ -595,6 +595,28 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 
 Izvezene datoteke (i preuzeti HTML) sadrže stvarne IP adrese i fotografije sa terena. Ne objavljujte ih javno.
 
+### 10.5 WinCC nadzor
+Meni „WinCC nadzor”. Kolektor šalje podatke iz WinCC-a na ovaj server, samo u jednom smeru, a pregledaju se na stranici. **Podaci se samo gledaju, opremom se odavde ne upravlja.** Na početku stranicu vidi samo administrator sistema. Drugim ulogama pristup se daje u „Uloge i prava → Topologija i WinCC nadzor”.
+
+- **Gore desno** je stanje svakog izvora i koliko je podataka primljeno u poslednjih sat vremena. Kod „Prekid veze” i „Podaci ne stižu” uređaji na šemi izblede i umesto vrednosti stoji „—”. Stare vrednosti se ne prikazuju kao trenutne.
+- **Šema procesa**: zeleno radi (i pokreće se), sivo stoji, crveno trepće kad je kvar, izbledelo nema podatke. Uvećajte točkićem ili sa dva prsta, pomerajte prevlačenjem. Kliknite uređaj da vidite vrednosti, pa „Prikaži trend”. „Ceo ekran” je za veliki monitor.
+- **Preuzmi HTML**: šema i trenutne vrednosti u jednoj datoteci koja se otvara i bez mreže. Sadrži stvarne oznake, zato je ne objavljujte.
+- **Lista**: pretraga oznaka i naziva. „Samo neispravno” ostavlja loše, neosvežene i vrednosti van granica. Označite do 8 tačaka, pa „Prikaži trendove”.
+- **Trendovi**: svaka tačka ima svoj red, a vremenska osa je zajednička. Pređite mišem za vrednost u tom trenutku. Gde podaci nisu stigli linija je prekinuta, to nije nula. Poslednji minut se iscrtava sa malim zakašnjenjem. „Izvezi CSV” otvara se u Excelu.
+- **Alarmi**: prekidi i ponovno uspostavljanje veze, i tačke van zadatih granica.
+
+**Crtanje šeme** (uz pravo izmene, na računaru): kliknite „Izmeni šemu”, levo izaberite simbol i prevucite ga na mesto. Desno upišite naziv i u „Signal rada”, „Signal kvara”, „Nivo” i „Prikaz vrednosti” izaberite tačku. „Crtaj cev”: klik dodaje tačku, dvoklik završava. Na kraju „Sačuvaj”, a grešku vraća „Poništi”. Prvi put možete da izaberete „Počni od primera”.
+
+**Izveštaji u Feishu**: „Izveštaji → Novi izveštaj”, izaberite svaku smenu / dnevno / nedeljno / mesečno, vreme, jezik i tačke. „Pregled” prikazuje poslednji period, „Pošalji sada” šalje odmah. Feishu bot jednom podešava administrator.
+
+**Prvo podešavanje (administrator)**:
+1. „Podešavanja → Dodaj izvor”, unesite naziv i IP kolektora, označite „Uključeno” i kliknite „Sačuvaj”.
+2. Kliknite „Napravi ključ” i unesite ga u program na kolektoru. Ključ se prikazuje samo jednom.
+3. Na kolektoru instalirajte program (64-bitni, OPC DA i OPC UA, pokreće se sa Windowsom). Koraci su u `collector/README.md`.
+4. Kad gore desno piše „Na vezi”, u „Listi” upišite nazive, jedinice i granice tačaka.
+
+Rok čuvanja podataka može da se menja; kraći rok briše starije podatke. Izgubljene pakete, prekid od nekoliko minuta i ažuriranje servera kolektor sam nadoknađuje. Posle dužeg prekida na kolektoru izaberite period i ponovo ga pošaljite.
+
 ## 11. Administratori
 
 Otvorite meni „Upravljanje".
