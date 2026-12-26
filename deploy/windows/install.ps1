@@ -203,6 +203,7 @@ foreach ($pair in @(@($SvcApp, $appXml), @($SvcCaddy, $caddyXml))) {
     Write-Utf8NoBom (Join-Path $ToolsDir "$name.xml") $pair[1]
     Invoke-Native (Join-Path $ToolsDir "$name.exe") @('install') "注册服务 $name"
 }
+Install-WinccService
 Start-AppServices
 Wait-Health
 

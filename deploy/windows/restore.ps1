@@ -23,7 +23,7 @@
 再启动计划任务 WorkRecordRestore，它以 SYSTEM 运行「restore.ps1 -FromFile」；进度和结果写进 data\restore-status.json。
 日志：C:\WorkRecord\logs\restore.log
 #>
-param([Parameter(Position = 0)][string]$File = '', [switch]$FromFile, [switch]$SkipSafetyBackup, [switch]$NewServer, [switch]$Yes)
+param([Parameter(Position = 0)][string]$File = '', [switch]$FromFile, [switch]$SkipSafetyBackup, [switch]$NewServer, [switch]$Yes, [switch]$UpdateRollback)
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 $requestFile = Join-Path $DataDir 'restore-request.json'
@@ -32,6 +32,7 @@ $log = Join-Path $LogDir 'restore.log'
 $started = Get-Date
 $req = [ordered]@{ id = ''; by = ''; by_id = $null }
 $safety = ''
+$tmpWincc = ''
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
 function Log([string]$Msg) {
@@ -115,6 +116,19 @@ try {
     $tmpDump = Join-Path $env:TEMP "workrecord-restore-$(Get-Date -Format 'yyyyMMddHHmmss').dump"
     Copy-Item -LiteralPath $dumpPath -Destination $tmpDump -Force
 
+    # 配套汇总只保留两份，安全备份可能清掉即将恢复的那份。更新退回时只还原 public。
+    if (-not $UpdateRollback -and $File -match '^workrecord-(\d{8}-\d{4})\.dump$') {
+        $pair = Join-Path $backupRoot "db\wincc-$($Matches[1]).dump"
+        if (Test-Path -LiteralPath $pair -PathType Leaf) {
+            $tmpWincc = "$tmpDump.wincc"
+            Copy-Item -LiteralPath $pair -Destination $tmpWincc -Force
+        }
+    }
+
+    if (-not $tmpWincc -and -not $UpdateRollback) {
+        Log '没有同一时间的 WinCC 汇总备份，保留本机历史库'
+    }
+
     # ---------- 1. 恢复前先备份现在的数据 ----------
     if (-not $SkipSafetyBackup) {
         Write-Step '1/5 恢复前先备份现在的数据'
@@ -158,15 +172,26 @@ try {
         if ([string]$left -match '1') {
             throw '数据库里有上一次恢复留下的 public_before_restore（上次恢复中途断了）。为了安全没有继续。请联系技术负责人确认里面的数据后再处理。'
         }
-        Invoke-Native $psql ($conn + @('-v', 'ON_ERROR_STOP=1', '-q', '-c', 'ALTER SCHEMA public RENAME TO public_before_restore; CREATE SCHEMA public')) '把现在的数据放一边'
+        $aside = 'ALTER SCHEMA public RENAME TO public_before_restore; CREATE SCHEMA public'
+        $undo = 'DROP SCHEMA public CASCADE; ALTER SCHEMA public_before_restore RENAME TO public'
+        $finish = 'DROP SCHEMA public_before_restore CASCADE'
+        if ($tmpWincc) {
+            $aside += '; CREATE SCHEMA IF NOT EXISTS wincc; ALTER SCHEMA wincc RENAME TO wincc_before_restore'
+            $undo += '; DROP SCHEMA IF EXISTS wincc CASCADE; ALTER SCHEMA wincc_before_restore RENAME TO wincc'
+            $finish += '; DROP SCHEMA wincc_before_restore CASCADE'
+        }
+        Invoke-Native $psql ($conn + @('-v', 'ON_ERROR_STOP=1', '-q', '-c', $aside)) '把现在的数据放一边'
         try {
             Invoke-Native (Join-Path $pgBin 'pg_restore.exe') ($conn + @('--no-owner', '--no-privileges', '--single-transaction', '--exit-on-error', $tmpDump)) '恢复数据库（pg_restore）'
+            if ($tmpWincc) {
+                Invoke-Native (Join-Path $pgBin 'pg_restore.exe') ($conn + @('--no-owner', '--no-privileges', '--single-transaction', '--exit-on-error', $tmpWincc)) '恢复 WinCC 分钟和小时分区'
+            }
         } catch {
             $why = $_.Exception.Message
-            Invoke-Native $psql ($conn + @('-v', 'ON_ERROR_STOP=1', '-q', '-c', 'DROP SCHEMA public CASCADE; ALTER SCHEMA public_before_restore RENAME TO public')) '回到恢复前的数据'
+            Invoke-Native $psql ($conn + @('-v', 'ON_ERROR_STOP=1', '-q', '-c', $undo)) '回到恢复前的数据'
             throw "恢复数据库失败，已回到恢复前的数据（一条都没丢）：$why"
         }
-        Invoke-Native $psql ($conn + @('-v', 'ON_ERROR_STOP=1', '-q', '-c', 'DROP SCHEMA public_before_restore CASCADE')) '删掉放一边的旧数据'
+        Invoke-Native $psql ($conn + @('-v', 'ON_ERROR_STOP=1', '-q', '-c', $finish)) '删掉放一边的旧数据'
     } finally {
         Remove-Item Env:\PGPASSWORD, Env:\PGOPTIONS -ErrorAction SilentlyContinue
     }
@@ -210,6 +235,7 @@ try {
 
     # ---------- 5. 启动 ----------
     Write-Step '5/5 启动服务'
+    # 网页和接收服务都从恢复后的配置启动；防火墙由接收服务重新按来源设置。
     Start-AppServices
     $stopped = $false
     Wait-Health
@@ -223,6 +249,7 @@ try {
     if (-not $FromFile) { Write-Host ''; Write-Host "恢复失败：$msg" -ForegroundColor Red }
     $exitCode = 1
 } finally {
+    if ($tmpWincc) { Remove-Item -LiteralPath $tmpWincc -Force -ErrorAction SilentlyContinue }
     if ($tmpDump) { Remove-Item -LiteralPath $tmpDump -Force -ErrorAction SilentlyContinue }
     if ($wdWasEnabled) { Enable-ScheduledTask -TaskName $TaskWatchdog -ErrorAction SilentlyContinue | Out-Null }
 }
