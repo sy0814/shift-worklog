@@ -988,7 +988,7 @@ function render(){
  $('confirmSave').title=t('directSave');
  showSaveState();
  $('query').placeholder=t('query');$('query').setAttribute('aria-label',t('query'));
- $('status').textContent=t(status)+(status==='match'?' '+hits.length:'')+'　·　'+t('total')+' '+data.filter(n=>!n.pool&&!n.areaSlot).length;
+ $('status').textContent=['ready','saved','undone'].includes(status)||status==='match'&&hits.length<2?'':t(status)+(status==='match'?' '+hits.length:'');
  const {map,groups}=indexes();
  const n=map.get(selected),detail=$('detail');$('edit').disabled=$('remove').disabled=!n;
  if(n){
@@ -1014,6 +1014,7 @@ function save(next,message,undoing=false){
  if(!HOST.canEdit||HOST.conflict){status=HOST.canEdit?'newerChanges':'readOnly';notifyAction(false,status);return false}
  if(window.mbGuard?.())return false;
  if(!undoing&&window.camAbsorb)next=camAbsorb(next);
+ if(!undoing){const was=indexes().map;next=next.map(n=>{const o=was.get(n.id);if(!n.cable||!o||o.parent===n.parent||o.cable!==n.cable)return n;const {cable,...rest}=n;return rest})} // 换了上联，手动选的线缆类型作废
  try{
   if(localStorage.getItem(key)!==savedRevision){status='newerChanges';render();return false}
   const maxUsed=Math.max(deviceMaximum(),maxCode(next));
@@ -1096,15 +1097,9 @@ function clearLookup(id){
  $(id+'Search').value='';const list=$(id+'List');list.replaceChildren();list.hidden=true;
 }
 function lookup(id){
- const input=$(id+'Search'),list=$(id+'List'),select=$(id),query=normalize(input.value);
- list.replaceChildren();list.hidden=!query;if(!query)return;
- const {map}=indexes(),matches=[];
- for(const opt of select.options){
-  const n=map.get(opt.value),fields=n?[n.code,n.name,n.en,n.sr,label(n),n.sourceName,n.ip]:[opt.text];
-  const values=fields.filter(Boolean).map(normalize);
-  if(values.some(v=>v.includes(query)))matches.push({opt,n,exact:values.includes(query)});
- }
- matches.sort((a,b)=>Number(b.exact)-Number(a.exact));
+ const input=$(id+'Search'),list=$(id+'List'),select=$(id),query=fzTokens(input.value);
+ list.replaceChildren();list.hidden=!query.length;if(!query.length)return;
+ const {map}=indexes(),matches=fzRank([...select.options].map(opt=>({opt,n:map.get(opt.value)})),({opt,n})=>n?[n.code,label(n),n.name,n.en,n.sr,n.sourceName,n.ip]:[opt.text],query).map(r=>r.it);
  if(!matches.length)list.append(el('small',t('noRelation')));
  for(const {opt,n} of matches){
   const owner=n&&map.get(n.parent),text=n?relationLabel(n)+(owner?'　‹ '+relationLabel(owner):''):opt.text;
@@ -1187,16 +1182,17 @@ async function stagePhotos(files){
  }catch{b.photoError=true}finally{b.reading--;if(bundle===b)drawPhotos()}
 }
 function showChildOptions(){
- const b=bundle,query=normalize($('childFilter').value).replace(/^d0*(\d+)$/,'d$1'),{map}=indexes();
+ const b=bundle,{map}=indexes(),options=data.filter(n=>n.code&&n.id!==editing);
  const upstream=new Set(path($('parent').value,map).map(n=>n.id)),list=$('childOptions');list.replaceChildren();
- for(const n of data){
-  if(!n.code||n.id===editing)continue;
+ // 勾选过的一直排在最上面，换了筛选词也看得见
+ const mine=options.filter(n=>b.children.has(n.id)),rest=fzRank(options,n=>[n.code,label(n),n.name,n.en,n.sr,n.ip],$('childFilter').value).map(r=>r.it).filter(n=>!b.children.has(n.id)),head=el('p');
+ head.className='cam-head';const tally=()=>{head.textContent=uxFill(t('childPicked'),{n:options.filter(n=>b.children.has(n.id)).length})};tally();list.append(head);
+ for(const n of [...mine,...rest]){
   const owner=map.get(n.parent);
-  if(query&&![relationLabel(n),n.code,n.en,n.sr].filter(Boolean).some(s=>normalize(s).replace(/^d0*(\d+)$/,'d$1').includes(query)))continue;
   const check=el('input');check.type='checkbox';check.checked=b.children.has(n.id);check.disabled=upstream.has(n.id)&&!check.checked;
-  check.onchange=()=>{if(check.checked)b.children.add(n.id);else b.children.delete(n.id)};
+  check.onchange=()=>{if(check.checked)b.children.add(n.id);else b.children.delete(n.id);caption.classList.toggle('on',check.checked);tally()};
   const desc=relationLabel(n)+(owner?' · '+t('alreadyParent')+' '+(owner.code||label(owner)):'');
-  const caption=el('label');caption.append(check,document.createTextNode(desc));list.append(caption);
+  const caption=el('label');caption.classList.toggle('on',check.checked);caption.append(check,document.createTextNode(desc));list.append(caption);
  }
 }
 function areaChoice(){
@@ -2039,8 +2035,8 @@ function buildTopologyDrawing(nodes,photos){
  const alloc=()=>(handle++).toString(16).toUpperCase();
  const tags=(...pairs)=>pairs.join('\r\n')+'\r\n';
  const round=n=>Number(n.toFixed(5));
- function geometry(type,layer,body){entities.push(tags(0,type,5,alloc(),330,'29',100,'AcDbEntity',8,layer)+body)}
- function line(x1,y1,x2,y2,layer){geometry('LINE',layer,tags(100,'AcDbLine',10,round(x1),20,round(y1),30,0,11,round(x2),21,round(y2),31,0))}
+ function geometry(type,layer,body,k){entities.push(tags(0,type,5,alloc(),330,'29',100,'AcDbEntity',8,layer,...(k?[62,LINK_ACI[k],420,parseInt(LINK_COLOR[k].slice(1),16)]:[]))+body)}
+ function line(x1,y1,x2,y2,layer,k){geometry('LINE',layer,tags(100,'AcDbLine',10,round(x1),20,round(y1),30,0,11,round(x2),21,round(y2),31,0),k)}
  function textAt(s,x,y,h,layer){
   const literal=String(s).replace(/[\x00-\x1f\x7f]/g,' ');
   geometry('TEXT',layer,tags(100,'AcDbText',10,round(x),20,round(y),30,0,40,h,1,literal,7,'Standard',100,'AcDbText'));
@@ -2057,10 +2053,40 @@ function buildTopologyDrawing(nodes,photos){
   const {x,y,height}=c,right=x+cardWidth;
   geometry('LWPOLYLINE','TOPO_FRAME',tags(100,'AcDbPolyline',90,4,70,1,10,x,20,round(y),10,right,20,round(y),10,right,20,round(y-height),10,x,20,round(y-height)));
  }
- function dotAt(x,y){geometry('CIRCLE','TOPO_LINK',tags(100,'AcDbCircle',10,round(x),20,round(y),30,0,40,1.3))}
+ function dotAt(x,y,k){geometry('CIRCLE','TOPO_LINK',tags(100,'AcDbCircle',10,round(x),20,round(y),30,0,40,1.3),k)}
  plotDrawing(layout,{textAt,line,imageAt,frameAt,dotAt});
+ Object.keys(LINK_KEY).forEach((k,i)=>{const x=420+i*150;line(x,3,x+30,3,'TOPO_LINK',k);textAt(copy[LINK_KEY[k]].slice(0,2).join(' / '),x+36,0,7,'TOPO_TITLE')}); // 图例
  const values={ENTITIES:entities.join(''),IMAGE_ENTRIES:imageEntries.join(''),IMAGE_OBJECTS:imageObjects.join(''),NEXT_HANDLE:alloc(),XMAX:xmax,YMIN:round(ymin),CX:round(xmax/2),CY:round((8+ymin)/2),VIEW_HEIGHT:round(Math.max(8-ymin,xmax/1.4)*1.12),IMAGE_COUNT:imageEntries.length};
  return drawingTemplate.replace(/@@(\w+)@@/g,(_,k)=>String(values[k]));
+}
+// ---- 上联是网线还是光纤（用户 2026-12-26，颜色和网络拓扑图一致） ----
+// 设备的 cable = 手动选的类型；没选过的按规则：上联在别的区域 = 光纤，同一区域 = 网线。换了上联就重新按规则来（save 里清掉）。
+const LINK_COLOR={copper:'#2f6fc0',fiber:'#c68a00',pending:'#c4352b'},LINK_ACI={copper:5,fiber:40,pending:1};
+const LINK_KEY={copper:'cableCopper',fiber:'cableFiber',pending:'cablePending'};
+const cableKind=(set,sameArea)=>LINK_COLOR[set]?set:sameArea?'copper':'fiber';
+// 排好版的连线按两台设备之间实际走的路径上色。几台共用的一段：有光纤画光纤，其次网线。
+function colourWires({cards,cardWidth,segments,dots}){
+ const E=1e-3,eq=(a,b)=>Math.abs(a-b)<E,key=(x,y)=>x.toFixed(2)+','+y.toFixed(2),pts=segments.flatMap(s=>[[s[0],s[1]],[s[2],s[3]]]);
+ const pieces=[],graph=new Map(),link=(k,o)=>{if(!graph.has(k))graph.set(k,[]);graph.get(k).push(o)};
+ for(const [a,b,c,d] of segments){
+  const on=pts.filter(([x,y])=>eq(a,c)?eq(x,a)&&y>Math.min(b,d)-E&&y<Math.max(b,d)+E:eq(y,b)&&x>Math.min(a,c)-E&&x<Math.max(a,c)+E).sort((p,q)=>p[0]-q[0]||p[1]-q[1]);
+  for(let i=1;i<on.length;i++){const p=on[i-1],q=on[i];if(eq(p[0],q[0])&&eq(p[1],q[1]))continue;const w={p,q,kinds:new Set()};pieces.push(w);link(key(...p),[key(...q),w]);link(key(...q),[key(...p),w])}
+ }
+ const byId=new Map(cards.map(c=>[c.n.id,c]));
+ for(const c of cards){
+  const p=byId.get(c.n.parent)||byId.get(c.parent);if(!p)continue;
+  const at=(z,ys)=>[...graph.keys()].filter(k=>{const [x,y]=k.split(',').map(Number);return x>z.x-.02&&x<z.x+cardWidth+.02&&ys(y,z)}),top=(y,z)=>Math.abs(y-z.y)<.02,low=(y,z)=>y<z.y-.02&&y>z.y-z.height-.02;
+  let hit=null,prev;
+  for(const [a,b] of [[top,low],[low,top]]){ // 排版会把车间的主设备提到上联上方，这时线从它下边出去
+   const start=at(c,a),goal=new Set(at(p,b));prev=new Map(start.map(k=>[k,null]));const queue=[...start];
+   for(const k of queue){if(goal.has(k)){hit=k;break}for(const [n,w] of graph.get(k)||[])if(!prev.has(n)){prev.set(n,[k,w]);queue.push(n)}}
+   if(hit!==null)break;
+  }
+  if(hit===null)continue;
+  for(let k=hit;prev.get(k);k=prev.get(k)[0])prev.get(k)[1].kinds.add(cableKind(c.n.cable,c.zoneName===p.zoneName));
+ }
+ const mix=k=>k.has('fiber')?'fiber':k.has('copper')?'copper':'pending';
+ return {lines:pieces.map(w=>[...w.p,...w.q,mix(w.kinds)]),dots:dots.map(([x,y])=>[x,y,mix(new Set((graph.get(key(x,y))||[]).flatMap(([,w])=>[...w.kinds])))])};
 }
 function plotDrawing({cards,cardWidth,segments,dots,zones,plants=[]},{textAt,line,imageAt,frameAt,dotAt,plantAt}){
  for(const p of plants){
@@ -2083,8 +2109,9 @@ function plotDrawing({cards,cardWidth,segments,dots,zones,plants=[]},{textAt,lin
   line(z.x,z.y,z.x,b,'TOPO_FRAME');line(r,z.y,r,b,'TOPO_FRAME');
   z.titleLines.forEach((s,i)=>textAt(s,z.x+8,z.y-12-10*i,7,'TOPO_TITLE',null,z.name,i===0));
  }
- for(const s of segments)line(...s,'TOPO_LINK');
- for(const [x,y] of dots)dotAt(x,y);
+ const wires=colourWires({cards,cardWidth,segments,dots});
+ for(const [a,b,c,d,k] of wires.lines)line(a,b,c,d,'TOPO_LINK',k);
+ for(const [x,y,k] of wires.dots)dotAt(x,y,k);
  for(const c of cards){
   frameAt(c);line(c.x,c.y-c.rule,c.x+cardWidth,c.y-c.rule,'TOPO_FRAME');
   if(c.photo){line(c.x+75,c.y-c.rule,c.x+75,c.y-c.height,'TOPO_FRAME');c.pictures.forEach((p,i)=>imageAt(c,p,i))}
@@ -2258,6 +2285,7 @@ function drawPreview(){
  for(const [n,k] of [[layout.cards.length,'numDevices'],[data.filter(n=>n.ip&&!n.pool).length,'numIp'],[layout.cards.reduce((sum,c)=>sum+c.pictures.length,0),'numPhoto']]){
   const part=el('span');part.append(el('b',n),document.createTextNode(t(k)));counts.append(part)
  }
+ $('cableLegend').replaceChildren(...Object.keys(LINK_KEY).map(k=>{const s=el('span');s.append(cableMark(k),t(LINK_KEY[k]));return s}));
  boundsByNode.clear();
  function shape(tag,attrs,value){
   const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
@@ -2282,11 +2310,11 @@ function drawPreview(){
    if(region){attrs['data-edit-area']=region;attrs.class='editable-region-title';if(firstLine)attrs['data-pencil-anchor']=''}
    shape('text',attrs,s);
   },
-  line(x1,y1,x2,y2,layer){shape('line',{x1,y1:-y1,x2,y2:-y2,stroke:layer==='TOPO_LINK'?'#0f6b66':'#b3c0cc','vector-effect':'non-scaling-stroke','stroke-width':layer==='TOPO_LINK'?1.35:0.68})},
+  line(x1,y1,x2,y2,layer,k){shape('line',{x1,y1:-y1,x2,y2:-y2,stroke:k?LINK_COLOR[k]:'#b3c0cc','vector-effect':'non-scaling-stroke','stroke-width':k?2:0.68,...(k?{'data-cable':k}:{}),...(k==='pending'?{'stroke-dasharray':'6 4'}:{})})},
   imageAt(c,p,i){
    const {x,y,w,h}=drawingPhotoBox(c,p,i);shape('image',{x,y:-y-h,width:w,height:h,href:photoThumb(p.id),'data-id':p.nodeId});
   },
-  dotAt(x,y){shape('circle',{cx:x,cy:-y,r:1.4,fill:'#0f6b66'})}
+  dotAt(x,y,k){shape('circle',{cx:x,cy:-y,r:1.8,fill:LINK_COLOR[k]})}
  });
  if(copy.blankHint)blankDraw(shape);
  labelLayer=shape('g',{});
@@ -2296,6 +2324,7 @@ function drawPreview(){
  drawnData=data;drawnLang=lang;refreshMapSelection();
 }
 Object.assign(copy,{
+ "cable":["到上联设备的线缆","Cable to uplink","Kabl do nadređenog"],"cableCopper":["网线","Copper","Bakar"],"cableFiber":["光纤","Fiber","Optika"],"cablePending":["待核实","To verify","Za proveru"],"cableDone":["线缆类型已修改","Cable type changed","Tip kabla je promenjen"],
  "plantLabel":["所属车间","Workshop","Pogon"],"plantPick":["请选择","Choose","Izaberite"],
  "plant1":["一车间","Workshop 1","Pogon 1"],"plant2":["二车间","Workshop 2","Pogon 2"],"plant0":["不归车间","No workshop","Bez pogona"],
  "plantHint":["决定这个区域排在哪个车间的框里，和区域名无关，不改设备的上联。","Sets which workshop frame the area is drawn in. Independent of the area name; uplinks stay the same.","Određuje u kom okviru pogona se oblast crta. Ne zavisi od naziva; veze ostaju iste."],
@@ -2350,8 +2379,8 @@ function showAreaScope(){
  $('regionError').textContent='';
 }
 function filterAreaDevices(preferred){
- const query=normalize($('areaAnchorFilter').value);
- const options=data.filter(n=>areaDeviceIds.has(n.id)&&[relationLabel(n),n.code,n.name,n.en,n.sr,n.ip].some(v=>v&&normalize(v).includes(query)));
+ const query=fzTokens($('areaAnchorFilter').value).length;
+ const options=fzRank(data.filter(n=>areaDeviceIds.has(n.id)),n=>[n.code,label(n),n.name,n.en,n.sr,n.ip],$('areaAnchorFilter').value).map(r=>r.it);
  const select=$('areaAnchor');
  select.replaceChildren(...options.map(n=>new Option(relationLabel(n),n.id)));
  if(!options.length)select.add(new Option(t('areaNoDevice'),''));
@@ -2644,14 +2673,12 @@ function startMove(id,region=''){
  $('moveSearch').value='';fillMoveTargets('?');$('moveDialog').showModal();refreshMovePreview();
 }
 function fillMoveTargets(preferred){
- const m=moveSession;if(!m)return;const sel=$('moveTarget'),ix=moveIndex(data),q=normalize($('moveSearch').value).replace(/^d0*(\d+)$/,'d$1');
+ const m=moveSession;if(!m)return;const sel=$('moveTarget'),ix=moveIndex(data),q=fzTokens($('moveSearch').value);
  const old=preferred??sel.value,area=$('moveArea').value;sel.replaceChildren(option('?',t('chooseMoveTarget')));
  if(area)sel.append(option('',t('none')));
- for(const n of data){if(!n.code||(area&&ix.area(n.id)?.area!==area))continue;
-  if(q&&![n.code,n.name,n.en,n.sr].filter(Boolean).some(v=>normalize(v).replace(/^d0*(\d+)$/,'d$1').includes(q)))continue;
-  sel.append(option(n.id,relationLabel(n)))}
+ for(const {it:n} of fzRank(data.filter(n=>n.code&&(!area||ix.area(n.id)?.area===area)),n=>[n.code,label(n),n.name,n.en,n.sr],q))sel.append(option(n.id,relationLabel(n)));
  sel.value=[...sel.options].some(o=>o.value===old)?old:'?';
- if(q&&sel.value==='?'&&[...sel.options].filter(o=>o.value&&o.value!=='?').length===1)sel.value=sel.options[sel.options.length-1].value;
+ if(q.length&&sel.value==='?'&&[...sel.options].filter(o=>o.value&&o.value!=='?').length===1)sel.value=sel.options[sel.options.length-1].value;
  fillMoveOrder();
 }
 function fillMoveOrder(){
@@ -2770,7 +2797,12 @@ Object.assign(copy,{
  "ipChanged":["已修改","Updated","Izmenjeno"],
  "renamed":["名称已修改","Name updated","Naziv je izmenjen"],
  "delSummary":["删除「{name}」？\n将一并删除 {d} 台下级设备、{i} 个 IP。","Delete “{name}”?\nThis also deletes {d} child devices and {i} IPs.","Obrisati „{name}“?\nBiće obrisano i {d} podređenih uređaja i {i} IP adresa."],
- "delIp":["删除 IP {ip}「{name}」？","Delete IP {ip} “{name}”?","Obrisati IP {ip} „{name}“?"]
+ "delIp":["删除 IP {ip}「{name}」？","Delete IP {ip} “{name}”?","Obrisati IP {ip} „{name}“?"],
+ "titleDel":["只删标题，保留 IP","Delete title only, keep IPs","Obriši samo naslov, zadrži IP"],
+ "titleDelAll":["删除标题和 IP","Delete title and IPs","Obriši naslov i IP adrese"],
+ "titleAsk":["只删除标题「{name}」？\n下面的内容都保留，直接归到 {up}（IP：{i}，设备：{d}）。","Delete only the title “{name}”?\nEverything below it is kept and goes directly under {up} (IPs: {i}, devices: {d}).","Obrisati samo naslov „{name}“?\nSve ispod njega ostaje i ide direktno pod {up} (IP adrese: {i}, uređaji: {d})."],
+ "titleAllAsk":["删除标题「{name}」和它下面的全部内容？\n会删掉的 IP：{i}，设备：{d}。\n只想去掉标题，请点「取消」，再点「只删标题，保留 IP」。","Delete the title “{name}” and everything below it?\nIPs deleted: {i}, devices deleted: {d}.\nTo remove only the title, click Cancel, then “Delete title only, keep IPs”.","Obrisati naslov „{name}“ i sve ispod njega?\nBriše se IP adresa: {i}, uređaja: {d}.\nZa brisanje samo naslova kliknite Otkaži, pa „Obriši samo naslov, zadrži IP“."],
+ "titleDone":["标题已删除，IP 都保留","Title deleted, IPs kept","Naslov je obrisan, IP adrese su zadržane"]
 });
 const uxFill=(s,v)=>s.replace(/\{(\w+)\}/g,(_,k)=>v[k]??'');
 function uxBusy(){return projectWriting||photoBusy||!!document.querySelector('dialog[open]:not(#drawingDialog)')}
@@ -2782,7 +2814,23 @@ function uxCounts(n){
 }
 function deleteMessage(n){
  if(n.ip&&!n.code)return uxFill(t('delIp'),{ip:n.ip,name:label(n)});
- const c=uxCounts(n);return uxFill(t('delDevAsk'),{name:(n.code?n.code+' ':'')+label(n),d:c.d,i:c.i});
+ const c=uxCounts(n);if(isTitle(n))return uxFill(t('titleAllAsk'),{name:label(n),d:c.d,i:c.i});
+ return uxFill(t('delDevAsk'),{name:(n.code?n.code+' ':'')+label(n),d:c.d,i:c.i});
+}
+// 分组标题：设备下面给一组 IP 起的名字，自己没有编号和 IP（用户 2026-12-26）
+function isTitle(n){return !!(n&&n.parent&&!n.code&&!n.ip&&!n.pool&&!n.areaSlot&&data.some(x=>x.parent===n.id))}
+// 只去掉标题：下一级顶上它的位置，直接归到它的上级；标题自己的照片和区域划分也交给它们，不丢
+function removeTitle(id){
+ if(uxBusy()||window.mbGuard())return;
+ const {map}=indexes(),n=map.get(id);if(!isTitle(n))return;
+ const up=map.get(n.parent),c=uxCounts(n),name=label(n);
+ if(!confirm(uxFill(t('titleAsk'),{name,up:relationLabel(up),d:c.d,i:c.i}))){notifyAction(null,'cancelled');return}
+ const area=Object.fromEntries(['area','areaEn','areaSr','areaReview','areaPlant','areaRow','areaStop'].filter(k=>n[k]!==undefined).map(k=>[k,n[k]]));
+ const base=data.map(x=>x.below===id?{...x,below:n.below??null}:x),kids=base.filter(x=>x.parent===id).map(x=>({...(x.area||x.areaStop?{}:area),...x,parent:n.parent}));
+ const next=base.flatMap(x=>x.id===id?kids:x.parent===id?[]:x.id===n.parent&&photoRefs(n).length?[{...x,photoRefs:[...new Set([...photoRefs(x),...photoRefs(n)])]}]:[x]);
+ if(!save(next,'deleted')){notifyAction(false,'delFail',t(status));return}
+ if(selected===id)selected=n.parent;
+ render();notifyAction(true,'titleDone',name);
 }
 function nameField(n){return n.ip?'name':['name','en','sr'][lang]}
 function pnlBtn(key,fn,cls,text){const b=button(text||t(key),e=>{e?.stopPropagation?.();tbClose();fn()},'ux-btn'+(cls?' '+cls:''));return b}
@@ -2847,6 +2895,17 @@ function pnlInput(value,ph,onCommit,key){
  return i;
 }
 function pnlField(title,...content){const w=el('div');w.className='pnl-field';w.append(el('label',title),...content);return w}
+// 到上联设备的线：点一下就改
+function cableField(n,up){
+ const ix=moveIndex(data),now=cableKind(n.cable,ix.area(n.id)?.area===ix.area(up.id)?.area),box=el('div');
+ box.className='pnl-cable';box.setAttribute('role','group');box.setAttribute('aria-label',t('cable'));
+ for(const k of Object.keys(LINK_KEY)){
+  const b=pnlBtn(LINK_KEY[k],()=>{if(k!==n.cable&&!uxBusy())pnlPatch(n.id,{cable:k},'cableDone',(n.code||'')+' · '+t(LINK_KEY[k]))});
+  b.prepend(cableMark(k));b.setAttribute('aria-pressed',k===now);b.disabled=!HOST.canEdit||projectWriting||photoBusy;box.append(b)
+ }
+ return pnlField(t('cable'),box);
+}
+function cableMark(k){const i=el('i');i.className='cable-mark';i.style.borderTop='3px '+(k==='pending'?'dashed ':'solid ')+LINK_COLOR[k];return i}
 function pnlRender(n,detail,map,groups){
  const focusKey=document.activeElement?.dataset?.pk,sel=document.activeElement?.selectionStart;
  const wrap=el('div');wrap.className='pnl';
@@ -2865,6 +2924,7 @@ function pnlRender(n,detail,map,groups){
  const upBox=el('div');upBox.className='pnl-ro';upBox.append(el('span',up?relationLabel(up):'—'));
  if(head.code)upBox.append(pnlBtn('actMove',()=>window.mbStart?mbStart(head.id):startMove(head.id)));
  const two=el('div');two.className='pnl-two';two.append(pnlField(t('pnlArea'),areaBox),pnlField(t('pnlUp'),upBox));wrap.append(two);
+ if(head.code&&up)wrap.append(cableField(head,up));
  // IP 表格
  if(dev){
   const ips=[];(function walk(pid,depth){for(const x of groups.get(pid)||[]){if(x.code)continue;if(x.ip)ips.push(x);else if(groups.has(x.id)){ips.push({grp:x,depth});}walk(x.id,depth+1)}})(dev.id,0);
@@ -2875,7 +2935,7 @@ function pnlRender(n,detail,map,groups){
   table.append(Object.assign(el('div'),{className:'pnl-row pnl-th'}));
   table.lastChild.append(el('span','IP'),el('span',t('name')),el('span',''));
   for(const x of ips){
-   if(x.grp){const g=el('div',label(x.grp));g.className='pnl-grp';table.append(g);continue}
+   if(x.grp){const g=el('div');g.className='pnl-grp'+(x.grp.id===n.id?' on':'');g.append(el('span',label(x.grp)),pnlBtn('titleDel',()=>removeTitle(x.grp.id)));table.append(g);continue}
    const row=el('div');row.className='pnl-row'+(x.id===n.id?' on':'');
    const ip=pnlInput(x.ip,t('inlineIpPh'),(v,i)=>{if(v===x.ip)return;if(!ipUsable(v,dev,x.id)){i.value=x.ip;return}pnlPatch(x.id,{ip:v},'ipChanged',v)},'ip:'+x.id);
    const nm=pnlInput(label(x),t('inlineNamePh'),v=>{if(v&&v!==label(x))pnlPatch(x.id,{name:v},'renamed',v)},'nm:'+x.id);
@@ -3115,8 +3175,8 @@ function pickList(items,ph,init,onPick){
  let val=null,shown=[],act=-1;
  const fill=()=>{
   const tk=val!==null?[]:fzTokens(q.value);
-  shown=items.filter(it=>!tk.length||fzMatch(it.search||it.text,tk));act=-1;
-  list.replaceChildren(...shown.map((it,i)=>{const d=el('div',it.text);d.className='pick-opt'+(it.disabled?' off':'')+(it.value===val?' cur':'');
+  shown=fzRank(items,it=>it.search||[it.text],tk).map(r=>r.it);act=-1;
+  list.replaceChildren(...shown.map((it,i)=>{const d=el('div');d.append(fzMark(it.text,tk));d.className='pick-opt'+(it.disabled?' off':'')+(it.value===val?' cur':'');
    d.onmousedown=e=>{e.preventDefault();if(!it.disabled)choose(it)};return d}));
   if(!shown.length)list.append(Object.assign(el('div',t('mbNoMatch')),{className:'pick-opt off'}));
  };
@@ -3143,12 +3203,12 @@ const codeNum=c=>Number(String(c).replace(/\D/g,''))||0;
 function mbDeviceItems(disabled){
  const ix=moveIndex(data);
  return data.filter(n=>n.code).sort((a,b)=>codeNum(a.code)-codeNum(b.code)||a.code.localeCompare(b.code)).map(n=>{
-  const ar=lsAreaOf(ix,n.id);return {value:n.id,text:n.code+' · '+label(n)+(ar?'　〔'+ar+'〕':''),search:fzHay(n,ix),disabled:disabled.has(n.id)}}).concat([{value:'',text:t('lsTop'),search:t('lsTop')}]);
+  const ar=lsAreaOf(ix,n.id);return {value:n.id,text:n.code+' · '+label(n)+(ar?'　〔'+ar+'〕':''),search:fzFields(n,ix),disabled:disabled.has(n.id)}}).concat([{value:'',text:t('lsTop'),search:[t('lsTop')]}]);
 }
 function mbAreaItems(){
- const items=[...lsAreas()].sort((a,b)=>a[0].localeCompare(b[0],'zh')).map(([name,n])=>({value:name,text:areaTitle(name,n.areaEn,n.areaSr),search:[name,n.areaEn,n.areaSr].join(' ')}));
- items.unshift({value:'',text:t('lsFollow'),search:'跟随 上联 follow uplink prati'});
- return items.concat([{value:'+new',text:t('lsNewArea'),search:'新建 new nova'}]);
+ const items=[...lsAreas()].sort((a,b)=>a[0].localeCompare(b[0],'zh')).map(([name,n])=>({value:name,text:areaTitle(name,n.areaEn,n.areaSr),search:[name,n.areaEn,n.areaSr]}));
+ items.unshift({value:'',text:t('lsFollow'),search:['跟随','上联','follow uplink','prati']});
+ return items.concat([{value:'+new',text:t('lsNewArea'),search:['新建','new','nova']}]);
 }
 let mbPreview=null,mbChanged=new Set();window.mbPreviewing=false;
 function mbFocus(ids){
@@ -3255,38 +3315,81 @@ window.hitCard=(x,y)=>{try{const p=modelPoint(x,y);let best=null,ba=Infinity;
 
 // ===== 模糊搜索（编号 / IP 片段 / 中英塞名称 / 区域；塞语可不打符号；多词同时匹配）=====
 copy.query=["搜索：编号、IP 片段、名称或区域（塞语可不打符号）","Search: code, part of IP, name or area","Pretraga: oznaka, deo IP adrese, naziv ili oblast (bez kvačica)"];
-Object.assign(copy,{"fzNone":["没有找到匹配的设备或 IP","No matching device or IP","Nema rezultata"],"fzMore":["还有 {n} 条，请多输入几个字缩小范围","{n} more — type more to narrow","Još {n} — kucajte više"]});
-const FZ_DROP=/[\s\-_#·・,，。、()（）\[\]【】]/;
-function fzPiece(c){
- if(c==='đ'||c==='Đ')return 'dj';
- if(FZ_DROP.test(c))return '';
- return c.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+Object.assign(copy,{"fzNone":["没有找到匹配的设备或 IP","No matching device or IP","Nema rezultata"],"fzWeak":["以下只是部分相符，「全选」不会选中，需要时单独勾选","Partial matches below: “Select all” skips them, tick them one by one","Ispod su delimična poklapanja: „Izaberi sve“ ih preskače, označite ih pojedinačno"],"fzMore":["还有 {n} 条，请多输入几个字缩小范围","{n} more — type more to narrow","Još {n} — kucajte više"]});
+// 所有搜索框共用这一套匹配。空格、横线、#、括号这些算同一种分隔；不分大小写，塞语可不打符号（đ、dj、d 一样）。
+// 一个词的匹配程度：5 整段相同，4 在一段的开头，3 在一个词的开头，2 开头对但后面数字没完（D1 → D10），1 在词的中间（MI → KeraMIcka）。
+const FZ_SEP=/[\s\-–—_#·・,，。、()（）\[\]【】]/,fzHan=c=>/\p{Script=Han}/u.test(c),fzDigit=c=>c>='0'&&c<='9',fzLatin=c=>/\p{L}/u.test(c)&&!fzHan(c);
+function fzFold(text){
+ const out=[],at=[];
+ [...String(text||'')].forEach((c,i)=>{
+  if(FZ_SEP.test(c)){if(out.length&&out.at(-1)!==' '){out.push(' ');at.push(i)}return}
+  for(const x of c.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d')){
+   if(FZ_SEP.test(x)){if(out.length&&out.at(-1)!==' '){out.push(' ');at.push(i)}continue}
+   if(x==='j'&&out.at(-1)==='d')continue;
+   out.push(x);at.push(i);
+  }
+ });
+ return {f:out.join(''),at};
 }
-function fzFold(s){let o='';for(const c of String(s||''))o+=fzPiece(c);return o}
-function fzTokens(q){return String(q||'').trim().split(/\s+/).map(fzFold).filter(Boolean)}
-function fzMatch(hay,tokens){const h=fzFold(hay);return tokens.every(t=>h.includes(t))}
+// head：以横线结尾的词（MI-），只要名称以它开头的；full：写了补零的编号（D01），不再带出 D10～D19
+function fzTokens(q){
+ return String(q||'').normalize('NFKC').replace(/(\d)[。．](?=\d|$)/g,'$1.').trim().split(/\s+/).map(w=>{
+  const raw=fzFold(w).f.trimStart(),f=raw.replace(/^d0*(\d+)$/,'d$1');return f.trim()&&{f,full:/^d0+[1-9]/.test(raw),head:/[^\s\-–—][\-–—]$/.test(w)};
+ }).filter(Boolean);
+}
+const fzCache=new Map();
+function fzFind(text,tok){
+ let h=fzCache.get(text);if(!h){if(fzCache.size>20000)fzCache.clear();h=fzFold(text);h.code=/^d0+\d+$/.test(h.f)?h.f.replace(/^d0+/,'d'):null;fzCache.set(text,h)}
+ const {f,at}=h,t=tok.f,n=t.length,all=[];
+ if(h.code===t)return {level:5,on:at};
+ if(!tok.full&&h.code&&/^d\d+$/.test(t)&&h.code.startsWith(t))return {level:2,on:at};
+ for(let k=f.indexOf(t);k>=0;k=f.indexOf(t,k+1)){
+  const a=f[k-1],b=f[k],c=f[k+n],start=!k||fzHan(b)||(fzDigit(b)?!fzDigit(a):!fzLatin(b)||!fzLatin(a));
+  const level=k===0&&f.trimEnd().length===t.trimEnd().length?5:!start?1:fzDigit(t[n-1])&&c!==undefined&&fzDigit(c)?2:k?3:4;
+  if(!(tok.full&&level===2))all.push({level,on:at.slice(k,k+n)});
+ }
+ if(!all.length){ // 分隔打得不一样：GF1 / GF-1，从词的开头对得上才算
+  const x=t.replace(/ /g,'');if(tok.head||x.length<3&&![...x].some(fzHan))return {level:0,on:[]};
+  const pos=[];let g='';[...f].forEach((c,i)=>{if(c!==' '){g+=c;pos.push(i)}});
+  for(let k=g.indexOf(x);k>=0;k=g.indexOf(x,k+1)){const i=pos[k];if(!i||f[i-1]===' '||fzHan(f[i])||fzDigit(f[i])!==fzDigit(f[i-1]))return {level:1,on:pos.slice(k,k+x.length).map(i=>at[i])}}
+  return {level:0,on:[]};
+ }
+ const level=Math.max(...all.map(m=>m.level));
+ return {level,on:all.filter(m=>m.level===level).flatMap(m=>m.on)};
+}
+// 筛选并排序。fields(it) = {own:[自己的字段], near:[区域、所属设备]}，或直接给一个数组。
+// 返回 [{it,weak}]：匹配得好的在前，weak = 只是词的中间含有、或数字没打完而另有完全相同的
+function fzRank(items,fields,q){
+ const tokens=Array.isArray(q)?q:fzTokens(q);if(!tokens.length)return items.map(it=>({it,weak:false}));
+ let rows=[];
+ for(const it of items){
+  const all=fields(it),own=(all.own||all).filter(Boolean),near=(all.near||[]).filter(Boolean);let level=9,score=0;
+  for(const t of tokens){
+   const a=Math.max(0,...own.map(x=>fzFind(String(x),t).level)),n=Math.max(0,...near.map(x=>fzFind(String(x),t).level)),b=n===2?0:n; // 所属设备是 D10 的 IP 不算和 D1 有关
+   level=Math.min(level,Math.max(a,b));if(!level)break;score+=Math.max(a*10,b?b*10-35:0);
+  }
+  if(level)rows.push({it,level,score});
+ }
+ if(tokens.some(t=>t.head)){const best=rows.some(r=>r.level>=4)?4:rows.some(r=>r.level>=3)?3:2;rows=rows.filter(r=>r.level>=best)}
+ const top=Math.max(0,...rows.map(r=>r.level)),need=top>=3?3:top;
+ return rows.map(r=>({...r,weak:r.level<need})).sort((a,b)=>a.weak-b.weak||b.score-a.score);
+}
 // 在原文中标出匹配部分
 function fzMark(text,tokens){
- const chars=[...String(text)],map=[];let f='';
- chars.forEach((c,i)=>{const p=fzPiece(c);for(const x of p){f+=x;map.push(i)}});
- const hit=new Array(chars.length).fill(false);
- for(const t of tokens){let k=f.indexOf(t);while(k>=0){for(let j=k;j<k+t.length;j++)hit[map[j]]=true;k=f.indexOf(t,k+1)}}
+ const chars=[...String(text||'')],hit=new Set(tokens.flatMap(t=>fzFind(String(text||''),t).on));
  const frag=document.createDocumentFragment();let buf='',on=false;
  const flush=()=>{if(!buf)return;if(on){const m=el('mark',buf);frag.append(m)}else frag.append(buf);buf=''};
- chars.forEach((c,i)=>{if(hit[i]!==on){flush();on=hit[i]}buf+=c});flush();
+ chars.forEach((c,i)=>{if(hit.has(i)!==on){flush();on=hit.has(i)}buf+=c});flush();
  return frag;
 }
-function fzHay(n,ix){
+function fzFields(n,ix){
  const dev=n.code?n:uxDevice(n),ar=ix.area(n.id);
- return [n.code,n.code?'d'+codeNum(n.code):'',n.ip,label(n),n.name,n.en,n.sr,n.sourceName,ar?.area,ar?.areaEn,ar?.areaSr,dev&&dev!==n?dev.code:''].filter(Boolean).join(' | ');
+ return {own:[n.code,n.ip,label(n),n.name,n.en,n.sr,n.sourceName],near:[ar?.area,ar?.areaEn,ar?.areaSr,dev&&dev!==n?dev.code:'']};
 }
 function fzSearch(q,limit=20){
  const tokens=fzTokens(q);if(!tokens.length)return {tokens,hits:[],total:0};
- const ix=moveIndex(data),out=[];
- for(const n of data){if(!n.code&&!n.ip)continue;if(fzMatch(fzHay(n,ix),tokens))out.push(n)}
- const one=tokens.length===1?tokens[0]:null;
- const score=n=>{let s=0;if(one&&n.code&&fzFold(n.code)===one)s-=100;if(one&&n.code&&('d'+codeNum(n.code))===one.replace(/^d0+/,'d'))s-=90;if(one&&n.ip===one)s-=80;if(n.code)s-=5;return s};
- out.sort((a,b)=>score(a)-score(b)||codeNum(uxDevice(a)?.code||a.code)-codeNum(uxDevice(b)?.code||b.code));
+ const ix=moveIndex(data),list=data.filter(n=>n.code||n.ip).map(n=>[n,codeNum(uxDevice(n)?.code||n.code)]).sort(([a,x],[b,y])=>!a.code-!b.code||x-y).map(x=>x[0]);
+ const out=fzRank(list,n=>fzFields(n,ix),tokens).map(r=>r.it);
  return {tokens,hits:out.slice(0,limit),total:out.length};
 }
 // 顶部搜索框的下拉结果
@@ -3302,7 +3405,10 @@ function fzRender(){
   const main=el('div');main.className='fz-main';
   if(n.code){const c=el('b');c.append(fzMark(n.code,tokens));main.append(c,' · ',fzMark(label(n),tokens))}
   else{const c=el('b');c.append(fzMark(n.ip,tokens));main.append(c,' · ',fzMark(label(n),tokens))}
-  const sub=el('small');sub.append(n.pool?t('ckPool'):n.code?'':(dev?dev.code+' '+label(dev)+'　':''),fzMark(ar,tokens));
+  const sub=el('small');sub.append(...(n.pool?[t('ckPool')]:n.code||!dev?[]:[fzMark(dev.code,tokens),' '+label(dev)+'　']),fzMark(ar,tokens));
+  // 匹配在没显示出来的译名、原名里时，把它写出来，不然看不出为什么会搜到
+  const seen=[n.code||n.ip,label(n),ar,n.code||n.pool?'':dev?.code],f=fzFields(n,ix),best=(xs,k)=>Math.max(0,...xs.filter(Boolean).map(x=>fzFind(String(x),k).level));
+  for(const why of new Set(tokens.filter(k=>best(seen,k)<best([...f.own,...f.near],k)).map(k=>[...f.own,...f.near].filter(Boolean).find(x=>fzFind(String(x),k).level===best([...f.own,...f.near],k)))))sub.append('　',fzMark(why,tokens));
   row.append(main,sub);
   row.onmousedown=e=>{e.preventDefault();fzPick(n)};
   return row;
@@ -3461,7 +3567,7 @@ Object.assign(copy,{
  "camAssign":["分配到所选设备","Assign to device","Dodeli uređaju"],"camAssigned":["已分配 {n} 个 IP 到 {dev}","{n} IPs assigned to {dev}","{n} IP adresa dodeljeno uređaju {dev}"],
  "camTick":["请先勾选要分配的 IP","Tick the IPs first","Prvo označite IP adrese"],"camNoDev":["请选择设备","Choose a device","Izaberite uređaj"],
  "camPoolFilter":["筛选：IP / 名称 / 服务器","Filter: IP / name / server","Filter: IP / naziv / server"],"camPoolNone":["没有待分配的 IP","Nothing to assign","Nema neraspoređenih"],"camAll":["全选","Select all","Izaberi sve"],
- "camClose":["关闭","Close","Zatvori"],
+ "camPicked":["已选 {n} 个","{n} selected","Izabrano: {n}"],"camClear":["清空已选","Clear selection","Poništi izbor"],"camPickedHead":["已勾选的（换筛选词会保留，清空筛选框会取消）","Selected (kept while you change the filter, cleared when it is emptied)","Izabrano (ostaje kad menjate filter, briše se kad ga ispraznite)"],"camAllPicked":["符合筛选的都已勾选，见上方","All matches are already selected, see above","Sva poklapanja su već izabrana, vidite iznad"],"camAskTitle":["确认把这 {n} 个 IP 分配到：","Assign these {n} IPs to:","Dodeli ovih {n} IP adresa uređaju:"],"camAskYes":["确认分配","Assign","Dodeli"],"camAskBack":["返回修改","Back","Nazad"],"childPicked":["已勾选 {n} 台","{n} selected","Izabrano: {n}"],"camClose":["关闭","Close","Zatvori"],
  "xlTitle":["导入 Excel：先看差异，确认后才写入","Import Excel: review before saving","Uvoz iz Excela: pregled pre čuvanja"],
  "xlRead":["读到 {n} 个 IP（{s} 个服务器分页）","{n} IPs read ({s} server sheets)","Učitano {n} IP adresa ({s} listova)"],
  
@@ -3678,25 +3784,48 @@ function camPoolOpen(pre=[]){
  const pick=new Set(pre);let q='';
  const search=el('input'),list=el('div'),all=el('input'),count=el('b');search.type='search';search.placeholder=t('camPoolFilter');all.type='checkbox';list.className='cam-pool';
  const dev=pickList(mbDeviceItems(new Set()).filter(i=>i.value),t('mbSearchDev'));
- const shown=()=>data.filter(n=>n.pool&&fzMatch([n.ip,label(n),n.srv].join(' | '),fzTokens(q))).sort((a,b)=>ipNum(a.srv||'')-ipNum(b.srv||'')||(a.chNo||1e9)-(b.chNo||1e9));
- const tick=()=>{count.textContent=uxFill(t('lsSel'),{n:pick.size}).replace(' 台',' 个');const s=shown();all.checked=!!s.length&&s.every(n=>pick.has(n.id))};
+ const pool=()=>data.filter(n=>n.pool).sort((a,b)=>ipNum(a.srv||'')-ipNum(b.srv||'')||(a.chNo||1e9)-(b.chNo||1e9));
+ const ranked=()=>fzRank(pool(),n=>[n.ip,label(n),n.srv],q);
+ const shown=()=>ranked().filter(r=>!r.weak).map(r=>r.it); // 全选只管这些，词中间碰巧含有的要自己勾
+const picked=el('div'),rows=el('div');picked.className='cam-picked';rows.className='cam-rows';list.append(picked,rows);
+ const clear=button(t('camClear'),()=>{pick.clear();draw()});clear.className='cam-clear';
+ const tick=()=>{count.textContent=uxFill(t('camPicked'),{n:pick.size});clear.style.visibility=pick.size?'':'hidden';const s=shown();all.checked=!!s.length&&s.every(n=>pick.has(n.id));all.indeterminate=!all.checked&&s.some(n=>pick.has(n.id))};
+ // 勾选过的换了筛选词也留在最上面，免得看不见的一起分配出去；一个一个勾的时候行不移动，换筛选词、全选、清空时才重新排
  function draw(){
-  const s=shown();list.replaceChildren(...(s.length?s.map(n=>{const r=el('label'),c=el('input');c.type='checkbox';c.checked=pick.has(n.id);c.onchange=()=>{c.checked?pick.add(n.id):pick.delete(n.id);tick()};
-   r.append(c,el('span',n.ip),el('span',camNamed(n)?label(n):'（'+t('xlNoName')+'）'),el('small',(n.srv||'—')+' · '+(n.chNo||'—')),el('small',n.camType||'—'));return r}):[el('p',t('camPoolNone'))]));tick();
+  const tk=fzTokens(q),line=n=>{const r=el('label'),c=el('input'),ip=el('span'),name=el('span'),srv=el('small');c.type='checkbox';c.checked=pick.has(n.id);r.classList.toggle('on',c.checked);
+   c.onchange=()=>{c.checked?pick.add(n.id):pick.delete(n.id);r.classList.toggle('on',c.checked);tick()};
+   ip.append(fzMark(n.ip,tk));name.append(camNamed(n)?fzMark(label(n),tk):'（'+t('xlNoName')+'）');srv.append(fzMark(n.srv||'—',tk),' · '+(n.chNo||'—'));
+   r.append(c,ip,name,srv,el('small',n.camType||'—'));return r};
+  const note=(key,cls)=>Object.assign(el('p',t(key)),{className:cls}),mine=pool().filter(n=>pick.has(n.id)),found=ranked(),rest=found.filter(r=>!pick.has(r.it.id)),weak=rest.findIndex(r=>r.weak);
+  picked.hidden=!mine.length;picked.replaceChildren(...(mine.length?[note('camPickedHead','cam-head'),...mine.map(line)]:[]));
+  rows.replaceChildren(...(rest.length?rest.map(r=>line(r.it)):[note(found.length?'camAllPicked':'camPoolNone','')]));if(weak>=0)rows.children[weak].before(note('fzWeak','cam-weak'));
+  rows.scrollTop=0;tick();
  }
- search.oninput=()=>{q=search.value;draw()};
+ // 筛选框清空 = 重新来，勾选的一起取消（用户 2026-12-26）；只是改筛选词时保留
+ search.oninput=()=>{const had=q.trim();q=search.value;if(had&&!q.trim())pick.clear();draw()};
  all.onchange=()=>{for(const n of shown())all.checked?pick.add(n.id):pick.delete(n.id);draw()};
- const go=button(t('camAssign'),()=>{
-  if(!pick.size){notifyAction(false,'camTick');return}if(!dev.value){notifyAction(false,'camNoDev');return}
+ // 分配前列出是哪些 IP、分到哪台，确认了才保存
+ const main=el('div'),ask=el('div');main.className=ask.className='cam-step';ask.hidden=true;
+ const step=confirming=>{main.hidden=confirming;ask.hidden=!confirming};
+ function assign(){
   const target=indexes().map.get(dev.value),n=pick.size;let loc=target.swLoc;
   let next=data.map(x=>{if(!pick.has(x.id))return x;const m={...x,parent:target.id};delete m.pool;if(m.swLoc){loc||=m.swLoc;delete m.swLoc}return m});
   if(loc!==target.swLoc)next=next.map(x=>x.id===target.id?{...x,swLoc:loc}:x);
-  if(save(next,'saved')){selected=target.id;pick.clear();render();notifyAction(true,'camAssigned',uxFill(t('camAssigned'),{n,dev:target.code}));if(data.some(x=>x.pool))draw();else camDlg.close();if(boundsByNode.has(target.id))applyView(boundsByNode.get(target.id))}
+  if(save(next,'saved')){selected=target.id;pick.clear();render();notifyAction(true,'camAssigned',uxFill(t('camAssigned'),{n,dev:target.code}));if(data.some(x=>x.pool)){step(false);draw()}else camDlg.close();if(boundsByNode.has(target.id))applyView(boundsByNode.get(target.id))}
   else notifyAction(false,'saveFailed',t(status));
+ }
+ const go=button(t('camAssign'),()=>{
+  if(!pick.size){notifyAction(false,'camTick');return}if(!dev.value){notifyAction(false,'camNoDev');return}
+  const target=indexes().map.get(dev.value),mine=pool().filter(n=>pick.has(n.id)),box=el('div'),foot=el('footer'),yes=button(t('camAskYes'),assign,'primary');box.className='cam-pool cam-asked';
+  const area=moveIndex(data).area(target.id);
+  box.append(...mine.map(n=>{const r=el('div');r.append(el('span',n.ip),el('span',camNamed(n)?label(n):'（'+t('xlNoName')+'）'),el('small',(n.srv||'—')+' · '+(n.chNo||'—')));return r}));
+  foot.append(yes,button(t('camAskBack'),()=>step(false)));
+  ask.replaceChildren(el('h2',uxFill(t('camAskTitle'),{n:mine.length})),Object.assign(el('p',target.code+' · '+label(target)+(area?'　〔'+areaTitle(area.area,area.areaEn,area.areaSr)+'〕':'')),{className:'cam-to'}),box,foot);step(true);yes.focus();
  },'primary');
- const head=el('label');head.className='cam-all';head.append(all,document.createTextNode(t('camAll')),count);
+ const head=el('div'),allBox=el('label');head.className='cam-all';allBox.append(all,document.createTextNode(t('camAll')));head.append(allBox,count,clear);
  const foot=el('footer');foot.append(dev,go,button(t('camClose'),()=>camDlg.close()));
- camDlg.className='';camDlg.replaceChildren(el('h2',t('camPoolTitle')),el('p',t('camPoolHelp')),search,head,list,foot);draw();camDlg.showModal();
+ main.append(el('h2',t('camPoolTitle')),el('p',t('camPoolHelp')),search,head,list,foot);
+ camDlg.className='';camDlg.replaceChildren(main,ask);draw();camDlg.showModal();
 }
 // ---- 读 xlsx（只用浏览器自带功能，不联网）----
 async function camUnzip(buf){
@@ -3831,14 +3960,14 @@ function ckTable(getRows,view,reopen){
   const kinds=['all',...(issues?['issue']:[]),...ckKinds.filter(k=>rows.some(r=>has(r,k)))];if(!kinds.includes(view.kind))view.kind='all';
   chips.replaceChildren(...kinds.map(k=>{const b=button((k==='all'?t('ckAll'):k==='issue'?t('ckIssues'):t(ckCap[k]))+' '+rows.filter(r=>has(r,k)).length,()=>{view.kind=k;draw()},'ck-chip ck-'+k+(view.kind===k?' on':''));b.setAttribute('aria-pressed',view.kind===k);return b}));
   const servers=[...new Set(rows.map(r=>r.srv).filter(Boolean))].sort((a,b)=>ipNum(a)-ipNum(b));srv.replaceChildren(new Option(t('ckAllSrv'),''),...servers.map(x=>new Option(x,x)));srv.value=servers.includes(view.srv)?view.srv:'';
-  const q=fzTokens(view.q),shown=rows.filter(r=>has(r,view.kind)&&(!srv.value||r.srv===srv.value)&&fzMatch([r.ip,r.name,r.chNo||'',ckCodes(r.nodes),...r.nodes.map(label)].join(' | '),q));
+  const q=fzTokens(view.q),shown=fzRank(rows.filter(r=>has(r,view.kind)&&(!srv.value||r.srv===srv.value)),r=>[r.ip,r.name,r.chNo,...r.nodes.map(n=>camDevice(n)?.code||t('ckPool')),...r.nodes.map(label)],q).map(r=>r.it);
   const table=el('table'),head=el('tr'),excel=rows.some(r=>r.where);table.className='ck-table';
   for(const k of ['ckState',...(excel?['ckWhere']:[]),'camCh','camSrv','ip','name','camType','camModel','ckPlace','ckNote'])head.append(el('th',t(k)));
   const th=el('thead'),tb=el('tbody');th.append(head);
   for(const r of shown){
    const tr=el('tr'),state=el('td'),worst=ckWorst(r);if(worst)tr.className='ck-'+worst;
    for(const k of [...new Set(r.tags.map(x=>x.kind))]){const b=el('span',t(ckCap[k]));b.className='ck-tag ck-'+k;state.append(b)}tr.append(state);if(excel)tr.append(el('td',r.where||'—'));
-   for(const k of ['chNo','srv','ip','name','camType','camModel']){const td=el('td',r[k]||'—'),mark=['bad','held','dup','miss'].find(x=>r.tags.some(y=>y.kind===x&&y.field===k));if(mark)td.className='ck-cell ck-'+mark;tr.append(td)}
+   for(const k of ['chNo','srv','ip','name','camType','camModel']){const td=el('td'),mark=['bad','held','dup','miss'].find(x=>r.tags.some(y=>y.kind===x&&y.field===k));td.append(['chNo','ip','name'].includes(k)?fzMark(r[k]||'—',q):String(r[k]||'—'));if(mark)td.className='ck-cell ck-'+mark;tr.append(td)}
    const place=el('td');for(const n of r.nodes)place.append(button((camDevice(n)?.code||t('ckPool'))+' · '+t('ckLocate'),()=>ckLocate(n.id,reopen,{ips:shown.map(x=>x.ip),at:shown.indexOf(r),open:['issue','bad','held','dup','miss'].includes(view.kind)}),'ck-go'));if(!r.nodes.length)place.textContent='—';
    tr.append(place,el('td',r.tags.map(x=>x.note).filter(Boolean).join('；')||'—'));tb.append(tr);
   }
@@ -3997,7 +4126,7 @@ const areaPanelPrev=window.renderPanel;
 window.renderPanel=(n,detail,map,groups)=>{
  if(areaSel&&(n||multi.size||!data.some(x=>x.area===areaSel)))areaSel=null;
  areaPanelPrev(n,detail,map,groups);
- if(!areaSel){if(multi.size)pnlDel.disabled=true;else if(n)pnlDel.textContent=uxFill(t('delDevBtn'),{name:n.code||n.ip||label(n)});return}
+ if(!areaSel){if(multi.size)pnlDel.disabled=true;else if(n)pnlDel.textContent=isTitle(n)?t('titleDelAll'):uxFill(t('delDevBtn'),{name:n.code||n.ip||label(n)});return}
  const name=areaSel,count=areaDevices(name),wrap=el('div');wrap.className='pnl';
  const title=el('div',parentAreaTitle(name));title.className='pnl-title';
  const acts=el('div');acts.className='ux-row';
@@ -4018,7 +4147,7 @@ addEventListener('scroll',viewSize,{passive:true});addEventListener('resize',vie
 const viewWide=()=>matchMedia('(min-width:821px)').matches;
 // 右侧滚到选中的 IP
 function viewRow(){
- if(!viewWide())return;const bar=pnlBar.offsetHeight+6,row=document.querySelector('#detail .pnl-row.on')||document.querySelector('#detail .cam-box');
+ if(!viewWide())return;const bar=pnlBar.offsetHeight+6,row=document.querySelector('#detail :is(.pnl-row,.pnl-grp).on')||document.querySelector('#detail .cam-box');
  aside.scrollTop=row?Math.max(0,aside.scrollTop+row.getBoundingClientRect().top-aside.getBoundingClientRect().top-bar):0;
 }
 // 图和右侧都放进屏幕，不用再上下找

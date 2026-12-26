@@ -148,7 +148,7 @@ const HOST = (() => {
   // ---- 离线查看版 ----
   // 把页面、样式、程序和数据装进一个 HTML；d 和「导出数据」的内容一样，另带小图
   H.offlineHtml = async d => {
-    const [page, css, host, ...app] = await Promise.all(['index.html', 'app.css', 'host.js', 'app.js', 'overview.js'].map(async f => { const r = await fetch(f, { cache: 'no-store' }); if (!r.ok) throw Error(f); return r.text(); }));
+    const [page, css, host, ...app] = await Promise.all(['index.html', 'app.css', 'host.js', 'app.js'].map(async f => { const r = await fetch(f, { cache: 'no-store' }); if (!r.ok) throw Error(f); return r.text(); }));
     const data = JSON.stringify({ ...d, savedAt: new Date().toISOString(), lang: H.lang }).replace(/</g, '\\u003c');
     // 先放页尾，再放页头：每次都只认页面自己的标签，不会碰到放进去的内容
     return page.replace('</body>', () => OFF_TAG + data + '<\/script><script id="offlineApp" type="text/plain">' + app.join('\n') + '<\/script></body>')
@@ -192,7 +192,7 @@ const HOST = (() => {
         if (H.canEdit) { const go = el('button'); go.type = 'button'; go.className = 'primary'; go.onclick = () => document.getElementById('restore').click(); e.append(go); }
         document.getElementById('boardDock').append(e);
       }
-      for (const f of ['app.js', 'overview.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = () => no(Error(f)); document.body.append(s); });
+      for (const f of ['app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = () => no(Error(f)); document.body.append(s); });
       H.label(); wait.remove(); document.body.classList.remove('host-loading');
       if (stale) H.showConflict();
     } catch (e) {
