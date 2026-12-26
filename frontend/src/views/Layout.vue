@@ -160,6 +160,7 @@ async function switchDept(id) {
 const feedback = ref(null)
 const openFeedback = () => { drawer.value = false; feedback.value?.open() }
 
+const menuTrigger = desktop ? 'hover' : 'click' // 顶部下拉菜单：鼠标移上去就展开；触屏平板没有悬停，照旧点
 const kbOpen = ref(false)
 const pwDialog = ref(false)
 const pw = reactive({ old_password: '', new_password: '' })
@@ -188,7 +189,7 @@ async function changePassword() {
       </el-dropdown>
       <nav v-if="!narrow" class="nav">
         <template v-for="m in main" :key="m.name">
-          <el-dropdown v-if="m.children" @command="go">
+          <el-dropdown v-if="m.children" :trigger="menuTrigger" @command="go">
             <span :class="['nav-link', 'dd', { active: m.children.some((c) => c.name === route.name) }]">{{ m.label }} <el-icon><ArrowDown /></el-icon></span>
             <template #dropdown>
               <el-dropdown-menu>
@@ -198,7 +199,7 @@ async function changePassword() {
           </el-dropdown>
           <router-link v-else :to="{ name: m.name }" :class="['nav-link', { active: isOn(m.name) }]">{{ m.label }}</router-link>
         </template>
-        <el-dropdown v-if="admin.length" trigger="click" @command="go">
+        <el-dropdown v-if="admin.length" :trigger="menuTrigger" @command="go">
           <span :class="['nav-link', 'dd', { active: adminActive }]">{{ menuName('admin') }} <el-icon><ArrowDown /></el-icon></span>
           <template #dropdown>
             <el-dropdown-menu>
@@ -210,6 +211,11 @@ async function changePassword() {
       <div class="right">
         <OutboxButton />
         <button class="menu-btn" :title="t('fb.title')" :aria-label="t('fb.title')" @click="openFeedback"><el-icon :size="22"><ChatLineSquare /></el-icon></button>
+        <button v-if="desktop && !narrow" class="menu-btn" :title="t('kb.title')" :aria-label="t('kb.title')" @click="kbOpen = true">
+          <el-icon :size="22"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="20" height="14" rx="2" /><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M8 15.5h8" />
+          </svg></el-icon>
+        </button>
         <template v-if="!narrow">
           <LangSwitch />
           <el-dropdown trigger="click">
@@ -219,7 +225,6 @@ async function changePassword() {
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item v-if="desktop" @click="kbOpen = true">{{ t('kb.title') }}</el-dropdown-item>
                 <el-dropdown-item @click="pwDialog = true">{{ t('nav.password') }}</el-dropdown-item>
                 <el-dropdown-item v-if="inApp" @click="openAppSetup">{{ t('mapp.server') }}</el-dropdown-item>
                 <el-dropdown-item v-if="inApp" @click="checkUpdate">{{ t('mapp.checkUpdate') }}</el-dropdown-item>

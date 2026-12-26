@@ -93,7 +93,7 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 - For a problem or suggestion, click the "Feedback" icon at the top right (also under "More" on a phone), see [5.7](#57-feedback).
 - The "Actions" column is on the far right of tables. On a computer, all buttons fit in one row. On a phone, the one or two most common buttons are visible. Tap "⋯" for the rest. The red "Delete" button always comes last.
 - On phones, buttons at the top of the page have the same width and appear two to a row.
-- **On a computer you can work from the keyboard** (click your name at the top right → "Keyboard shortcuts"):
+- **On a computer you can work from the keyboard** (for help, click the keyboard icon at the top right, next to "Feedback"):
   - **Arrow keys**: move through lists and tables (tasks, projects, attendance, schedule, workers), and left or right between buttons. When a page has just opened, ↓ goes straight into the list.
   - **Enter**: open the selected item or press the selected button. In a field of a small window it saves.
   - **Ctrl + Enter**: save a large form (such as a new task) or add a shift log entry. In a multi-line field, Enter alone starts a new line.
@@ -687,7 +687,7 @@ In the task list or Attendance, click "Export to Excel". Choose "Period", "Team"
 - Shift log.
 - Equipment checks (one row for each piece of equipment of each task: check result, part, fault category).
 
-When several people take part in a task, each gets the time they took part: the whole stage by default, or only their own periods if set (see “Time per person” under hand-over).
+When several people take part in a task, each gets the time they took part: the whole stage by default, or only their own periods if set (see “Time per person” under hand-over). If one person worked on several tasks at the same time, the overlapping time counts only once in their total (e.g. two tasks from 8:00 to 10:00 = 2 hours in total).
 
 ### 11.8 Training & exams: question bank
 Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to system administrators, workshop managers and people whose role has "Question bank and answers". Each workshop has its own bank. It contains the answers, so **do not give this permission to people who will take the exam**. Building exams and results are described in 11.9, taking exams in 5.6.

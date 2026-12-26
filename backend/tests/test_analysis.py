@@ -86,7 +86,7 @@ def data(client, admin_h):
     first = mk(kind="fault", content="Replace idler", worker_ids=[ws[0]["id"]], status="done",
        start_at=_at(8), end_at=_at(11))
     mk(kind="inspection", content="Check pump seal", worker_ids=[ws[0]["id"]], status="done",
-       start_at=_at(11), end_at=_at(12, 30))
+       start_at=_at(10), end_at=_at(11, 30))  # 与第一条重叠 1 小时，任务合计 4.5，个人 3.5
     mk(content="Clean thickener launder")
     added = client.post("/api/overtime", headers=admin_h, json={
         "day": first["shift_date"], "shift_kind": "day", "worker_ids": [ws[0]["id"]], "until": "17:00",
@@ -110,12 +110,12 @@ def test_report_flow(client, admin_h, llm, data, masked):
     # 统计由程序算
     people = {p["name"]: p for p in rep["stats"]["people"]}
     busy, idle = people[data["busy"]], people[data["idle"]]
-    assert busy["tasks"] == 2 and busy["done"] == 2 and busy["task_hours"] == 4.5
+    assert busy["tasks"] == 2 and busy["done"] == 2 and busy["task_hours"] == 3.5
     # 应上班次 = 这段时间里 3 班循环里不休息的天数（按班组自己的循环算，和日期无关）
     shifts = _team_shifts(data["team"])
     assert busy["present_shifts"] == busy["scheduled_shifts"] == shifts
     assert busy["overtime_hours"] == 2
-    assert busy["hours_per_present_shift"] == round(4.5 / shifts, 2)
+    assert busy["hours_per_present_shift"] == round(3.5 / shifts, 2)
     assert idle["tasks"] == 0 and idle["task_hours"] == 0
     team = rep["stats"]["teams"][0]
     daily = rep["stats"]["daily"]

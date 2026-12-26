@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -41,6 +42,43 @@ def segs(client, h, tid):
     r = client.get(f"/api/tasks/{tid}/segments", headers=h)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+@pytest.mark.parametrize("ranges, expected", [
+    ([(8, 11), (8, 11)], 3),
+    ([(10, 13), (8, 11), (9, 10)], 5),
+    ([(8, 10), (11, 12)], 3),
+    ([(8, 10), (10, 12)], 4),
+    ([(8, None), (None, 12)], 0),
+])
+def test_person_total_hours(ranges, expected):
+    day = datetime(2026, 12, 1)  # SQLite 读出的 UTC 时间
+    tasks = [Task(id=i, start_at=day + a * H if a is not None else None,
+                  end_at=day + b * H if b is not None else None) for i, (a, b) in enumerate(ranges)]
+    assert work_periods.person_total_hours(tasks, 1, {}) == expected
+
+
+def test_person_total_hours_individual_periods():
+    day = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    first = Task(id=1, start_at=day + 8 * H, end_at=day + 17 * H)
+    second = Task(id=2, start_at=day + 11 * H, end_at=day + 13 * H)
+    mine = [work_periods.Period(day + 8 * H, day + 12 * H), work_periods.Period(day + 14 * H, None)]
+    periods = {1: {1: mine}}
+    assert work_periods.person_total_hours([first, second], 1, periods) == 8
+    assert work_periods.person_total_hours([first, second], 2, periods) == 9
+    first.end_at = None
+    assert work_periods.person_total_hours([first, second], 1, periods) == 2  # 第一条整条跳过
+    periods[1][1] = mine[:1]  # 个人时间已确定，即使任务还在进行也和 person_hours 一致
+    assert work_periods.person_total_hours([first], 1, periods) == work_periods.person_hours(first, mine[:1]) == 4
+
+
+def test_person_total_hours_dst():
+    tz = ZoneInfo("Europe/Belgrade")
+    # 冬令时回拨，两个 02:00 实际相隔一小时。
+    start = datetime(2026, 10, 25, 2, tzinfo=tz)
+    first = Task(id=1, start_at=start, end_at=start.replace(fold=1))
+    second = Task(id=2, start_at=start.replace(minute=30), end_at=start.replace(hour=3))
+    assert work_periods.person_total_hours([first, second], 1, {}) == 2
 
 
 def test_person_hours_unit():
@@ -157,12 +195,17 @@ def test_in_progress_open_period_then_done(client, admin_h, leader_h, teams, ws)
     assert by[ws[2]]["hours"] == pytest.approx(5, abs=0.05)  # 6 小时减去中间 1 小时
 
 
-def test_export_uses_person_hours(client, admin_h, teams, ws):
+def test_export_and_assistant_use_person_total_hours(client, admin_h, teams, ws):
     import io
 
     from openpyxl import load_workbook
 
-    # 新的一个人，只参与这一条（前面的测试里 WP A / B / C 已经有别的工时）
+    from sqlalchemy import select
+
+    from app import assistant, permissions
+    from app.models import Team, User
+
+    # 单独建人，避免其他测试的工时影响合计。
     x = client.post("/api/workers", headers=admin_h, json={"name": "WP Export", "team_id": teams["T1"]}).json()["id"]
     now = datetime.now(timezone.utc).replace(microsecond=0)
     start, end = now - 9 * H, now - H
@@ -172,6 +215,8 @@ def test_export_uses_person_hours(client, admin_h, teams, ws):
         "start_at": iso(start), "end_at": iso(end), "worker_ids": [x],
         "periods": {str(x): [{"start_at": iso(start), "end_at": iso(start + 3 * H)}]}})
     assert r.status_code == 200, r.text
+    make(client, admin_h, teams, ws, status="done", start_at=iso(start + 2 * H), end_at=iso(start + 5 * H),
+         lead_worker_id=None, worker_ids=[x])
     d = (now - 9 * H).date()
     r = client.get("/api/export/tasks", headers=admin_h, params={
         # T1 那天休息时，管理员补录的任务归它的下一个班（可能是两三天后），范围放宽，测试不随日期挂
@@ -181,7 +226,14 @@ def test_export_uses_person_hours(client, admin_h, teams, ws):
     load = next(ws_ for ws_ in wb.worksheets if any(c.value == "WP Export" for c in ws_["A"]))
     row = next(r_ for r_ in load.iter_rows(values_only=True) if r_[0] == "WP Export")
     header = next(load.iter_rows(values_only=True))
-    assert row[header.index("Task hours")] == 3  # 这一段 8 小时，他只干了 3 小时
+    assert row[header.index("Task hours")] == 5  # 第一条只干了 3 小时，第二条 3 小时，重叠 1 小时
+
+    with SessionLocal() as db:
+        leader = db.scalar(select(User).where(User.username == "t1_leader1"))
+        ctx = assistant.Ctx(db, leader, permissions.who(db, leader), db.get(Team, teams["T1"]).department_id, "en")
+        result = assistant.tool_worker_work(ctx, "WP Export", str(d - timedelta(days=1)), str(d + timedelta(days=5)))
+        person, = result["people"]
+        assert person["hours"] == 5 and sorted(item["hours"] for item in person["items"]) == [3, 8]
 
 
 def test_fit_on_handover_and_normal_edit(client, admin_h, teams, ws):

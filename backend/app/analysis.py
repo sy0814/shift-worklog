@@ -50,7 +50,8 @@ def _text(t: Task, lang: str) -> str:
 
 def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: str,
                 dept_id: int | None = None) -> dict:
-    """按人、按班组汇总。时间段按班次日期；工时 = 完成 − 开始，多人参与时每人都计全部工时。
+    """按人、按班组汇总。按班次日期筛选，每日任务工时按任务计一次。
+    个人工时按单独设置的时段计算，未设置时按整段计算。同一人多项任务重叠的时间只计一次。
     没选班组时：dept_id 给了就只算这个车间。"""
     tq = select(Team)
     if dept_id is not None and not team_id:
@@ -112,9 +113,7 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
         mine = tasks_by_worker.get(w.id, ())
         row = eff[w.id]
         present = sum(1 for a in row.values() if a.status == "present")
-        # 按人算：单独设了时间的按他自己的时间（app/work_periods.py）
-        hours = round(sum(h for t in mine if (h := work_periods.person_hours(t, periods.get(t.id, {}).get(w.id)))
-                          is not None), 1)
+        hours = round(work_periods.person_total_hours(mine, w.id, periods), 1)
         people.append({
             "name": w.name,
             "team": tname(w.team_id),
@@ -173,13 +172,13 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
         "scope_team": tname(team_id) if team_id else None,
         "rules": {
             "shift_hours": 8,
-            "task_hours": "end - start; a task with several workers counts its full hours for each worker",
+            "task_hours": "Each worker’s hours use their recorded periods or the full task duration by default. Overlapping time counts once per worker.",
             "daily_task_hours": "end - start counted once per task, regardless of number of workers",
             "attendance": "default from the shift schedule; only leave/sick/absent/swaps are recorded explicitly",
             "overdue": ("open planned work: only after its inclusive planned end; "
                         f"ordinary work: older than {cfg_overdue['overdue_hours']} h since first entry or "
                         f"handed over >= {cfg_overdue['overdue_handovers']} times, or booked start reached"),
-            "tasks_without_times": "tasks without start/end time contribute 0 hours",
+            "tasks_without_times": "Skip tasks with incomplete times for daily totals. Skip a worker’s task if any of their periods cannot be resolved.",
         },
         "totals": {
             "tasks": len(tasks),
@@ -204,7 +203,7 @@ Rules:
 - When the data is too thin to conclude (few tasks, many tasks without times, short period), say so explicitly instead of guessing.
 - "overtime_hours" is registered overtime after the end of the person's shift (hours).
 - "lead_tasks" counts tasks where the person was the designated team lead (they are also counted in "tasks").
-- Task hours are counted in full for every participant, so a high number can mean many joint tasks rather than overload; take that into account.
+- Daily totals count each task once. Each worker’s hours use their recorded periods or the full task duration by default. Overlapping time counts once per worker. Both people.task_hours and hours_per_present_shift use this rule.
 - Never say a threshold or condition was reached (e.g. the overdue rules) unless the statistics show it; "max_handover_count" gives the highest handover count per team.
 {names_rule}
 - Return only a JSON object, with no Markdown or HTML. Write all prose in {lang_name}. Use these keys:

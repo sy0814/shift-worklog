@@ -1,5 +1,5 @@
 <script setup>
-// 「键盘操作」说明（右上角姓名菜单里，只在电脑上）。规则在 keyboard.js，这里只是列出来
+// 「键盘操作」说明（顶栏「意见反馈」旁边的键盘图标，只在电脑上）。规则在 keyboard.js，这里只是列出来
 import { ElDialog } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 
