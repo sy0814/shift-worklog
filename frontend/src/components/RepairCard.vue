@@ -131,15 +131,15 @@ button.rcard-head { cursor: pointer; flex-wrap: nowrap; }
 button.rcard-head b { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.rcard-head .rcard-day { flex: 0 1 auto; min-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rcard-day, .rcard-by { color: var(--el-text-color-secondary); font-size: 12px; }
-.rcard-sum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.rcard-sum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .rcard-body { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; }
-.rcard-body dt { color: var(--el-text-color-regular); font-weight: 600; font-size: 13px; }
+.rcard-body dt { color: var(--el-text-color-regular); font-weight: 600; font-size: 14px; }
 .rcard-body dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .rcard-body dd.none { color: var(--el-text-color-placeholder); }
-.rcard-note { color: var(--el-text-color-secondary); font-size: 13px; margin: 8px 0; }
+.rcard-note { color: var(--el-text-color-secondary); font-size: 14px; margin: 8px 0; }
 .rcard-note.wait { min-height: 108px; }
 .rcard-why { overflow-wrap: anywhere; margin: 0 0 8px; padding: 6px 10px 6px 24px; background: var(--el-fill-color-light); border-radius: var(--radius); font-size: 12px; color: var(--el-text-color-regular); max-height: 180px; overflow-y: auto; }
-.rcard-acts { display: flex; flex-wrap: wrap; gap: 6px 8px; min-height: 24px; }
+.rcard-acts { display: flex; flex-wrap: wrap; gap: 8px 8px; min-height: 24px; }
 .rcard-acts .el-button { margin: 0; }
 @media (max-width: 767px) { .rcard-body { grid-template-columns: 1fr; gap: 2px; } .rcard-body dd { margin-bottom: 6px; } }
 </style>

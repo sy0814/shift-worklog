@@ -374,24 +374,24 @@ const open = (s) => ['not_started', 'in_progress'].includes(s.status)
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; }
 .grow { flex: 1; min-width: 0; }
-.list { display: flex; flex-direction: column; gap: 10px; min-height: 80px; }
-.pcard { background: var(--el-bg-color); border-radius: var(--radius-lg); padding: 12px 14px; cursor: pointer; border-left: 4px solid var(--el-color-primary); display: flex; flex-direction: column; gap: 6px; }
+.list { display: flex; flex-direction: column; gap: 12px; min-height: 80px; }
+.pcard { background: var(--el-bg-color); border-radius: var(--radius-lg); padding: 12px 14px; cursor: pointer; border-left: 4px solid var(--el-color-primary); display: flex; flex-direction: column; gap: 8px; }
 .pcard.done { border-left-color: var(--el-color-success); opacity: .85; }
 .pcard.late { border-left-color: var(--el-color-danger); }
 .pcard:hover .pname { color: var(--el-color-primary); }
-.ptop { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.pname { font-size: 15px; }
+.ptop { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pname { font-size: 16px; }
 .col { display: flex; flex-direction: column; gap: 2px; }
-.subs { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.subs { display: flex; flex-direction: column; gap: 12px; width: 100%; }
 .sub { display: flex; gap: 8px; align-items: flex-start; }
 .no { width: 20px; text-align: right; color: var(--el-text-color-secondary); padding-top: 6px; }
 .mt4 { margin-top: 4px; }
 .dhead { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
-.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
 .start-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; }
 .start-row .muted { flex-basis: 100%; line-height: 1.5; }
 .red { color: var(--el-color-danger); }
 .subhead { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; }
 .subhead h4 { margin: 0; }
-.drow { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.drow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 </style>

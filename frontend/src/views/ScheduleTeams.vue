@@ -143,10 +143,10 @@ watch(() => route.query, applyQuery)
 </template>
 
 <style scoped>
-.muted { color: var(--el-text-color-secondary); font-size: 13px; }
+.muted { color: var(--el-text-color-secondary); font-size: 14px; }
 .small { font-size: 12px; }
-.names { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.row2 { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.names { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .kinds { display: flex; flex-direction: column; align-items: flex-start; }
 .teams-table { width: max-content; max-width: 100%; }
 .cyctext { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1px; }

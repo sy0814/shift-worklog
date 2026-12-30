@@ -143,7 +143,7 @@ function close() {
 .sex-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
 .sex-tools .el-select{width:230px}
 .sex-tools .el-button+.el-button{margin-left:0}
-.sex-file{overflow-wrap:anywhere;min-width:0;font-size:13px}
+.sex-file{overflow-wrap:anywhere;min-width:0;font-size:14px}
 .added{color:var(--el-color-success-dark-2)}
 .removed{color:var(--el-color-danger-dark-2)}
 @media(max-width:480px){.sex-tools .el-select{width:100%}.sex-tools .el-button{flex:1 1 42%;height:auto;min-height:34px;white-space:normal}}

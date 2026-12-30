@@ -35,6 +35,6 @@ async function change(enabled) {
 
 <style scoped>
 .rcard-setting { margin-bottom: 16px; }
-.rcset-row { display: flex; gap: 10px; align-items: center; min-height: 32px; }
+.rcset-row { display: flex; gap: 12px; align-items: center; min-height: 32px; }
 .rcset-hint { color: var(--el-text-color-secondary); font-size: 12px; margin: 6px 0 0; min-height: 18px; }
 </style>

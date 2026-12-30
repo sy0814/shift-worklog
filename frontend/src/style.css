@@ -19,7 +19,7 @@ html.dark body { color: var(--el-text-color-primary); }
 .toolbar > .el-button + .el-button, .toolbar > * + .el-button { margin-left: 0; }
 
 /* 按钮式单选（班次、状态……）放不下折行时：每个按钮都有左边框、行间留空，不会出现缺边、贴在一起 */
-.el-radio-group { flex-wrap: wrap; row-gap: 6px; }
+.el-radio-group { flex-wrap: wrap; row-gap: 8px; }
 .el-radio-button .el-radio-button__inner { border-left: var(--el-border); }
 .el-radio-button + .el-radio-button { margin-left: -1px; }
 .el-radio-button.is-active + .el-radio-button .el-radio-button__inner { border-left-color: var(--el-border-color); }

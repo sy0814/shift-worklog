@@ -104,7 +104,7 @@ defineExpose({ check })
 .au-cur { margin: 0 0 10px; color: var(--el-text-color-regular); }
 .au-bar { margin-bottom: 8px; }
 .au-bar.hidden { visibility: hidden; }
-.au-tip { margin: 0; min-height: 4.5em; line-height: 1.5; color: var(--el-text-color-secondary); font-size: 13px; }
+.au-tip { margin: 0; min-height: 4.5em; line-height: 1.5; color: var(--el-text-color-secondary); font-size: 14px; }
 .au-tip.err { color: var(--el-color-danger); }
 .au-tip.warn { color: var(--el-color-warning); }
 </style>

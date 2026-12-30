@@ -229,15 +229,15 @@ function open(id) {
 .shift-card { cursor: pointer; container-type: inline-size; border: 0; }
 .shift-card:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 .shift-card :deep(.el-card__body) { padding: 2px 4px 4px; }
-.shift-card .label { color: var(--el-text-color-secondary); font-size: 13px; }
-.shift-card .teams { font-size: 26px; font-weight: 600; margin: 6px 0; }
+.shift-card .label { color: var(--el-text-color-secondary); font-size: 14px; }
+.shift-card .teams { font-size: 24px; font-weight: 600; margin: 6px 0; }
 .shift-card .meta { color: var(--el-text-color-regular); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .home-shift-section.current { border-left: 4px solid var(--el-color-success); }
 .home-booked-count { font-size: 12px; color: var(--el-color-warning); white-space: nowrap; }
 .home-shift-section.next { border-left: 4px solid var(--el-color-primary); }
 .mine .teams, .today-item.mine span { color: var(--el-color-primary); }
 .counts { display: grid; grid-template-columns: max-content repeat(4, max-content); gap: 4px 8px;
-  align-items: center; margin-top: 10px; font-size: 13px; }
+  align-items: center; margin-top: 10px; font-size: 14px; }
 .counts .who { font-weight: 600; white-space: nowrap; }
 .counts .cnt { white-space: nowrap; }
 .counts .pending, .counts.pending { visibility: hidden; }

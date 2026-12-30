@@ -50,5 +50,5 @@ async function switchUnit(id) {
 .chip.on { background: var(--el-color-primary-light-9); border-color: var(--el-color-primary); color: var(--link-text); }
 .unit { width: 200px; margin-left: auto; }
 main { padding: 16px; }
-@media (max-width: 767px) { .sub { gap: 6px; } .chip { padding: 5px 10px; } .unit { width: 100%; } main { padding: 10px; } }
+@media (max-width: 767px) { .sub { gap: 8px; } .chip { padding: 5px 10px; } .unit { width: 100%; } main { padding: 10px; } }
 </style>

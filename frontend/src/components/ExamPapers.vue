@@ -160,13 +160,13 @@ onNetworkRecovery(load)
 </template>
 
 <style scoped>
-.exam-papers { display: grid; gap: 10px; }
-.xl-card { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 12px 14px; background: var(--el-bg-color); }
+.exam-papers { display: grid; gap: 12px; }
+.xl-card { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 12px 14px; background: var(--el-bg-color); }
 .xl-main { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 .xl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.xl-muted { color: var(--el-text-color-regular); font-size: 13px; line-height: 1.6; }
+.xl-muted { color: var(--el-text-color-regular); font-size: 14px; line-height: 1.6; }
 .xl-btns { display: flex; gap: 8px; } .xl-btns .el-button { margin: 0; }
-.xl-person { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--el-border-color-lighter); }
+.xl-person { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--el-border-color-lighter); }
 .xl-person .xl-main { flex-basis: 0; }
 @media (max-width: 600px) { .xl-person { flex-wrap: wrap; } .xl-person .xl-main { flex-basis: 100%; } }
 .xl-pct { font-variant-numeric: tabular-nums; }

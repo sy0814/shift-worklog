@@ -217,7 +217,7 @@ async function changePassword() {
           </el-radio-group>
         </div>
         <!-- 用按钮不用单选：窄窗口的电脑上，单选按方向键会直接改值 -->
-        <div v-if="theme.allowed" class="themes" role="group" :aria-label="t('theme.title')">
+        <div class="themes" role="group" :aria-label="t('theme.title')">
           <el-button v-for="m in THEMES" :key="m" size="small" :type="m === theme.mode ? 'primary' : ''" :aria-pressed="m === theme.mode" @click="setTheme(m)">{{ t('theme.' + m) }}</el-button>
         </div>
         <div class="links">
@@ -256,19 +256,19 @@ async function changePassword() {
   min-height: var(--bar-height); box-sizing: border-box; padding: 8px 16px; padding-top: calc(8px + env(safe-area-inset-top));
   position: sticky; top: 0; z-index: 20;
 }
-.dept { color: var(--bar-text); background: var(--bar-on); border-radius: var(--radius); padding: 4px 8px; font-size: 13px; cursor: pointer;
+.dept { color: var(--bar-text); background: var(--bar-on); border-radius: var(--radius); padding: 4px 8px; font-size: 14px; cursor: pointer;
   display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
 .dept.fixed { cursor: default; }
 .brand { color: inherit; text-decoration: none; font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
-.nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; align-items: center; }
-.nav-link { color: var(--bar-link); text-decoration: none; padding: 6px 10px; border-radius: var(--radius); cursor: pointer; display: inline-flex; align-items: center; gap: 2px; font-size: 14px; }
+.nav { display: flex; gap: 2px; flex: 1; flex-wrap: wrap; align-items: center; }
+.nav-link { color: var(--bar-link); text-decoration: none; padding: 6px 8px; border-radius: var(--radius); cursor: pointer; display: inline-flex; align-items: center; gap: 2px; font-size: 14px; }
 .nav-link.active { background: var(--bar-on); color: var(--bar-text); }
 .right { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .user { color: var(--bar-text); cursor: pointer; white-space: nowrap; }
 .user small { color: var(--bar-muted); }
 .menu-btn { background: none; border: 0; color: var(--bar-text); padding: 4px; display: flex; cursor: pointer; }
 
-.offline-bar { background: var(--el-color-warning-light-9); color: var(--warn-text); font-size: 13px; padding: 6px 16px; border-bottom: 1px solid var(--el-color-warning-light-8); }
+.offline-bar { background: var(--el-color-warning-light-9); color: var(--warn-text); font-size: 14px; padding: 6px 16px; border-bottom: 1px solid var(--el-color-warning-light-8); }
 
 .narrow main { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
 .tabbar {
@@ -277,7 +277,7 @@ async function changePassword() {
 }
 .tab {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  height: 56px; color: var(--el-text-color-secondary); font-size: 11px; text-decoration: none; background: none; border: 0; cursor: pointer;
+  height: 56px; color: var(--el-text-color-secondary); font-size: 12px; text-decoration: none; background: none; border: 0; cursor: pointer;
   min-width: 0;
 }
 .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
@@ -287,9 +287,9 @@ async function changePassword() {
 .themes { display: flex; flex-wrap: wrap; gap: 8px; }
 .themes .el-button { margin: 0; }
 .who { display: flex; flex-direction: column; gap: 2px; font-size: 16px; }
-.muted { color: var(--el-text-color-secondary); font-size: 13px; }
+.muted { color: var(--el-text-color-secondary); font-size: 14px; }
 .links { display: flex; flex-direction: column; border-top: 1px solid var(--el-border-color-lighter); }
-.dlink { padding: 14px 4px; color: var(--el-text-color-primary); text-decoration: none; border-bottom: 1px solid var(--line-soft); font-size: 15px; cursor: pointer; }
+.dlink { padding: 14px 4px; color: var(--el-text-color-primary); text-decoration: none; border-bottom: 1px solid var(--line-soft); font-size: 16px; cursor: pointer; }
 .dlink.on { color: var(--el-color-primary); font-weight: 600; }
 .dlink.danger { color: var(--el-color-danger); }
 </style>

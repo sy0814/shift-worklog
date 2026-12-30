@@ -227,7 +227,7 @@ const userLabel = (u) => (u.user_id == null ? t('log.system') : u.name === u.use
 .what { margin-top: 2px; line-height: 1.6; }
 .sys { color: var(--el-text-color-secondary); }
 .target { color: var(--el-text-color-primary); font-weight: 500; }
-.details { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--el-text-color-regular); }
+.details { margin: 4px 0 0; padding-left: 18px; font-size: 14px; color: var(--el-text-color-regular); }
 .details li { word-break: break-word; }
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; }

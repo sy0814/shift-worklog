@@ -37,7 +37,7 @@ function toggle(g, w) {
 </template>
 
 <style scoped>
-.xpe { display: grid; gap: 10px; }
+.xpe { display: grid; gap: 12px; }
 .xpe section { border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 6px 12px; }
 .xpe-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0 12px; padding-left: 22px; }
 .xpe :deep(.el-checkbox) { height: auto; min-height: 32px; white-space: normal; margin-right: 0; }

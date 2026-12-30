@@ -230,27 +230,27 @@ function addTask() {
 .mgr-note { margin-bottom: 8px; }
 .why { font-size: 12px; padding: 0; height: auto; }
 .foot .grow { flex: 1; }
-.counts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
-.work-counts { display: flex; gap: 6px; flex-wrap: wrap; }
+.counts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.work-counts { display: flex; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 639px) {
   .work-counts { flex-basis: 100%; }
 }
 @media (max-width: 380px) {
   .work-counts { gap: 4px; }
-  .work-counts .el-tag { padding-inline: 3px; font-size: 11px; }
+  .work-counts .el-tag { padding-inline: 3px; font-size: 12px; }
 }
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; margin-bottom: 8px; }
 .team.top { background: var(--row-hint); border-radius: var(--radius-lg); padding: 2px 10px 6px; }
-.team h4 { margin: 14px 0 6px; display: flex; gap: 6px; align-items: center; }
-.person { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.team h4 { margin: 14px 0 6px; display: flex; gap: 8px; align-items: center; }
+.person { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
 .person.s-leave, .person.s-sick, .person.s-absent, .person.s-off, .person.s-off_hours { opacity: .6; }
 .hrs { color: var(--teal-text); border-color: var(--teal-line); }
 .nocheck { width: 14px; flex: none; }
 .person :deep(.el-checkbox) { margin-top: 10px; height: auto; }
 .info { flex: 1; min-width: 0; }
-.name { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.task { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--el-text-color-regular); margin-top: 3px; cursor: pointer; }
+.name { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.task { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--el-text-color-regular); margin-top: 3px; cursor: pointer; }
 .task:hover .tt { color: var(--el-color-primary); }
 .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--el-text-color-disabled); flex: none; }

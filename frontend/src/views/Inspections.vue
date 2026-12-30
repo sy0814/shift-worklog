@@ -386,12 +386,12 @@ const runType = { created: 'success', manual: 'primary', skipped: 'info', failed
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; }
 .hint { margin: -4px 0 10px; }
-.ypick { display: flex; gap: 6px; }
-.ytags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; width: 100%; }
+.ypick { display: flex; gap: 8px; }
+.ytags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; width: 100%; }
 .run { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
 .f :deep(.el-checkbox-button__inner) { padding: 6px 10px; }
 .subs { display: flex; flex-direction: column; gap: 8px; width: 100%; }
-.sub { display: flex; gap: 6px; align-items: flex-start; }
+.sub { display: flex; gap: 8px; align-items: flex-start; }
 .no { width: 18px; text-align: right; color: var(--el-text-color-secondary); padding-top: 6px; }
 .grow { flex: 1; min-width: 0; }
 .mt4 { margin-top: 4px; }

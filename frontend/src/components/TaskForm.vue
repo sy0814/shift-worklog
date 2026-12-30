@@ -613,5 +613,5 @@ async function saveEdit() {
 .small { font-size: 12px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 @media (max-width: 480px) { .two { grid-template-columns: 1fr; } }
-.tr-row { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.tr-row { display: flex; align-items: center; gap: 12px; min-height: 32px; }
 </style>

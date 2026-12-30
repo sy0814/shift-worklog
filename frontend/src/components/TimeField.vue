@@ -72,7 +72,7 @@ function onKeydown(e) {
 <style scoped>
 .time-desk { display: inline-flex; flex: 1; min-width: 0; }
 .time-desk.bad :deep(.el-input__wrapper) { box-shadow: 0 0 0 1px var(--el-color-danger) inset; }
-.time-native { flex: 1; min-width: 0; height: 36px; padding: 0 8px; font: inherit; font-size: 15px; color: var(--el-text-color-regular);
+.time-native { flex: 1; min-width: 0; height: 36px; padding: 0 8px; font: inherit; font-size: 16px; color: var(--el-text-color-regular);
   background: var(--el-fill-color-blank); border: 1px solid var(--el-border-color); border-radius: var(--radius); }
 .time-native:focus { outline: none; border-color: var(--el-color-primary); }
 .time-native:disabled { background: var(--el-disabled-bg-color); color: var(--el-disabled-text-color); }

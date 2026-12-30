@@ -117,15 +117,15 @@ async function test() {
 
 <style scoped>
 .rsched-box { background: var(--el-bg-color); border-radius: var(--radius-lg); padding: 0 12px; margin-bottom: 12px; }
-.rsched-sum { margin-left: 12px; display: inline-flex; gap: 6px; flex-wrap: wrap; font-weight: normal; }
+.rsched-sum { margin-left: 12px; display: inline-flex; gap: 8px; flex-wrap: wrap; font-weight: normal; }
 .rsched-chip { font-size: 12px; color: var(--el-text-color-secondary); background: var(--el-color-info-light-9); border-radius: var(--radius-lg); padding: 0 8px; line-height: 20px; }
 .rsched-chip.on { color: var(--el-color-success); background: var(--el-color-success-light-9); }
-.rsched-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.rsched-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
 .rsched-name { min-width: 72px; }
-.rsched-when { color: var(--el-text-color-regular); font-size: 13px; flex: 1 1 200px; }
+.rsched-when { color: var(--el-text-color-regular); font-size: 14px; flex: 1 1 200px; }
 .rsched-hint { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; margin: 6px 0 10px; }
 .rsched-h { margin: 18px 0 8px; }
-.rsched-steps { font-size: 13px; color: var(--el-text-color-regular); line-height: 1.7; padding-left: 20px; margin: 8px 0; }
+.rsched-steps { font-size: 14px; color: var(--el-text-color-regular); line-height: 1.7; padding-left: 20px; margin: 8px 0; }
 .rsched-hook { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin: 8px 0; }
 @media (max-width: 700px) { .rsched-hook { grid-template-columns: 1fr; } }
 .rsched-btns { display: flex; gap: 8px; flex-wrap: wrap; }

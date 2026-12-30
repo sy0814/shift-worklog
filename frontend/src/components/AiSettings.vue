@@ -205,11 +205,11 @@ onMounted(load)
 <style scoped>
 .mb { margin-bottom: 12px; }
 .hdr { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
-.muted { color: var(--el-text-color-secondary); font-size: 13px; font-weight: normal; }
+.muted { color: var(--el-text-color-secondary); font-size: 14px; font-weight: normal; }
 .row { display: flex; gap: 8px; width: 100%; }
 .btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
 .btns .el-button + .el-button { margin-left: 0; }
-.sample { font-size: 13px; line-height: 1.7; margin-top: 4px; }
+.sample { font-size: 14px; line-height: 1.7; margin-top: 4px; }
 .res-area { height: 130px; margin-top: 10px; overflow-y: auto; }
 .res + .res { margin-top: 8px; }
 .feat-title { margin: 8px 0 4px; }
@@ -219,15 +219,15 @@ onMounted(load)
 .feat-name .muted { font-size: 12px; line-height: 1.4; }
 .feat-think { display: flex; gap: 8px; align-items: center; min-height: 32px; }
 .feat-think-label { display: none; }
-.feat-check { color: var(--ok-text); font-size: 13px; white-space: nowrap; }
+.feat-check { color: var(--ok-text); font-size: 14px; white-space: nowrap; }
 .feat-check.bad { color: var(--bad-text); }
 @media (max-width: 760px) {
   .ai-form :deep(.el-form-item) { display: block; }
   .ai-form :deep(.el-form-item__label-wrap) { margin-left: 0 !important; }
   .res-area { height: 220px; }
-  .feat { grid-template-columns: minmax(0, 1fr) 80px; gap: 6px 12px; }
+  .feat { grid-template-columns: minmax(0, 1fr) 80px; gap: 8px 12px; }
   .feat-head { display: none; }
   .feat-name, .feat-model { grid-column: 1 / -1; }
-  .feat-think-label { display: inline; font-size: 13px; }
+  .feat-think-label { display: inline; font-size: 14px; }
 }
 </style>

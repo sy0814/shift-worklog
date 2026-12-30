@@ -231,7 +231,7 @@ async function importFile(e) {
   const { data: r } = await api.post('/attendance/import', fd, { timeout: 120000 })
   if (r.errors.length) {
     const lines = r.errors.slice(0, 30).map((x) => `${x.row ? t('att.row', { n: x.row }) + '：' : ''}${x.message}`).join('<br>')
-    ElMessageBox.alert(`<p>${t('att.importFailed', { n: r.errors.length })}</p><div style="max-height:50vh;overflow:auto;font-size:13px">${lines}</div>`,
+    ElMessageBox.alert(`<p>${t('att.importFailed', { n: r.errors.length })}</p><div style="max-height:50vh;overflow:auto;font-size:14px">${lines}</div>`,
       t('att.import'), { dangerouslyUseHTMLString: true, type: 'error' })
   } else {
     ElMessage.success(r.people ? t('att.importedSheet', { month: r.month, people: r.people, n: r.imported, c: r.cleared })
@@ -430,7 +430,7 @@ const exportOpen = ref(false)
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; margin-bottom: 8px; }
 .grid-wrap { overflow-x: auto; background: var(--el-bg-color); border-radius: var(--radius-lg); min-height: 100px; }
-.grid { border-collapse: collapse; font-size: 13px; width: max-content; min-width: 100%; }
+.grid { border-collapse: collapse; font-size: 14px; width: max-content; min-width: 100%; }
 .grid th, .grid td { border: 1px solid var(--el-border-color-lighter); padding: 4px 0; text-align: center; min-width: 26px; }
 .grid th { background: var(--el-fill-color-light); font-weight: 500; position: sticky; top: 0; }
 .grid .name { position: sticky; left: 0; background: var(--el-bg-color); text-align: left; padding: 4px 8px; min-width: 110px; z-index: 1; white-space: nowrap; }
@@ -444,7 +444,7 @@ const exportOpen = ref(false)
 .ex { font-weight: 700; font-style: italic; }
 .today { box-shadow: inset 0 0 0 2px var(--el-color-primary); }
 .sum { font-weight: 600; background: var(--el-fill-color-light); }
-.ot { color: var(--el-color-warning); font-size: 10px; font-weight: 600; margin-left: 1px; }
+.ot { color: var(--el-color-warning); font-size: 12px; font-weight: 600; margin-left: 1px; }
 .otc { color: var(--warn-text); min-width: 40px !important; }
 .otlist { max-width: 900px; }
 .btns { display: flex; justify-content: flex-end; gap: 8px; }
@@ -454,6 +454,6 @@ td.c.locked { cursor: default; }
 tr.guest .name { background: var(--el-color-warning-light-9); }
 h4 { margin: 16px 0 8px; }
 .tasks { display: flex; flex-direction: column; gap: 8px; min-height: 40px; }
-.hmark { font-style: normal; font-size: 9px; vertical-align: super; opacity: .7; }
+.hmark { font-style: normal; font-size: 12px; vertical-align: super; opacity: .7; }
 .grid-wrap.first { min-height: 240px; }
 </style>

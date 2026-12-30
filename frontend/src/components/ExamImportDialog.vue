@@ -86,7 +86,7 @@ function closed() { reset(); file.value = null }
 .ximp-hint { color: var(--el-text-color-regular); line-height: 1.6; margin: 0 0 8px; }
 .ximp-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .ximp-tools .el-button { margin-left: 0; }
-.ximp-file { overflow-wrap: anywhere; min-width: 0; font-size: 13px; }
+.ximp-file { overflow-wrap: anywhere; min-width: 0; font-size: 14px; }
 .ximp-sum { margin: 10px 0 6px; font-weight: 600; }
 .ximp-muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .ximp-err { color: var(--el-color-danger-dark-2); }

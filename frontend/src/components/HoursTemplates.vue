@@ -83,7 +83,7 @@ async function remove() {
 </template>
 
 <style scoped>
-.templates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+.templates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .templates .el-select { flex: 1 1 140px; min-width: 0; }
 .templates .el-button { margin: 0; }
 </style>

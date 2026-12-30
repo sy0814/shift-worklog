@@ -65,7 +65,7 @@ async function decide(accept) {
 </template>
 
 <style scoped>
-.ai-proposal { margin-top: 12px; border: 1px solid var(--el-color-warning-light-5); border-radius: var(--radius-lg); background: var(--el-bg-color); font-size: 13px; }
+.ai-proposal { margin-top: 12px; border: 1px solid var(--el-color-warning-light-5); border-radius: var(--radius-lg); background: var(--el-bg-color); font-size: 14px; }
 .ap-head { padding: 8px 12px; font-weight: 600; background: var(--el-color-warning-light-9); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 .ap-item { padding: 8px 12px; border-top: 1px solid var(--el-border-color-lighter); overflow-wrap: anywhere; }
 .ap-name { display: flex; gap: 8px; align-items: baseline; }

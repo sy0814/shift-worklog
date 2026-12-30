@@ -72,7 +72,7 @@ function reasons(r) {
 .trec-list { border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-lg); padding: 6px; min-height: 40px; }
 .trec-hint { margin-bottom: 4px; line-height: 1.4; }
 .trec-err { color: var(--el-color-danger); }
-.trec-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px dashed var(--el-border-color-lighter); padding: 5px 2px; cursor: pointer; font: inherit; color: inherit; }
+.trec-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px dashed var(--el-border-color-lighter); padding: 5px 2px; cursor: pointer; font: inherit; color: inherit; }
 .trec-row:hover { background: var(--el-fill-color-light); }
 .trec-row.picked .trec-name::after { content: ' ✓'; color: var(--el-color-success); }
 .trec-name { font-weight: 600; }

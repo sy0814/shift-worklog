@@ -132,27 +132,27 @@ const preview = computed(() => {
 <style scoped>
 .cyc { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.lbl { color: var(--el-text-color-regular); font-size: 13px; }
+.lbl { color: var(--el-text-color-regular); font-size: 14px; }
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; }
-.days { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; }
-.d { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; border-radius: var(--radius-lg); border: 1px solid var(--el-border-color);
+.days { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 4px; }
+.d { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; border-radius: var(--radius-lg); border: 1px solid var(--el-border-color);
   background: var(--el-bg-color); cursor: pointer; font-family: inherit; user-select: none; }
-.d small { color: var(--el-text-color-secondary); font-size: 11px; white-space: nowrap; }
-.d b { font-size: 15px; }
+.d small { color: var(--el-text-color-secondary); font-size: 12px; white-space: nowrap; }
+.d b { font-size: 16px; }
 .d.k-day { background: var(--el-color-warning-light-9); border-color: var(--el-color-warning-light-5); color: var(--warn-text); }
 .d.k-middle { background: var(--el-color-primary-light-9); border-color: var(--el-color-primary-light-5); color: var(--link-text); }
 .d.k-night { background: var(--violet-bg); border-color: var(--violet-line); color: var(--violet-text); }
 .d.k-off { background: var(--el-color-info-light-9); color: var(--el-text-color-secondary); }
 .d.k-hours { background: var(--teal-bg); border-color: var(--teal-line); color: var(--teal-text); }
-.d b.hrs { font-size: 11px; line-height: 1.25; text-align: center; }
+.d b.hrs { font-size: 12px; line-height: 1.25; text-align: center; padding: 0 14px; }
 .dwrap { position: relative; display: flex; }
 .dwrap .d { flex: 1; min-height: 46px; }
-.clock { position: absolute; top: 1px; right: 1px; border: 0; background: none; padding: 0 2px; font-size: 11px; cursor: pointer; opacity: .55; }
+.clock { position: absolute; bottom: 1px; right: 1px; border: 0; background: none; padding: 0 2px; font-size: 12px; cursor: pointer; opacity: .55; }
 .clock:hover { opacity: 1; }
-.hrs-tag { font-size: 11px; color: var(--teal-text); background: var(--teal-bg); border-radius: var(--radius); padding: 1px 4px; white-space: nowrap; }
+.hrs-tag { font-size: 12px; color: var(--teal-text); background: var(--teal-bg); border-radius: var(--radius); padding: 1px 4px; text-align: center; }
 .pv { background: var(--el-fill-color-light); border-radius: var(--radius-lg); padding: 6px 8px; }
 .pvrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; margin-top: 4px; }
 .pvd { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.pvd small { color: var(--el-text-color-regular); font-size: 11px; }
+.pvd small { color: var(--el-text-color-regular); font-size: 12px; }
 </style>

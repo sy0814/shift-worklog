@@ -12,7 +12,7 @@
       // 首次绘制前就定好日间 / 黑暗，免得刷新时闪白（规则同 src/theme.js）
       try {
         var m = localStorage.getItem('theme')
-        if (localStorage.getItem('token') && localStorage.getItem('theme-on') === '1' && (m === 'dark' || (m === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches))) {
+        if (m === 'dark' || (m === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) {
           document.documentElement.className = 'dark'
           document.querySelector('meta[name="theme-color"]').content = '#061b24'
         }

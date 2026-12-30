@@ -74,7 +74,7 @@ function logout() {
 .wrap { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
 .card { width: 100%; max-width: 420px; }
 .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.head h2 { margin: 0; font-size: 20px; }
+.head h2 { margin: 0; font-size: 18px; }
 .form { margin-top: 14px; }
 .out { margin-top: 10px; }
 </style>

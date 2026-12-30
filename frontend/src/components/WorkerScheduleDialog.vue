@@ -109,7 +109,7 @@ async function remove(r) {
 .h { display: grid; grid-template-columns: 130px 1fr auto; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line-soft); }
 .h:last-child { border-bottom: 0; }
 .h.cur { background: var(--el-color-success-light-9); }
-.when { display: flex; gap: 6px; align-items: center; }
+.when { display: flex; gap: 8px; align-items: center; }
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; }

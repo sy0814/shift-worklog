@@ -116,7 +116,7 @@ async function enter(d) {
 <style scoped>
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px; }
 .card {
-  display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 14px; border-radius: var(--radius-lg);
+  display: flex; flex-direction: column; gap: 12px; text-align: left; padding: 14px; border-radius: var(--radius-lg);
   border: 1px solid var(--el-border-color-light); background: var(--el-bg-color); color: var(--el-text-color-primary); cursor: pointer; font-family: inherit; font-size: 14px;
 }
 .card:hover { border-color: var(--el-color-primary); }

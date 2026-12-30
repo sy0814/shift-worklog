@@ -131,11 +131,11 @@ const onKeydown = (e) => { if (e.key === 'Enter') tryApply(e) }
 .dtf-hint { position: absolute; left: 0; top: 100%; margin-top: 1px; font-size: 12px; line-height: 16px; color: var(--el-color-primary);
   white-space: nowrap; pointer-events: none; z-index: 1; }
 .dtf-hint.err { color: var(--el-color-danger); }
-.dtf-mobile { display: flex; align-items: stretch; gap: 6px; width: 100%; max-width: 100%; }
+.dtf-mobile { display: flex; align-items: stretch; gap: 8px; width: 100%; max-width: 100%; }
 .dtf-box { position: relative; flex: 1; min-width: 0; display: flex; }
-.dtf-input { flex: 1; min-width: 0; width: 100%; height: 36px; padding: 0 30px 0 10px; font: inherit; font-size: 15px; color: var(--el-text-color-regular);
+.dtf-input { flex: 1; min-width: 0; width: 100%; height: 36px; padding: 0 30px 0 10px; font: inherit; font-size: 16px; color: var(--el-text-color-regular);
   background: var(--el-fill-color-blank); border: 1px solid var(--el-border-color); border-radius: var(--radius); }
-.dtf-small .dtf-input { height: 28px; font-size: 13px; }
+.dtf-small .dtf-input { height: 28px; font-size: 14px; }
 .dtf-input:focus { outline: none; border-color: var(--el-color-primary); }
 .dtf-input:disabled { background: var(--el-disabled-bg-color); color: var(--el-disabled-text-color); }
 /* 空的时候系统框里是「年 / 月 / 日 --:--」，盖一层说明文字（点它照样打开选择器） */

@@ -29,10 +29,10 @@ const previews = computed(() => props.photos.map((p) => p.url_view))
 </template>
 
 <style scoped>
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 .cell { position: relative; aspect-ratio: 1; border-radius: var(--radius-lg); overflow: hidden; background: var(--line-soft); }
 .cell :deep(.el-image) { width: 100%; height: 100%; }
-.time { position: absolute; left: 0; right: 0; bottom: 0; font-size: 11px; background: rgba(0,0,0,.55); color: #fff; padding: 2px 4px; display: flex; align-items: center; gap: 4px; }
+.time { position: absolute; left: 0; right: 0; bottom: 0; font-size: 12px; background: rgba(0,0,0,.55); color: #fff; padding: 2px 4px; display: flex; align-items: center; gap: 4px; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--el-color-success); flex: none; }
 .dot.file { background: var(--el-color-warning); }
 .dot.upload { background: var(--el-color-danger); }

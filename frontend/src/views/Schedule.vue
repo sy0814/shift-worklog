@@ -267,16 +267,16 @@ onMounted(async () => {
 
 <style scoped>
 .weekend { color: var(--el-color-danger); }
-.toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .sched-set { margin-left: auto; }
 @media (max-width: 767px) { .toolbar > .muted { order: 1; } .sched-set { margin-left: 0; flex: 1 1 calc(50% - 8px); } .sched-set .el-button { width: 100%; } }
-.cell { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; }
+.cell { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
 .cell.admin { cursor: pointer; }
 .why-box { margin: 4px 0 12px; padding: 8px 12px; border-radius: var(--radius-lg); background: var(--el-fill-color-light); }
 .cell.changed :deep(.el-tag) { outline: 2px dashed var(--el-color-warning); outline-offset: 1px; }
-.was { color: var(--el-color-warning); font-size: 11px; }
-.hrs { color: var(--teal-text); font-size: 11px; white-space: nowrap; }
-.muted { color: var(--el-text-color-secondary); font-size: 13px; }
+.was { color: var(--el-color-warning); font-size: 12px; }
+.hrs { color: var(--teal-text); font-size: 12px; white-space: nowrap; }
+.muted { color: var(--el-text-color-secondary); font-size: 14px; }
 :deep(.is-today) td { background: var(--el-color-primary-light-9) !important; font-weight: 600; }
 :deep(.is-gap) td:first-child { box-shadow: inset 3px 0 0 var(--el-color-warning); }
 .cov { margin-bottom: 8px; }

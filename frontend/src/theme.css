@@ -70,5 +70,3 @@ html.dark .el-checkbox-button { --el-checkbox-button-checked-bg-color: var(--pri
 html.dark .el-segmented { --el-segmented-item-selected-bg-color: var(--primary-solid); }
 html.dark .el-tag--dark.el-tag--primary { --el-tag-bg-color: var(--primary-solid); --el-tag-border-color: #1c8fae; }
 html.dark :is(.el-date-table, .el-month-table, .el-year-table) { --el-datepicker-active-color: var(--primary-solid); }
-/* 三个独立页面（WinCC、网络拓扑、监控视频拓扑）还没有黑暗模式，保持浅色 */
-iframe { color-scheme: light; }

@@ -101,7 +101,7 @@ async function save() {
 </template>
 
 <style scoped>
-.fb-filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.fb-filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
 .fb-kind { width: 200px; }
 .fb-list { min-height: 200px; }
 .fb-none { color: var(--el-text-color-secondary); padding: 40px 0; text-align: center; }

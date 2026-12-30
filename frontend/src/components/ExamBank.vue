@@ -156,8 +156,8 @@ onNetworkRecovery(() => { if (!open.value) load() })
 .xb-warn { color: var(--el-color-warning-dark-2); font-size: 12px; }
 .xb-page { margin-top: 12px; flex-wrap: wrap; }
 .xb-cards { display: grid; gap: 8px; min-height: 120px; }
-.xb-card { border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 10px 12px; background: var(--el-bg-color); display: grid; gap: 6px; }
-.xb-head { display: flex; align-items: center; gap: 10px; }
+.xb-card { border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 10px 12px; background: var(--el-bg-color); display: grid; gap: 8px; }
+.xb-head { display: flex; align-items: center; gap: 12px; }
 .xb-code { flex: 1; }
 @media (max-width: 767px) {
   .xb-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }

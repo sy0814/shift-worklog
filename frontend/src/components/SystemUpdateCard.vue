@@ -164,11 +164,11 @@ async function poll() {
 .mb { margin-bottom: 16px; }
 .su-now { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
 .su-now .el-button + .el-button { margin-left: 0; }
-.su-hint { margin: 8px 0; font-size: 13px; line-height: 1.5; }
-.su-result { height: 180px; overflow-y: auto; font-size: 13px; line-height: 1.6; }
+.su-hint { margin: 8px 0; font-size: 14px; line-height: 1.5; }
+.su-result { height: 180px; overflow-y: auto; font-size: 14px; line-height: 1.6; }
 .su-result ul { margin: 0; padding-left: 20px; }
 .su-sub { margin: 4px 0; }
-.su-last { min-height: 1.5em; margin: 8px 0 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.su-last { min-height: 1.5em; margin: 8px 0 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .su-warn { margin: 0 0 12px; padding-left: 20px; line-height: 1.6; }
 .su-wait { height: 60px; }
 .su-step { font-weight: 600; min-height: 3em; }

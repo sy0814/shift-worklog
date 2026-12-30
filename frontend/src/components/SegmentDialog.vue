@@ -228,7 +228,7 @@ async function save() {
 .seg-name { font-weight: 600; overflow-wrap: anywhere; }
 .seg-hours { font-size: 12px; }
 .seg-spacer { flex: 1; }
-.seg-range { display: grid; grid-template-columns: 1fr auto 1fr auto; align-items: center; gap: 6px; margin-top: 6px; }
+.seg-range { display: grid; grid-template-columns: 1fr auto 1fr auto; align-items: center; gap: 8px; margin-top: 6px; }
 .seg-dash { opacity: .6; }
 .seg-range-foot { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-top: 2px; }
 .seg-err { font-size: 12px; color: var(--el-color-danger); }

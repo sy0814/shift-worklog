@@ -90,8 +90,8 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.title { font-weight: 600; margin-bottom: 8px; display: flex; gap: 6px; align-items: center; }
-.item { border-bottom: 1px solid var(--line-soft); padding: 6px 0; font-size: 13px; }
+.title { font-weight: 600; margin-bottom: 8px; display: flex; gap: 8px; align-items: center; }
+.item { border-bottom: 1px solid var(--line-soft); padding: 6px 0; font-size: 14px; }
 .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .err { color: var(--el-color-danger); font-size: 12px; }

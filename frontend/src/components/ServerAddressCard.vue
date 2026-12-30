@@ -128,7 +128,7 @@ async function save() {
 .mb { margin-bottom: 16px; }
 .now { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 10px; }
 .row { display: flex; gap: 8px; width: 100%; }
-.cands { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-height: 26px; margin-top: 6px; width: 100%; }
+.cands { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-height: 26px; margin-top: 6px; width: 100%; }
 .cand { cursor: pointer; }
 .hint { display: block; width: 100%; line-height: 1.5; margin-top: 2px; min-height: 3em; }
 .result { min-height: 72px; }

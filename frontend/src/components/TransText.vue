@@ -35,10 +35,10 @@ const others = computed(() => ['zh', 'sr', 'en']
 
 <style scoped>
 .text { white-space: pre-wrap; word-break: break-word; }
-.sub { display: flex; gap: 6px; align-items: baseline; font-size: 12.5px; color: var(--el-color-info-dark-2); margin-top: 2px; line-height: 1.45; }
-.lg { flex: none; font-size: 10px; font-weight: 600; color: var(--el-text-color-secondary); border: 1px solid var(--el-border-color); border-radius: var(--radius); padding: 0 3px; line-height: 15px; }
+.sub { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--el-color-info-dark-2); margin-top: 2px; line-height: 1.45; }
+.lg { flex: none; font-size: 12px; font-weight: 600; color: var(--el-text-color-secondary); border: 1px solid var(--el-border-color); border-radius: var(--radius); padding: 0 3px; line-height: 15px; }
 .st { white-space: pre-wrap; word-break: break-word; }
 .compact .st { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.tag { flex: none; font-size: 10px; color: var(--el-text-color-secondary); }
+.tag { flex: none; font-size: 12px; color: var(--el-text-color-secondary); }
 .tag.ok { color: var(--el-color-success); }
 </style>

@@ -135,9 +135,9 @@ async function beforeClose(done) {
 .xe-body { height: min(680px, calc(100dvh - 200px)); overflow-y: auto; scrollbar-gutter: stable; padding-right: 6px; }
 .xe-body h3 { font-size: 16px; margin: 20px 0 10px; }
 .xe-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-.xe-show { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; line-height: 1.5; } .xe-show .el-switch { flex: none; height: 24px; }
-.xe-show small { display: block; color: var(--el-text-color-regular); } .xe-shuffle { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin-bottom: 12px; }
-.xe-order { margin: 0 0 6px; color: var(--el-text-color-regular); font-size: 13px; }
+.xe-show { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; line-height: 1.5; } .xe-show .el-switch { flex: none; height: 24px; }
+.xe-show small { display: block; color: var(--el-text-color-regular); } .xe-shuffle { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-bottom: 12px; }
+.xe-order { margin: 0 0 6px; color: var(--el-text-color-regular); font-size: 14px; }
 .xe-random, .xe-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 .xe-random .el-button, .xe-row .el-button { margin: 0; }
 .xe-w { width: 210px; } .xe-s { width: 145px; } .xe-n { width: 120px; }

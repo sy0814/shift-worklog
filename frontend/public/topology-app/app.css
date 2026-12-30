@@ -10,22 +10,14 @@
   --font-mono:"IBM Plex Mono","SFMono-Regular",Consolas,"PingFang SC","Microsoft YaHei",monospace;
   color-scheme:light;
 }
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]){
-    --bg:#12171d; --panel:#1a2129; --ink:#e3e8ee; --muted:#93a0af; --line:#2f3a46; --line2:#252e38;
-    --accent:#4fb3aa; --accent-soft:#183634;
-    --fiber:#e0a82e; --copper:#5b9be6; --other:#a68ae0;
-    --warn:#ef6b5f; --warn-soft:#3a1f1d; --ok:#6cc070; --idle:#3a4450; --idle-ink:#7d8896;
-    --edit:#2c2a1c; color-scheme:dark;
-  }
-}
 :root[data-theme="dark"]{
-  --bg:#12171d; --panel:#1a2129; --ink:#e3e8ee; --muted:#93a0af; --line:#2f3a46; --line2:#252e38;
-  --accent:#4fb3aa; --accent-soft:#183634;
+  --bg:#04141b; --panel:#08222c; --ink:#e6f6fa; --muted:#8fb6c2; --line:#17495a; --line2:#123c4a;
+  --accent:#3cc8ea; --accent-soft:#0d333f;
   --fiber:#e0a82e; --copper:#5b9be6; --other:#a68ae0;
   --warn:#ef6b5f; --warn-soft:#3a1f1d; --ok:#6cc070; --idle:#3a4450; --idle-ink:#7d8896;
   --edit:#2c2a1c; color-scheme:dark;
 }
+:root[data-theme="dark"] .btn.primary:not(:disabled){background:#0d6f8a;border-color:#1c8fae}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--font-body);display:flex;flex-direction:column;overflow:hidden}

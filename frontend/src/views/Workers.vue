@@ -464,7 +464,7 @@ async function saveBulk() {
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; margin-bottom: 8px; }
 .sheet-wrap { overflow-x: auto; background: var(--el-bg-color); border-radius: var(--radius-lg); }
-.sheet { border-collapse: collapse; font-size: 13px; width: max-content; min-width: 100%; }
+.sheet { border-collapse: collapse; font-size: 14px; width: max-content; min-width: 100%; }
 .sheet th, .sheet td { border: 1px solid var(--el-border-color-lighter); padding: 0 8px; height: 38px; text-align: left; white-space: nowrap; }
 .sheet th { background: var(--el-fill-color-light); font-weight: 500; position: sticky; top: 0; z-index: 1; }
 .sheet .av { width: 40px; text-align: center; padding: 0 4px; }

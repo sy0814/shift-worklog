@@ -110,7 +110,7 @@
 - 表格「操作」列用 `RowActions.vue`。
 - **电脑端能用键盘操作**（`keyboard.js`）：列表加 `v-rove`，弹窗加 `data-enter`，**确认框用 `confirmBox`、不直接用 `ElMessageBox.confirm`**（危险的先停在「取消」），所有删除都要确认；方向键不能一按就改值。见 `RULES.md`「键盘操作」。
 - **Element Plus 按需引入**：每个 .vue 自己 import 组件，漏了构建不报错、组件不显示 → 跑 `npm run check:element`。样式仍在 `main.js` 整份引入，别改。
-- **颜色、圆角只用变量**（`src/theme.css`，日间 / 黑暗两套值）：不写死 `#xxx` → 跑 `npm run check:theme`。
+- **颜色、圆角只用变量**（`src/theme.css`，日间 / 黑暗两套值），字号只用 12 / 14 / 16 / 18 / 24、间距只用 2 / 4 / 8 / 12 / 16：不写死 `#xxx` → 跑 `npm run check:theme`。
 - **选「日期 + 时间」一律用 `components/DateTimeField.vue`**。
 - **塞语最长**：界面改完用塞语在电脑和手机上各看一遍；人名显示用 `$pn(name)`。
 - PowerShell 脚本规则（UTF-8 BOM + CRLF、5.1 的坑）见 AI_GUIDE 不变量 9。

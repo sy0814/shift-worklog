@@ -12,5 +12,5 @@ const auth = useAuth()
 </template>
 
 <style scoped>
-.shared-note { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--el-color-warning-dark-2); }
+.shared-note { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: var(--el-color-warning-dark-2); }
 </style>

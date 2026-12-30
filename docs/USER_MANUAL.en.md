@@ -93,7 +93,7 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 - For a problem or suggestion, click the "Feedback" icon at the top right (also under "More" on a phone), see [5.7](#57-feedback).
 - The "Actions" column is on the far right of tables. On a computer, all buttons fit in one row. On a phone, the one or two most common buttons are visible. Tap "⋯" for the rest. The red "Delete" button always comes last.
 - On phones, buttons at the top of the page have the same width and appear two to a row.
-- **Light / dark** (system administrators only for now): on a computer click the sun / moon icon at the top right, on a phone open "More" (on the overview and system pages the icon is at the top), then choose "Light", "Dark" or "Match device". It applies only to this browser on this device. Printing always uses the light colours; WinCC and the two topology pages stay light for now.
+- **Light / dark**: on a computer click the sun / moon icon at the top right, on a phone open "More" (on the overview and system pages the icon is at the top), then choose "Light", "Dark" or "Match device". It applies only to this browser on this device. Printing always uses the light colours; the WinCC screens and the camera topology drawing also stay light, so running and fault colours are not confused.
 - **On a computer you can work from the keyboard** (for help, click the keyboard icon at the top right, next to "Feedback"):
   - **Arrow keys**: move through lists and tables (tasks, projects, attendance, schedule, workers), and left or right between buttons. When a page has just opened, ↓ goes straight into the list.
   - **Enter**: open the selected item or press the selected button. In a field of a small window it saves.
@@ -403,7 +403,7 @@ Open "Settings" → "Teams" on the right of "Schedule". "← Back to schedule" r
 
 - **Set a cycle for each team.** Set its length in days, the shift for each day and which date is day 1.
   - Quick fill options: "Four-team rotation (8 days)" (Day Day Middle Middle Off Night Night Off, with a day off after Middle and Night counted on the day it ends), "Mon–Fri day shift" and "One day off per week".
-  - Use ⏱ in the top right of any day to set specific hours. Split them into periods if needed (for example, morning 7–12, afternoon 14–17). A period crossing midnight (for example, 22:00–06:00) counts as the Night shift that starts the previous evening. Put it first.
+  - Use ⏱ in the bottom right of any day to set specific hours. Split them into periods if needed (for example, morning 7–12, afternoon 14–17). A period crossing midnight (for example, 22:00–06:00) counts as the Night shift that starts the previous evening. Put it first.
   - Tick "Off on holidays (working weekends use the main shift)" to take holidays off and work as usual on make-up workdays.
 - **"Type".** Choose "By cycle" or "No fixed schedule (only by team shift changes)". Teams without a fixed schedule are normally off and work through shift changes or individual assignments.
 - **"Main team".** These are teams like 1–4, shown separately on the home page. Other teams (day team or temporary teams) are shown with the main team on the same shift. Leaders on both sides can manage each other's tasks.

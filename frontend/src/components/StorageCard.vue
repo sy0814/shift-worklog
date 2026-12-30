@@ -233,7 +233,7 @@ async function archiveNow() {
 <style scoped>
 .mb { margin-bottom: 16px; }
 h4 { margin: 4px 0 10px; font-size: 14px; }
-.last { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; font-size: 13px; }
+.last { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; font-size: 14px; }
 .pathrow { display: flex; gap: 8px; width: 100%; }
 small { display: block; width: 100%; line-height: 1.5; margin-top: 2px; }
 .muted { color: var(--el-text-color-secondary); }

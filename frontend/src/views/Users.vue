@@ -250,7 +250,7 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
 @media (max-width: 767px) { .hint { flex: 1 1 100%; } }
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; }
-h3 { margin: 16px 0 8px; font-size: 15px; }
+h3 { margin: 16px 0 8px; font-size: 16px; }
 .staff-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 8px; }
 .staff-head h3 { margin: 0; }
 .dept-sel { width: 220px; max-width: 55%; }
@@ -258,7 +258,7 @@ h3 { margin: 16px 0 8px; font-size: 15px; }
 /* 说明文字：电脑上一行，放不下显示省略号（鼠标放上去看全文） */
 @media (min-width: 768px) { .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
 .u-card { background: var(--el-bg-color); border-radius: var(--radius-lg); padding: 10px 12px; margin-bottom: 8px; line-height: 1.6; }
-.u-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.u-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .u-top b { min-width: 0; overflow-wrap: anywhere; }
-.u-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.u-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 </style>

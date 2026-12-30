@@ -50,8 +50,8 @@ const cells = computed(() => [
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
 .cell { padding: 8px 10px; border-radius: var(--radius-lg); background: var(--el-bg-color); border: 1px solid var(--el-border-color-lighter); }
-.what { margin: 2px 0; font-size: 13px; }
+.what { margin: 2px 0; font-size: 14px; }
 .where { font-size: 12px; }
 .go { margin-left: 6px; color: var(--el-color-primary); text-decoration: none; white-space: nowrap; }
-.order { margin-top: 8px; font-size: 13px; }
+.order { margin-top: 8px; font-size: 14px; }
 </style>

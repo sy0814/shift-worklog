@@ -70,7 +70,7 @@ defineExpose({ load })
 </template>
 
 <style scoped>
-.exam-review { display: grid; gap: 14px; }
+.exam-review { display: grid; gap: 12px; }
 .xv-muted { color: var(--el-text-color-regular); font-size: 14px; margin: 0; }
 .xv-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .xv-ai .el-button { margin: 0; }
@@ -81,7 +81,7 @@ defineExpose({ load })
 .xv-row .el-button { margin: 0; }
 .xv-text { flex: 1 1 160px; min-width: 0; }
 .xv-text small { display: block; color: var(--el-text-color-secondary); }
-.xv-text .xv-sug { color: var(--el-text-color-regular); font-size: 13px; margin-top: 2px; }
+.xv-text .xv-sug { color: var(--el-text-color-regular); font-size: 14px; margin-top: 2px; }
 .xv-tag { min-width: 96px; } /* 判完后标签变短，按钮不能挪位 */
 @media (max-width: 600px) { .xv-text { flex-basis: 100%; } }
 </style>

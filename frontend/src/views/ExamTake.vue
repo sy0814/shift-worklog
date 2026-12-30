@@ -239,7 +239,7 @@ onUnmounted(() => { window.removeEventListener('keydown', keys); window.removeEv
     <template v-else-if="paper">
       <header class="xt-top">
         <div class="xt-line"><b class="xt-title">{{ triText(paper.title, lang) }}</b><span :class="['xt-clock', { low: left < 300 }]" role="timer">{{ clock(left) }}</span></div>
-        <div class="xt-line">
+        <div class="xt-line sub">
           <span :class="['xt-save', { bad: offline }]" aria-live="polite">{{ t(offline ? 'exam.saveOffline' : unsaved ? 'exam.saving' : 'exam.savedAll') }}</span>
           <el-radio-group v-if="paper.langs.length > 1" v-model="lang" size="small"><el-radio-button v-for="l in paper.langs" :key="l" :value="l">{{ { zh: '中文', sr: 'Srpski', en: 'English' }[l] }}</el-radio-button></el-radio-group>
         </div>
@@ -282,14 +282,15 @@ onUnmounted(() => { window.removeEventListener('keydown', keys); window.removeEv
 
 <style scoped>
 .exam-take { height: 100vh; height: 100dvh; background: var(--el-bg-color); display: grid; grid-template: 'top' auto 'map' auto 'main' minmax(0, 1fr) 'foot' auto / minmax(0, 1fr); }
-.xt-top { grid-area: top; background: var(--bar-bg); color: #fff; padding: calc(8px + env(safe-area-inset-top)) 16px 8px; display: grid; gap: 6px; }
+.xt-top { grid-area: top; background: var(--bar-bg); color: #fff; padding: calc(8px + env(safe-area-inset-top)) 16px 8px; display: grid; gap: 8px; }
 .xt-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 26px; }
 .xt-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xt-clock { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.xt-clock { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .xt-clock.low { color: var(--bar-danger); }
-.xt-save { font-size: 13px; line-height: 17px; height: 34px; display: flex; align-items: center; min-width: 0; color: var(--bar-link); } /* 固定两行高：断网提示出现时页面不跳 */
+.xt-save { font-size: 14px; line-height: 17px; height: 34px; display: flex; align-items: center; min-width: 0; color: var(--bar-link); } /* 固定两行高：断网提示出现时页面不跳 */
 .xt-top .el-radio-group { flex-shrink: 0; flex-wrap: nowrap; }
 .xt-save.bad { color: var(--bar-warn); }
+@media (max-width: 599px) { .xt-line.sub { flex-direction: column; align-items: stretch; gap: 4px; } }
 .xt-main { grid-area: main; overflow: hidden auto; overscroll-behavior: contain; }
 .xt-page { max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 14px 16px 24px; }
 .xt-main.fwd .xt-page { animation: xt-fwd 0.18s ease-out; } .xt-main.back .xt-page { animation: xt-back 0.18s ease-out; }
@@ -302,7 +303,7 @@ onUnmounted(() => { window.removeEventListener('keydown', keys); window.removeEv
 .xt-no { color: var(--el-text-color-secondary); font-size: 14px; line-height: 1.45; margin: 0; padding-top: 7px; }
 .xt-stem { font-size: 18px; line-height: 1.55; margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .xt-img { display: block; height: min(360px, 40vh); margin-bottom: 14px; border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-lg); background: var(--image-bg); }
-.xt-opts { display: grid; gap: 10px; }
+.xt-opts { display: grid; gap: 12px; }
 .xt-opts button { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 12px; border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); background: none; color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
 .xt-opts button span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
 .xt-opts button b { flex: 0 0 30px; height: 30px; line-height: 30px; text-align: center; border-radius: 50%; background: var(--el-fill-color); }
@@ -312,7 +313,7 @@ onUnmounted(() => { window.removeEventListener('keydown', keys); window.removeEv
 .xt-blanks { display: grid; gap: 12px; }
 .xt-blanks label { display: grid; gap: 4px; }
 /* 手机：题号在上面一条，可以横着滑。电脑：右边一块，一眼看全 */
-.xt-map { grid-area: map; position: relative; display: flex; gap: 6px; padding: 8px 16px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; border-bottom: 1px solid var(--el-border-color); }
+.xt-map { grid-area: map; position: relative; display: flex; gap: 8px; padding: 8px 16px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; border-bottom: 1px solid var(--el-border-color); }
 .xt-map::-webkit-scrollbar { display: none; }
 .xt-map button { position: relative; flex: 0 0 42px; height: 40px; border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); background: none; color: inherit; font: inherit; cursor: pointer; }
 .xt-map .full { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); }
@@ -323,16 +324,16 @@ onUnmounted(() => { window.removeEventListener('keydown', keys); window.removeEv
   .exam-take { grid-template: 'top top' auto 'main map' minmax(0, 1fr) 'foot foot' auto / minmax(0, 1fr) 312px; }
   .xt-map { display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 40px; align-content: start; gap: 8px; padding: 16px; overflow: hidden auto; border: 0; border-left: 1px solid var(--el-border-color); }
 }
-.xt-auto { display: inline-flex; align-items: center; gap: 10px; margin-top: 24px; font-size: 14px; line-height: 1.4; color: var(--el-text-color-regular); cursor: pointer; }
+.xt-auto { display: inline-flex; align-items: center; gap: 12px; margin-top: 24px; font-size: 14px; line-height: 1.4; color: var(--el-text-color-regular); cursor: pointer; }
 .xt-auto .el-switch { flex: none; }
 .xt-todo { display: grid; gap: 12px; max-height: 45vh; overflow-y: auto; }
-.xt-todos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.xt-todos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .xt-todos button { min-width: 42px; height: 38px; border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); background: none; color: inherit; font: inherit; cursor: pointer; }
 .xt-foot { grid-area: foot; display: flex; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--el-bg-color); border-top: 1px solid var(--el-border-color); }
 .xt-foot .el-button { flex: 1; margin: 0; min-width: 0; white-space: normal; }
 @media (min-width: 760px) { .xt-foot { justify-content: center; } .xt-foot .el-button { flex: 0 1 220px; } }
 .xt-end { grid-row: 1 / -1; grid-column: 1 / -1; margin: auto; padding: 24px; text-align: center; display: grid; gap: 12px; max-width: 460px; }
-.xt-end h1 { font-size: 22px; margin: 0; }
+.xt-end h1 { font-size: 24px; margin: 0; }
 .xt-score { display: flex; justify-content: center; align-items: center; gap: 12px; height: 48px; } .xt-score b { font-size: 38px; }
 .xt-end p { margin: 0; color: var(--el-text-color-regular); }
 .xt-end .el-button { margin: 0; }

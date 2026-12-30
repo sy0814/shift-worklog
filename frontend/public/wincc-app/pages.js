@@ -137,7 +137,7 @@
         c.read.textContent = i < 0 ? '' : `${A.time(s.t[i])}   ` + (s.avg[i] == null ? t('noData') : c.bool ? (s.avg[i] > 0 && s.avg[i] < 1 ? `${t('onT')} ${A.pct(s.avg[i])}` : A.fmt(s.avg[i], c.p)) : got?.step !== 1 ? `${t('avg')} ${A.fmt(s.avg[i], c.p)}   ${t('min')} ${c.fmt(s.min[i])}   ${t('max')} ${c.fmt(s.max[i])}` : A.fmt(s.avg[i], c.p));
       }
     }
-    const ro = new ResizeObserver(paint); ro.observe(lanes); A.cleanup = () => { ro.disconnect(); if (lastTimer) saveLast(); }; A.onPoints = () => { T.ids = T.ids.filter(i => A.byId.has(i)); cur = []; load(); };
+    const ro = new ResizeObserver(paint); ro.observe(lanes); addEventListener('themechange', paint); A.cleanup = () => { ro.disconnect(); removeEventListener('themechange', paint); if (lastTimer) saveLast(); }; A.onPoints = () => { T.ids = T.ids.filter(i => A.byId.has(i)); cur = []; load(); };
     A.onLive = () => { if (T.follow && T.ids.length && view.hover == null && Date.now() - lastAt > Math.max(5000, T.span / 720)) load(); };
     if (ids) saveSoon();
     await load();

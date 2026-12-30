@@ -1,5 +1,5 @@
 <script setup>
-// 顶栏上的日间 / 黑暗 / 跟随系统。没开放的账号不显示（theme.js）
+// 顶栏上的日间 / 黑暗 / 跟随系统
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElDropdown, ElDropdownItem, ElDropdownMenu, ElIcon } from 'element-plus'
@@ -12,7 +12,7 @@ const label = computed(() => `${t('theme.title')}: ${t('theme.' + theme.mode)}`)
 </script>
 
 <template>
-  <el-dropdown v-if="theme.allowed" trigger="click" @command="setTheme">
+  <el-dropdown trigger="click" @command="setTheme">
     <button type="button" class="theme-btn" :title="label" :aria-label="label"><el-icon :size="22"><component :is="ICONS[theme.mode]" /></el-icon></button>
     <template #dropdown>
       <el-dropdown-menu>

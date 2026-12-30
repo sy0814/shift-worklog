@@ -270,20 +270,20 @@ async function remove(items) {
 
 <style scoped>
 .review { overflow-wrap:anywhere; }
-.issues { color:var(--el-color-warning-dark-2); font-size:13px; margin:8px 0; }
+.issues { color:var(--el-color-warning-dark-2); font-size:14px; margin:8px 0; }
 .tools .el-button { white-space:normal; height:auto; max-width:100%; }
-.ocr,.reading { font-size:13px; margin:8px 0; padding:10px; background:var(--el-fill-color-light); border-radius:var(--radius-lg); }
+.ocr,.reading { font-size:14px; margin:8px 0; padding:10px; background:var(--el-fill-color-light); border-radius:var(--radius-lg); }
 .reading summary { cursor:pointer; color:var(--el-color-primary); }
 .reading details { white-space:pre-line; }
 .drop { text-align:center; border:1px dashed var(--el-color-primary); background:var(--el-color-primary-light-9); padding:16px; border-radius:var(--radius-lg); }
-.note,.drop p { font-size:13px; color:var(--el-text-color-regular); line-height:1.5; margin:4px 0 12px; }
-.tools,.filename,.footer { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.note,.drop p { font-size:14px; color:var(--el-text-color-regular); line-height:1.5; margin:4px 0 12px; }
+.tools,.filename,.footer { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
 .tools { margin-bottom:12px; }
 .tools .el-select,.tools .el-input { flex:1 1 180px; }
 article { border-top:1px solid var(--el-border-color); padding:12px 0; }
 .filename b { flex:1 1 180px; }
 .fields { display:grid; grid-template-columns:1.3fr 1fr; gap:12px; margin-top:8px; }
-.fields > div { display:grid; align-content:start; gap:6px; min-width:0; }
+.fields > div { display:grid; align-content:start; gap:8px; min-width:0; }
 .footer { justify-content:flex-end; }
 @media(max-width:650px){.fields{grid-template-columns:1fr}}
 </style>

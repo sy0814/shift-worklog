@@ -122,6 +122,8 @@ const zone = (x) => dayjs(x).format('Z')
 const F = 'YYYY-MM-DD HH:mm:ss'
 const twice = (x) => [x - 60 * MIN, x + 60 * MIN].some((y) => dayjs(y).format(F) === dayjs(x).format(F))
 const show = (x, f) => dayjs(x).format(f) + (twice(x) ? ` (UTC${zone(x)})` : '')
+const nowText = computed(() => (hover.value == null ? '' : show(hover.value, 'MM-DD HH:mm:ss')))
+const nowHalf = computed(() => nowText.value.length * 4 + 6) // 时间浮标的半宽：夏令时重复的那小时要多写时区，更宽
 
 // ---- 曲线 ----
 const lanes = computed(() => {
@@ -293,7 +295,7 @@ const notes = computed(() => (item.value ? [
         </div>
         <div v-if="lanes.length" class="fsd-axis">
           <span v-for="a in axis" :key="a.x" class="fsd-tick" :style="{ left: a.x + '%' }">{{ a.x < (narrow ? 7 : 3) || a.x > (narrow ? 93 : 97) ? '' : a.text }}</span>
-          <span v-if="hoverX != null" class="fsd-now" :style="{ left: Math.min(90, Math.max(10, hoverX)) + '%' }">{{ show(hover, 'MM-DD HH:mm:ss') }}</span>
+          <span v-if="hoverX != null" class="fsd-now" :style="{ left: `clamp(${nowHalf}px, ${hoverX}%, calc(100% - ${nowHalf}px))` }">{{ nowText }}</span>
         </div>
       </div>
       <p class="fsd-muted fsd-legend"><i class="fsd-key" /> {{ t('snap.legend') }}</p>
@@ -337,7 +339,7 @@ const notes = computed(() => (item.value ? [
 .fsd-fault, .fsd-cross { position: absolute; top: 0; bottom: 0; width: 0; pointer-events: none; }
 .fsd-fault { border-left: 2px solid var(--el-color-danger); }
 .fsd-cross { border-left: 1px solid var(--el-text-color-regular); }
-.fsd-axis { position: sticky; bottom: 0; height: 22px; background: var(--el-bg-color); font-size: 11px; color: var(--el-text-color-secondary); overflow: hidden; }
+.fsd-axis { position: sticky; bottom: 0; height: 22px; background: var(--el-bg-color); font-size: 12px; color: var(--el-text-color-secondary); overflow: hidden; }
 .fsd-tick, .fsd-now { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fsd-now { background: var(--el-text-color-primary); color: var(--el-bg-color); padding: 0 6px; border-radius: var(--radius); z-index: 1; }
 .fsd-twin { min-height: 32px; }

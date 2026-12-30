@@ -65,7 +65,7 @@ function toggle() {
 .home-section-arrow { flex: none; width: 12px; color: var(--el-text-color-regular); }
 .home-section-title { line-height: 1.5; overflow-wrap: anywhere; }
 .home-section-count { flex: none; border-radius: var(--radius-lg); padding: 0 7px; font-size: 12px; line-height: 20px; color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
-.home-section-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.home-section-actions { flex: none; display: flex; align-items: center; gap: 8px; }
 .home-section-body { padding: 0 12px 12px; }
 @media (max-width: 480px) { .home-section-header { gap: 4px; padding: 0 10px; } .home-section-body { padding: 0 10px 10px; } }
 </style>

@@ -49,10 +49,10 @@ async function run() {
 </template>
 
 <style scoped>
-.xad { display: grid; gap: 14px; line-height: 1.55; min-height: 210px; align-content: start; }
+.xad { display: grid; gap: 12px; line-height: 1.55; min-height: 210px; align-content: start; }
 .xad p { margin: 0; }
 .xad-label { font-weight: 600; }
 .xad small { color: var(--el-text-color-regular); }
 .xad-all { height: auto; white-space: normal; }
-.xad-codes { max-height: 120px; overflow-y: auto; color: var(--el-text-color-regular); font-size: 13px; overflow-wrap: anywhere; }
+.xad-codes { max-height: 120px; overflow-y: auto; color: var(--el-text-color-regular); font-size: 14px; overflow-wrap: anywhere; }
 </style>

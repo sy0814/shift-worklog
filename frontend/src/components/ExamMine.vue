@@ -55,12 +55,12 @@ onNetworkRecovery(load)
 </template>
 
 <style scoped>
-.exam-mine { display: grid; gap: 10px; max-width: 720px; }
-.xm-card { border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 12px 14px; background: var(--el-bg-color); display: grid; gap: 6px; }
+.exam-mine { display: grid; gap: 12px; max-width: 720px; }
+.xm-card { border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 12px 14px; background: var(--el-bg-color); display: grid; gap: 8px; }
 .xm-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .xm-head b { font-size: 16px; overflow-wrap: anywhere; }
 .xm-muted { color: var(--el-text-color-regular); font-size: 14px; }
-.xm-score { display: flex; align-items: center; gap: 10px; } .xm-score b { font-size: 20px; } .xm-score .el-button { margin-left: auto; }
+.xm-score { display: flex; align-items: center; gap: 12px; } .xm-score b { font-size: 18px; } .xm-score .el-button { margin-left: auto; }
 .xm-body { max-height: calc(100dvh - 150px); overflow-y: auto; }
 .xm-go { width: 100%; margin-top: 6px; }
 </style>

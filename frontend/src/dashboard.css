@@ -7,7 +7,7 @@
 .dash-grid.wide { grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); }
 .dash-card { background: var(--el-bg-color); border: 1px solid var(--el-border-color-light); border-radius: var(--radius-lg); padding: 12px 14px; }
 .dash-card h2 { margin: 0 0 8px; font-size: 16px; border-left: 3px solid var(--el-color-primary); padding-left: 8px; }
-.dash-card.head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 40px; }
+.dash-card.head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 40px; }
 .dash-card.head h1 { margin: 0; font-size: 18px; }
 .dash-card small { display: block; color: var(--el-text-color-secondary); }
 .dash-card .line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--el-border-color-light); }

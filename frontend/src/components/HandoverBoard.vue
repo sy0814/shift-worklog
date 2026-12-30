@@ -260,20 +260,20 @@ const sections = computed(() => board.value && [
 <style scoped>
 .hb-planned { margin-top: 14px; }
 .hb-section { margin-top: 10px; }
-.hb-section-hint { font-size: 13px; margin: 0 0 8px; line-height: 1.5; }
-.hb-planned summary { cursor: pointer; font-size: 15px; font-weight: 600; }
+.hb-section-hint { font-size: 14px; margin: 0 0 8px; line-height: 1.5; }
+.hb-planned summary { cursor: pointer; font-size: 16px; font-weight: 600; }
 .hb-planned .list { margin-top: 8px; }
 .hb { margin-top: 16px; }
-.title { font-size: 17px; margin: 0; }
-.viewing { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--el-text-color-regular); font-size: 13px; }
+.title { font-size: 16px; margin: 0; }
+.viewing { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--el-text-color-regular); font-size: 14px; }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .head { margin-bottom: 8px; }
-.head-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.head-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .head-row + .head-row { margin-top: 6px; }
 .big { font-size: 18px; }
-.muted { color: var(--el-text-color-secondary); font-size: 13px; }
+.muted { color: var(--el-text-color-secondary); font-size: 14px; }
 .batch { position: sticky; top: 52px; z-index: 5; display: flex; gap: 12px; align-items: center; background: var(--page-bg); padding: 8px 0; }
-.sec { margin: 14px 0 8px; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+.sec { margin: 14px 0 8px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
 .list { display: flex; flex-direction: column; gap: 8px; }
 .row { display: flex; gap: 8px; align-items: flex-start; }
 .pick { flex: 0 0 18px; display: flex; justify-content: center; margin-top: 10px; height: 20px; }
@@ -283,7 +283,7 @@ const sections = computed(() => board.value && [
 
 .grow { flex: 1; min-width: 0; }
 .empty { padding: 4px 0 8px; }
-.hb-folder { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: var(--el-bg-color); border-radius: var(--radius-lg);
+.hb-folder { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: var(--el-bg-color); border-radius: var(--radius-lg);
   border-left: 4px solid var(--el-color-primary); padding: 10px 12px; }
 .hb-group { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; background: var(--el-bg-color); border: 0; border-left: 4px solid var(--el-color-primary);
   border-radius: var(--radius-lg); padding: 10px 12px; font: inherit; color: inherit; text-align: left; cursor: pointer; }
@@ -295,7 +295,7 @@ const sections = computed(() => board.value && [
 .hb-inner { margin-left: 18px; }
 .hb-folder.closed { border-left-color: var(--el-color-success); }
 .hb-fmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
-.hb-fname { font-weight: 600; font-size: 15px; }
-.hb-fmeta { color: var(--el-text-color-secondary); font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hb-fname { font-weight: 600; font-size: 16px; }
+.hb-fmeta { color: var(--el-text-color-secondary); font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hb-fadd { flex: none; }
 </style>

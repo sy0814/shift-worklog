@@ -56,8 +56,8 @@ const accepted = (v) => v.map((g) => g.join(' / ')).join(' | ')
 </template>
 
 <style scoped>
-.exam-result { display: grid; gap: 18px; text-align: left; }
-.exam-result h3 { font-size: 15px; margin: 0 0 8px; }
+.exam-result { display: grid; gap: 16px; text-align: left; }
+.exam-result h3 { font-size: 16px; margin: 0 0 8px; }
 .exam-result p { margin: 0; }
 .xr-score { display: flex; align-items: center; gap: 16px; }
 .xr-pct { font-size: 38px; line-height: 1; font-variant-numeric: tabular-nums; }

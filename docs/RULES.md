@@ -442,10 +442,11 @@
 - **重复提交不能重复生效**（同一次）：后端先锁住再查状态；正式库用 `with_for_update`，SQLite 没有行锁，用 `db.begin_sqlite_write`。测试 `tests/test_repeat_submit.py`。整个班组的加班，同一个人把一模一样的一条（日期、班次、到几点、备注）再交一次，返回原来那条。
 
 - **日间 / 黑暗**（用户 2026-12-30：总览的深色和系统格格不入，日间 = 现在的风格，黑暗 = 深青蓝，各处大小要统一）：
-  - 颜色和圆角只在 `src/theme.css` 定，页面用变量：Element 自带的（`--el-text-color-*`、`--el-bg-color`、`--el-border-color-*`…）优先，没有合适的才用那里自己加的（`--page-bg`、`--bar-*`、`--warn-text`…）。白字压在主色上用 `--primary-solid`（黑暗的主色太亮，放不了白字）。`npm run check:theme`（CI 会跑）查写死的颜色和圆角；确实要写死的在同一行加 `theme-ok` 注释说明原因。JS 里的颜色（头像、图表）它不查。
-  - 圆角两档：`--radius` 4（按钮、标签）、`--radius-lg` 8（卡片），胶囊和圆形除外。两套顶栏（`Layout.vue`、`MicaHeader.vue`）尺寸一样，高 48。字号（目标 12 / 14 / 16 / 18 / 24）和间距（4 / 8 / 12 / 16）逐页核对时再归，新写的直接用这几档。
-  - 切换在 `theme.js`：日间 / 黑暗 / 跟随系统，记在本机浏览器（`theme`），不存账号。**逐页核对完之前只给系统管理员试用**，其他人没有按钮、一律日间；能不能用只看这个页面现在登录的账号，`theme-on` 只是给 `index.html` 首绘脚本的提示（防刷新闪白）。登录页一律日间。
-  - 打印永远日间；图纸、PDF、题目图片保持原色白底；WinCC、网络拓扑、监控视频拓扑三个独立页面还没有黑暗模式，保持浅色。
+  - 颜色和圆角只在 `src/theme.css` 定，页面用变量：Element 自带的（`--el-text-color-*`、`--el-bg-color`、`--el-border-color-*`…）优先，没有合适的才用那里自己加的（`--page-bg`、`--bar-*`、`--warn-text`…）。白字压在主色上用 `--primary-solid`（黑暗的主色太亮，放不了白字）。`npm run check:theme`（CI 会跑）查写死的颜色、圆角和不在档内的字号、间距；确实要写死的在同一行加 `theme-ok` 注释说明原因。JS 里的颜色（头像、图表）它不查。
+  - 圆角两档：`--radius` 4（按钮、标签）、`--radius-lg` 8（卡片），胶囊和圆形除外。字号 12 / 14 / 16 / 18 / 24（32 以上的大数字不限），`gap` 0 / 2 / 4 / 8 / 12 / 16（24 以上不限）。两套顶栏（`Layout.vue`、`MicaHeader.vue`）尺寸一样，高 48。网络拓扑、监控视频拓扑的尺寸是原程序的，没有归。
+  - 切换在 `theme.js`：日间 / 黑暗 / 跟随系统，默认日间，所有人都能用。记在本机浏览器（`theme`），不存账号，登录页也跟着。`index.html` 有首绘脚本防刷新闪白。
+  - 打印永远日间；图纸、PDF、题目图片保持原色白底。
+  - WinCC、网络拓扑、监控视频拓扑三个独立页面用 `public/wincc-app/theme-frame.js` 读同一个 `theme`，给 `<html>` 加 `data-theme`，系统里一换马上跟着变。**外壳变色，「纸面」不变**：WinCC 流程图、底图、部件图和监控拓扑画布的颜色有含义（运行绿、故障红），黑暗模式下也是浅底。导出的 SVG、离线 HTML 固定日间，不带这个脚本。
 - **Element Plus 按需引入**（2026-12-01 起）：`main.js` 不再 `app.use(ElementPlus)`，每个 .vue 自己 `import { ElButton, ElSelect, ... } from 'element-plus'`（`<script setup>` 里 import 了才能用）；样式仍在 `main.js` 整份引入、在 `style.css` 之前（别改成按组件引样式，也别包进 CSS `@layer`：会让 `style.css` 的覆盖压过 Element 自己的选中态等规则，外观会变）。漏了 import 生产构建不报错、组件直接不显示，所以 CI 先跑 `npm run check:element`（`frontend/scripts/check-element-imports.mjs`），本地改完也跑一下。
 - **选「日期 + 时间」一律用 `components/DateTimeField.vue`**（用户 2026-11-29：手机上 Element 的选择框一点就弹键盘、挡住时间滚轮滑不动）：触屏设备（`pointer: coarse`）用手机自带的 `<input type="datetime-local">` + 「现在」按钮（`min` / `max` 手机和电脑都管：电脑日历里超出的日子变灰、选了或打了超出的不接受；`max="'now'"` = 每次检查时现取的现在，表单开着很久也不会误拦；只能选将来的地方 `:show-now="false"`）；电脑照旧是 `el-date-picker`，另外能**只打数字**（`frontend/src/dtParse.js`，用户 2026-11-29 定的规则）：`11300810` = 11-30 08:10、`202611300810` 带年份、`0810` = 今天、带分隔符的也认；不写年份 = 今年，离今天超过半年而去年 / 明年那天在两个月内时用那一年；前两位月日 / 日月分不出来时塞语界面按「日月」，**但文字和框里显示的格式一样时（例如 `12-09 00:01`）按显示格式的顺序**（`dtParse.shapeDayFirst`；以前塞语界面改个分钟会把 12-09 变成 9 月 12 日，用户 2026-12-10）；打字时框下面浮一行「→ 2026-11-30 08:10」，回车或离开框填上，认不出红字提示。只选日期的地方不用它。
 - **下拉框不跟着最长的选项变宽**（用户 2026-12-26，手机、电脑都一样；超出去整页会变宽）：`style.css` 统一管（`el-select`、`el-autocomplete`），和输入框一样宽，输入框窄的最多到 420px，长选项换行；手机上不超过屏幕。日期范围一律加 `:single-panel="narrow"`（`rowActions.js` 的 `useNarrow()`），手机上只显示一个月。

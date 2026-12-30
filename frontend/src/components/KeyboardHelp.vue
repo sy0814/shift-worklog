@@ -20,7 +20,7 @@ const ROWS = [['↑ ↓ ← →', 'move'], ['Enter', 'enter'], ['Ctrl + Enter', 
 <style scoped>
 .kb-list { display: grid; grid-template-columns: max-content 1fr; gap: 12px 16px; margin: 0; line-height: 1.6; }
 .kb-list dd { margin: 0; }
-kbd { display: inline-block; padding: 1px 8px; font: inherit; font-size: 13px; white-space: nowrap; background: var(--el-fill-color-light);
+kbd { display: inline-block; padding: 1px 8px; font: inherit; font-size: 14px; white-space: nowrap; background: var(--el-fill-color-light);
   border: 1px solid var(--el-border-color); border-radius: var(--radius); }
 .kb-note { margin: 16px 0 0; color: var(--el-color-warning-dark-2); line-height: 1.6; }
 </style>

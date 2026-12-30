@@ -44,11 +44,11 @@ const dept = computed(() => (auth.multiDept ? localName(auth.deptById(props.item
 .fb-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .fb-who { font-weight: 600; font-size: 14px; }
 .fb-act { margin-left: auto; }
-.fb-muted { color: var(--el-text-color-secondary); font-size: 13px; }
+.fb-muted { color: var(--el-text-color-secondary); font-size: 14px; }
 .fb-from { margin-top: 8px; word-break: break-all; }
 .fb-from a { color: var(--el-color-primary); }
-.fb-photos { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.fb-photos { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .fb-photos .el-image { width: 76px; height: 76px; border-radius: var(--radius-lg); background: var(--el-fill-color); }
 .fb-reply { margin-top: 10px; padding: 8px 10px; background: var(--row-hint); border-left: 3px solid var(--el-color-primary); border-radius: var(--radius); }
-.fb-reply b { font-size: 13px; color: var(--el-text-color-regular); }
+.fb-reply b { font-size: 14px; color: var(--el-text-color-regular); }
 </style>

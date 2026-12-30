@@ -283,12 +283,12 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
 <style scoped>
 .mb { margin-bottom: 12px; }
 .mt { margin-top: 16px; }
-.form { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.form { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .cols { display: grid; grid-template-columns: 240px 1fr; gap: 16px; align-items: start; }
 @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
 .history { background: var(--el-bg-color); border-radius: var(--radius-lg); padding: 8px 12px; }
 .history h4 { margin: 4px 0 8px; }
-.hitem { padding: 8px; border-radius: var(--radius-lg); cursor: pointer; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.hitem { padding: 8px; border-radius: var(--radius-lg); cursor: pointer; border-bottom: 1px solid var(--line-soft); font-size: 14px; }
 .hitem:hover { background: var(--el-fill-color-light); }
 .hitem.active { background: var(--el-color-primary-light-9); }
 .report { background: var(--el-bg-color); border-radius: var(--radius-lg); padding: 16px; min-width: 0; }
@@ -297,7 +297,7 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
 .html-preview iframe { display: block; width: 100%; height: 80vh; min-height: 600px; border: 0; }
 .legacy-preview { overflow: auto; scrollbar-gutter: stable; }
 .rhead { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; min-height: 72px; margin-bottom: 8px; flex-wrap: wrap; }
-.btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .btns .el-button + .el-button { margin-left: 0; }
 .fs-ok { color: var(--el-color-success); }
 .fs-bad { color: var(--el-color-danger); }
@@ -307,8 +307,8 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
 code { background: var(--el-color-info-light-9); padding: 1px 4px; border-radius: var(--radius); }
 .md { line-height: 1.7; font-size: 14px; overflow-x: auto; }
 .md :deep(h1), .md :deep(h2) { font-size: 18px; margin: 18px 0 8px; border-bottom: 1px solid var(--el-border-color-lighter); padding-bottom: 4px; }
-.md :deep(h3) { font-size: 15px; margin: 14px 0 6px; }
-.md :deep(table) { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+.md :deep(h3) { font-size: 16px; margin: 14px 0 6px; }
+.md :deep(table) { border-collapse: collapse; margin: 8px 0; font-size: 14px; }
 .md :deep(th), .md :deep(td) { border: 1px solid var(--el-border-color); padding: 4px 8px; text-align: left; }
 .md :deep(th) { background: var(--el-fill-color-light); }
 .md :deep(ul), .md :deep(ol) { padding-left: 22px; }

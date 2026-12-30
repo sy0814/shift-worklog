@@ -407,10 +407,10 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
 .rp-gh { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 46px; padding: 8px 12px; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .arrow { width: 14px; color: var(--el-text-color-secondary); }
 .rp-gb { padding: 0 12px 8px; }
-.rp-quick { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 0 10px; }
-.rp-quick button { padding: 6px 12px; border: 1px solid var(--el-border-color); border-radius: 16px; background: var(--el-bg-color); font: inherit; font-size: 13px; cursor: pointer; }
+.rp-quick { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 2px 0 10px; }
+.rp-quick button { padding: 6px 12px; border: 1px solid var(--el-border-color); border-radius: 16px; background: var(--el-bg-color); font: inherit; font-size: 14px; cursor: pointer; }
 .rp-quick button.on { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
-.rp-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; margin: 0 -12px; border-top: 1px solid var(--el-border-color-lighter); font-size: 14px; line-height: 1.4; }
+.rp-row { display: flex; align-items: center; gap: 12px; padding: 7px 12px; margin: 0 -12px; border-top: 1px solid var(--el-border-color-lighter); font-size: 14px; line-height: 1.4; }
 .rp-row .grow { overflow-wrap: anywhere; }
 .rp-row.changed { background: var(--el-color-warning-light-9); }
 .rp-scope { width: 132px; flex: none; }
@@ -421,7 +421,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
 .rp-changes li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--el-border-color-lighter); }
 .rp-warn { color: var(--warn-text); margin: 8px 0 0; }
 .wrap { overflow-x: auto; background: var(--el-bg-color); border-radius: var(--radius-lg); }
-.matrix { border-collapse: collapse; font-size: 13px; min-width: 100%; }
+.matrix { border-collapse: collapse; font-size: 14px; min-width: 100%; }
 .matrix th, .matrix td { border: 1px solid var(--el-border-color-lighter); padding: 6px 8px; text-align: left; }
 .matrix th { background: var(--el-fill-color-light); font-weight: normal; }
 .matrix .perm { position: sticky; left: 0; z-index: 1; background: var(--el-bg-color); min-width: 220px; max-width: 320px; }

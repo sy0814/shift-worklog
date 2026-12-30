@@ -76,5 +76,5 @@ async function submit() {
 </template>
 
 <style scoped>
-.muted { color: var(--el-text-color-secondary); font-size: 13px; }
+.muted { color: var(--el-text-color-secondary); font-size: 14px; }
 </style>

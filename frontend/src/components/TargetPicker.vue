@@ -56,7 +56,7 @@ const picked = computed(() => props.slots[model.value.worker_id])
 </template>
 
 <style scoped>
-.tp { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.tp { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sel { width: 190px; }
 .slot { float: right; color: var(--el-text-color-secondary); font-size: 12px; margin-left: 12px; }
 .slot.now { color: var(--el-color-success); }

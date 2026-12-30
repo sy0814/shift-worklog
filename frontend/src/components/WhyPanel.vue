@@ -144,7 +144,7 @@ const STRONG = new Set(['team_override', 'attendance', 'holiday', 'workday', 'in
 
 <style scoped>
 .why { min-height: 60px; }
-.result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .steps { margin: 0 0 8px; padding-left: 22px; }
 .steps li { margin: 4px 0; line-height: 1.5; }
 .steps li.strong { color: var(--el-color-warning-dark-2); }

@@ -112,5 +112,5 @@ onMounted(async () => {
 <style scoped>
 .dp-show-hint { display: block; width: 100%; line-height: 1.5; }
 .mb { margin-bottom: 12px; }
-.muted { color: var(--el-text-color-secondary); font-size: 13px; }
+.muted { color: var(--el-text-color-secondary); font-size: 14px; }
 </style>

@@ -104,9 +104,9 @@ const eqText = (e) => `${e.code} ${localText(e.name, e.source_lang).text}`
 </template>
 
 <style scoped>
-.task-devices-list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.task-devices-list { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .tdev-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.tdev-row { border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-lg); padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.tdev-row { border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-lg); padding: 6px 8px; display: flex; flex-direction: column; gap: 8px; }
 .tdev-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .tdev-name { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
 .tdev-results { display: flex; flex-wrap: wrap; gap: 4px; }

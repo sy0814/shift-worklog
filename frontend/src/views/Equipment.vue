@@ -319,7 +319,7 @@ const fileInput = ref(null)
 .open { color: var(--el-color-warning); font-weight: 600; }
 .tc { margin-bottom: 8px; cursor: pointer; }
 .eq-card { background: var(--el-bg-color); border-radius: var(--radius-lg); padding: 12px; margin-bottom: 8px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
-.eq-ct { display: flex; align-items: center; gap: 6px; }
+.eq-ct { display: flex; align-items: center; gap: 8px; }
 .eq-cn { margin-left: auto; }
 .eq-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .eq-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }

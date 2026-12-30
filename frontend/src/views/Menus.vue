@@ -96,7 +96,7 @@ async function save() {
 </template>
 
 <style scoped>
-.menus-hint { color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.6; margin: 0 0 12px; max-width: 820px; }
+.menus-hint { color: var(--el-text-color-secondary); font-size: 14px; line-height: 1.6; margin: 0 0 12px; max-width: 820px; }
 .menus-table { max-width: 820px; }
 .child { display: inline-block; padding-left: 20px; }
 .off { color: var(--el-text-color-placeholder); }

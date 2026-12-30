@@ -104,7 +104,7 @@ async function send() {
 /* 两个标签一样高，切换、加图片时弹窗不跳 */
 .fb-body { height: min(410px, 64vh); overflow-y: auto; display: flex; flex-direction: column; }
 .fb-text { margin: 12px 0; flex: none; }
-.fb-label { font-size: 13px; color: var(--el-text-color-regular); margin-bottom: 6px; }
+.fb-label { font-size: 14px; color: var(--el-text-color-regular); margin-bottom: 6px; }
 .fb-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 12px;
   position: sticky; bottom: 0; background: var(--el-bg-color); }
 .fb-foot small { color: var(--el-text-color-secondary); line-height: 1.4; }
