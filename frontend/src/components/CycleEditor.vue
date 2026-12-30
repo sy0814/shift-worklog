@@ -135,7 +135,7 @@ const preview = computed(() => {
 .lbl { color: var(--el-text-color-regular); font-size: 14px; }
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; }
-.days { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 4px; }
+.days { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 4px 2px; /* 塞语「28. dan · pon」放得下，电脑上一行仍是 7 天 */ }
 .d { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; border-radius: var(--radius-lg); border: 1px solid var(--el-border-color);
   background: var(--el-bg-color); cursor: pointer; font-family: inherit; user-select: none; }
 .d small { color: var(--el-text-color-secondary); font-size: 12px; white-space: nowrap; }

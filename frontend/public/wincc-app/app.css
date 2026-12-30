@@ -61,8 +61,8 @@ svg .cap { fill:#27323c; font-weight:500; paint-order:stroke; stroke:#eef1f4; st
 .aiOut { margin-top:10px; line-height:1.6; min-height:2em; } .aiOut ul { margin:6px 0; padding-left:20px; } .aiOut pre { max-height:240px; overflow:auto; font-size:12px; }
 .limitRow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } .form .limitRow input { width:92px; } .form .limitRow input.sec { width:72px; }
 /* 来源诊断：先留好高度，内容变了表格不跳；手机上表格能左右滑，文字固定在看得见的宽度里 */
-.srcRow td { border-bottom:0; } .srcRow td:first-child { white-space:nowrap; } .diagRow td { padding-top:0; } .diag { height:52px; vertical-align:top; font-size:14px; color:var(--ink-mid); } .diag div { position:sticky; left:10px; max-width:min(100%, calc(100vw - 64px)); }
-@media (max-width:700px) { .diag { height:140px; } }
+.srcRow td { border-bottom:0; } .srcRow td:first-child { white-space:nowrap; } .diagRow td { padding-top:0; } .diag { height:52px; vertical-align:top; font-size:14px; color:var(--ink-mid); } .diag div { max-height:46px; overflow:auto; position:sticky; left:10px; max-width:min(100%, calc(100vw - 64px)); }
+@media (max-width:700px) { .diag { height:140px; } .diag div { max-height:134px; } }
 .groupPick { min-width:180px; max-width:100%; }
 /* 看画面：图例带计数，宽度先留好，数字变了不跳 */
 .leg { display:inline-flex; align-items:center; min-height:28px; padding:2px 8px; border-color:transparent; background:none; font-size:12px; } .legend .leg i { border:1px solid #6c7883; } .leg b { min-width:26px; margin-left:4px; text-align:right; font-variant-numeric:tabular-nums; color:var(--ink); } .leg.hot b { color:var(--bad); }

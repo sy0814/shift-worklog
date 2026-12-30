@@ -442,7 +442,7 @@
 - **重复提交不能重复生效**（同一次）：后端先锁住再查状态；正式库用 `with_for_update`，SQLite 没有行锁，用 `db.begin_sqlite_write`。测试 `tests/test_repeat_submit.py`。整个班组的加班，同一个人把一模一样的一条（日期、班次、到几点、备注）再交一次，返回原来那条。
 
 - **日间 / 黑暗**（用户 2026-12-30：总览的深色和系统格格不入，日间 = 现在的风格，黑暗 = 深青蓝，各处大小要统一）：
-  - 颜色和圆角只在 `src/theme.css` 定，页面用变量：Element 自带的（`--el-text-color-*`、`--el-bg-color`、`--el-border-color-*`…）优先，没有合适的才用那里自己加的（`--page-bg`、`--bar-*`、`--warn-text`…）。白字压在主色上用 `--primary-solid`（黑暗的主色太亮，放不了白字）。`npm run check:theme`（CI 会跑）查写死的颜色、圆角和不在档内的字号、间距；确实要写死的在同一行加 `theme-ok` 注释说明原因。JS 里的颜色（头像、图表）它不查。
+  - 颜色和圆角只在 `src/theme.css` 定，页面用变量：Element 自带的（`--el-text-color-*`、`--el-bg-color`、`--el-border-color-*`…）优先，没有合适的才用那里自己加的（`--page-bg`、`--bar-*`、`--warn-text`…）。白字压在主色上用 `--primary-solid`（黑暗的主色太亮，放不了白字）。`npm run check:theme`（CI 会跑）查写死的颜色、圆角和不在档内的字号、间距；确实要写死的在同一行加 `theme-ok` 注释说明原因。三个独立页面只查外壳（`public/*-app/app.css`），画布和标记色在脚本里列明。JS 里的颜色（头像、图表）它不查。
   - 圆角两档：`--radius` 4（按钮、标签）、`--radius-lg` 8（卡片），胶囊和圆形除外。字号 12 / 14 / 16 / 18 / 24（32 以上的大数字不限），`gap` 0 / 2 / 4 / 8 / 12 / 16（24 以上不限）。两套顶栏（`Layout.vue`、`MicaHeader.vue`）尺寸一样，高 48。网络拓扑、监控视频拓扑的尺寸是原程序的，没有归。
   - 切换在 `theme.js`：日间 / 黑暗 / 跟随系统，默认日间，所有人都能用。记在本机浏览器（`theme`），不存账号，登录页也跟着。`index.html` 有首绘脚本防刷新闪白。
   - 打印永远日间；图纸、PDF、题目图片保持原色白底。
