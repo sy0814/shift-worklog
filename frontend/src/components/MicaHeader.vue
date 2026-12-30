@@ -9,6 +9,7 @@ import { localName } from '../i18n'
 import { useLogout } from '../logout'
 import { useAuth } from '../stores/auth'
 import LangSwitch from './LangSwitch.vue'
+import ThemeSwitch from './ThemeSwitch.vue'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
@@ -34,9 +35,10 @@ onMounted(() => { auth.loadNav() })
   <header class="mica-header">
     <span class="name">{{ appTitle(locale) }}</span>
     <nav>
-      <router-link v-for="x in tabs" :key="x.key" :to="x.to" :class="['tab', { on: x.key === current }]">{{ x.label || t('plant.' + x.key) }}</router-link>
+      <router-link v-for="x in tabs" :key="x.key" :to="x.to" :class="['nav-link', { on: x.key === current }]">{{ x.label || t('plant.' + x.key) }}</router-link>
     </nav>
     <span class="right">
+      <ThemeSwitch />
       <LangSwitch />
       <template v-if="auth.user">
         <span class="user">{{ $pn(auth.user.display_name) }}</span>
@@ -47,23 +49,27 @@ onMounted(() => { auth.loadNav() })
 </template>
 
 <style scoped>
+/* 尺寸和单位页面的顶栏（Layout.vue）一样，两边来回切换时不变大变小 */
 .mica-header {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
-  background: #171031; border-bottom: 2px solid #c9a227; color: #fff; padding: 8px 16px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; background: var(--bar-bg); color: var(--bar-text);
+  min-height: var(--bar-height); box-sizing: border-box; padding: 8px 16px; padding-top: calc(8px + env(safe-area-inset-top));
+  position: sticky; top: 0; z-index: 20;
 }
-.name { color: #ffd76a; font-size: 20px; font-weight: 700; }
+.name { font-size: 16px; font-weight: 600; }
 nav { display: flex; flex-wrap: wrap; gap: 4px; }
-.tab { color: #fff; text-decoration: none; padding: 8px 14px; border-radius: 5px; font-weight: 600; }
-.tab.on { background: #5b2a86; color: #ffe08a; }
+.nav-link { color: var(--bar-link); text-decoration: none; padding: 6px 10px; border-radius: var(--radius); font-size: 14px; }
+.nav-link.on { background: var(--bar-on); color: var(--bar-text); }
 .right { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .user { font-size: 14px; }
-@media (min-width: 1700px) { .mica-header { zoom: 1.2; } }
-@media (min-width: 2300px) { .mica-header { zoom: 1.5; } }
+.right > .el-button { --el-button-bg-color: transparent; --el-button-text-color: var(--bar-text); --el-button-border-color: var(--bar-muted);
+  --el-button-hover-bg-color: var(--bar-on); --el-button-hover-text-color: var(--bar-text); --el-button-hover-border-color: var(--bar-muted); }
 /* 手机：名称和语言一行，标签另起一行，放不下就换行（不横着滑，免得有的标签看不见） */
 @media (max-width: 767px) {
-  .mica-header { padding-top: calc(8px + env(safe-area-inset-top)); }
+  .mica-header { position: static; }
+  .mica-header { gap: 4px 8px; }
+  .right { gap: 8px; }
   nav { order: 3; width: 100%; }
-  .tab { white-space: nowrap; padding: 7px 10px; }
+  .nav-link { white-space: nowrap; }
   .user { display: none; }
 }
 </style>

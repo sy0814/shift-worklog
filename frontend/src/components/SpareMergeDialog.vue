@@ -108,7 +108,7 @@ async function confirm() {
 <style scoped>
 .preview{min-height:100px;overflow-wrap:anywhere}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
-section{padding:14px;border:1px solid var(--el-border-color);border-radius:6px}
+section{padding:14px;border:1px solid var(--el-border-color);border-radius:var(--radius-lg)}
 .keep{border-color:var(--el-color-primary);background:var(--el-color-primary-light-9)}
 header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;min-height:26px}
 h3,h4,p{margin:10px 0}

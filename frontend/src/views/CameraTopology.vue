@@ -62,5 +62,5 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.camera-topology-page iframe { display: block; width: 100%; height: 100%; border: 0; background: #eef1f4; }
+.camera-topology-page iframe { display: block; width: 100%; height: 100%; border: 0; background: #eef1f4; } /* theme-ok：独立页面保持原色 */
 </style>

@@ -18,10 +18,12 @@ import AppUpdate from '../components/AppUpdate.vue'
 import FeedbackDialog from '../components/FeedbackDialog.vue'
 import { canSeeRoster, peopleTabs } from '../people'
 import { useAuth } from '../stores/auth'
+import { THEMES, setTheme, theme } from '../theme'
 import { enterDept } from '../plants'
 import { useLogout } from '../logout'
 import { net } from '../net'
 import LangSwitch from '../components/LangSwitch.vue'
+import ThemeSwitch from '../components/ThemeSwitch.vue'
 import OutboxButton from '../components/OutboxButton.vue'
 import KeyboardHelp from '../components/KeyboardHelp.vue'
 import { desktop } from '../keyboard'
@@ -162,6 +164,7 @@ async function changePassword() {
             <rect x="2" y="5" width="20" height="14" rx="2" /><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M8 15.5h8" />
           </svg></el-icon>
         </button>
+        <ThemeSwitch v-if="!narrow" />
         <template v-if="!narrow">
           <LangSwitch />
           <el-dropdown trigger="click">
@@ -213,6 +216,10 @@ async function changePassword() {
             <el-radio-button v-for="l in LANGS" :key="l.code" :value="l.code">{{ l.label }}</el-radio-button>
           </el-radio-group>
         </div>
+        <!-- 用按钮不用单选：窄窗口的电脑上，单选按方向键会直接改值 -->
+        <div v-if="theme.allowed" class="themes" role="group" :aria-label="t('theme.title')">
+          <el-button v-for="m in THEMES" :key="m" size="small" :type="m === theme.mode ? 'primary' : ''" :aria-pressed="m === theme.mode" @click="setTheme(m)">{{ t('theme.' + m) }}</el-button>
+        </div>
         <div class="links">
           <router-link v-for="m in drawerLinks" :key="m.name" :to="{ name: m.name }" :class="['dlink', { on: isOn(m.name) }]">{{ m.label }}</router-link>
         </div>
@@ -245,43 +252,44 @@ async function changePassword() {
 
 <style scoped>
 .topbar {
-  display: flex; align-items: center; gap: 16px; background: #1f2d3d; color: #fff;
-  padding: 8px 16px; padding-top: calc(8px + env(safe-area-inset-top));
+  display: flex; align-items: center; gap: 16px; background: var(--bar-bg); color: var(--bar-text);
+  min-height: var(--bar-height); box-sizing: border-box; padding: 8px 16px; padding-top: calc(8px + env(safe-area-inset-top));
   position: sticky; top: 0; z-index: 20;
 }
-.dept { color: #fff; background: #2f4a66; border-radius: 4px; padding: 4px 8px; font-size: 13px; cursor: pointer;
+.dept { color: var(--bar-text); background: var(--bar-on); border-radius: var(--radius); padding: 4px 8px; font-size: 13px; cursor: pointer;
   display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
 .dept.fixed { cursor: default; }
-:global(.el-dropdown-menu__item.on) { color: #409eff; font-weight: 600; }
 .brand { color: inherit; text-decoration: none; font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
 .nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; align-items: center; }
-.nav-link { color: #cfd8e3; text-decoration: none; padding: 6px 10px; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; font-size: 14px; }
-.nav-link.active { background: #2f4a66; color: #fff; }
+.nav-link { color: var(--bar-link); text-decoration: none; padding: 6px 10px; border-radius: var(--radius); cursor: pointer; display: inline-flex; align-items: center; gap: 2px; font-size: 14px; }
+.nav-link.active { background: var(--bar-on); color: var(--bar-text); }
 .right { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-.user { color: #fff; cursor: pointer; white-space: nowrap; }
-.user small { color: #9fb0c3; }
-.menu-btn { background: none; border: 0; color: #fff; padding: 4px; display: flex; cursor: pointer; }
+.user { color: var(--bar-text); cursor: pointer; white-space: nowrap; }
+.user small { color: var(--bar-muted); }
+.menu-btn { background: none; border: 0; color: var(--bar-text); padding: 4px; display: flex; cursor: pointer; }
 
-.offline-bar { background: #fdf6ec; color: #b88230; font-size: 13px; padding: 6px 16px; border-bottom: 1px solid #faecd8; }
+.offline-bar { background: var(--el-color-warning-light-9); color: var(--warn-text); font-size: 13px; padding: 6px 16px; border-bottom: 1px solid var(--el-color-warning-light-8); }
 
 .narrow main { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
 .tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; background: #fff;
-  border-top: 1px solid #e4e7ed; padding-bottom: env(safe-area-inset-bottom);
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; background: var(--el-bg-color);
+  border-top: 1px solid var(--el-border-color-light); padding-bottom: env(safe-area-inset-bottom);
 }
 .tab {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  height: 56px; color: #909399; font-size: 11px; text-decoration: none; background: none; border: 0; cursor: pointer;
+  height: 56px; color: var(--el-text-color-secondary); font-size: 11px; text-decoration: none; background: none; border: 0; cursor: pointer;
   min-width: 0;
 }
 .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
-.tab.on, .tab.router-link-exact-active { color: #409eff; }
+.tab.on, .tab.router-link-exact-active { color: var(--el-color-primary); }
 
 .drawer { display: flex; flex-direction: column; gap: 16px; padding-top: env(safe-area-inset-top); }
+.themes { display: flex; flex-wrap: wrap; gap: 8px; }
+.themes .el-button { margin: 0; }
 .who { display: flex; flex-direction: column; gap: 2px; font-size: 16px; }
-.muted { color: #909399; font-size: 13px; }
-.links { display: flex; flex-direction: column; border-top: 1px solid #ebeef5; }
-.dlink { padding: 14px 4px; color: #303133; text-decoration: none; border-bottom: 1px solid #f2f3f5; font-size: 15px; cursor: pointer; }
-.dlink.on { color: #409eff; font-weight: 600; }
-.dlink.danger { color: #f56c6c; }
+.muted { color: var(--el-text-color-secondary); font-size: 13px; }
+.links { display: flex; flex-direction: column; border-top: 1px solid var(--el-border-color-lighter); }
+.dlink { padding: 14px 4px; color: var(--el-text-color-primary); text-decoration: none; border-bottom: 1px solid var(--line-soft); font-size: 15px; cursor: pointer; }
+.dlink.on { color: var(--el-color-primary); font-weight: 600; }
+.dlink.danger { color: var(--el-color-danger); }
 </style>

@@ -272,10 +272,10 @@ async function remove(items) {
 .review { overflow-wrap:anywhere; }
 .issues { color:var(--el-color-warning-dark-2); font-size:13px; margin:8px 0; }
 .tools .el-button { white-space:normal; height:auto; max-width:100%; }
-.ocr,.reading { font-size:13px; margin:8px 0; padding:10px; background:var(--el-fill-color-light); border-radius:6px; }
+.ocr,.reading { font-size:13px; margin:8px 0; padding:10px; background:var(--el-fill-color-light); border-radius:var(--radius-lg); }
 .reading summary { cursor:pointer; color:var(--el-color-primary); }
 .reading details { white-space:pre-line; }
-.drop { text-align:center; border:1px dashed var(--el-color-primary); background:var(--el-color-primary-light-9); padding:16px; border-radius:9px; }
+.drop { text-align:center; border:1px dashed var(--el-color-primary); background:var(--el-color-primary-light-9); padding:16px; border-radius:var(--radius-lg); }
 .note,.drop p { font-size:13px; color:var(--el-text-color-regular); line-height:1.5; margin:4px 0 12px; }
 .tools,.filename,.footer { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
 .tools { margin-bottom:12px; }

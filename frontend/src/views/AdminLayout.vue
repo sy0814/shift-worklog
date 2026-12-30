@@ -45,10 +45,10 @@ async function switchUnit(id) {
 </template>
 
 <style scoped>
-.sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #e4e7ed; }
-.chip { padding: 7px 16px; border: 1px solid #dcdfe6; border-radius: 5px; color: #303133; text-decoration: none; white-space: nowrap; }
-.chip.on { background: #5b2a86; border-color: #5b2a86; color: #ffe08a; }
+.sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; background: var(--el-bg-color); border-bottom: 1px solid var(--el-border-color-light); }
+.chip { padding: 5px 14px; font-size: 14px; line-height: 20px; border: 1px solid var(--el-border-color); border-radius: var(--radius); color: var(--el-text-color-primary); text-decoration: none; white-space: nowrap; }
+.chip.on { background: var(--el-color-primary-light-9); border-color: var(--el-color-primary); color: var(--link-text); }
 .unit { width: 200px; margin-left: auto; }
 main { padding: 16px; }
-@media (max-width: 767px) { .sub { gap: 6px; } .chip { padding: 6px 10px; } .unit { width: 100%; } main { padding: 10px; } }
+@media (max-width: 767px) { .sub { gap: 6px; } .chip { padding: 5px 10px; } .unit { width: 100%; } main { padding: 10px; } }
 </style>

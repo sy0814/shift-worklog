@@ -237,25 +237,25 @@ const KIND_TYPE = { fault: 'danger', maintenance: 'warning', inspection: 'succes
 .spacer { flex: 1; }
 .hint { margin: 6px 0 10px; }
 .small { font-size: 12px; }
-.muted { color: #909399; }
+.muted { color: var(--el-text-color-secondary); }
 .body { min-height: 200px; }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.tile { padding: 12px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-bg-color); }
+.tile { padding: 12px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-lg); background: var(--el-bg-color); }
 .tv { font-size: 26px; font-weight: 600; line-height: 1.2; color: var(--el-text-color-primary); }
 .warn-ic { font-size: 16px; margin-left: 6px; color: var(--el-color-warning); }
 .tl { font-size: 12px; margin-top: 2px; }
 h4 { margin: 18px 0 8px; }
-.bar-row { display: grid; grid-template-columns: minmax(120px, 34%) 1fr; gap: 10px; align-items: center; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+.bar-row { display: grid; grid-template-columns: minmax(120px, 34%) 1fr; gap: 10px; align-items: center; padding: 4px 6px; border-radius: var(--radius); cursor: pointer; }
 .bar-row:hover { background: var(--el-fill-color-light); }
 .bar-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .bar-track { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.bar { height: 14px; min-width: 4px; background: var(--el-color-primary); border-radius: 0 4px 4px 0; }
+.bar { height: 14px; min-width: 4px; background: var(--el-color-primary); border-radius: 0 var(--radius) var(--radius) 0; }
 .bar-val { font-size: 12px; color: var(--el-text-color-regular); font-variant-numeric: tabular-nums; }
 .rep { flex: none; }
 .tbl { width: 100%; cursor: pointer; }
 .overdue { color: var(--el-color-danger); font-size: 12px; }
-.ev { padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; margin-bottom: 10px; }
+.ev { padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-lg); margin-bottom: 10px; }
 .ev-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 4px; }
 .open { margin-left: auto; }
 .log { margin: 6px 0 0 10px; padding-left: 8px; border-left: 2px solid var(--el-border-color); }

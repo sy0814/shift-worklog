@@ -93,6 +93,7 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 - For a problem or suggestion, click the "Feedback" icon at the top right (also under "More" on a phone), see [5.7](#57-feedback).
 - The "Actions" column is on the far right of tables. On a computer, all buttons fit in one row. On a phone, the one or two most common buttons are visible. Tap "⋯" for the rest. The red "Delete" button always comes last.
 - On phones, buttons at the top of the page have the same width and appear two to a row.
+- **Light / dark** (system administrators only for now): on a computer click the sun / moon icon at the top right, on a phone open "More" (on the overview and system pages the icon is at the top), then choose "Light", "Dark" or "Match device". It applies only to this browser on this device. Printing always uses the light colours; WinCC and the two topology pages stay light for now.
 - **On a computer you can work from the keyboard** (for help, click the keyboard icon at the top right, next to "Feedback"):
   - **Arrow keys**: move through lists and tables (tasks, projects, attendance, schedule, workers), and left or right between buttons. When a page has just opened, ↓ goes straight into the list.
   - **Enter**: open the selected item or press the selected button. In a field of a small window it saves.

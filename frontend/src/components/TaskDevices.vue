@@ -106,7 +106,7 @@ const eqText = (e) => `${e.code} ${localText(e.name, e.source_lang).text}`
 <style scoped>
 .task-devices-list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .tdev-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.tdev-row { border: 1px solid var(--el-border-color-lighter); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.tdev-row { border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-lg); padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
 .tdev-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .tdev-name { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
 .tdev-results { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -117,6 +117,6 @@ const eqText = (e) => `${e.code} ${localText(e.name, e.source_lang).text}`
   .tdev-results { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
   .tdev-results .el-button { height: auto; min-height: 28px; white-space: normal; line-height: 1.2; padding: 4px 6px; }
 }
-.muted { color: #909399; }
+.muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; line-height: 1.4; }
 </style>

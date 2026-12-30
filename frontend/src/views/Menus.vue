@@ -96,9 +96,9 @@ async function save() {
 </template>
 
 <style scoped>
-.menus-hint { color: #909399; font-size: 13px; line-height: 1.6; margin: 0 0 12px; max-width: 820px; }
+.menus-hint { color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.6; margin: 0 0 12px; max-width: 820px; }
 .menus-table { max-width: 820px; }
 .child { display: inline-block; padding-left: 20px; }
-.off { color: #a8abb2; }
-.note { color: #909399; font-size: 12px; line-height: 1.4; }
+.off { color: var(--el-text-color-placeholder); }
+.note { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.4; }
 </style>

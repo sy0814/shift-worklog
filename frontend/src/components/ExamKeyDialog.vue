@@ -56,7 +56,7 @@ async function save() {
 .xk :deep(.el-radio) { height: auto; min-height: 30px; white-space: normal; }
 .xk-keys { display: grid; gap: 6px; }
 .xk-keys.off { opacity: 0.45; }
-.xk-keys button { display: flex; gap: 10px; padding: 8px 12px; border: 1px solid var(--el-border-color); border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.xk-keys button { display: flex; gap: 10px; padding: 8px 12px; border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .xk-keys button.on { border-color: var(--el-color-success); background: var(--el-color-success-light-9); }
 .xk-keys label { display: grid; gap: 4px; }
 .xk-keys small { color: var(--el-text-color-secondary); }

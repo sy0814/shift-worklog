@@ -89,6 +89,7 @@ backend/
   static/                 前端构建产物（npm run build 输出，git 忽略）
 frontend/src/
   main.js router.js App.vue style.css
+  theme.css theme.js      ★ 颜色、圆角的变量（日间 / 黑暗），切换逻辑；样式顺序 Element → 它的 dark 变量 → theme.css → style.css
   api.js                  axios：令牌、错误提示、403「必须改密码」跳转、download()
   apiErrors.js            ★ 服务器英文错误 → 三语提示
   i18n.js                 ★ 界面三语文案（zh / sr / en 三块，结构一致）
@@ -96,6 +97,7 @@ frontend/src/
   sw.js                   Service Worker（预缓存 + API 网络优先）
   photo.js                手机端压缩、读 EXIF
   scripts/check-element-imports.mjs  检查每个 .vue 用到的 <el-*> 都 import 了（Element Plus 按需引入，CI 在构建前跑）
+  scripts/check-theme.mjs  检查写死的颜色和圆角（npm run check:theme，CI 在构建前跑）
   components/DateTimeField.vue  选「日期 + 时间」：手机用系统自带选择器 + 「现在」，电脑用 el-date-picker + 数字快速输入（新加的时间框都用它）；min / max 两边都管，max 可写 'now'
   components/TimeField.vue      只选「几点几分」：手机用系统自带选择器，电脑打字（0715）或点半点列表；认不出 = 框变红、值为空
   components/HoursRanges.vue    自定义上班时间的几段 + 时间模板（出勤、循环排班、班组调班共用；数组和字符串互转用 cycle.js 的 toRanges / joinRanges）

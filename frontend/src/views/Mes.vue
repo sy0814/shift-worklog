@@ -20,6 +20,6 @@ onMounted(() => { auth.loadTeams().catch(() => {}) })
 </template>
 
 <style scoped>
-.mes-page .bar { background: #0f0b1e; padding: 8px 16px; }
+.mes-page .bar { background: var(--page-bg); padding: 8px 16px; }
 .mes-page .body { padding: 8px 16px; }
 </style>

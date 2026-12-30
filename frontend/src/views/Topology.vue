@@ -67,5 +67,5 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.topology-page iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.topology-page iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; } /* theme-ok：独立页面保持原色 */
 </style>

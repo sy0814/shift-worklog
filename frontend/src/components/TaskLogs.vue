@@ -92,12 +92,12 @@ async function remove(x) {
 </template>
 
 <style scoped>
-.entry { padding: 8px 10px; border-left: 3px solid var(--el-color-primary-light-5); background: var(--el-fill-color-light); border-radius: 4px; margin-bottom: 8px; }
+.entry { padding: 8px 10px; border-left: 3px solid var(--el-color-primary-light-5); background: var(--el-fill-color-light); border-radius: var(--radius); margin-bottom: 8px; }
 .entry.prev { border-left-color: var(--el-border-color); }
 .entry.pending { border-left-color: var(--el-color-warning); }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 4px; }
 .del { margin-left: auto; }
-.muted { color: #909399; display: inline-flex; align-items: center; gap: 4px; }
+.muted { color: var(--el-text-color-secondary); display: inline-flex; align-items: center; gap: 4px; }
 .small { font-size: 12px; }
 .pre { white-space: pre-wrap; word-break: break-word; }
 .add { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-top: 8px; }

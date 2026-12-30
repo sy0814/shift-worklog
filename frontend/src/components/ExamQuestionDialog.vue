@@ -203,10 +203,10 @@ async function dropImage() {
 .xq-pos { color: var(--el-text-color-secondary); font-size: 13px; }
 .xq-meta { color: var(--el-text-color-secondary); font-size: 13px; margin: 10px 0; }
 .xq-gap { margin-bottom: 10px; }
-.xq-img { display: block; height: min(340px, 42vh); border: 1px solid var(--el-border-color-lighter); border-radius: 6px; background: #fff; }
+.xq-img { display: block; height: min(340px, 42vh); border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius-lg); background: var(--image-bg); }
 .xq-stem { font-size: 16px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; margin: 12px 0; }
 .xq-opts { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
-.xq-opts li { display: flex; gap: 10px; padding: 8px 12px; border: 1px solid var(--el-border-color); border-radius: 6px; line-height: 1.5; text-align: left; }
+.xq-opts li { display: flex; gap: 10px; padding: 8px 12px; border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); line-height: 1.5; text-align: left; }
 .xq-opts li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .xq-opts li b { white-space: nowrap; }
 .xq-opts li i { font-style: normal; width: 1em; }
@@ -216,7 +216,7 @@ async function dropImage() {
 .xq-imgbtns { margin-top: 12px; }
 .xq-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
 .xq-edit { display: flex; gap: 8px; width: 100%; margin-bottom: 6px; }
-.xq-edit button { flex: 0 0 36px; height: 32px; border: 1px solid var(--el-border-color); border-radius: 4px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.xq-edit button { flex: 0 0 36px; height: 32px; border: 1px solid var(--el-border-color); border-radius: var(--radius); background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 .xq-edit button.on { background: var(--el-color-success); border-color: var(--el-color-success); color: #fff; }
 .xq-blank { width: 100%; margin-bottom: 6px; }
 .xq-approve { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; flex: 1 1 100%; }

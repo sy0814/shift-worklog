@@ -93,6 +93,7 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 - Za problem ili predlog kliknite ikonu „Povratne informacije” gore desno (na telefonu i pod „Još”), vidi [5.7](#57-povratne-informacije).
 - Kolona „Radnje" je skroz desno u tabeli. Na računaru su sva dugmad u jednom redu. Na telefonu se vidi jedno ili dva najčešće korišćena dugmeta. Za ostala dodirnite „⋯". Crveno dugme „Obriši" uvek je poslednje.
 - Na telefonu su dugmad pri vrhu strane iste širine, po dva u redu.
+- **Dnevni / tamni prikaz** (za sada samo za administratora sistema): na računaru kliknite ikonu sunca / meseca gore desno, a na telefonu otvorite „Još” (na pregledu i u upravljanju sistemom ikona je pri vrhu), pa izaberite „Dnevni”, „Tamni” ili „Kao na uređaju”. Važi samo za ovaj pregledač na ovom uređaju. Štampa je uvek u dnevnim bojama, a WinCC i dve mrežne šeme su za sada svetli.
 - **Na računaru možete raditi tastaturom** (uputstvo: ikona tastature gore desno, pored „Povratne informacije”):
   - **Strelice**: kretanje kroz liste i tabele (zadaci, projekti, prisustvo, raspored, radnici) i levo/desno između dugmadi. Kad se strana otvori, ↓ vodi pravo u listu.
   - **Enter**: otvara izabranu stavku ili pritiska izabrano dugme. U polju malog prozora čuva unos.

@@ -139,14 +139,14 @@ function switchLayout(id) {
 <style scoped>
 .cad-reader { width:100%; height:100%; min-width:0; display:flex; flex-direction:column; }
 .cad-controls { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px; padding:4px 0; }
-.cad-controls button, .cad-controls select { border:1px solid var(--el-border-color); border-radius:6px; background:var(--el-bg-color); color:inherit; min-width:36px; height:40px; padding:0 10px; font-size:14px; }
+.cad-controls button, .cad-controls select { border:1px solid var(--el-border-color); border-radius:var(--radius-lg); background:var(--el-bg-color); color:inherit; min-width:36px; height:40px; padding:0 10px; font-size:14px; }
 .cad-controls select { width:100px; }
 .cad-controls :disabled { opacity:.4; }
-.cad-stage { position:relative; flex:1; min-height:0; overflow:hidden; background:#000; }
+.cad-stage { position:relative; flex:1; min-height:0; overflow:hidden; background:#000; } /* theme-ok：图纸保持原色 */
 .cad-canvas { position:absolute; inset:0; touch-action:none; }
-.cad-canvas :deep(.cad-mark) { position:absolute; left:0; top:0; z-index:3; box-sizing:border-box; border:2px solid #ffd21f; border-radius:3px; background:rgba(255,210,31,.22); pointer-events:none; }
+.cad-canvas :deep(.cad-mark) { position:absolute; left:0; top:0; z-index:3; box-sizing:border-box; border:2px solid #ffd21f; border-radius:var(--radius); background:rgba(255,210,31,.22); pointer-events:none; } /* theme-ok：图纸保持原色 */
 .cad-message { position:absolute; inset:0; z-index:5; display:grid; place-items:center; padding:24px; text-align:center; background:var(--el-fill-color-light); color:var(--el-text-color-regular); }
-.cad-layers { position:absolute; top:8px; right:8px; z-index:4; width:min(260px, 80%); max-height:calc(100% - 16px); overflow:auto; padding:8px; border-radius:6px; background:var(--el-bg-color); box-shadow:var(--el-box-shadow-light); }
+.cad-layers { position:absolute; top:8px; right:8px; z-index:4; width:min(260px, 80%); max-height:calc(100% - 16px); overflow:auto; padding:8px; border-radius:var(--radius-lg); background:var(--el-bg-color); box-shadow:var(--el-box-shadow-light); }
 .cad-layers button { border:0; background:none; color:var(--el-color-primary); padding:6px 0; cursor:pointer; }
 .cad-layers label { display:flex; align-items:center; gap:8px; min-height:34px; }
 .cad-layers i { flex:none; width:12px; height:12px; border:1px solid var(--el-border-color); }

@@ -26,8 +26,8 @@ const to = (query) => ({ name: 'plant', params: { plant: props.plant }, query })
 
 <style scoped>
 .shop-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { padding: 7px 18px; border: 1px solid #38285f; border-radius: 5px; background: #1a1335; color: #eee9fb; text-decoration: none; }
+.chip { padding: 5px 14px; font-size: 14px; line-height: 20px; border: 1px solid var(--el-border-color-light); border-radius: var(--radius); background: var(--el-bg-color); color: var(--el-text-color-primary); text-decoration: none; }
 .chip { white-space: nowrap; }
-@media (max-width: 767px) { .shop-row { flex-wrap: nowrap; overflow-x: auto; } .chip { padding: 7px 12px; } }
-.chip.on { background: #5b2a86; border-color: #5b2a86; color: #ffe08a; }
+@media (max-width: 767px) { .shop-row { flex-wrap: nowrap; overflow-x: auto; } .chip { padding: 5px 12px; } }
+.chip.on { background: var(--el-color-primary-light-9); border-color: var(--el-color-primary); color: var(--link-text); }
 </style>

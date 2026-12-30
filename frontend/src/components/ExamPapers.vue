@@ -161,7 +161,7 @@ onNetworkRecovery(load)
 
 <style scoped>
 .exam-papers { display: grid; gap: 10px; }
-.xl-card { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px solid var(--el-border-color); border-radius: 8px; padding: 12px 14px; background: var(--el-bg-color); }
+.xl-card { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 12px 14px; background: var(--el-bg-color); }
 .xl-main { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 .xl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .xl-muted { color: var(--el-text-color-regular); font-size: 13px; line-height: 1.6; }
@@ -177,6 +177,6 @@ onNetworkRecovery(load)
 .xl-stat { display: flex; align-items: center; gap: 12px; min-height: 24px; }
 .xl-muted.ok { color: var(--el-color-success-dark-2); font-weight: 600; }
 .xl-paper { padding-left: 22px; } .xl-paper li { margin-bottom: 14px; line-height: 1.5; }
-.xl-paper img { display: block; max-width: 100%; max-height: 220px; margin: 6px 0; background: #fff; }
+.xl-paper img { display: block; max-width: 100%; max-height: 220px; margin: 6px 0; background: var(--image-bg); }
 .xl-add { height: min(460px, calc(100dvh - 240px)); overflow-y: auto; }
 </style>

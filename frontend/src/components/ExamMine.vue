@@ -56,7 +56,7 @@ onNetworkRecovery(load)
 
 <style scoped>
 .exam-mine { display: grid; gap: 10px; max-width: 720px; }
-.xm-card { border: 1px solid var(--el-border-color); border-radius: 8px; padding: 12px 14px; background: var(--el-bg-color); display: grid; gap: 6px; }
+.xm-card { border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 12px 14px; background: var(--el-bg-color); display: grid; gap: 6px; }
 .xm-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .xm-head b { font-size: 16px; overflow-wrap: anywhere; }
 .xm-muted { color: var(--el-text-color-regular); font-size: 14px; }

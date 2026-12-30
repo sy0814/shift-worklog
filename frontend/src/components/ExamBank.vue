@@ -141,7 +141,7 @@ onNetworkRecovery(() => { if (!open.value) load() })
 <style scoped>
 .xb-hint { color: var(--el-text-color-regular); margin: 0 0 12px; line-height: 1.6; }
 .xb-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
-.xb-counts button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 1px solid var(--el-border-color); border-radius: 6px; background: var(--el-bg-color); color: inherit; font: inherit; cursor: pointer; }
+.xb-counts button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); background: var(--el-bg-color); color: inherit; font: inherit; cursor: pointer; }
 .xb-counts button.on { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .xb-counts b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .xb-counts span { font-size: 12px; text-align: center; overflow-wrap: anywhere; }
@@ -151,12 +151,12 @@ onNetworkRecovery(() => { if (!open.value) load() })
 .xb-files { display: flex; gap: 8px; margin-left: auto; } /* 导入、导出、新增总在一行 */
 .xb-table :deep(.el-table__row) { cursor: pointer; }
 .xb-text { display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
-.xb-text img { width: 64px; height: 44px; object-fit: contain; background: #fff; border: 1px solid var(--el-border-color-lighter); border-radius: 4px; flex: none; }
+.xb-text img { width: 64px; height: 44px; object-fit: contain; background: var(--image-bg); border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius); flex: none; }
 .xb-muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .xb-warn { color: var(--el-color-warning-dark-2); font-size: 12px; }
 .xb-page { margin-top: 12px; flex-wrap: wrap; }
 .xb-cards { display: grid; gap: 8px; min-height: 120px; }
-.xb-card { border: 1px solid var(--el-border-color); border-radius: 8px; padding: 10px 12px; background: var(--el-bg-color); display: grid; gap: 6px; }
+.xb-card { border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 10px 12px; background: var(--el-bg-color); display: grid; gap: 6px; }
 .xb-head { display: flex; align-items: center; gap: 10px; }
 .xb-code { flex: 1; }
 @media (max-width: 767px) {

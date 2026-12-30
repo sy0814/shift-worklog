@@ -8,6 +8,17 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="工作记录" />
+    <script>
+      // 首次绘制前就定好日间 / 黑暗，免得刷新时闪白（规则同 src/theme.js）
+      try {
+        var m = localStorage.getItem('theme')
+        if (localStorage.getItem('token') && localStorage.getItem('theme-on') === '1' && (m === 'dark' || (m === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches))) {
+          document.documentElement.className = 'dark'
+          document.querySelector('meta[name="theme-color"]').content = '#061b24'
+        }
+      } catch (e) { /* 读不了就用日间 */ }
+    </script>
+    <style>html.dark { background: #04141b; color-scheme: dark; }</style>
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />

@@ -46,10 +46,10 @@ const cells = computed(() => [
 
 <style scoped>
 .sched-guide { margin: 4px 0 8px; }
-.box { margin-top: 4px; padding: 10px 12px; border-radius: 6px; background: var(--el-fill-color-light); }
+.box { margin-top: 4px; padding: 10px 12px; border-radius: var(--radius-lg); background: var(--el-fill-color-light); }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
-.cell { padding: 8px 10px; border-radius: 6px; background: var(--el-bg-color); border: 1px solid var(--el-border-color-lighter); }
+.cell { padding: 8px 10px; border-radius: var(--radius-lg); background: var(--el-bg-color); border: 1px solid var(--el-border-color-lighter); }
 .what { margin: 2px 0; font-size: 13px; }
 .where { font-size: 12px; }
 .go { margin-left: 6px; color: var(--el-color-primary); text-decoration: none; white-space: nowrap; }

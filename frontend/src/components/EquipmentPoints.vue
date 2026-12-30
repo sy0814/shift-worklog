@@ -165,13 +165,13 @@ const cancel = () => beforeClose(() => { open.value = false })
 </template>
 
 <style scoped>
-.epts-muted { color: #909399; font-size: 12px; line-height: 1.5; }
+.epts-muted { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
 .epts-hint { margin: 0 0 8px; }
 .epts-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .epts-q { flex: 1; min-width: 180px; }
 .epts-line { min-height: 40px; display: flex; align-items: center; }
 .epts-full { margin-left: 8px; }
-.epts-list { height: min(48vh, 460px); overflow-y: auto; scrollbar-gutter: stable; border: 1px solid var(--el-border-color-lighter); border-radius: 4px; padding: 0 10px; }
+.epts-list { height: min(48vh, 460px); overflow-y: auto; scrollbar-gutter: stable; border: 1px solid var(--el-border-color-lighter); border-radius: var(--radius); padding: 0 10px; }
 .epts-row { padding: 6px 0; border-bottom: 1px solid var(--el-border-color-lighter); }
 .epts-check { height: auto; min-height: 24px; white-space: normal; margin: 0; max-width: 100%; }
 .epts-name { overflow-wrap: anywhere; line-height: 1.4; }

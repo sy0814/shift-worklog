@@ -141,7 +141,7 @@ async function beforeClose(done) {
 .xe-random, .xe-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 .xe-random .el-button, .xe-row .el-button { margin: 0; }
 .xe-w { width: 210px; } .xe-s { width: 145px; } .xe-n { width: 120px; }
-.xe-items { list-style: none; margin: 0 0 10px; padding: 0; height: 250px; overflow-y: auto; border: 1px solid var(--el-border-color); border-radius: 6px; }
+.xe-items { list-style: none; margin: 0 0 10px; padding: 0; height: 250px; overflow-y: auto; border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); }
 .xe-items li { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--el-border-color-lighter); }
 .xe-items .el-button { margin: 0; }
 .xe-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }

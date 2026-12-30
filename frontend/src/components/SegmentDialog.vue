@@ -223,7 +223,7 @@ async function save() {
 .seg-open { line-height: 32px; }
 .seg-people-head { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 2px; }
 .seg-hint { margin: 0 0 8px; line-height: 1.5; }
-.seg-person { padding: 8px; margin-bottom: 6px; background: var(--el-fill-color-light); border-radius: 4px; }
+.seg-person { padding: 8px; margin-bottom: 6px; background: var(--el-fill-color-light); border-radius: var(--radius); }
 .seg-person-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 24px; }
 .seg-name { font-weight: 600; overflow-wrap: anywhere; }
 .seg-hours { font-size: 12px; }

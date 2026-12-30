@@ -136,7 +136,7 @@ export const vRove = {
 }
 
 // ---------------- 一排按钮：←→；表格的操作列另外 ↑↓ 换行 ----------------
-const GROUPS = '.el-message-box__btns, .el-dialog__footer, .row-actions, .topbar .nav, .page-tabs'
+const GROUPS = '.el-message-box__btns, .el-dialog__footer, .row-actions, .topbar .nav, .mica-header nav, .page-tabs'
 const ITEMS = 'button:not(:disabled), a[href], [role="button"][tabindex="0"]'
 const itemsIn = (box) => [...box.querySelectorAll(ITEMS)].filter(visible)
 

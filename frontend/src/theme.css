@@ -1,0 +1,74 @@
+/* 全站颜色和尺寸只在这里定（用户 2026-12-30）。日间 = 原来的样子，html.dark = 深青蓝。
+   页面里用变量：Element 自带的（--el-text-color-*、--el-bg-color、--el-border-color-*……）优先，没有合适的才用下面这些。
+   npm run check:theme 会查写死的颜色和圆角 */
+:root {
+  color-scheme: light;
+  /* 顶栏（单位页面、总览、系统管理共用） */
+  --bar-bg: #1f2d3d; --bar-on: #2f4a66; --bar-text: #fff; --bar-link: #cfd8e3; --bar-muted: #9fb0c3;
+  --bar-warn: #ffd27a; --bar-danger: #ffb4a8;
+  --bar-height: 48px;
+  --page-bg: #f4f5f7;
+  --line-soft: #f2f3f5; /* 列表里一行一行的细线 */
+  --row-hint: #f5f9ff; /* 很浅的蓝底：强调的一行、一块 */
+  /* 浅底上的彩色小字 */
+  --warn-text: #b88230; --ok-text: #529b2e; --bad-text: #c45656; --alert-text: #b42323; --link-text: #337ecc;
+  --primary-solid: var(--el-color-primary); /* 上面放白字的实心主色；黑暗模式的主色太亮，放不了白字 */
+  --image-bg: #fff; /* 题目图片的底：黑暗模式也用白底，透明底的黑线图才看得见 */
+  --mark-bg: #ffe58f; /* 搜索命中 */
+  --teal-bg: #e8f8f5; --teal-line: #8fd4c4; --teal-text: #1d7a66;
+  --violet-bg: #f2ecfa; --violet-line: #c8b4e6; --violet-text: #5b3e8c;
+  --preview-warn-bg: #fff0dc; --preview-warn-text: #903a00; --preview-ok-bg: #e4f6eb; --preview-ok-text: #195b37;
+  /* 出勤表的格子 */
+  --att-leave: #fff2cc; --att-sick: #fce4d6; --att-absent: #f8cbad;
+  /* 班次 */
+  --shift-day: #f5a623; --shift-middle: #4a90d9; --shift-night: #5b4b8a; --shift-off: #b0b4bb;
+  /* 尺寸：圆角只有两档（圆形、胶囊除外） */
+  --radius: 4px; --radius-lg: 8px;
+}
+
+html.dark {
+  color-scheme: dark;
+  --bar-bg: #061b24; --bar-on: #0d4f63; --bar-text: #e6f6fa; --bar-link: #b9dbe5; --bar-muted: #8fb6c2;
+  --page-bg: #04141b;
+  --line-soft: #123c4a;
+  --row-hint: #0b2e3b;
+  --warn-text: #ffb648; --ok-text: #3ad6a0; --bad-text: #ff8f92; --alert-text: #ff8f92; --link-text: #3cc8ea;
+  --primary-solid: #0d6f8a;
+  --mark-bg: #7a5a00;
+  --teal-bg: #0c3b38; --teal-line: #1f7468; --teal-text: #6fdcc6;
+  --violet-bg: #2a2447; --violet-line: #5d4f94; --violet-text: #c9bbf5;
+  --preview-warn-bg: #46300f; --preview-warn-text: #ffcf8a; --preview-ok-bg: #0f3d2c; --preview-ok-text: #8be3b8;
+  --att-leave: #4a3f12; --att-sick: #543417; --att-absent: #5c2b20;
+  --shift-day: #b06a08; --shift-middle: #2f7cc4; --shift-night: #6f61b3; --shift-off: #7d9ba6;
+
+  /* Element Plus（先引它自带的 dark/css-vars.css，这里换成深青蓝） */
+  --el-bg-color-page: #04141b; --el-bg-color: #08222c; --el-bg-color-overlay: #0c2e3a;
+  --el-text-color-primary: #e6f6fa; --el-text-color-regular: #c3dde5; --el-text-color-secondary: #8fb6c2;
+  --el-text-color-placeholder: #7397a3; --el-text-color-disabled: #6b8a95;
+  --el-border-color-darker: #2f7086; --el-border-color-dark: #286378; --el-border-color: #1f5a6e;
+  --el-border-color-light: #17495a; --el-border-color-lighter: #143f4e; --el-border-color-extra-light: #103542;
+  --el-fill-color-darker: #1a4757; --el-fill-color-dark: #153e4c; --el-fill-color: #113542;
+  --el-fill-color-light: #0e2f3b; --el-fill-color-lighter: #0b2833; --el-fill-color-extra-light: #0a2530;
+  --el-fill-color-blank: #08222c;
+  --el-color-primary: #3cc8ea; --el-color-primary-light-3: #2c96b1; --el-color-primary-light-5: #22758b;
+  --el-color-primary-light-7: #185466; --el-color-primary-light-8: #124352; --el-color-primary-light-9: #0d333f;
+  --el-color-primary-dark-2: #63d3ee;
+  --el-disabled-bg-color: #0e2f3b; --el-mask-color: rgba(4, 20, 27, .75);
+}
+/* 亮青色底上放白字看不清：Element 里白字压在主色上的地方（实心按钮、选中的按钮式单选 / 多选、日期、分段、标签）换成深一点的青 */
+html.dark .el-button--primary {
+  --el-button-hover-bg-color: #11809f; --el-button-hover-border-color: #3cc8ea; --el-button-hover-text-color: #fff;
+  --el-button-active-bg-color: #0a5a70; --el-button-active-border-color: #1c8fae;
+}
+html.dark .el-button--primary:not(.is-plain, .is-link, .is-text) {
+  --el-button-bg-color: var(--primary-solid); --el-button-border-color: #1c8fae; --el-button-text-color: #fff;
+  --el-button-disabled-bg-color: #0d3c4a; --el-button-disabled-border-color: #17495a; --el-button-disabled-text-color: #7397a3;
+}
+html.dark .el-button--primary:is(.is-link, .is-text) { --el-button-hover-text-color: #63d3ee; --el-button-hover-link-text-color: #63d3ee; --el-button-active-text-color: #63d3ee; }
+html.dark .el-radio-button { --el-radio-button-checked-bg-color: var(--primary-solid); --el-radio-button-checked-border-color: #1c8fae; }
+html.dark .el-checkbox-button { --el-checkbox-button-checked-bg-color: var(--primary-solid); --el-checkbox-button-checked-border-color: #1c8fae; }
+html.dark .el-segmented { --el-segmented-item-selected-bg-color: var(--primary-solid); }
+html.dark .el-tag--dark.el-tag--primary { --el-tag-bg-color: var(--primary-solid); --el-tag-border-color: #1c8fae; }
+html.dark :is(.el-date-table, .el-month-table, .el-year-table) { --el-datepicker-active-color: var(--primary-solid); }
+/* 三个独立页面（WinCC、网络拓扑、监控视频拓扑）还没有黑暗模式，保持浅色 */
+iframe { color-scheme: light; }

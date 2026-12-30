@@ -172,14 +172,14 @@ onMounted(loadPast)
 .asst-page { max-width: 960px; }
 .asst-h { margin: 0 0 4px; }
 .asst-hint { color: var(--el-text-color-secondary); font-size: 13px; margin-bottom: 10px; line-height: 1.5; }
-.asst-chat { border: 1px solid var(--el-border-color); border-radius: 8px; padding: 12px; height: 55vh; min-height: 300px; overflow-y: auto; background: var(--el-fill-color-blank); }
+.asst-chat { border: 1px solid var(--el-border-color); border-radius: var(--radius-lg); padding: 12px; height: 55vh; min-height: 300px; overflow-y: auto; background: var(--el-fill-color-blank); }
 .asst-empty { display: flex; flex-wrap: wrap; gap: 8px; }
 .asst-try { width: 100%; color: var(--el-text-color-secondary); }
 .asst-chip { border: 1px solid var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); color: var(--el-color-primary); border-radius: 16px; padding: 6px 12px; cursor: pointer; font-size: 13px; text-align: left; }
 .asst-msg { display: flex; margin: 8px 0; }
 .asst-msg.user { justify-content: flex-end; }
-.asst-bubble { max-width: 85%; padding: 8px 12px; border-radius: 10px; line-height: 1.6; overflow-wrap: anywhere; }
-.asst-msg.user .asst-bubble { background: var(--el-color-primary); color: #fff; white-space: pre-wrap; }
+.asst-bubble { max-width: 85%; padding: 8px 12px; border-radius: var(--radius-lg); line-height: 1.6; overflow-wrap: anywhere; }
+.asst-msg.user .asst-bubble { background: var(--primary-solid); color: #fff; white-space: pre-wrap; }
 .asst-msg.assistant .asst-bubble { background: var(--el-fill-color-light); }
 .asst-msg.err .asst-bubble { background: var(--el-color-danger-light-9); color: var(--el-color-danger); }
 .asst-md :deep(p) { margin: 4px 0; }
@@ -187,7 +187,7 @@ onMounted(loadPast)
 .asst-md :deep(td), .asst-md :deep(th) { border: 1px solid var(--el-border-color); padding: 2px 6px; }
 .asst-md :deep(a.asst-task) { color: var(--el-color-primary); }
 .asst-rate { margin-top: 4px; display: flex; gap: 4px; }
-.asst-rate button { border: 1px solid transparent; background: none; cursor: pointer; border-radius: 4px; opacity: .5; padding: 0 4px; }
+.asst-rate button { border: 1px solid transparent; background: none; cursor: pointer; border-radius: var(--radius); opacity: .5; padding: 0 4px; }
 .asst-rate button.on { opacity: 1; border-color: var(--el-border-color); }
 .asst-thinking { color: var(--el-text-color-secondary); font-size: 13px; height: 20px; }
 .asst-input { display: flex; gap: 8px; margin-top: 8px; align-items: flex-end; }

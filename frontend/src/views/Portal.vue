@@ -116,16 +116,16 @@ async function enter(d) {
 <style scoped>
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px; }
 .card {
-  display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 14px; border-radius: 8px;
-  border: 1px solid #38285f; background: #1a1335; color: #eee9fb; cursor: pointer; font-family: inherit; font-size: 14px;
+  display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 14px; border-radius: var(--radius-lg);
+  border: 1px solid var(--el-border-color-light); background: var(--el-bg-color); color: var(--el-text-color-primary); cursor: pointer; font-family: inherit; font-size: 14px;
 }
-.card:hover { border-color: #8a5cf6; }
-.card.last { border-color: #8a5cf6; }
-.card.shop { border-top: 3px solid #c9a227; }
+.card:hover { border-color: var(--el-color-primary); }
+.card.last { border-color: var(--el-color-primary); }
+.card.shop { border-top: 3px solid var(--el-color-primary); }
 .name { font-size: 18px; font-weight: 600; }
 .duty { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px; }
 .foot { display: flex; justify-content: space-between; align-items: center; margin-top: auto; }
-.go { color: #b79cff; }
-.muted { color: #a99cc9; }
-.manage { margin-left: auto; padding: 6px 16px; border: 1px solid #c9a227; border-radius: 5px; color: #ffe08a; text-decoration: none; white-space: nowrap; }
+.go { color: var(--link-text); }
+.muted { color: var(--el-text-color-secondary); }
+.manage { margin-left: auto; padding: 5px 14px; line-height: 20px; border: 1px solid var(--el-color-primary); border-radius: var(--radius); color: var(--link-text); text-decoration: none; white-space: nowrap; }
 </style>
