@@ -45,6 +45,30 @@ part("hydrostation", "液压站 / 油站", "Hidraulična stanica", "Hydraulic / 
     dict(t="liquid", d="M8 56H142V100H8Z", top=60, bottom=100), R(4, 50, 142, 8, "steel", 2), R(18, 20, 44, 28, "motor", 4), *[L([[28 + i * 8, 24], [28 + i * 8, 44]], "#55687a", 1.5) for i in range(4)], R(62, 30, 10, 8, "steel"), C(82, 34, 12, "body"),
     G([R(80.5, 25, 3, 18, "hub")], anim="spin", cx=82, cy=34), L([[94, 34], [122, 34], [122, 8], [150, 8]], "#66727d", 5), C(122, 22, 8, "roller"), L([[122, 22], [126, 18]], "#dc3c3d", 1.5), R(14, 100, 12, 8, "steel"), R(124, 100, 12, 8, "steel")])
 
+# 柜式加药机：和上面的加药装置（药罐加泵）是两种设备。15 个灯只跟整机状态变色，不代表 15 路各自的状态
+part("dosingcab001", "加药机（柜式）", "Dozirna mašina (orman)", "Dosing machine (cabinet)", 90, 200, RUN, [
+    R(6, 190, 78, 10, "steel", 1), R(2, 2, 86, 188, "body", 3), R(8, 8, 74, 176, "shell", 2, fill="none", stroke="#6c7883", sw=1.2), R(17, 18, 56, 38, "steel", 5), R(21, 22, 48, 30, "dark", 2),
+    G([L([[25, 42], [33, 42], [38, 31], [45, 46], [51, 36], [65, 36]], "#ffffff", 1.8)], show="run", anim="blink", dur=2), G([L([[25, 40], [65, 40]], "#8b97a3", 1.5)], show=["stop", "fault", "na"]),
+    *[C(17 + i * 14, 72 + j * 14, 4, "indicator") for j in range(3) for i in range(5)], R(15, 118, 9, 30, "steel", 2), C(19.5, 133, 3, "hub")])
+# 螺旋叶片每次正好走一个节距（16），两头藏在端盖后面，所以看不出接头。不用 spin：反向时叶片不会跟着反
+part("screwconvey1", "螺旋输送机", "Pužni transporter", "Screw conveyor", 220, 90, RUN, [
+    P("M62 4H142L124 38H80Z", "body"), R(58, 1, 88, 5, "steel", 1), R(46, 38, 162, 26, "plate", 2, stroke="#66727d", sw=1.5), R(46, 49, 162, 4, "steel"),
+    G([P(f"M{x} 40C{x + 7} 40 {x + 1} 62 {x + 8} 62H{x + 12}C{x + 5} 62 {x + 11} 40 {x + 4} 40Z", "blade", stroke="#7b8791", sw=1) for x in range(44, 192, 16)], anim="move", dx=16, dy=0, dur=1.2),
+    R(40, 34, 20, 34, "body", 2), R(194, 34, 22, 34, "body", 2), R(60, 36, 134, 4, "steel"), R(60, 62, 134, 4, "steel"), P("M172 66H194V80H172Z", "body"), R(169, 79, 28, 5, "steel", 1),
+    R(32, 46, 9, 10, "steel"), R(2, 36, 30, 30, "motor", 5), *[L([[8 + i * 6, 40], [8 + i * 6, 62]], "#55687a", 1.5) for i in range(4)], R(4, 66, 26, 4, "steel"), R(48, 68, 6, 20, "steel"), R(202, 68, 6, 20, "steel"), R(43, 86, 16, 4, "steel"), R(197, 86, 16, 4, "steel")])
+
+
+def cell(x):
+    """冷却塔的一格：上面电机和风机，中间塔体，下面进风口落水"""
+    return [P(f"M{x + 22} 40L{x + 8} 52H{x + 88}L{x + 74} 40Z", "body"), P(f"M{x + 14} 28V38A34 8 0 0 0 {x + 82} 38V28Z", "body"), dict(t="ellipse", x=x + 48, y=28, rx=34, ry=8, role="dark"),
+            G([R(x + 18, 26, 60, 4, "blade", 2)], anim="flip", cx=x + 48, cy=28), R(x + 45, 18, 6, 10, "steel"), R(x + 38, 2, 20, 17, "motor", 3), *[L([[x + 43 + i * 5, 5], [x + 43 + i * 5, 16]], "#55687a", 1.3) for i in range(3)],
+            R(x + 2, 52, 92, 66, "body", 2), *[L([[x + 11 + i * 9.25, 57], [x + 11 + i * 9.25, 113]], "#6c7883", 1) for i in range(9)], R(x + 36, 80, 24, 38, "plate", 1, stroke="#6c7883", sw=1), C(x + 55, 100, 1.8, "hub"),
+            G([L([[x + 14 + i * 17, 120 + i % 2 * 4], [x + 14 + i * 17, 126 + i % 2 * 4]], "#2f7fd0", 2) for i in range(5)], show="run", anim="move", dx=0, dy=8, dur=0.6)]
+
+
+part("coolingtower", "冷却水塔", "Rashladni toranj", "Cooling tower", 196, 160, RUN, [
+    *cell(0), *cell(100), R(94, 58, 8, 54, "steel"), *[R(x, 118, 6, 24, "steel") for x in (4, 95, 186)], R(0, 138, 196, 12, "body", 2), *[R(x, 150, 10, 10, "steel") for x in (8, 93, 178)]])
+
 out = Path(__file__).with_name("selection.wincc-part.json")
 out.write_text(json.dumps(dict(wincc_parts=1, parts=parts), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 print(len(parts), [len(p["uid"]) for p in parts])
