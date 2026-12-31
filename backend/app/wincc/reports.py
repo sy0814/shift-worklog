@@ -185,7 +185,7 @@ def belt_name(screen, lang):
 
 
 def _read_at(end):
-    """读哪个时刻的值：最晚到本段结束后 55 分钟，补发旧班次不会读到后来改写的数。"""
+    """读哪个时刻的值：最晚到这一小时结束后 55 分钟。"""
     return min(int(time.time()), end + GIVE_UP)
 
 
@@ -222,13 +222,16 @@ def pending(db, report, window):
 def _hourly(db, report, start, end, screens=None):
     chosen = _chosen(db, report, screens)
     ids = [p for _, slots in chosen for pair in slots.values() for p in pair if p is not None]
-    values = _latest(ids, _read_at(end))
-    lines = []
+    lines, read = [], {}
     for screen, slots in chosen:
         lines += [" "] if lines else []
         lines.append(f"Capacity: {belt_name(screen, report.lang)}")
         got = []
-        for hour in _hours(start, end):
+        for a, hour in zip(range(start, end, 3600), _hours(start, end)):
+            # 每个小时读它自己刚结束时的数，交班后面板清零或改写不影响前面的小时。
+            if a not in read:
+                read[a] = _latest(ids, _read_at(a + 3600))
+            values = read[a]
             value = _slot_value(values, slots.get(hour))
             if value is not None:
                 got.append(value)

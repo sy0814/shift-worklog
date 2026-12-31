@@ -55,6 +55,19 @@ def test_old_shift_is_not_read_from_current_values():
     assert reports._read_at(end) == end + reports.GIVE_UP
 
 
+def test_cleared_after_shift_change(monkeypatch):
+    screen = _panel()
+    slots = reports.belts([screen])[0][1]
+    start = reports._epoch(datetime(2026, 7, 6, 7, 0))
+    monkeypatch.setattr(reports, "_chosen", lambda db, report, screens=None: [(screen, slots)])
+    # 10:30 面板被清零：7-8、8-9 点按各自结束后的数读，不受影响；9-10 点清零后读到累计 0 → 缺测
+    full = {70: 259, 71: 500, 80: 423, 81: 900, 90: 647, 91: 1500}
+    clear = start + 3 * 3600 + 1800
+    monkeypatch.setattr(reports, "_latest", lambda ids, at: full if at < clear else dict.fromkeys(full, 0))
+    lines = reports._hourly(None, _report(), start, start + 3 * 3600)
+    assert lines[1:4] == ["07-08h: 259 t/h", "08-09h: 423 t/h", "09-10h: —"]
+
+
 def test_belts_endpoint(client, admin_h):
     assert client.get("/api/wincc/reports/belts", headers=admin_h).json() == []
 
