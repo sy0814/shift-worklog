@@ -23,6 +23,7 @@ import TaskDetail from '../components/TaskDetail.vue'
 import EquipmentParts from '../components/EquipmentParts.vue'
 import DocumentReview from '../components/DocumentReview.vue'
 import EquipmentPoints from '../components/EquipmentPoints.vue'
+import EquipmentPointsBulk from '../components/EquipmentPointsBulk.vue'
 import EquipmentDocs from '../components/EquipmentDocs.vue'
 import EquipmentStats from '../components/EquipmentStats.vue'
 import { confirmBox } from '../confirm'
@@ -40,6 +41,7 @@ const auth = useAuth()
 const canManage = computed(() => auth.can('equipment.manage'))
 const canLink = computed(() => canManage.value && auth.can('wincc.link')) // 关联 WinCC 测点（用户 2026-12-27）
 const pointsOpen = ref(false)
+const bulkOpen = ref(false)
 const pointsEquipment = ref(null)
 const canRetire = computed(() => auth.can('equipment.retire'))
 const canImport = computed(() => auth.deptOk('equipment.manage') && auth.deptOk('equipment.import'))
@@ -214,6 +216,7 @@ const fileInput = ref(null)
       <el-button v-else-if="canImport" :loading="imp.busy" @click="fileInput.click()">{{ t('eq.import') }}</el-button>
       <el-button v-else-if="canExport" @click="exportXlsx">{{ t('eq.export') }}</el-button>
       <input ref="fileInput" type="file" accept=".xlsx" hidden @change="pickFile">
+      <el-button v-if="canLink" @click="bulkOpen = true">{{ t('eptb.open') }}</el-button>
       <el-button v-if="canReview" type="primary" plain @click="reviewOpen = true">{{ t('review.open') }}</el-button>
       <el-button v-if="canManage" type="primary" @click="openEdit(null)">{{ t('eq.add') }}</el-button>
     </div>
@@ -269,6 +272,7 @@ const fileInput = ref(null)
     <EquipmentParts v-model="partsOpen" :equipment="partsEquipment" />
     <EquipmentDocs v-model="docsOpen" :equipment="docsEquipment" />
     <EquipmentPoints v-if="canLink" v-model="pointsOpen" :equipment="pointsEquipment" />
+    <EquipmentPointsBulk v-if="canLink" v-model="bulkOpen" />
     <DocumentReview v-if="canReview" v-model="reviewOpen" />
 
     <el-dialog v-model="dlg" data-enter="save" :title="editing ? `${t('common.edit')} · ${editing.code}` : t('eq.add')" width="min(520px, 94vw)" append-to-body>
