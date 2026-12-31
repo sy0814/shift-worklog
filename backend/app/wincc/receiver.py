@@ -708,6 +708,7 @@ def run(stop):
                 receiver.cleanup(now)
                 _status("disk" if receiver.low else "running")
                 if not job or job.done():
+                    # reports 使用选矿厂班次，3C 再按来源分厂。
                     job = REPORT_POOL.submit(reports.run_due)
                 if not watch or watch.done():
                     watch = ANOMALY_POOL.submit(anomalies.run_due)

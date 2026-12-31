@@ -201,8 +201,8 @@ def preview(db: Session, user: User, dept: int, content: bytes, mode: str, lang:
         archived = {m.source_code for p in parts.values() for m in p.merged_codes}
         parts = {code: p for code, p in parts.items() if code not in archived}
         equipment = {e.code: e for e in db.scalars(select(Equipment).where(
-            Equipment.department_id == dept, Equipment.is_active.is_(True),
-            visible))}
+            equipment_access.code_scope(dept), (Equipment.department_id == dept) | Equipment.company_shared,
+            Equipment.is_active.is_(True), visible))}
         seen = set()
         payload, public = [], []
         for row_no, cells in enumerate(rows, 2):
@@ -386,6 +386,8 @@ def commit(db: Session, user: User, dept: int, token: str):
             return batch.result
         raise HTTPException(409, "spare import busy")
     if batch.mode == "catalog":
+        from . import equipment_codes
+        equipment_codes.lock(db)
         # Serialize catalog imports per workshop before validating the candidate set.
         db.scalar(select(Department.id).where(Department.id == dept).with_for_update())
         scope = batch.payload.get("scope")

@@ -44,6 +44,10 @@ def presence(sched, row: dict, w: Worker, d: date, k: str, start: datetime, end:
              now: datetime | None = None) -> Presence | None:
     """这个人算不算班次 (d, k) 在岗。row = {日期: 出勤}（要有 d 前后各一天）。
     now 给了 = 看「现在」（当前班次）：时间段已经结束的部分不算，时间段现在跨进这个班的也算。"""
+    # 旧借调可能让相邻两天分属两厂，不能让另一厂同名的班次挡住本厂的时间段。
+    if sched.plant_id is not None and len(sched.calendars) > 1:
+        row = {day: a for day, a in row.items()
+               if sched.for_team(a.team_id, w.department_id).plant_id == sched.plant_id}
     if (own := _own_shift(row, w, d, k)) is not None:
         return own
     if now is not None and start <= now < end and (x := working_now(sched, row, d, now)) is not None:
@@ -61,24 +65,52 @@ def dept_of(sched, p: Presence, w: Worker):
 
 def on_duty(db: Session, sched, d: date, k: str, dept, now: datetime | None = None) -> dict[int, Presence]:
     """班次 (d, k) 本车间在岗的人：{员工 id: Presence}。"""
-    start, end = sched.shift_window(d, k)
+    return by_department(db, sched, {dept: (d, k)}, now)[dept]
+
+
+def by_department(db, sched, slots, now):
+    """运营总览、公司问答批量算在岗。每厂可处在不同班次日，名册和例外只读一次。"""
+    out = {dept: {} for dept in slots}
+    if not slots:
+        return out
+    days = [d for d, _ in slots.values()]
     workers = list(db.scalars(select(Worker).where(Worker.is_active.is_(True))))
-    eff = att.effective(db, workers, d - timedelta(days=1), d + timedelta(days=1), sched)
-    out = {}
-    for w in workers:
-        p = presence(sched, eff[w.id], w, d, k, start, end, now)
-        if p is not None and dept_of(sched, p, w) == dept:
-            out[w.id] = p
+    eff = att.effective(db, workers, min(days) - timedelta(days=1), max(days) + timedelta(days=1), sched)
+    windows = {}
+    for dept, (d, k) in slots.items():
+        calendar = sched.for_dept(dept)
+        windows[calendar.plant_id, d, k] = calendar
+    for (pid, d, k), calendar in windows.items():
+        start, end = calendar.shift_window(d, k)
+        for w in workers:
+            p = presence(calendar, eff[w.id], w, d, k, start, end, now)
+            if p is not None:
+                dept = dept_of(calendar, p, w)
+                if slots.get(dept) == (d, k) and sched.for_dept(dept).plant_id == pid:
+                    out[dept][w.id] = p
     return out
+
+
+def _current_rows(db, sched, w, now):
+    """跨厂旧支援：分别按出勤实际所属厂确定当前班次日（可能是今天或明天）。"""
+    today = now.date()
+    row = att.effective(db, [w], today - timedelta(days=1), today + timedelta(days=2), sched)[w.id]
+    groups = {}
+    for day, a in row.items():
+        calendar = sched.for_team(a.team_id, w.department_id)
+        groups.setdefault(calendar.plant_id, (calendar, {}))[1][day] = a
+    # 两厂交班时间错开、刚好同时在班时，优先按借调的班组录入。
+    home = sched.for_team(w.team_id, w.department_id).plant_id
+    for pid in sorted(groups, key=lambda pid: pid == home):
+        calendar, days = groups[pid]
+        d, k = calendar.shift_at(now)
+        start, end = calendar.shift_window(d, k)
+        yield d, k, start, days, presence(calendar, days, w, d, k, start, end, now)
 
 
 def current(db: Session, sched, w: Worker, now: datetime) -> tuple[date, str, Presence] | None:
     """这个人此刻在不在当前班次在岗：(班次日, 班次, Presence)；不在返回 None。"""
-    d, k = sched.shift_at(now)
-    start, end = sched.shift_window(d, k)
-    row = att.effective(db, [w], d - timedelta(days=1), d + timedelta(days=1), sched)[w.id]
-    p = presence(sched, row, w, d, k, start, end, now)
-    return (d, k, p) if p is not None else None
+    return next(((d, k, p) for d, k, _, _, p in _current_rows(db, sched, w, now) if p is not None), None)
 
 
 def slot_team(sched, p: Presence, w: Worker, d: date, k: str) -> int | None:
@@ -99,14 +131,12 @@ def entry_slot(db: Session, sched, w: Worker | None, team, now: datetime) -> tup
          刚下班 2 小时内 → 那个班；紧接着的下一个班 → 那个班
       3. 否则按班组：在班 → 当前班；下班 2 小时内补录 → 刚结束的班；再往后 → 它的下一个班（shifts.recording_slot）。
     特意选了班组的走 team_slot。"""
-    if w is not None:
-        d, k = sched.shift_at(now)
-        start, end = sched.shift_window(d, k)
-        row = att.effective(db, [w], d - timedelta(days=1), d + timedelta(days=1), sched)[w.id]
+    sched = sched.for_dept(team.dept if team else (w.department_id if w else None))
+    rows = list(_current_rows(db, sched, w, now)) if w is not None else []
+    for d, k, start, row, p in sorted(rows, key=lambda r: r[-1] is None):
         nd, nk = sched.next_shift(d, k)
         following = _own_shift(row, w, nd, nk)
         found = None
-        p = presence(sched, row, w, d, k, start, end, now)
         if p is not None:
             early = p.how != "shift" and following is not None and p.row is following.row
             found = (nd, nk, following) if early else (d, k, p)
@@ -130,6 +160,7 @@ def entry_slot(db: Session, sched, w: Worker | None, team, now: datetime) -> tup
 
 def entry_options(sched, team, now: datetime) -> dict[str, tuple[date, str]]:
     """正在上班只选当前班；否则可补录最近 12 小时的班，或选下一个班。不固定班组没安排时仍能录入。"""
+    sched = sched.for_dept(team.dept)
     d, k = sched.shift_at(now)
     if sched.is_on(team, d, k):
         return {"current": (d, k)}
@@ -152,7 +183,7 @@ def team_slot(db: Session, sched, w: Worker | None, team, now: datetime, options
     if len(options) == 1:
         return next(iter(options.values()))
     ended = options["ended"]
-    if local_hours(sched.shift_window(*ended)[1], now) <= RECORDING_GRACE_HOURS:
+    if local_hours(sched.for_dept(team.dept).shift_window(*ended)[1], now) <= RECORDING_GRACE_HOURS:
         return ended
     if w is not None and (cur := current(db, sched, w, now)) is not None:
         p = cur[2]

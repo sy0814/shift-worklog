@@ -30,6 +30,7 @@ def default_for(sched: Schedule, entry: Entry, d: date, trace: list | None = Non
     note(trace, "membership", team_id=entry.team_id, since=entry.effective_from, personal=entry.cycle is not None)
     if entry.team_id is None and entry.cycle is None:
         return DayAttendance(None, None, None, "default")
+    sched = sched.for_team(entry.team_id, entry.dept)
     raw = sched.worker_entry(sched.team(entry.team_id), entry.cycle, d, trace)
     kind = sched.entry_kind_traced(raw, trace)
     if kind == OFF:

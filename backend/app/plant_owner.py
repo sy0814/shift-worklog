@@ -1,10 +1,9 @@
 """厂部归属：单位和设备跟着上级走，业务记录只记当时的厂。"""
 
-from collections import defaultdict
-
-from sqlalchemy import event, inspect, select, update
+from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session
 
+from . import equipment_codes
 from .models import (
     AiReport, CameraTopology, CameraTopologyVersion, Department, Equipment, Plant, Project,
     SpareMovement, Task, Team, TopologyLedger, TopologyVersion, WinccBot, WinccOutClient,
@@ -38,7 +37,7 @@ def _sync_plant(session: Session, _ctx, _instances):
     by_team, by_dept, shared = {}, {}, []
     pending = session.new
     moved = []
-    detached = {}
+    devices = set()
     for obj in list(pending) + list(session.dirty):
         new = obj in pending
         if isinstance(obj, Workshop) and (new or _changed(obj, "plant")):
@@ -49,14 +48,14 @@ def _sync_plant(session: Session, _ctx, _instances):
             deps.add(obj)
         elif isinstance(obj, Team) and (new or _changed(obj, "department_id", "department")):
             teams[_key(obj)] = _ref(obj, "department")
-        elif isinstance(obj, Equipment) and (new or _changed(obj, "department_id", "department", "plant_id")):
+        elif isinstance(obj, Equipment) and (new or _changed(
+                obj, "department_id", "department", "plant_id", "code", "company_shared", "is_active")):
+            devices.add(obj)
             dept = _ref(obj, "department")
             if dept is None:
                 # 无单位设备保留所属厂，旧入口未指定厂时仍归选矿厂。
                 if obj.plant_id is None:
                     shared.append(obj)
-                elif not new:
-                    detached[obj] = obj.plant_id
             else:
                 by_dept[obj] = dept
         elif isinstance(obj, (Task, Project)):
@@ -71,17 +70,16 @@ def _sync_plant(session: Session, _ctx, _instances):
         elif new and isinstance(obj, _SHARED) and obj.plant_id is None:
             shared.append(obj)
 
-    if not (moved or deps or shared or by_team or by_dept):
+    if not (devices or moved or deps or shared or by_team or by_dept):
         return
 
     with session.no_autoflush:
+        if devices or moved or deps:
+            equipment_codes.lock(session)
         if moved:
             deps.update(session.scalars(select(Department).where(Department.workshop_id.in_(moved))))
 
-        owners = _sync_departments(session, shops, deps, shared)
-
-        for obj, plant in detached.items():
-            obj.plant_id = plant  # 同一批改动车间归属时，离开单位的共用设备保留原厂。
+        owners = _sync_departments(session, shops, deps, shared, devices)
 
         # 普通任务批量只查一次；同次新建或调动的班组、单位优先取内存里的值。
         missing = set(by_team.values()) - teams.keys() - {None}
@@ -98,9 +96,10 @@ def _sync_plant(session: Session, _ctx, _instances):
                                           .where(Department.id.in_(missing))).all())
         for obj, dept in by_dept.items():
             obj.plant_id = owners.get(dept)
+        equipment_codes.validate(session, devices)
 
 
-def _sync_departments(session, shops, deps, shared):
+def _sync_departments(session, shops, deps, shared, devices):
     # 先按本次修改算单位，再批量同步设备。旧任务、项目、流水和报告不跟着改。
     if not deps and not shared:
         return {}
@@ -111,15 +110,16 @@ def _sync_departments(session, shops, deps, shared):
     shops[None] = "concentrator"
     owners = {}
     plants = dict(session.execute(select(Plant.code, Plant.id)).all())
-    changes = defaultdict(list)
+    changes = []
     for dep, shop in shop_ids.items():
         dep.plant_id = owners[_key(dep)] = plants[shops[shop]]
         if inspect(dep).persistent and _changed(dep, "plant_id"):
-            changes[dep.plant_id].append(dep.id)
-    for plant, ids in changes.items():
-        session.execute(update(Equipment).where(Equipment.department_id.in_(ids))
-                        .values(plant_id=plant).execution_options(synchronize_session="fetch"))
-    # 同批调出单位的设备最后按新归属赋值，避免被上面的批量更新覆盖。
+            changes.append(dep.id)
+    if changes:
+        for device in session.scalars(select(Equipment).where(Equipment.department_id.in_(changes))):
+            if device not in devices:  # 同时调出的按新单位走，脱离单位的保留原厂
+                device.plant_id = owners[device.department_id]
+                devices.add(device)
     for obj in shared:
         obj.plant_id = plants["concentrator"]
     return owners

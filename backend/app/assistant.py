@@ -60,7 +60,11 @@ class Ctx:
     company: bool = False  # 公司级问答：查全部班组（只给系统管理员，dept 为空）
 
     def __post_init__(self):
-        self.sched = self.sched or (self.who and self.who.sched) or load_schedule(self.db)
+        sched = self.sched or (self.who and self.who.sched) or load_schedule(self.db)
+        # 公司级问答的时间标题沿用选矿厂，个人查询无指定单位时用本人单位。
+        if not self.company and self.dept is None:
+            self.dept = getattr(self.who, "dept_id", None)
+        self.sched = sched.for_dept(None if self.company else self.dept)
 
 
 # ---------------- 小工具 ----------------
@@ -102,15 +106,29 @@ def _equipment_scope(ctx: Ctx) -> list:
 def _on_duty(ctx: Ctx, d: date, k: str, now: datetime | None) -> dict:
     """本车间（公司级问答：所有班组）这个班次在岗的人。"""
     ids = [x.id for x in departments.all_departments(ctx.db, active_only=True)] if ctx.company else [ctx.dept]
+    slots = {dept: (d, k) for dept in ids}
+    if ctx.company:
+        for dept in ids:
+            current = ctx.sched.for_dept(dept).shift_at(ctx.now)
+            slots[dept] = current if now is not None else ctx.sched.next_shift(*current)
     out = {}
-    for dept in ids:
-        out.update(roster.on_duty(ctx.db, ctx.sched, d, k, dept, now))
+    for people in roster.by_department(ctx.db, ctx.sched, slots, now).values():
+        out.update(people)
     return out
+
+
+def _equipment_label(ctx, e):
+    label = f"{outbound.tag(e.code)} {_l(e, 'name', ctx.lang)}"
+    return f"{label} (plant_id={e.plant_id})" if ctx.company else label
 
 
 def _equipment_ids(ctx: Ctx, name: str, limit: int = 5) -> list[Equipment]:
     like = f"%{name.strip()}%"
-    q = (select(Equipment).where(*_equipment_scope(ctx),
+    from . import equipment_access
+    scope = _equipment_scope(ctx)
+    if not ctx.company:
+        scope.append(equipment_access.code_scope(ctx.dept or ctx.who.dept_id))
+    q = (select(Equipment).where(*scope,
                                  or_(Equipment.code.ilike(like), *[getattr(Equipment, f"name_{l}").ilike(like)
                                                                    for l in ("zh", "sr", "en")]))
          .order_by(Equipment.is_active.desc(), Equipment.code).limit(limit))
@@ -170,11 +188,12 @@ def _rows(ctx: Ctx, tasks: list[Task]) -> list[dict]:
     devices = task_equipment.rows(ctx.db, tasks)
     eids = {d.equipment_id for ds in devices.values() for d in ds}
     pids = {d.equipment_part_id for ds in devices.values() for d in ds if d.equipment_part_id}
-    eq = {e.id: f"{outbound.tag(e.code)} {_l(e, 'name', ctx.lang)}".strip()
+    eq = {e.id: _equipment_label(ctx, e).strip()
           for e in ctx.db.scalars(select(Equipment).where(Equipment.id.in_(eids or [-1]), *_equipment_scope(ctx)))}
     parts = {p.id: _l(p, "name", ctx.lang) for p in ctx.db.scalars(select(EquipmentPart).where(EquipmentPart.id.in_(pids or [-1])))}
-    cfg = app_settings.get_all(ctx.db)
-    return [_task_row(ctx, t, teams, eq, parts, cfg, [d for d in devices[t.id] if d.equipment_id in eq]) for t in tasks]
+    cfg = app_settings.thresholds(ctx.db)
+    return [_task_row(ctx, t, teams, eq, parts, cfg.get(t.plant_id, app_settings.DEFAULTS),
+                      [d for d in devices[t.id] if d.equipment_id in eq]) for t in tasks]
 
 
 # ---------------- 工具 ----------------
@@ -257,7 +276,7 @@ def tool_equipment_history(ctx: Ctx, equipment: str, days: int = 180) -> dict:
             ctx.sources[("doc", doc.id, None)] = {"type": "doc", "id": doc.id, "title": title,
                 "filename": doc.filename, "equipment": outbound.tag(e.code), "page": None}
         out.append({
-            "code": e.code, "name": _l(e, "name", ctx.lang), "area": _l(e, "area", ctx.lang), "model": e.model,
+            "code": e.code, "plant_id": e.plant_id, "name": _l(e, "name", ctx.lang), "area": _l(e, "area", ctx.lang), "model": e.model,
             "active": e.is_active, "since": since.isoformat(), "tasks_total": len(tasks), "by_kind": by_kind,
             "open": sum(t.status in OPEN for t in tasks), "faults": len(faults),
             "faults_last_30_days": sum(t.shift_date >= ctx.now.date() - timedelta(days=30) for t in faults),
@@ -320,7 +339,7 @@ def tool_search_documents(ctx: Ctx, query: str, equipment: str = "") -> dict:
     else:
         ids = list(ctx.db.scalars(select(Equipment.id).where(*_equipment_scope(ctx))))
     hits = knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang)
-    names = {e.id: f"{outbound.tag(e.code)} {_l(e, 'name', ctx.lang)}" for e in ctx.db.scalars(
+    names = {e.id: _equipment_label(ctx, e) for e in ctx.db.scalars(
         select(Equipment).where(Equipment.id.in_({h["equipment_id"] for h in hits} or {-1})))}
     for h in hits:
         h["equipment"] = names.get(h.pop("equipment_id"))
@@ -336,6 +355,11 @@ def tool_recommend_workers(ctx: Ctx, equipment: str = "", kind: str = "", descri
     ids = set(_on_duty(ctx, d, k, ctx.now))
     if ctx.dept is not None:
         ids.intersection_update(ctx.db.scalars(plant_scope.local_workers(ctx.dept)))
+    if ctx.company and equipment:
+        matches = list(ctx.db.scalars(select(Equipment).where(*_equipment_scope(ctx), Equipment.code == equipment.strip())))
+        if len(matches) > 1:
+            return {"note": "Multiple plants use this equipment code. Specify the plant.",
+                    "equipment": [{"plant_id": e.plant_id, "code": outbound.tag(e.code)} for e in matches]}
     eq = _equipment_ids(ctx, equipment, 1) if equipment else []
     recs = dispatch.recommend(ctx.db, ids, today=ctx.now.date(), sched=ctx.sched, now=to_utc(ctx.now),
                               equipment_id=eq[0].id if eq else None,
@@ -599,7 +623,7 @@ TOOL_SPECS = [
 SYSTEM = """You are the assistant of a work-record system in a mineral processing plant (maintenance electricians working in shifts). You answer questions from {user_desc}.
 
 Facts:
-- Now (plant local time): {now}; today is {today} ({weekday}); current shift: {shift_date} {shift}. Shifts: night = previous day 23:00 to 07:00 and belongs to the day it ends; day 07:00-15:00; middle 15:00-23:00.
+- Now (plant local time): {now}; today is {today} ({weekday}); current shift: {shift_date} {shift}. Shifts: night = previous day {night} to {day} and belongs to the day it ends; day {day}-{middle}; middle {middle}-{night}.
 - Workshop: {dept}.
 - Task kinds: fault = fault repair, maintenance = planned maintenance, inspection, other. Status: not_started, in_progress, done, handed_over (passed to the next shift, the work continues in a newer record), discarded.
 
@@ -632,7 +656,8 @@ def _system(ctx: Ctx) -> str:
     dept = ctx.db.get(Department, ctx.dept) if ctx.dept else None
     worker = ctx.db.get(Worker, ctx.user.worker_id) if ctx.user.worker_id else None
     desc = "the system administrator" if ctx.who.is_admin else f"{worker.name if worker else ctx.user.username}"
-    prompt = SYSTEM.format(user_desc=desc, now=ctx.now.strftime("%Y-%m-%d %H:%M"), today=ctx.now.date().isoformat(),
+    prompt = SYSTEM.format(day=ctx.sched.day_start.strftime("%H:%M"), middle=ctx.sched.middle_start.strftime("%H:%M"),
+                         night=ctx.sched.night_start.strftime("%H:%M"), user_desc=desc, now=ctx.now.strftime("%Y-%m-%d %H:%M"), today=ctx.now.date().isoformat(),
                          weekday=ctx.now.strftime("%A"), shift_date=d.isoformat(), shift=SHIFT_NAMES.get(k, k),
                          dept=COMPANY_SCOPE if ctx.company else _l(dept, "name", ctx.lang) if dept else "-", lang_name=LANG_NAME[ctx.lang])
     return prompt + ai_terms.rule(ctx.lang, "assistant")

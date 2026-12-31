@@ -92,22 +92,31 @@ def refresh_closed(db: Session, project: Project, prog: Progress | None = None) 
 
 def next_slot_of_worker(db: Session, sched, worker: Worker, now_local: datetime, days: int = 21) -> tuple[date, str] | None:
     """这个人从现在起下一个（或正在上的）班：按出勤算（含个人排班、调班、请假）。"""
-    d0, _k = sched.shift_at(now_local)
+    d0, _k = sched.for_team(worker.team_id, worker.department_id).shift_at(now_local)
     eff = att.effective(db, [worker], d0 - timedelta(days=1), d0 + timedelta(days=days), sched)[worker.id]
-    for d in sorted(eff):
-        a = eff[d]
-        if a.status == "present" and a.shift_kind and sched.shift_window(d, a.shift_kind)[1] > now_local:
-            return d, a.shift_kind
+    return next_slot_in_row(sched, worker, now_local, eff, days)
+
+
+def next_slot_in_row(sched, worker, now_local, row, days=21):
+    """批量名册使用同一批出勤，窗口按实际出勤的班组计算。"""
+    d0, _ = sched.for_team(worker.team_id, worker.department_id).shift_at(now_local)
+    for i in range(-1, days + 1):
+        d = d0 + timedelta(days=i)
+        a = row[d]
+        if a.status == "present" and a.shift_kind:
+            calendar = sched.for_team(a.team_id, worker.department_id)
+            if calendar.shift_window(d, a.shift_kind)[1] > now_local:
+                return d, a.shift_kind
     return None
 
 
 def create_sub(db: Session, project: Project, content: str, lang: str, user_id: int, *, team_id: int | None = None,
                worker: Worker | None = None, slot: tuple[date, str] | None = None, recorded_at: datetime | None = None,
-               inspection_id: int | None = None, log_user: int | None | bool = True) -> Task:
+               inspection_id: int | None = None, log_user: int | None | bool = True, sched=None) -> Task:
     """加一个子项目（不 commit）：分给班组（班长再安排人），或直接分给某个人（带队人 = 这个人）。
     项目有还没到的计划开始时间：归属开始时间那个班，到「开始时间 - 提前分钟」才出现在待办里（visible_from）。
     「小项目由当班自己添加」的项目：归属项目的那个班。"""
-    sched = load_schedule(db)
+    sched = sched or load_schedule(db)
     now = utcnow()
     start = _aware(project.start_at)
     future = start is not None and start > now
@@ -129,6 +138,7 @@ def create_sub(db: Session, project: Project, content: str, lang: str, user_id: 
     if team:
         departments.require_active(db, team.dept)
     if slot is None:
+        sched = sched.for_team(team_id or project.team_id)
         try:
             slot = sched.receiving_slot(team, now_local) if team else sched.shift_at(now_local)
         except ValueError:  # 不固定班组没安排班：先挂在当前班次
@@ -173,10 +183,11 @@ def reschedule_subs(db: Session, project: Project) -> None:
         worker = db.get(Worker, t.lead_worker_id) if t.lead_worker_id else None
         slot = next_slot_of_worker(db, sched, worker, at) if worker else None
         if slot is None:
+            calendar = sched.for_team(t.team_id)
             try:
-                slot = sched.receiving_slot(team, at) if team else sched.shift_at(at)
+                slot = calendar.receiving_slot(team, at) if team else calendar.shift_at(at)
             except ValueError:
-                slot = sched.shift_at(at)
+                slot = calendar.shift_at(at)
         t.shift_date, t.shift_kind = slot
         t.visible_from = start - timedelta(minutes=project.lead_minutes or 0) if future else None
         t.chain_started_at = start if future else t.recorded_at
@@ -218,6 +229,7 @@ def handover_target(task: Task, sched: Schedule, now: datetime, *, auto: bool = 
 
     if not handover_candidate(task, now):
         return None
+    sched = sched.for_team(task.team_id)
     end = to_utc(sched.shift_window(task.shift_date, task.shift_kind)[1])
     phase = handover_phase(end, now, auto=auto)
     if phase is None or (phase == "auto") != auto:
@@ -277,7 +289,7 @@ def close_empty_open_projects(db: Session, now_local: datetime | None = None) ->
     for p in rows:
         if prog[p.id].total:
             continue
-        if now_local >= sched.shift_window(p.shift_date, p.shift_kind)[1] + AUTO_GRACE:
+        if now_local >= sched.for_team(p.team_id).shift_window(p.shift_date, p.shift_kind)[1] + AUTO_GRACE:
             p.closed_at, p.closed_empty = utcnow(), True
             audit.log(db, user_id=None, action="close", entity="project", entity_id=p.id, new={"empty": True})
             out.append(p)

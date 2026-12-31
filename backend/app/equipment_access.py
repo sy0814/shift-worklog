@@ -4,7 +4,7 @@ from sqlalchemy import or_, select, true
 from sqlalchemy.orm import Session
 
 from . import permissions, task_equipment
-from .models import Equipment, Task, TaskWorker
+from .models import Department, Equipment, Plant, Task, TaskWorker
 from .permissions import Who
 
 
@@ -39,6 +39,13 @@ def visible(w: Who):
                    .union_all(select(Task.equipment_id).where(Task.equipment_id.is_not(None), or_(*tasks))))
         conditions.append(Equipment.id.in_(related))
     return or_(*conditions) if conditions else False
+
+
+def code_scope(dept: int | None):
+    """按编号匹配只在本厂和公司共用设备中查，仍需另验可见和业务权限。"""
+    plant = (select(Department.plant_id).where(Department.id == dept) if dept is not None
+             else select(Plant.id).where(Plant.code == "concentrator"))
+    return or_(Equipment.plant_id == plant.scalar_subquery(), Equipment.company_shared.is_(True))
 
 
 def ids(w: Who):

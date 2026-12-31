@@ -14,7 +14,7 @@
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 
 DAY, MIDDLE, NIGHT, OFF = "day", "middle", "night", "off"
@@ -169,6 +169,33 @@ class Schedule:
     member_fn: object = field(default=None, hash=False, compare=False)
     _member_cache: dict = field(default_factory=dict, hash=False, compare=False)
 
+    # 同一次读取的所有厂共享班组、调班和按人员推算的缓存。纯函数测试仍可直接构造单厂排班。
+    plant_id: int | None = None
+    concentrator_id: int | None = None
+    dept_plants: dict = field(default_factory=dict, hash=False, compare=False)
+    calendars: dict = field(default_factory=dict, hash=False, compare=False)
+
+    _views: dict = field(default_factory=dict, init=False, hash=False, compare=False, repr=False)
+
+    def for_dept(self, dept: int | None) -> "Schedule":
+        # 显式传 None 表示公司级，沿用选矿厂。
+        if not self.calendars:
+            return self
+        pid = self.dept_plants[dept] if dept is not None else self.concentrator_id
+        if pid == self.plant_id:
+            return self
+        if pid not in self._views:
+            self._views[pid] = replace(self, plant_id=pid, **self.calendars[pid])
+        return self._views[pid]
+
+    def for_team(self, team_id: int | None, dept: int | None = None) -> "Schedule":
+        team = self.team(team_id) if team_id is not None else None
+        return self.for_dept(team.dept if team else dept)
+
+    def _require_calendar(self):
+        if self.calendars and self.plant_id is None:
+            raise ValueError("department required for plant-specific schedule")
+
     def member_shift(self, team_id: int, d: date) -> str | None:
         """成员单独安排上班带出来的班组班次（只对非主班组、班组本身休息的日子有意义）。"""
         if self.member_fn is None:
@@ -184,12 +211,14 @@ class Schedule:
 
     def is_workday(self, d: date) -> bool:
         """日历上的工作日（周一到周五且不是节假日，或调休上班日），只用于显示。"""
+        self._require_calendar()
         if d in self.extra_workdays:
             return True
         return d.weekday() < 5 and d not in self.holidays
 
     def cycle_entry(self, cycle: Cycle, d: date, trace: list | None = None) -> str:
         """循环里这一天写的内容（含节假日处理）：班次，或自定义时间段。"""
+        self._require_calendar()
         return cycle.planned(d, self.holidays, self.extra_workdays, trace)
 
     def cycle_shift(self, cycle: Cycle, d: date) -> str:
@@ -207,6 +236,7 @@ class Schedule:
         iv = parse_hours(entry)
         if iv is None:
             return entry
+        self._require_calendar()
         mins = [_rel_minutes(a, b, self.night_start) for a, b in iv]  # 夜班开始以后开始的段 = 前一天晚上
         best, best_overlap = DAY, -1
         for kind, s0, e0 in self._slot_minutes():
@@ -217,6 +247,7 @@ class Schedule:
 
     def entry_hours(self, entry: str, d: date) -> list[tuple[datetime, datetime]]:
         """这一天实际上班的时间段（本地时间）：自定义时间段按写的；白 / 中 / 夜按班次起止；休息为空。"""
+        self._require_calendar()
         if entry == OFF:
             return []
         iv = parse_hours(entry)
@@ -241,7 +272,7 @@ class Schedule:
         return k
 
     def shift_of(self, team: TeamInfo, d: date, trace: list | None = None) -> str:
-        k = self.entry_kind_traced(self.team_entry(team, d, trace), trace)
+        k = self.for_dept(team.dept).entry_kind_traced(self.team_entry(team, d, trace), trace)
         if k == OFF and not team.is_main and team.active_on(d):
             if (team.id, d) in self.overrides:
                 # 明确写下的优先于推算的：班组这天有班组调班，就按调班算，不再因为有成员上班改回在班
@@ -258,13 +289,13 @@ class Schedule:
         """不考虑整体调班时，循环里这一天写的（班次或时间段）。"""
         if not team.active_on(d) or team.cycle is None:
             return OFF
-        return self.cycle_entry(team.cycle, d)
+        return self.for_dept(team.dept).cycle_entry(team.cycle, d)
 
     def planned_shift_of(self, team: TeamInfo, d: date) -> str:
         """不考虑整体调班时，按循环推算的班次。"""
         if not team.active_on(d) or team.cycle is None:
             return OFF
-        return self.cycle_shift(team.cycle, d)
+        return self.for_dept(team.dept).cycle_shift(team.cycle, d)
 
     def team_entry(self, team: TeamInfo, d: date, trace: list | None = None) -> str:
         """班组这一天的安排：整体调班优先；否则循环里写的。两者都可能是班次或自定义时间段。"""
@@ -276,19 +307,19 @@ class Schedule:
             if trace is not None:
                 note(trace, "team_cycle", team_id=team.id, manual=team.cycle is None)
                 sub: list = []
-                planned = self.cycle_entry(team.cycle, d, sub) if team.cycle else OFF
+                planned = self.for_dept(team.dept).cycle_entry(team.cycle, d, sub) if team.cycle else OFF
                 trace.extend(sub)
                 note(trace, "team_override", team_id=team.id, entry=o, planned=planned)
             return o
         note(trace, "team_cycle", team_id=team.id, manual=team.cycle is None)
-        return self.cycle_entry(team.cycle, d, trace) if team.cycle else OFF
+        return self.for_dept(team.dept).cycle_entry(team.cycle, d, trace) if team.cycle else OFF
 
     def worker_entry(self, team: TeamInfo | None, personal: Cycle | None, d: date,
                      trace: list | None = None) -> str:
         """员工这一天的安排：有个人循环按个人的，否则跟班组。"""
         if personal is not None:
             note(trace, "personal_cycle")
-            return self.cycle_entry(personal, d, trace)
+            return (self.for_dept(team.dept) if team else self).cycle_entry(personal, d, trace)
         return self.team_entry(team, d, trace) if team else OFF
 
     # ---- 某天 / 某时刻 ----
@@ -309,6 +340,7 @@ class Schedule:
 
     def shift_at(self, dt: datetime) -> tuple[date, str]:
         """本地时间 dt 属于哪个班次日的哪个班次。"""
+        self._require_calendar()
         d, t = dt.date(), dt.time()
         if t < self.day_start:
             return d, NIGHT
@@ -327,6 +359,7 @@ class Schedule:
 
     def shift_start(self, d: date, kind: str) -> datetime:
         """班次开始（本地 naive 时间）。夜班从前一天晚上开始。"""
+        self._require_calendar()
         start_t = {DAY: self.day_start, MIDDLE: self.middle_start, NIGHT: self.night_start}[kind]
         return datetime.combine(d - timedelta(days=1) if kind == NIGHT else d, start_t)
 
@@ -365,14 +398,14 @@ class Schedule:
         班组正在上班：按交接顺序交给下一个班次（常白班交给当天中班）。
         班组已下班（例如下班后才补录移交）：交给本车间此刻在班的主班组。
         """
-        d, k = self.shift_at(now)
+        d, k = self.for_dept(team.dept).shift_at(now)
         if self.is_on(team, d, k):
             return self.handover_target(team, d, k)
         return self.main_team_on(d, k, team.dept)
 
     def receiving_slot(self, team: TeamInfo, now: datetime) -> tuple[date, str]:
         """接收班组拿到任务时归属的班次：正在上班则为当前班次，否则为它的下一个班次。"""
-        d, k = self.shift_at(now)
+        d, k = self.for_dept(team.dept).shift_at(now)
         if self.is_on(team, d, k):
             return d, k
         try:
@@ -401,22 +434,22 @@ class Schedule:
     def worker_shift(self, team: TeamInfo | None, personal: Cycle | None, d: date) -> str:
         """员工某天该上的班：有个人循环按个人的（不受班组整体调班影响），否则跟班组。"""
         if personal is not None:
-            return self.cycle_shift(personal, d)
-        return self.entry_kind(self.team_entry(team, d)) if team else OFF  # 班组自己的排班（不算成员带出来的）
+            return (self.for_dept(team.dept) if team else self).cycle_shift(personal, d)
+        return self.for_dept(team.dept).entry_kind(self.team_entry(team, d)) if team else OFF  # 班组自己的排班（不算成员带出来的）
 
     def recording_slot(self, team: TeamInfo, now: datetime, grace_hours: float = RECORDING_GRACE_HOURS) -> tuple[date, str]:
         """班组录入任务时，任务归属哪个班次：
         正在上班 → 当前班次；刚下班不久（grace_hours 内，例如下班后补录）→ 刚结束的那个班次；
         否则（提前安排下个班的工作）→ 它的下一个班次。
         """
-        d, k = self.shift_at(now)
+        d, k = self.for_dept(team.dept).shift_at(now)
         if self.is_on(team, d, k):
             return d, k
         pd, pk = d, k
         for _ in range(30 * len(ORDER)):  # 往回找这个班组最近的一个班
             pd, pk = self.prev_shift(pd, pk)
             if self.is_on(team, pd, pk):
-                if now - self.shift_window(pd, pk)[1] <= timedelta(hours=grace_hours):
+                if now - self.for_dept(team.dept).shift_window(pd, pk)[1] <= timedelta(hours=grace_hours):
                     return pd, pk
                 break
         try:

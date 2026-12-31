@@ -202,7 +202,7 @@ def _check_part(db, part, dept, machine_map, finding):
     if missing:
         finding("spares", "part", part.id, "missing_fields", "备件资料缺少：" + "、".join(missing),
                 spare_id=part.id, raw={"missing_fields": missing})
-    invalid = [e.id for e in part.equipment if e.department_id != dept or not e.is_active]
+    invalid = [e.id for e in part.equipment if (e.department_id != dept and not e.company_shared) or not e.is_active]
     # Read association rows too: a broken FK must not disappear through the relationship.
     links = db.scalars(select(SpareEquipment.equipment_id).where(SpareEquipment.spare_id == part.id)).all()
     invalid.extend(ident for ident in links if ident not in machine_map)
@@ -230,7 +230,7 @@ def _check_no_part(part, dept, matches, finding):
     # 型号没填的已经报「备件资料缺少」，这里不重复
     if part.no_part_note or _blank(part.model) or matches:
         return
-    stale = sorted(e.id for e in part.equipment if not e.is_active or e.department_id != dept)
+    stale = sorted(e.id for e in part.equipment if not e.is_active or (e.department_id != dept and not e.company_shared))
     finding("spares", "part", part.id, "no_part", "备件找不到对应的设备部件（型号、厂家一样的）",
             category="equipment", spare_id=part.id,
             raw={"model": part.model, "manufacturer": part.manufacturer, "inactive_equipment_ids": stale})

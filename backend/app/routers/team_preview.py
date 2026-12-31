@@ -130,7 +130,7 @@ def _bookings(db, who, before, after, days, dept):
 def _simulate(db, user, dept, change):
     ids = _ids(change)
     days = _range(change.start, change.end)
-    before = load_schedule(db)
+    before = load_schedule(db).for_dept(dept)
     teams = [before.team(tid) for tid in ids]
     if isinstance(change, TeamSwapIn):
         plant_scope.require_same(db, teams=ids)

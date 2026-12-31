@@ -15,20 +15,25 @@ const { t } = useI18n()
 const actW3 = useActionsWidth(() => [t('common.delete')])
 const year = ref(dayjs().year())
 const holidays = ref([])
+const plant = ref(0) // 正在改哪个厂的
+const target = () => ({ params: { plant_id: plant.value } })
 const newHoliday = reactive({ day: '', name: '', kind: 'holiday' })
 async function loadHolidays() {
-  holidays.value = (await api.get('/holidays', { params: { year: year.value } })).data
+  // 节假日列表可能是空的，是哪个厂从班次时间那里取
+  const [cfg, list] = await Promise.all([api.get('/shifts/config'), api.get('/holidays', { params: { year: year.value } })])
+  plant.value = cfg.data.plant_id
+  holidays.value = list.data
 }
 async function addHoliday() {
   if (!newHoliday.day) return
-  await api.put(`/holidays/${newHoliday.day}`, { ...newHoliday })
+  await api.put(`/holidays/${newHoliday.day}`, { ...newHoliday }, target())
   newHoliday.day = newHoliday.name = ''
   newHoliday.kind = 'holiday'
   await loadHolidays()
 }
 async function removeHoliday(row) {
   try { await confirmBox([row.day, row.name].filter(Boolean).join(' · '), t('common.delete'), { type: 'warning' }) } catch { return }
-  await api.delete(`/holidays/${row.day}`)
+  await api.delete(`/holidays/${row.day}`, target())
   await loadHolidays()
 }
 watch(year, loadHolidays)
@@ -38,7 +43,7 @@ onMounted(loadHolidays)
 <template>
   <div class="page">
     <ScheduleBack :title="t('schedule.holidays')" />
-    <SharedNote plant />
+    <SharedNote :plant="plant" />
     <div class="toolbar">
       <el-input-number v-model="year" :min="2020" :max="2100" controls-position="right" />
       <el-date-picker v-model="newHoliday.day" value-format="YYYY-MM-DD" :placeholder="t('schedule.date')" />

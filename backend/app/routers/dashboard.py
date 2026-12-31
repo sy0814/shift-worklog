@@ -46,11 +46,12 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
     permissions.require(who.has("overview.view"))
     sched = load_schedule(db)
     now = local_now()
-    day, kind = sched.shift_at(now)
+    day, kind = sched.for_dept(None).shift_at(now)  # 公司级标题和统计日期沿用选矿厂
     out = {d.id: UnitCounts(id=d.id) for d in departments.all_departments(db, active_only=True)}
 
-    for dept, row in out.items():
-        row.on_duty = len(roster.on_duty(db, sched, day, kind, dept, now))
+    slots = {dept: sched.for_dept(dept).shift_at(now) for dept in out}
+    for dept, people in roster.by_department(db, sched, slots, now).items():
+        out[dept].on_duty = len(people)
     for field, conditions in (("in_progress", [Task.status == "in_progress"]),
                               ("not_started", [Task.status == "not_started"]),
                               ("overdue", [overdue_clause(db, now)])):

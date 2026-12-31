@@ -35,6 +35,7 @@ def plan_slot(sched: Schedule, at: datetime, team_id: int | None, dept: int | No
         或者预订的人自己那时在这个班在岗（worker 给了、是这个班组的人）→ 这个班，交给这个班的主班组
       - 都不是 → 班组之后的第一个班（和项目计划开始一样）"""
     local = at.astimezone(get_settings().tz).replace(tzinfo=None)
+    sched = sched.for_team(team_id, dept)
     day, kind = sched.shift_at(local)
     if team_id is None:
         main = sched.main_team_on(day, kind, dept=dept)

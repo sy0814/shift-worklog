@@ -24,6 +24,7 @@ class Entry:
     effective_from: date
     team_id: int | None
     cycle: Cycle | None  # 个人循环；None = 跟班组排班
+    dept: int | None = None  # 无班组时按本人单位
 
 
 def to_cycle(pattern, start, holiday_off) -> Cycle | None:
@@ -32,21 +33,21 @@ def to_cycle(pattern, start, holiday_off) -> Cycle | None:
     return Cycle(tuple(pattern), start, bool(holiday_off))
 
 
-def _entry(r: WorkerSchedule) -> Entry:
-    return Entry(r.effective_from, r.team_id, to_cycle(r.pattern, r.cycle_start, r.holiday_off))
+def _entry(r: WorkerSchedule, dept: int | None = None) -> Entry:
+    return Entry(r.effective_from, r.team_id, to_cycle(r.pattern, r.cycle_start, r.holiday_off), dept)
 
 
 class Timelines:
     """一批员工的变更记录，按日期查当天有效的那条。"""
 
     def __init__(self, db: Session, workers: list[Worker]):
-        self._fallback = {w.id: Entry(EPOCH, w.team_id, None) for w in workers}
+        self._fallback = {w.id: Entry(EPOCH, w.team_id, None, w.department_id) for w in workers}
         self._rows: dict[int, list[Entry]] = {}
         ids = [w.id for w in workers]
         if ids:
             for r in db.scalars(select(WorkerSchedule).where(WorkerSchedule.worker_id.in_(ids))
                                 .order_by(WorkerSchedule.worker_id, WorkerSchedule.effective_from)):
-                self._rows.setdefault(r.worker_id, []).append(_entry(r))
+                self._rows.setdefault(r.worker_id, []).append(_entry(r, self._fallback[r.worker_id].dept))
         self._keys = {wid: [e.effective_from for e in rows] for wid, rows in self._rows.items()}
 
     def on(self, worker_id: int, d: date) -> Entry:

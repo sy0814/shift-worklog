@@ -925,10 +925,11 @@ def put_schedule(worker_id: int, body: ScheduleEntryIn, db: Session = Depends(ge
             WorkerSchedule.worker_id == w.id, WorkerSchedule.effective_from == body.effective_from))
         if previous != body.team_id:
             plant_scope.require_same(db, teams=[body.team_id], workers=[w.id])
-    _manager(db, admin, _team_dept(db, body.team_id, w.department_id), "worker.schedule")
+    dept = _team_dept(db, body.team_id, w.department_id)
+    _manager(db, admin, dept, "worker.schedule")
     cycle = None
     if body.personal:
-        cycle = Cycle(tuple(check_cycle(body.pattern, body.cycle_start, night_start(db))), body.cycle_start, body.holiday_off)
+        cycle = Cycle(tuple(check_cycle(body.pattern, body.cycle_start, night_start(db, dept))), body.cycle_start, body.holiday_off)
     elif body.team_id is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "choose a team or a personal cycle")
     worker_history.record(db, w, body.effective_from, body.team_id, cycle, admin.id, body.note,

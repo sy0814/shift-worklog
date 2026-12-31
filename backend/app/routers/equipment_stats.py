@@ -28,6 +28,7 @@ MAX_DAYS = 366
 
 
 class EqBrief(BaseModel):
+    plant_id: int
     id: int
     code: str
     name: Trilingual
@@ -124,7 +125,7 @@ def _range(start: date | None, end: date | None) -> tuple[date, date]:
 
 
 def _brief(e: Equipment) -> EqBrief:
-    return EqBrief(id=e.id, code=e.code, name=Trilingual(zh=e.name_zh, sr=e.name_sr, en=e.name_en),
+    return EqBrief(id=e.id, plant_id=e.plant_id, code=e.code, name=Trilingual(zh=e.name_zh, sr=e.name_sr, en=e.name_en),
                    area=Trilingual(zh=e.area_zh, sr=e.area_sr, en=e.area_en), source_lang=e.source_lang,
                    is_active=e.is_active)
 

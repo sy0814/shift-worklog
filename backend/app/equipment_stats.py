@@ -130,7 +130,7 @@ def build(db: Session, equipment: list[Equipment], start: date, end: date, now: 
             TaskLog.task_id.in_(all_ids), TaskLog.deleted_at.is_(None)).group_by(TaskLog.task_id)).all())
     from . import planning_service
 
-    cfg = app_settings.get_all(db)
+    cfg = app_settings.thresholds(db)
     rows = []
     for e in equipment:
         cs = by_eq.get(e.id, [])
@@ -148,7 +148,7 @@ def build(db: Session, equipment: list[Equipment], start: date, end: date, now: 
             if c.last.status in OPEN:
                 r.open_roots.add(c.root.id)
                 r.open += 1
-                if planning_service.is_overdue(c.last, now, cfg["overdue_hours"], cfg["overdue_handovers"]):
+                if planning_service.is_overdue(c.last, now, **cfg.get(c.last.plant_id, app_settings.DEFAULTS)):
                     r.overdue += 1
             if c.done_at:
                 if c.kind != "inspection":

@@ -147,7 +147,7 @@ deploy/Caddyfile, deploy/install/install.html
 ## 3. 核心概念（领域模型）
 
 ### 3.1 班次与排班（`shifts.py`）
-- 三个班次 `day` / `middle` / `night`，开始时间在 `shift_config`（默认 07 / 15 / 23）。**夜班归属下班那一天**（「班次日」D = D-1 23:00 ～ D 23:00，顺序 夜 → 白 → 中，`shifts.ORDER`；2026-11-27 起，迁移 0022）。班次起止一律用 `Schedule.shift_window` / `shift_start`，不要自己拼日期；「现在是哪个班次日」用 `shift_at(now)`，23:00 以后它是第二天，不是 `now.date()`。
+- 三个班次 `day` / `middle` / `night`，开始时间在 `shift_config`（每个厂一行，默认 07 / 15 / 23）。**夜班归属下班那一天**（「班次日」D = D-1 23:00 ～ D 23:00，顺序 夜 → 白 → 中，`shifts.ORDER`；2026-11-27 起，迁移 0022）。班次起止一律用 `Schedule.shift_window` / `shift_start`，不要自己拼日期；「现在是哪个班次日」用 `shift_at(now)`，23:00 以后它是第二天，不是 `now.date()`。
 - 每个班组一个**循环** `Cycle(pattern, start, holiday_off)`：pattern 每天一项，可以是 `day/middle/night/off` 或**自定义时间段**如 `07:00-12:00,14:00-17:00`（`check_hours` 校验）。自定义时间段按与哪个班重叠最多算作哪个班（`entry_kind`）。
 - `kind`：`cycle`（有循环）/ `manual`（不固定，平时休息）。`is_main`：主班组（1～4 班）单独显示；其他班组（常白班、临时组）**合并**到同一班次的第一个主班组（`group_of`）。
 - 优先级：`active_from/to` 有效期 → **班组调班**（`team_shift_overrides`，可为时间段）→ 循环 → 若是非主班组且结果为休息，再看**成员带出来的班次**（`member_fn`，有成员被单独安排上班就算在班）——**这一天有班组调班时不看**（明确写下的优先于推算的；trace 记 `member_ignored`）。用户面前的说法是四类：班组长期（循环）/ 班组某天（调班）/ 个人长期（`worker_schedules`，名册「长期排班」）/ 个人某天（出勤例外），见 `components/ScheduleGuide.vue`。
@@ -253,6 +253,7 @@ deploy/Caddyfile, deploy/install/install.html
    - 用户可能看到的服务器错误，在 `apiErrors.js` 加正则 → 三语提示。
 5. **时间**：库里存 UTC（`DateTime(timezone=True)`），SQLite 读出来没有时区要按 UTC 补；排班计算用工厂本地 naive 时间（`local_now()`、`shift_window`）；给前端的本地时间要带时区。
 6. **排班引擎保持纯函数**，数据库读取放 `schedule_service.py`。成员默认出勤用 `team_entry` / `worker_entry`，不要用 `shift_of`。
+   **班次时间、节假日每个厂各一份**：`load_schedule(db)` 之后，凡是问「现在什么班、几点上下班、是不是节假日」都先 `.for_dept(单位)` 或 `.for_team(班组, 单位)`；公司级页面写 `.for_dept(None)`（按选矿厂）。各厂设置不同时漏写会直接报错，不会悄悄用别的厂的。改本厂设置的接口用 `departments.target_plant`；警示用 `app_settings.thresholds` 按任务的 `plant_id` 取；设备编号只经 `equipment_codes`、按编号找设备加 `equipment_access.code_scope`。
 7. **调模型只在三处**：翻译 `translator.py`、AI 分析 `analysis.call_model`、AI 问答 `assistant._post`（地址 / Key 从 `llm_config.current()`，模型和思考参数从它的 `.use(功能)`，功能清单 `llm_config.FEATURES`，客户端 `translation_service.client_factory()`）；别处要用模型先问用户。**翻译只经过 `translator.py`**；业务代码调 `translation_service.enqueue*`，不要在请求里同步调接口（名称类和 `/api/translate` 除外）。单进程部署（进程内锁）。
 8. **API Key / 密钥不进代码和仓库**：.env 的 `DEEPSEEK_API_KEY`，或页面设置里加密存库（`secretbox`，用 SECRET_KEY 派生）。
 9. **Windows 脚本**：`.ps1` 必须 **UTF-8 带 BOM + CRLF**，只用 PowerShell 5.1 语法；传给外部程序的参数里不要带双引号；调外部程序时局部 `$ErrorActionPreference='Continue'` 只看 `$LASTEXITCODE`（用 `Invoke-Native`）；icacls 用 SID；`alembic.ini` 必须纯 ASCII。改了脚本提示、步骤或网页菜单名，**同步改三份部署指南**。

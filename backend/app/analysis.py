@@ -59,7 +59,7 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
     teams = {t.id: t for t in db.scalars(tq)}
     tname = lambda tid: getattr(teams[tid], f"name_{lang}") if tid in teams else "-"
     now = utcnow()
-    cfg_overdue = app_settings.get_all(db)
+    thresholds = app_settings.thresholds(db)
 
     q = select(Task).options(selectinload(Task.workers)).where(Task.shift_date >= start, Task.shift_date <= end)
     if team_id:
@@ -104,7 +104,13 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
     planned = att.scheduled_counts(db, roster, start, end, sched)
 
     def overdue(t: Task) -> bool:
-        return planning_service.is_overdue(t, now, cfg_overdue["overdue_hours"], cfg_overdue["overdue_handovers"])
+        return planning_service.is_overdue(t, now, **thresholds.get(t.plant_id, app_settings.DEFAULTS))
+
+    pids = {t.plant_id for t in tasks}
+    if not pids:
+        pids.add(sched.for_team(team_id, dept_id).plant_id)
+    cfg_overdue = thresholds.get(next(iter(pids)), app_settings.DEFAULTS)
+    mixed = any(thresholds.get(pid, app_settings.DEFAULTS) != cfg_overdue for pid in pids)
 
     ids = [t.id for t in tasks]
     periods = work_periods.load(db, ids)
@@ -175,7 +181,7 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
             "task_hours": "Each worker’s hours use their recorded periods or the full task duration by default. Overlapping time counts once per worker.",
             "daily_task_hours": "end - start counted once per task, regardless of number of workers",
             "attendance": "default from the shift schedule; only leave/sick/absent/swaps are recorded explicitly",
-            "overdue": ("open planned work: only after its inclusive planned end; "
+            "overdue": "Use the thresholds of each task’s plant for ordinary work." if mixed else ("open planned work: only after its inclusive planned end; "
                         f"ordinary work: older than {cfg_overdue['overdue_hours']} h since first entry or "
                         f"handed over >= {cfg_overdue['overdue_handovers']} times, or booked start reached"),
             "tasks_without_times": "Skip tasks with incomplete times for daily totals. Skip a worker’s task if any of their periods cannot be resolved.",

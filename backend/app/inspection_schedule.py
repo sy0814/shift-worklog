@@ -52,6 +52,7 @@ def _shift_start(sched: Schedule, d: date, kind: str) -> datetime:
 def _shift_slots(sched: Schedule, rule: Rule, after: datetime):
     """按时间顺序产生 (开始时间, 日期, 班次)，只包含符合规则的班次（不考虑 every_n）。"""
     team = _team(sched, rule.team_id) if rule.assign == "fixed" else None
+    sched = sched.for_dept(team.dept if team else rule.dept)
     d = rule.start_date
     kinds = [k for k in ORDER if k in rule.shift_kinds]
     while d <= after.date() + timedelta(days=MAX_SEARCH_DAYS):
@@ -124,6 +125,7 @@ def upcoming(rule: Rule, after: datetime, sched: Schedule, count: int = 5) -> li
 
 def assignment(rule: Rule, occ: datetime, sched: Schedule) -> tuple[TeamInfo | None, date, str]:
     """触发时刻 occ 的任务派给哪个班组、归属哪个班次。"""
+    sched = sched.for_team(rule.team_id if rule.assign == "fixed" else None, rule.dept)
     d, k = sched.shift_at(occ)
     if rule.assign == "fixed":
         team = _team(sched, rule.team_id)

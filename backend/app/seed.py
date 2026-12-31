@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from . import audit
 from .config import get_settings
 from . import worker_history
-from .models import AppSetting, Department, Role, ShiftConfig, Team, User, Worker
+from .models import AppSetting, Department, Plant, Role, ShiftConfig, Team, User, Worker
 from .permissions import ensure_builtin_roles
 from .security import hash_password
 from .shifts import CYCLE, WEEKDAYS
@@ -68,7 +68,9 @@ def seed(db: Session) -> None:
         return
     s = get_settings()
     dept = ensure_default_department(db)
-    db.add(ShiftConfig(id=1, day_start=time(7), middle_start=time(15), night_start=time(23)))
+    # 新装时先插入选矿厂，仍为 id=1。由数据库分配，避免 PostgreSQL 序列落后。
+    for pid in db.scalars(select(Plant.id).order_by((Plant.code == "concentrator").desc(), Plant.id)):
+        db.add(ShiftConfig(plant_id=pid, day_start=time(7), middle_start=time(15), night_start=time(23)))
     db.add(User(username=s.admin_username, password_hash=hash_password(s.admin_password),
                 full_name="管理员", role="admin", lang="zh"))
     ensure_builtin_roles(db)

@@ -63,7 +63,8 @@ def _out(db: Session, e: Equipment, who: permissions.Who) -> dict:
     links = _links(db, e.id)
     others: dict[int, list[str]] = {}
     for pid, code in db.execute(select(EquipmentPoint.point_id, Equipment.code).join(
-            Equipment, Equipment.id == EquipmentPoint.equipment_id).where(EquipmentPoint.equipment_id != e.id, access.visible(who))
+            Equipment, Equipment.id == EquipmentPoint.equipment_id).where(EquipmentPoint.equipment_id != e.id, access.visible(who),
+                (Equipment.plant_id == e.plant_id) | Equipment.company_shared.is_(True))
             .order_by(Equipment.code)):
         others.setdefault(pid, []).append(code)
     pattern = code_pattern(e.code)
@@ -82,7 +83,8 @@ def _out(db: Session, e: Equipment, who: permissions.Who) -> dict:
             name=dict(zh=p.name_zh, sr=p.name_sr, en=p.name_en), unit=p.unit, kind=p.kind, usable=usable,
             linked=link is not None, part_id=link.part_id if link else None,
             role=link.role if link else guess_role(p.kind, texts),
-            suggested=bool(pattern and any(pattern.search(s) for s in texts)),
+            suggested=bool(pattern and src and (e.company_shared or src.plant_id == e.plant_id)
+                           and any(pattern.search(s) for s in texts)),
             others=others.get(p.id, [])))
     items.sort(key=lambda i: (not i["linked"], not i["suggested"]))
     parts = db.scalars(equipment_parts.parts_query().where(EquipmentPart.equipment_id == e.id))

@@ -85,7 +85,7 @@ def test_visibility(client, admin_h, factory):
     denied(client.patch(f"/api/equipment/{local['id']}", headers=h, json={"company_shared": True}))
     denied(client.post("/api/equipment", headers=h, json=dict(code="test", name={"zh": "泵"}, company_shared=True)))
     assert client.post("/api/tasks", headers=h, json=task(a.team, equipment_ids=[foreign["id"]])).status_code == 400
-    assert client.post("/api/equipment", headers=h, json=dict(code=foreign["code"], name={"zh": "泵"})).status_code == 409
+    assert client.post("/api/equipment", headers=h, json=dict(code=shared["code"], name={"zh": "泵"})).status_code == 409
 
     def listed(headers):
         return {e["id"] for e in ok(client.get("/api/equipment?all_departments=true", headers=headers))}

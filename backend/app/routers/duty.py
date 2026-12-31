@@ -233,7 +233,7 @@ def duty(which: str = Query(default="current", pattern="^(current|next)$"), db: 
     """当前车间某个班次在岗的人：按出勤（含调班、顶班）算；按正在上的班次的任务区分忙碌、已安排、空闲。
     别的车间借调来支援本车间班组的人也算在内（按他顶的班组）。管理人员（能给全车间派活的人）单独一块；
     「首页单独显示」的角色（班长等）列在最上面。"""
-    sched = load_schedule(db)
+    sched = load_schedule(db).for_dept(dept)
     now = local_now()
     d, k = sched.shift_at(now)
     if which == "next":

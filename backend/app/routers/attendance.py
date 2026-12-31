@@ -203,7 +203,9 @@ def set_attendance(body: AttendanceSet, db: Session = Depends(get_db), user: Use
     if not who.team_ok("attendance.edit", w.team_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's worker")
     _validate(db, body.status, body.shift_kind, body.team_id)
-    _custom_hours(db, body)
+    if body.hours is not None and body.status == "present":
+        own = worker_history.Timelines(db, [w]).on(w.id, body.day)
+        _custom_hours(load_schedule(db).for_team(body.team_id or own.team_id, w.department_id), body)
     if body.status == "default":
         _reset_personal_overtime(db, [w], body.day, body.day, user)
     _apply(db, w, body.day, body.status, body.shift_kind, body.team_id, body.note, "manual", user.id, hours=body.hours)
@@ -226,10 +228,9 @@ def _require_shift(db: Session, workers: list[Worker], start: date, end: date) -
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{who} is not on duty that day; choose a shift")
 
 
-def _custom_hours(db: Session, body: AttendanceSet | AttendanceBatch) -> None:
+def _custom_hours(sched, body: AttendanceSet | AttendanceBatch) -> None:
     if body.status != "present" or body.hours is None:
         return
-    sched = load_schedule(db)
     body.hours = _checked_hours(body.hours, sched.night_start)
     body.shift_kind = sched.entry_kind(body.hours)
 
@@ -254,9 +255,10 @@ def hours_templates(user: User = Depends(get_current_user)):
 
 
 @router.put("/hours-templates", response_model=list[HoursTemplate])
-def save_hours_template(body: HoursTemplate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def save_hours_template(body: HoursTemplate, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                        dept: int | None = Depends(get_dept)):
     body.name = body.name.strip()
-    body.hours = _checked_hours(body.hours, load_schedule(db).night_start)
+    body.hours = _checked_hours(body.hours, load_schedule(db).for_dept(dept).night_start)
     return _change_template(db, user, body.name, body.model_dump())
 
 
@@ -295,7 +297,6 @@ def set_batch(body: AttendanceBatch, db: Session = Depends(get_db), user: User =
     if body.end < body.start or (body.end - body.start).days >= 31:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "range must be 1..31 days")
     _validate(db, body.status, body.shift_kind, body.team_id)
-    _custom_hours(db, body)
     workers = [db.get(Worker, i) for i in dict.fromkeys(body.worker_ids)]
     if any(w is None for w in workers):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown worker")
@@ -312,16 +313,30 @@ def set_batch(body: AttendanceBatch, db: Session = Depends(get_db), user: User =
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's worker")
     if body.status == "default":
         _reset_personal_overtime(db, workers, body.start, body.end, user)
+    custom = body.hours is not None and body.status == "present"
+    if custom:
+        sched = who.sched or load_schedule(db)
+        timelines = worker_history.Timelines(db, workers)
+        by_plant = {}
     n = 0
     d = body.start
     while d <= body.end:
         for w in workers:
-            _apply(db, w, d, body.status, body.shift_kind, body.team_id, body.note, "manual", user.id, hours=body.hours)
+            item = body
+            if custom:
+                tid = body.team_id or timelines.on(w.id, d).team_id
+                calendar = sched.for_team(tid, w.department_id)
+                if calendar.plant_id not in by_plant:
+                    item = body.model_copy()
+                    _custom_hours(calendar, item)
+                    by_plant[calendar.plant_id] = item
+                item = by_plant[calendar.plant_id]
+            _apply(db, w, d, item.status, item.shift_kind, item.team_id, item.note, "manual", user.id, hours=item.hours)
             n += 1
         d += timedelta(days=1)
     _require_shift(db, workers, body.start, body.end)
     audit.log(db, user_id=user.id, action="batch", entity="attendance", entity_id=f"{body.start}~{body.end}",
-              new=body.model_dump(mode="json"))
+              new=(item if custom and len(by_plant) == 1 else body).model_dump(mode="json"))
     db.commit()
     return {"updated": n}
 
