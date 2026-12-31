@@ -64,7 +64,8 @@ def period(db, report, now, scheduled=False):
         # 本班开始到最近一个满的小时；刚交班、本班还没满一小时就是整个上一班
         day, kind = sched.shift_at(now)
         start = _epoch(sched.shift_start(day, kind))
-        full = (_epoch(now) - start) // 3600
+        # 在时间戳上减这 15 秒（等最后一分钟入库）：本地时间做减法会丢掉夏令时回拨的“第二个 2 点”
+        full = (_epoch(now) - (15 if scheduled else 0) - start) // 3600
         if full >= 1:
             end = start + full * 3600
         else:
@@ -302,6 +303,20 @@ def send(db, report, user_id, window=None, *, failed_names=None):
     return result
 
 
+def _missed_shift(db, kind, last, window, lang):
+    """每小时报表：停机跨过了交班，上一班的最后一份（整班）没发出去 → 补这一份。
+    更早的不补；本班内漏的几个小时下一份本来就带着。"""
+    if kind != "hourly" or last is None:
+        return None
+    sched = schedule_service.load_schedule(db)
+    day, shift = sched.shift_at(datetime.fromtimestamp(window[0], get_settings().tz).replace(tzinfo=None))
+    day, shift = sched.prev_shift(day, shift)
+    start, end = map(_epoch, sched.shift_window(day, shift))
+    if not (start * 1000 <= last < end * 1000 and end <= window[0]):
+        return None
+    return start, end, f"{day} {LABELS[shift][LANGS.index(lang)]}"
+
+
 def run_due(now=None):
     now = now or schedule_service.local_now()
     with SessionLocal() as db:
@@ -309,18 +324,22 @@ def run_due(now=None):
         for r in db.scalars(select(WinccReport).where(*enabled)).all():
             try:
                 # 最后一分钟在结束后约 10 秒入库。
-                window = period(db, r, now - timedelta(seconds=15) if r.kind in ("shift", "hourly") else now, True)
+                window = period(db, r, now - timedelta(seconds=15) if r.kind == "shift" else now, True)
                 end = window[1] * 1000
                 if r.last_period is not None and r.last_period >= end:
                     continue
                 # 发送之前先提交占位。网络超时也可能已经送达，失败后由用户决定是否手动重发。
+                last = r.last_period
                 claimed = db.execute(
                     update(WinccReport)
                     .where(WinccReport.id == r.id, *enabled, WinccReport.last_period == r.last_period)
                     .values(last_period=end)
                 ).rowcount
                 if claimed:
+                    missed = _missed_shift(db, r.kind, last, window, r.lang)
                     db.commit()
+                    if missed:
+                        send(db, r, None, missed)
                     send(db, r, None, window)
             except Exception:
                 db.rollback()

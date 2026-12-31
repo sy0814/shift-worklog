@@ -34,3 +34,21 @@ def test_hourly_text(client, monkeypatch):
         monkeypatch.setattr(db, "execute", lambda q: SimpleNamespace(all=lambda: [(1, 2)]))
         lines = reports._hourly(db, _report(), start, start + 3 * 3600, points)
     assert lines == ["Capacity: 7# Belt", "07-08h: 658 t/h", "08-09h: 423 t/h", "09-10h: —", " ", "Average: 541 t/h"]
+
+
+def test_clock_going_back_does_not_skip_an_hour(client):
+    """2026-10-25 03:00 回拨到 02:00：两个“2 点”要各发一次。"""
+    with SessionLocal() as db:
+        first = reports.period(db, _report(), datetime(2026, 10, 25, 2, 0, 30, fold=0), True)
+        second = reports.period(db, _report(), datetime(2026, 10, 25, 2, 0, 30, fold=1), True)
+        assert second[1] - first[1] == 3600
+
+
+def test_missed_end_of_shift_is_caught_up(client):
+    with SessionLocal() as db:
+        window = reports.period(db, _report(), datetime(2026, 7, 6, 17, 0, 30), True)  # 中班 15-17
+        day_start = reports._epoch(datetime(2026, 7, 6, 7, 0))
+        missed = reports._missed_shift(db, "hourly", (day_start + 3 * 3600) * 1000, window, "en")  # 只发到 10 点
+        assert missed[:2] == (day_start, day_start + 8 * 3600)
+        assert reports._missed_shift(db, "hourly", window[0] * 1000, window, "en") is None  # 上一班发全了
+        assert reports._missed_shift(db, "hourly", (day_start - 86400) * 1000, window, "en") is None  # 太久的不补
