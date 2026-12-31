@@ -677,7 +677,7 @@ Ako je izabrana pogrešna datoteka (knjiga šifara, izvoz iz WinCC-a, datoteka s
 
 **Alarmi u više Feishu grupa** (administrator): „Podešavanja → Dodatni Feishu botovi → Dodaj bota”, unesite adresu prilagođenog bota iz Feishu grupe, izaberite šta prima (van granica, prekid veze, disk skoro pun) i izvore, pa kliknite „Pošalji probu”.
 
-**Izveštaji u Feishu**: „Izveštaji → Novi izveštaj”, izaberite svaku smenu / dnevno / nedeljno / mesečno, vreme, jezik i tačke. „Pregled” prikazuje poslednji period, „Pošalji sada” šalje odmah. Feishu bot jednom podešava administrator.
+**Izveštaji u Feishu**: „Izveštaji → Novi izveštaj”, izaberite svakog sata / svaku smenu / dnevno / nedeljno / mesečno, vreme, jezik i tačke. „Pregled” prikazuje poslednji period, „Pošalji sada” šalje odmah. „Svakog sata” posle svakog punog sata šalje vrednosti po satima od početka smene i njihov prosek (samo brojčane tačke, npr. t/h trake); poslednja poruka u smeni obuhvata celu smenu, bez AI rezimea. Feishu bot jednom podešava administrator.
 
 Pregled i Feishu prikazuju procenat primljenih uzoraka i procenat važećih uzoraka za svaku tačku. Oba se računaju u odnosu na očekivani broj uzoraka. Uzorci lošeg kvaliteta računaju se samo kao primljeni. Važeće nule ulaze u statistiku. Ako je procenat važećih uzoraka ispod privremenog praga od 80% ili nema očekivanih uzoraka, prikazuje se „Nedovoljno podataka, procena je odložena”. Nedostatak uzoraka ne znači kvar opreme. Ostale tačke se procenjuju kao i obično.
 

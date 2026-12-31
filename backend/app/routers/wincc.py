@@ -1229,7 +1229,7 @@ def events(db: DB, w: View, limit: int = Query(200, ge=1, le=10000)):
 class Report(BaseModel):
     id: int | None = None
     name: str = Field(min_length=1, max_length=256)
-    kind: Literal["shift", "daily", "weekly", "monthly"]
+    kind: Literal["hourly", "shift", "daily", "weekly", "monthly"]
     time: str = Field("07:30", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     lang: Language = "zh"
     point_ids: list[int] = Field(min_length=1)
@@ -1261,6 +1261,8 @@ def put_reports(body: ReportList, db: DB, uid: Edit):
         if not set(item.point_ids) <= points:
             raise HTTPException(422)
         fields = item.model_dump(exclude={"id"})
+        if item.kind == "hourly":
+            fields["ai"] = False  # 一天要发 24 次，不附 AI 总结
         if item.id:
             row = remaining.pop(item.id, None)
             if row is None:

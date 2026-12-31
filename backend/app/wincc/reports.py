@@ -4,7 +4,7 @@ import logging
 import threading
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from sqlalchemy import select, update
@@ -45,6 +45,7 @@ LABELS = {
         "Nedovoljno podataka, procena je odložena",
         "Insufficient data, assessment deferred",
     ),
+    "partial": ("数据不全", "nepotpuni podaci", "incomplete data"),
     "skipped": (
         "AI 总结因数据不足跳过 {n} 个测点",
         "AI rezime — broj preskočenih tačaka zbog nedovoljno podataka: {n}",
@@ -53,8 +54,23 @@ LABELS = {
 }
 
 
+def _epoch(local):
+    return int(local.replace(tzinfo=get_settings().tz).timestamp())
+
+
 def period(db, report, now, scheduled=False):
     sched = schedule_service.load_schedule(db)
+    if report.kind == "hourly":
+        # 本班开始到最近一个满的小时；刚交班、本班还没满一小时就是整个上一班
+        day, kind = sched.shift_at(now)
+        start = _epoch(sched.shift_start(day, kind))
+        full = (_epoch(now) - start) // 3600
+        if full >= 1:
+            end = start + full * 3600
+        else:
+            day, kind = sched.prev_shift(day, kind)
+            start, end = map(_epoch, sched.shift_window(day, kind))
+        return start, end, f"{day} {LABELS[kind][LANGS.index(report.lang)]}"
     if report.kind == "shift":
         day, kind = sched.prev_shift(*sched.shift_at(now))
         start, end = sched.shift_window(day, kind)
@@ -103,7 +119,48 @@ def _quality(total, good, bad):
 
 
 def preview(db, report, window=None):
-    start, end, label = window or period(db, report, schedule_service.local_now())
+    window = window or period(db, report, schedule_service.local_now())
+    body = _stats(db, report, window)
+    if getattr(report, "kind", None) == "hourly":
+        body["lines"] = _hourly(db, report, window[0], window[1], body["rows"])
+    return body
+
+
+def _hourly(db, report, start, end, points):
+    """每个数值点一段：逐小时的平均值（t/h 的点就是这一小时的矿量），最后是各小时的平均。"""
+    tz, i = get_settings().tz, LANGS.index(report.lang)
+    buckets = []
+    for a in range(start, end, 3600):
+        b = min(a + 3600, end)
+        rows = {r["point_id"]: r for r in _stats(db, report, (a, b, ""))["rows"]}
+        first, last = (datetime.fromtimestamp(t, tz) for t in (a, b))
+        fmt = "%H" if not (first.minute or last.minute) else "%H:%M"
+        buckets.append((f"{first:{fmt}}-{last:{fmt}}h", rows))
+    digits = dict(db.execute(select(WinccPoint.id, WinccPoint.decimals).where(WinccPoint.id.in_(report.point_ids))).all())
+    lines = []
+    for p in points:
+        if p["kind"] == "bool":
+            continue
+        unit = (p["unit"] or "").strip()
+        places = 0 if "t/h" in unit else digits[p["point_id"]]
+        show = lambda v: _number(v, places, report.lang) + (unit if unit in ("", "%") else " " + unit)  # noqa: E731
+        lines += [" "] if lines else []
+        lines.append(f"Capacity: {p['name']}")
+        values = []
+        for hour, rows in buckets:
+            row = rows[p["point_id"]]
+            if row["avg"] is None:
+                lines.append(f"{hour}: —")
+                continue
+            values.append(row["avg"])
+            note = "" if row["analysis_allowed"] else f" ({LABELS['partial'][i]})"
+            lines.append(f"{hour}: {show(row['avg'])}{note}")
+        lines += [" ", f"Average: {show(sum(values) / len(values)) if values else '—'}"]
+    return lines
+
+
+def _stats(db, report, window):
+    start, end, label = window
     query = select(WinccPoint).where(WinccPoint.active, WinccPoint.id.in_(report.point_ids))
     points = {p.id: p for p in db.scalars(query)}
     # 保留上一段末秒，统计恰好在交班时启动的设备。
@@ -213,8 +270,10 @@ def send(db, report, user_id, window=None, *, failed_names=None):
         digits = dict(
             db.execute(select(WinccPoint.id, WinccPoint.decimals).where(WinccPoint.id.in_(report.point_ids))).all()
         )
-        texts = [_line(row, digits[row["point_id"]], report.lang) for row in body["rows"]]
-        if report.ai and texts and any(bot.config for bot in bots):
+        texts = body.get("lines")
+        if texts is None:
+            texts = [_line(row, digits[row["point_id"]], report.lang) for row in body["rows"]]
+        if report.ai and report.kind != "hourly" and texts and any(bot.config for bot in bots):
             content, names = ai_input(db, report, body)
             lang = report.lang
             db.commit()  # 等 AI 时不占着数据库连接
@@ -250,7 +309,7 @@ def run_due(now=None):
         for r in db.scalars(select(WinccReport).where(*enabled)).all():
             try:
                 # 最后一分钟在结束后约 10 秒入库。
-                window = period(db, r, now - timedelta(seconds=15) if r.kind == "shift" else now, True)
+                window = period(db, r, now - timedelta(seconds=15) if r.kind in ("shift", "hourly") else now, True)
                 end = window[1] * 1000
                 if r.last_period is not None and r.last_period >= end:
                     continue

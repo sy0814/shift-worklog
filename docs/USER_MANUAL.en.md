@@ -675,7 +675,7 @@ If you chose the wrong file (password book, raw WinCC export, a file that still 
 
 **Alarms to more Feishu groups** (administrator): "Settings → More Feishu bots → Add bot", enter the address of the group's custom bot, choose what it gets (limits, offline, disk nearly full) and the sources, then click "Send a test".
 
-**Reports to Feishu**: "Reports → New report", then choose every shift / daily / weekly / monthly, the time, language and points. "Preview" shows the latest period and "Send now" sends it at once. An administrator sets up the Feishu bot once.
+**Reports to Feishu**: "Reports → New report", then choose every hour / every shift / daily / weekly / monthly, the time, language and points. "Preview" shows the latest period and "Send now" sends it at once. "Every hour" posts, after each full hour, the hourly values since the shift started and their average (numeric points only, e.g. belt t/h); the last one of a shift covers the whole shift, and no AI summary is added. An administrator sets up the Feishu bot once.
 
 Preview and Feishu show the sample arrival rate and valid data rate for each point. Both use the expected sample count as the denominator. Bad samples count only toward arrivals. Valid zeros count in statistics. Below the provisional 80% valid data threshold or with no expected samples, the report shows “Insufficient data, assessment deferred”. Missing samples do not imply equipment failure. Other points are assessed as usual.
 
