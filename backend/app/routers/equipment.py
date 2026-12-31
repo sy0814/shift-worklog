@@ -85,16 +85,15 @@ def _out(e: Equipment, stats: dict, who: permissions.Who) -> EquipmentOut:
                         can_share=who.scope("equipment.manage") == "all")
 
 
-def _stats(db: Session, ids: list[int] | None = None) -> dict:
+def _stats(db: Session, who: permissions.Who, ids: list[int]) -> dict:
     """设备 id → (任务数, 未完成数, 最近任务的班次日期)；已移交的不算（链上只算最新一条）。"""
     from .. import task_equipment
 
     links = task_equipment.links()
     q = (select(links.c.equipment_id, Task.status, func.count(), func.max(Task.shift_date))
-         .join(Task, Task.id == links.c.task_id).where(Task.status != "handed_over")
+         .join(Task, Task.id == links.c.task_id)
+         .where(Task.status != "handed_over", access.stats_tasks(who), links.c.equipment_id.in_(ids))
          .group_by(links.c.equipment_id, Task.status))
-    if ids is not None:
-        q = q.where(links.c.equipment_id.in_(ids))
     out: dict[int, list] = {}
     for eid, st, n, last in db.execute(q).all():
         cur = out.setdefault(eid, [0, 0, None])
@@ -169,7 +168,7 @@ def list_equipment(q: str | None = Query(default=None, max_length=100), include_
     who = permissions.who(db, user)
     query = query.where(access.visible(who))
     rows = db.scalars(query.order_by(Equipment.code)).all()
-    stats = _stats(db, [e.id for e in rows])
+    stats = _stats(db, who, [e.id for e in rows])
     return [_out(e, stats, who) for e in rows]
 
 
@@ -180,7 +179,7 @@ def get_equipment(eid: int, db: Session = Depends(get_db), user: User = Depends(
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     who = permissions.who(db, user)
     access.require_visible(db, who, eid)
-    return _out(e, _stats(db, [eid]), who)
+    return _out(e, _stats(db, who, [eid]), who)
 
 
 @router.post("", response_model=EquipmentOut, status_code=201)
@@ -251,7 +250,7 @@ def update_equipment(eid: int, body: EquipmentIn, db: Session = Depends(get_db),
     if e.translation_status == "pending":
         translation_service.enqueue_equipment(e.id)
     db.refresh(e)
-    return _out(e, _stats(db, [e.id]), who)
+    return _out(e, _stats(db, who, [e.id]), who)
 
 
 def _update(db: Session, e: Equipment, body: EquipmentIn) -> dict:

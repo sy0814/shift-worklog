@@ -131,7 +131,7 @@ def _brief(e: Equipment) -> EqBrief:
 
 def _stats(db: Session, w, dept: int | None, start: date, end: date) -> tuple[list[es.Row], int]:
     equipment = list(db.scalars(_in_dept(select(Equipment), dept).where(access.visible(w)).order_by(Equipment.code)))
-    rows = es.build(db, equipment, start, end, utcnow())
+    rows = es.build(db, equipment, start, end, utcnow(), w)
     idle = sum(1 for e in equipment if e.is_active) - sum(1 for r in rows if r.equipment.is_active)
     return rows, idle
 
@@ -168,9 +168,9 @@ class BreakdownOut(BaseModel):
 @router.get("/{eid}/breakdown", response_model=BreakdownOut)
 def breakdown(eid: int, start: date | None = None, end: date | None = None, db: Session = Depends(get_db),
               user: User = Depends(get_current_user)):
-    _check(db, user, eid)
+    w = _check(db, user, eid)
     start, end = _range(start, end)
-    cs = es.chains(db, [eid], start, end).get(eid, [])
+    cs = es.chains(db, [eid], start, end, w).get(eid, [])
     return es.breakdown(db, eid, cs)
 
 
@@ -178,9 +178,9 @@ def breakdown(eid: int, start: date | None = None, end: date | None = None, db: 
 def timeline(eid: int, start: date | None = None, end: date | None = None, db: Session = Depends(get_db),
              user: User = Depends(get_current_user)):
     """这台设备在这段时间里的每一件事（移交链），新的在前，带上链上所有班次日志。"""
-    _check(db, user, eid)
+    w = _check(db, user, eid)
     start, end = _range(start, end)
-    cs = es.chains(db, [eid], start, end).get(eid, [])
+    cs = es.chains(db, [eid], start, end, w).get(eid, [])
     ids = [t.id for c in cs for t in c.tasks]
     logs = list(db.scalars(select(TaskLog).where(TaskLog.task_id.in_(ids), TaskLog.deleted_at.is_(None))
                            .order_by(TaskLog.recorded_at))) if ids else []
@@ -253,10 +253,10 @@ def export_stats(start: date | None = None, end: date | None = None, lang: Lang 
                    r.repeat_max, YES[lang] if r.repeat else ""])
         if r.repeat:
             ws.cell(ws.max_row, len(HEAD[lang])).font = Font(bold=True, color="C00000")
-    for i, w in enumerate([14, 28, 18] + [10] * 16, start=1):
-        ws.column_dimensions[get_column_letter(i)].width = w
+    for i, width in enumerate([14, 28, 18] + [10] * 16, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = width
     ws.freeze_panes = "D3"
-    by_equipment = es.chains(db, [r.equipment.id for r in rows], start, end)
+    by_equipment = es.chains(db, [r.equipment.id for r in rows], start, end, w)
     parts = {p.id: p for p in db.scalars(select(EquipmentPart).where(
         EquipmentPart.equipment_id.in_(by_equipment)))}
     i = equipment_parts.LANGS.index(lang)

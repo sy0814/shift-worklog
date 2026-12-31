@@ -20,8 +20,9 @@ def worker_plants():
 
 
 def multiple_plants():
-    """只看有单位的厂，不把预置的空厂算作已使用。"""
-    return select(func.count(Department.plant_id.distinct())).scalar_subquery() > 1
+    """只统计有在用单位的厂。"""
+    return (select(func.count(Department.plant_id.distinct()))
+            .where(Department.is_active.is_(True)).scalar_subquery() > 1)
 
 
 def local_workers(dept):

@@ -631,22 +631,27 @@ def visible(w: "permissions.Who", task: Task) -> bool:
 
 def assignable_ids(db: Session, sched, team_id: int, d, k: str, w: permissions.Who | None = None,
                    *, include_off_duty: bool = False) -> set[int]:
-    """班次 (d, k) 里可以分配的人 = 本车间这个班次所有在岗的人，不分班组（统一规则，见 app/roster.py）。
-    team_id 只用来定车间（任务所属班组的车间）。"""
+    return assignment_lists(db, sched, team_id, d, k, w, include_off_duty=include_off_duty)[0]
+
+
+def assignment_lists(db: Session, sched, team_id: int, d, k: str, w: permissions.Who | None,
+                     *, include_off_duty: bool = False) -> tuple[set[int], set[int]]:
+    """返回可派名单和其中真正在岗的人。两份名单共用一次在岗判定和同一厂范围。"""
     team = sched.team(team_id)
     dept = team.dept if team else sched.depts()[0]
-    here = roster.on_duty(db, sched, d, k, dept)
+    here = set(roster.on_duty(db, sched, d, k, dept))
     if not w:
-        return set(here)
+        return here, here
     # 推荐和派工都按任务所在厂筛。已借调的历史人员仍在出勤和原任务里显示。
     if not plant_scope.company_people(w) and dept not in w.plant_depts and w.dept_id != dept:
-        return set()
+        return set(), set()
     local = set(db.scalars(select(Worker.id).where(
         Worker.is_active.is_(True), Worker.id.in_(plant_scope.local_workers(dept)))))
+    here.intersection_update(local)
     scopes = {w.scope("task.edit"), w.scope("task.create")}
     if include_off_duty or ("plant" in scopes and scopes <= {"dept", "plant", "all"}):
-        return local
-    return local.intersection(here)
+        return local, here
+    return here, here
 
 
 def unrestricted(w: "permissions.Who") -> bool:

@@ -45,6 +45,20 @@ def ids(w: Who):
     return select(Equipment.id).where(visible(w))
 
 
+def stats_tasks(w: Who):
+    """设备统计保留本厂全部任务。外厂设备共享不扩大任务范围，只统计本人能看的段。"""
+    teams = w.visible_team_ids()
+    if teams is None:
+        return true()
+    allowed = Task.team_id.in_(teams)
+    if w.home_plant is not None:
+        allowed |= Task.plant_id == w.home_plant
+    if w.worker_id is not None:
+        mine = select(TaskWorker.task_id).where(TaskWorker.worker_id == w.worker_id)
+        allowed |= (Task.lead_worker_id == w.worker_id) | Task.id.in_(mine)
+    return allowed
+
+
 def hidden_ids(db: Session, w: Who, existing) -> set[int]:
     """表单只能替换返回给它的关联。未显示的旧关联不参与删除和更新。"""
     existing = set(existing)

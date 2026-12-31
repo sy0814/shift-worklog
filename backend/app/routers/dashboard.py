@@ -62,7 +62,7 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
     equipment = list(db.scalars(access.ids(who)))
     teams = dict(db.execute(select(Team.id, Team.department_id)).all())
     faults = defaultdict(set)
-    for chain_list in equipment_stats.chains(db, equipment, day.replace(day=1), day).values():
+    for chain_list in equipment_stats.chains(db, equipment, day.replace(day=1), day, who).values():
         for c in chain_list:
             if c.fault:
                 faults[teams.get(c.root.team_id)].add(c.root.id)

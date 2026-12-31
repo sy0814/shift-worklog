@@ -198,6 +198,7 @@ class AssignableOut(BaseModel):
     shift_kind: str
     restricted: bool  # True = 只能选 worker_ids 里的人（班长）；False = 谁都能选（管理员等）
     worker_ids: list[int]
+    on_duty_ids: list[int]
     options: list[SlotOption] = []
 
 
@@ -245,9 +246,9 @@ def assignment_options(db: Session, w: permissions.Who, team_id: int | None, tas
         # 单厂照旧返回当班推荐。多厂时前端须按白名单选，但本厂仍可派给未当班的人。
         include_off_duty = db.scalar(select(plant_scope.multiple_plants()))
         restricted = include_off_duty
-    ids = task_service.assignable_ids(db, sched, team_id, d, k, w, include_off_duty=include_off_duty)
+    ids, on_duty = task_service.assignment_lists(db, sched, team_id, d, k, w, include_off_duty=include_off_duty)
     return AssignableOut(team_id=team_id, shift_date=d, shift_kind=k, restricted=restricted,
-                         options=options, worker_ids=sorted(ids))
+                         options=options, worker_ids=sorted(ids), on_duty_ids=sorted(on_duty))
 
 
 # ---------------- 任务 ----------------

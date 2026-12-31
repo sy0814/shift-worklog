@@ -8,7 +8,7 @@ from alembic import command
 from openpyxl import load_workbook
 from sqlalchemy import select
 
-from app import assistant, departments, migrate, permissions, task_equipment, task_service
+from app import assistant, departments, migrate, permissions, plant_scope, task_equipment, task_service
 from app.db import SessionLocal
 from app.models import AreaAdmin, Attendance, AuditLog, Department, Equipment, Task, Team, User, Worker
 from app.schedule_service import load_schedule
@@ -153,6 +153,37 @@ def test_no_department_and_exports(client, factory):
         assert local["code"] in data and other["code"] not in data
 
 
+def test_shared_equipment_task_scope(client, admin_h, factory):
+    a, b, c, _, _ = factory
+    viewer = person(a.team, custom(client, admin_h, **{
+        "equipment.manage": "dept", "equipment.export": "dept", "task.view": "team"}))
+    h = viewer.h
+    eid = equipment(client, a, company_shared=True)["id"]
+    local, mine, foreign = [ok(client.post("/api/tasks", headers=u.h, json=task(
+        u.team, equipment_id=eid, kind="fault"))) for u in (b, c, c)]
+    with SessionLocal.begin() as db:
+        db.get(Task, mine["id"]).workers = [db.get(Worker, viewer.id)]
+    denied(client.get(f"/api/tasks/{local['id']}", headers=h))
+    ok(client.post(f"/api/tasks/{foreign['id']}/logs", headers=c.h, json=dict(content="外厂日志", lang="zh")))
+    path = f"/api/equipment/{eid}"
+    assert ok(client.get(path, headers=a.h))["tasks_total"] == 3
+    assert ok(client.get(path, headers=h))["tasks_total"] == 2
+    assert ok(client.get("/api/equipment", headers=h))[0]["tasks_open"] == 2
+    stats = "/api/equipment-stats"
+    params = {"start": local["shift_date"], "end": local["shift_date"]}
+    summary = ok(client.get(stats, headers=h, params=params))
+    assert summary["unique_faults"] == 2 and summary["items"][0]["logs"] == 0
+    allowed = {local["id"], mine["id"]}
+    timeline = ok(client.get(f"{stats}/{eid}/timeline", headers=h, params=params))
+    assert {x["task_id"] for x in timeline} == allowed
+    assert all(not x["logs"] for x in timeline)
+    breakdown = ok(client.get(f"{stats}/{eid}/breakdown", headers=h, params=params))
+    assert breakdown["categories"]["unclassified"] == 2
+    data = client.get(stats + "/xlsx", headers=h, params=params)
+    sheet = load_workbook(BytesIO(data.content)).worksheets[1]
+    assert {r[1] for r in sheet.iter_rows(min_row=2, values_only=True)} == allowed
+
+
 def test_people_and_existing_loan(client, admin_h, factory, monkeypatch):
     a, b, c, manager, _ = factory
     monkeypatch.setattr("app.schedule_service.local_now", lambda: datetime.fromisoformat(DAY + "T10:00"))
@@ -198,6 +229,39 @@ def test_people_and_existing_loan(client, admin_h, factory, monkeypatch):
     ok(client.patch(path, headers=c.h, json={"content": "继续", "lang": "zh"}))
     ok(client.post(path + "/status", headers=c.h, json={"status": "done"}))
     assert ids("equipment?all_departments=true") == set(equip[:2])
+
+
+def test_assignable_on_duty(client, factory):
+    a, b, c, manager, _ = factory
+    here, elsewhere, foreign = person(a.team), person(b.team), person(c.team)
+    params = dict(team_id=a.team, team_chosen=True)
+    for headers in (a.h, manager.h, here.h):
+        options = ok(client.get("/api/assignable", headers=headers, params=params))
+        assert here.id in options["on_duty_ids"]
+        assert elsewhere.id not in options["on_duty_ids"]
+        assert foreign.id not in options["worker_ids"]
+        if headers == here.h:
+            assert options["on_duty_ids"] == options["worker_ids"]
+        else:
+            assert elsewhere.id in options["worker_ids"]
+    rec = ok(client.get("/api/dispatch/recommend", headers=a.h, params=params))
+    assert {r["worker_id"] for r in rec["items"]} == set(options["on_duty_ids"])
+
+
+def test_inactive_plant_does_not_expand_assignment(client, admin_h, rollback_case):
+    a = site(client, admin_h, "concentrator")
+    b = site(client, admin_h, "mining")
+    company = person()
+    for active in (True, False):
+        with SessionLocal.begin() as db:
+            db.get(Department, b.dept).is_active = active
+            db.flush()
+            assert db.scalar(select(plant_scope.multiple_plants())) is active
+            assert (company.id in db.scalars(plant_scope.local_workers(a.dept))) is not active
+        options = ok(client.get(f"/api/assignable?team_id={a.team}&team_chosen=true", headers=a.h))
+        assert options["restricted"] is active
+        if not active:
+            assert options["on_duty_ids"] == options["worker_ids"]
 
 
 def test_admin_cross_plant_changes(client, factory):
@@ -431,6 +495,29 @@ def test_preserve_hidden_project_and_spare(client, admin_h, factory):
     assert not ok(client.get(url, headers=a.h))["equipment_ids"]
 
 
+def test_spare_undo_rechecks_changed_equipment(client, admin_h, factory):
+    a, _, _, _, _ = factory
+    h = person(a.team, custom(client, admin_h, **{
+        "equipment.view": "none", "spare.view": "dept", "spare.manage": "dept"})).h
+    old, new, hidden = [equipment(client, a)["id"] for _ in range(3)]
+    t = ok(client.post("/api/tasks", headers=a.h, json=task(a.team, equipment_ids=[old, new])))
+    spare = ok(client.post("/api/spares", headers=a.h, json=dict(name={"zh": "轴承"}, equipment_ids=[old, hidden])))
+    url = f"/api/spares/{spare['id']}"
+    change = client.patch(url, headers=h, json={"equipment_ids": [new]})
+    ok(change)
+    undo = f"/api/undo/spare/{spare['id']}/{change.headers['X-Change-Id']}"
+    ok(client.get(undo, headers=h))
+    for visible in ([old], [new]):
+        ok(client.patch(f"/api/tasks/{t['id']}", headers=a.h, json={"equipment_ids": visible}))
+        for method in (client.get, client.post):
+            r = method(undo, headers=h)
+            assert r.status_code == 409 and r.json() == {"detail": "record changed by others"}
+        assert set(ok(client.get(url, headers=a.h))["equipment_ids"]) == {new, hidden}
+    ok(client.patch(f"/api/tasks/{t['id']}", headers=a.h, json={"equipment_ids": [old, new]}))
+    ok(client.post(undo, headers=h))
+    assert set(ok(client.get(url, headers=a.h))["equipment_ids"]) == {old, hidden}
+
+
 def test_concentrator_only_before_0095(client, admin_h, rollback_case):
     """单厂对照 0094 的范围：全名册、全部班组和设备，派工返回当班名单，管理员另可选未当班者。"""
     a, b = [site(client, admin_h, "concentrator") for _ in range(2)]
@@ -472,6 +559,7 @@ def test_concentrator_only_before_0095(client, admin_h, rollback_case):
         options = ok(client.get(f"/api/assignable?task_id={t['id']}", headers=h))
         assert options["restricted"] is restricted
         assert set(options["worker_ids"]) == on_duty
+        assert options["on_duty_ids"] == options["worker_ids"]
 
 
 def test_spare_replace_only_visible_links(client, admin_h, factory):
