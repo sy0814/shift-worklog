@@ -246,3 +246,9 @@ def test_permissions(client, leader_h):
         finally:
             role.permissions = old
             db.commit()
+
+
+def test_multiline_labels_are_translated_line_by_line():
+    from app.wincc.texts import label_sources
+    assert label_sources("颚式破碎机\n二号设备", "", "") == {"颚式破碎机", "二号设备"}
+    assert label_sources("颚式破碎机", None, None) == {"颚式破碎机"}
