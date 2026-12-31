@@ -41,6 +41,7 @@ def test_split(tag, prefix, suffix):
     ("QTK-ZJB9", "XDLXS", "", "", "other"),
     ("QTK-ZJB9", "truncated", "", "", "other"),
     ("QTK-ZJB9", "YX", "", "", "run"),
+    ("DEMO_RUN", "", "", "", "run"),
     ("QTK-ZJB9", "gz", "", "", "fault"),
     ("QTK-ZJB9", "", "DEMO 电流显示", "", "current"),
     ("FIT-9001", "N-ACC_1", "流量", "", "total"),
@@ -99,6 +100,8 @@ def test_serial_ambiguity_and_area():
                              ("前脱矿", "DEMO-12", 1), ("", "QTK-12", 1)]:
         group, = build_groups([_device(1, "3号水泵", area, code=code)], [_point(1, "QTK-12SB3_dlxs")])
         assert group["candidates"][0]["equipment_id"] == 1 and group["best"] == best
+    group, = build_groups([_device(1)], [_point(1, "QTK-ZJB9_12_RUN")])
+    assert group["candidates"] and group["best"] is None
 
 
 def test_code_boundaries_and_comment():
@@ -119,6 +122,8 @@ def test_custom_names_and_areas():
     assert group["best"] == 1 and group["candidates"] == [dict(equipment_id=1, why=["abbr"])]
     group, = build_groups(equipment, [_point(1, "DEMO-SFB9_YX")], items)
     assert not group["candidates"]
+    group, = build_groups([_device(1), _device(2, "示范泵9")], [_point(1)], [dict(abbr="zjb", name="示范泵")])
+    assert group["best"] == 2 and len(group["candidates"]) == 1
 
 
 @pytest.mark.parametrize("fmt", ["{}#渣浆泵", "渣浆泵{}"])
@@ -198,7 +203,7 @@ def test_groups_access_and_screens(client, leader_h, admin_h, demo):
     _grant()
     with SessionLocal.begin() as db:
         for key in ("other", "foreign"):
-            db.add(EquipmentPoint(equipment_id=d[key], point_id=d["run"]))
+            db.add(EquipmentPoint(equipment_id=d[key], point_id=d["run"], role="fault"))
         db.add(WinccScreen(name_zh="未授权画面", data=dict(items=[
             dict(label_zh="9#渣浆泵 仅内部", bind={"run": d["run"]}),
             dict(label_en="DEMO-6", vars=[{"point": d["amps"]}]),
@@ -212,6 +217,8 @@ def test_groups_access_and_screens(client, leader_h, admin_h, demo):
     assert group["candidates"] == [dict(equipment_id=d["pump"], why=["abbr"])]
     run, amps = group["points"]
     assert run["linked"] == [d["other"]] and run["hidden_links"] == 1
+    assert run["role"] == "run" and run["linked_roles"] == {str(d["other"]): "fault"} and amps["linked_roles"] == {}
+    assert response.json()["equipment"][0]["linked_count"] == 0 and group["plant_id"]
     assert amps["quantity"] == "current" and amps["role"] == "other"
     _grant(**{"wincc.view": "all"})
     with SessionLocal.begin() as db:
@@ -253,6 +260,26 @@ def test_bulk_rejects_and_rolls_back(client, admin_h, demo):
     with SessionLocal() as db:
         assert not db.scalar(select(EquipmentPoint))
         assert not db.scalar(select(AuditLog).filter_by(field="wincc_points"))
+
+
+def test_bulk_lock_order(client, admin_h, demo, monkeypatch):
+    """两次请求的设备顺序相反，也应先锁小编号，后到的跳过已有点。"""
+    from app.routers import equipment_points
+
+    locked = []
+    original = equipment_points._equipment
+
+    def record(db, who, eid, lock=False):
+        if lock:
+            locked.append(eid)
+        return original(db, who, eid, lock)
+
+    monkeypatch.setattr(equipment_points, "_equipment", record)
+    a, b = sorted((demo["pump"], demo["other"]))
+    items = [(a, (demo["run"], "run")), (b, (demo["amps"], "other"))]
+    assert _bulk(client, admin_h, *reversed(items)).json() == dict(added=2, skipped=0)
+    assert locked == [a, b]
+    assert _bulk(client, admin_h, *items).json() == dict(added=0, skipped=2)
 
 
 def test_limits(client, admin_h, demo):

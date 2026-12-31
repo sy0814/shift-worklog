@@ -54,12 +54,13 @@ _UNITS = {unit: q for q, units in {
     "temperature": "℃ °c", "speed": "rpm r/min hz m/s", "vibration": "mm/s",
     "flow": "m3/h m³/h l/min l/s t/h kg/h", "total": "m³ m3 kwh", "level": "m cm mm",
 }.items() for unit in units.split()}
-_INSTRUMENT = dict(F="flow", L="level", P="pressure", T="temperature", V="vibration", S="speed", W="power")
+_INSTRUMENT = dict(F="flow", L="level", P="pressure", T="temperature", V="vibration", S="speed")
 
 
 def quantity(texts, suffix, prefix, unit, kind):
     """texts 仅传备注、别名。分开处理位号，避免把后缀内的子串当成信号。"""
-    tags = _SEP.split(suffix.lower())
+    # 没有序号时 split 保留整个位号；DEMO_RUN 仍可按完整信号词识别。
+    tags = _SEP.split((suffix or ("" if _DIGITS.search(prefix) else prefix)).lower())
     isa = _ISA.match(prefix)
     if isa and isa[1].upper().startswith("F"):
         if "acc" in tags:
@@ -150,11 +151,12 @@ class Index:
         self.numbered = defaultdict(list)
         self.unnumbered = defaultdict(list)
         self.types = defaultdict(list)
-        self.type_lengths = set()
-        self.type_digits = {0}
+        lengths = set()
+        digits = {0}
         self.numbers = {}
         self.known = {}
         abbr = _abbreviations(items)
+        reserved = {item["abbr"].upper(): item["name"].upper() for item in items}
         patterns = {}
         counts = Counter()
         for eid, e in self.equipment.items():
@@ -165,9 +167,12 @@ class Index:
             kinds, number = parse_name(e["name"]["zh"], abbr)
             self.numbers[eid] = number
             for kind in kinds:
+                # 已明确指定含义的缩写不能再由同首字母的另一种设备抢占。
+                if kind in reserved and reserved[kind] not in e["name"]["zh"].upper():
+                    continue
                 self.types[kind, number].append(eid)
-                self.type_lengths.add(len(kind))
-                self.type_digits.add(len(kind) - len(kind.rstrip("0123456789")))
+                lengths.add(len(kind))
+                digits.add(len(kind) - len(kind.rstrip("0123456789")))
             known = _words(e["code"])
             for name in set(e["name"].values()) - {None, ""}:
                 name = name.strip().lower()
@@ -187,8 +192,8 @@ class Index:
         # 先按编号中最少见的词查，最后仍由单台接口的 code_pattern 判断边界。
         for eid, pattern in patterns.items():
             self.codes[min(pattern.words, key=counts.get)].append((eid, pattern))
-        self.lengths = sorted(self.type_lengths, reverse=True)
-        self.digits = sorted(self.type_digits, reverse=True)
+        self.lengths = sorted(lengths, reverse=True)
+        self.digits = sorted(digits, reverse=True)
 
     def _in_plant(self, eid, plant_id):
         e = self.equipment[eid]
@@ -241,11 +246,16 @@ class Index:
     def suggest(self, group, plant_id, screens):
         prefix = group["prefix"].upper()
         found = defaultdict(set)
+        branches = set()
         for point in group["points"]:
             for eid in point["linked"]:
                 if eid in self.equipment:
                     found[eid].add("linked")
             self._matches(point["item_id"], "code", found)
+            # 紧跟编号的独立数字段也可能是下级编号，不能把它当成普通信号后缀。
+            branch = re.match(r"[_.]([0-9]+)(?=[_.-]|$)", point["item_id"][len(prefix):])
+            if branch:
+                branches.add(_number(branch[1]))
             for text in {point["alias"], *point["name"].values()} - {None, "", point["item_id"]}:
                 self._matches(text, "comment", found)
             for text in screens.get(point["id"], ()):
@@ -267,7 +277,8 @@ class Index:
                 continue
             why = [key for key in order if key in reasons]
             # 只有缩写和序号对应时才扣除这部分，其余区域、数字须能在台账里找到。
-            covered = set(_words(extra if "abbr" in reasons else prefix)) <= self.known[eid]
+            identifiers = set(_words(extra if "abbr" in reasons else prefix)) | branches
+            covered = identifiers <= self.known[eid]
             score = (tuple(key in reasons for key in order), covered)
             ranked.append((score, eid, why))
         ranked.sort(key=lambda r: r[1])

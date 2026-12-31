@@ -111,12 +111,19 @@ def get_groups(db: DB, who: Linker):
 
     linked = defaultdict(list)
     hidden = defaultdict(int)
-    for pid, eid in db.execute(select(EquipmentPoint.point_id, EquipmentPoint.equipment_id)
-                               .order_by(EquipmentPoint.equipment_id)):
+    roles = defaultdict(dict)
+    counts = defaultdict(int)  # 含停用的点，页面据此提前查每台 200 个的上限
+    for pid, eid, role in db.execute(select(EquipmentPoint.point_id, EquipmentPoint.equipment_id, EquipmentPoint.role)
+                                     .order_by(EquipmentPoint.equipment_id)):
+        counts[eid] += 1
         if eid in visible:
             linked[pid].append(eid)
+            roles[pid][eid] = role
         else:
             hidden[pid] += 1
+    for e in equipment:
+        e["linked_count"] = counts[e["id"]]
+    plants = dict(db.execute(select(WinccSource.code, WinccSource.plant_id)).all())
     query = (select(WinccPoint, WinccSource.name, WinccSource.plant_id)
              .join(WinccSource, WinccSource.code == WinccPoint.source)
              .where(WinccPoint.active, ~WinccSource.deleted).order_by(WinccPoint.source, WinccPoint.id))
@@ -124,6 +131,10 @@ def get_groups(db: DB, who: Linker):
                    alias=p.alias, name=_tri(p, "name"), unit=p.unit, kind=p.kind,
                    linked=linked[p.id], hidden_links=hidden[p.id]) for p, name, plant in db.execute(query))
     groups = build_groups(equipment, points, _abbr(db)["items"], _screen_names(db, who))
+    for group in groups:
+        group["plant_id"] = plants[group["source"]]
+        for p in group["points"]:
+            p["linked_roles"] = roles[p["id"]]  # 实际存的用途，role 只是猜的
     return dict(equipment=equipment, groups=groups)
 
 
