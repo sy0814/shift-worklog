@@ -50,7 +50,7 @@ const reviewOpen = ref(false)
 const narrow = useNarrow()
 const exportXlsx = () => download('/equipment/export/xlsx', { lang: locale.value }, 'equipment.xlsx')
 // 设备统计：能看本车间所有任务的人、能管设备的人（和后端 equipment_stats._check 一致）
-const canStats = computed(() => auth.isAdmin || ['dept', 'all'].includes(auth.scope('task.view')) || auth.can('equipment.manage'))
+const canStats = computed(() => auth.isAdmin || ['dept', 'plant', 'all'].includes(auth.scope('task.view')) || auth.can('equipment.manage'))
 const view = ref('list')
 const list = ref([])
 const loading = ref(false)

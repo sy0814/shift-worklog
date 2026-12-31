@@ -15,7 +15,7 @@ const canRequest=computed(()=>{
   const workerId=auth.user?.worker_id
   return !!workerId&&(props.task.lead?.id===workerId||props.task.workers?.some(w=>w.id===workerId))
  }
- return ['team','dept','all'].includes(scope)&&auth.teamOk('spare.request',props.task.team_id)
+ return ['team','dept','plant','all'].includes(scope)&&auth.teamOk('spare.request',props.task.team_id)
 })
 function changed(){list.value?.load();emit('changed')}
 </script>
