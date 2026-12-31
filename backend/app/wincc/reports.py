@@ -135,7 +135,7 @@ def preview(db, report, window=None, screens=None):
 # 左边第一个读数 = 这一小时的重量，第二个 = 累计读数。
 SLOT = re.compile(r"^\s*(\d{1,2})\s*[-–—~]\s*(\d{1,2})")
 BELT = re.compile(r"(\d+)\s*(?:号|#)\s*(?:皮带|belt|traka)", re.I)
-WRITE_WAIT = 300  # 整点后等这么久才发
+WRITE_WAIT = 15  # 整点后等最后一分钟入库；之后每分钟看一次，MES 一写进来就发
 GIVE_UP = 3300  # 最后一小时一直没写进来：到下一个整点前 5 分钟照发，缺的写“—”
 
 
@@ -190,20 +190,27 @@ def _read_at(end):
 
 
 def _latest(ids, at):
-    """各点在 at 时刻的值（之前三分钟里最后一个）；断线、坏质量 = 没有。"""
+    """各点在 at 时刻最后两分钟的值（新的在前）；断线、坏质量 = None。"""
     values = {}
     if ids:
         for r in sorted(history().rows("minute", ids, at - 180, at + 60), key=lambda r: r._mapping["t"]):
-            values[r.pid] = r.last if r.n else None
+            values[r.pid] = (r.last if r.n else None, values.get(r.pid, (None,))[0])
     return values
 
 
-def _slot_value(values, pair):
-    """这一小时的重量；累计读数还是 0 = MES 还没写进来。"""
+def _slot_value(ids, pair, end):
+    """end 结束的那一小时的重量。面板上的数保留一天，所以要和这一小时结束前比：
+    变过了（且连续两分钟没再变、累计不是 0）才算 MES 已经写进来，否则 None。"""
     weight, total = pair or (None, None)
-    if total is not None and not values.get(total):
+    if weight is None:
         return None
-    return values.get(weight)
+    before, now = _latest(ids, end - 120), _latest(ids, _read_at(end))
+    keys = [p for p in pair if p is not None]
+    old = [before.get(p, (None,))[0] for p in keys]
+    new, prior = ([now.get(p, (None, None))[i] for p in keys] for i in (0, 1))
+    if None in old or None in new or new != prior or new == old or (total is not None and not new[-1]):
+        return None
+    return new[0]
 
 
 def _hours(start, end):
@@ -214,25 +221,21 @@ def _hours(start, end):
 def pending(db, report, window):
     """最后一个小时还有皮带没写进来。"""
     chosen = _chosen(db, report)
-    values = _latest([p for _, slots in chosen for pair in slots.values() for p in pair if p is not None], _read_at(window[1]))
+    ids = [p for _, slots in chosen for pair in slots.values() for p in pair if p is not None]
     last = _hours(window[0], window[1])[-1]
-    return any(last in slots and _slot_value(values, slots[last]) is None for _, slots in chosen)
+    return any(last in slots and _slot_value(ids, slots[last], window[1]) is None for _, slots in chosen)
 
 
 def _hourly(db, report, start, end, screens=None):
     chosen = _chosen(db, report, screens)
     ids = [p for _, slots in chosen for pair in slots.values() for p in pair if p is not None]
-    lines, read = [], {}
+    lines = []
     for screen, slots in chosen:
         lines += [" "] if lines else []
         lines.append(f"Capacity: {belt_name(screen, report.lang)}")
         got = []
         for a, hour in zip(range(start, end, 3600), _hours(start, end)):
-            # 每个小时读它自己刚结束时的数，交班后面板清零或改写不影响前面的小时。
-            if a not in read:
-                read[a] = _latest(ids, _read_at(a + 3600))
-            values = read[a]
-            value = _slot_value(values, slots.get(hour))
+            value = _slot_value(ids, slots.get(hour), a + 3600)
             if value is not None:
                 got.append(value)
             text = "—" if value is None else f"{_number(value, 0, report.lang)} t/h"
