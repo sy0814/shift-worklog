@@ -77,6 +77,7 @@ def test_minutes_must_be_adjacent_and_complete(monkeypatch):
     monkeypatch.setattr(reports, "history", lambda: SimpleNamespace(rows=lambda *a: rows))
     assert reports._latest([1], 780) == {1: (5, None)}  # 中间缺一分钟；780 还没走完
     assert reports._latest([1], 840) == {1: (9, 5)}
+    assert reports._latest([1], 900) == {}  # 刚结束的那一分钟缺了
 
 
 def test_only_fully_selected_panels():

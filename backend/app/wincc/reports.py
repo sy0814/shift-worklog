@@ -186,7 +186,7 @@ def belt_name(screen, lang):
 
 def _read_at(end):
     """读哪个时刻的值：最晚到这一小时结束后 55 分钟。"""
-    return min(int(time.time()), end + GIVE_UP)
+    return min(int(time.time()) - WRITE_WAIT, end + GIVE_UP)  # 减 15 秒：上一分钟已入库
 
 
 def _latest(ids, at):
@@ -199,7 +199,8 @@ def _latest(ids, at):
                 continue
             value, _, last = values.get(r.pid, (None, None, None))
             values[r.pid] = (r.last if r.n else None, value if last == t - 60 else None, t)
-    return {pid: v[:2] for pid, v in values.items()}
+    newest = at // 60 * 60 - 60  # 必须是刚走完的那一分钟，缺了就不拿更早的顶替
+    return {pid: v[:2] for pid, v in values.items() if v[2] == newest}
 
 
 def _slot_value(ids, pair, end):
@@ -216,7 +217,7 @@ def _slot_value(ids, pair, end):
     new, prior = ([now.get(p, (None, None))[i] for p in keys] for i in (0, 1))
     if None in old or None in new or new != prior or new == old or (total is not None and not new[-1]):
         return None
-    if new[0] == old[0] and at < end + GIVE_UP:
+    if new[0] == old[0] and at < end + GIVE_UP - 60:
         return None
     return new[0]
 
