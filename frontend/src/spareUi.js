@@ -26,6 +26,11 @@ export const spareEquipmentLabel = (item) => {
   const area = typeof item.area === 'string' ? item.area : localText(item.area || {}, item.source_lang).text
   return [area, item.code, localText(item.name || {}, item.source_lang).text].filter(Boolean).join(' · ')
 }
+/** 适用设备现在的情况（后端 equipment_links）：名称；已删除的只剩内部编号 */
+export const linkedEquipmentName = (e, t) => e.code ? spareEquipmentLabel(e) : t('spare.alert.explain.deletedEquipment', { id: e.id })
+/** 后面的「已停用」「别的车间」……；在用的、已删除的（名称里已经写明）返回空 */
+export const linkedEquipmentState = (e, t) => (e.states || []).filter(s => !['active', 'missing'].includes(s))
+  .map(s => t('spare.alert.explain.states.' + s)).join(' · ')
 export const qty = (n) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 3 })
 export const quantityPrecision = (unit) => ['piece', 'set', 'device'].includes(unit) ? 0 : 3
 export function requireStockOnline(t) {

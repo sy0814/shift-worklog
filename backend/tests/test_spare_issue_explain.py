@@ -371,3 +371,32 @@ def test_model_similarity_rules():
     assert (changed_text(left), changed_text(right)) == ("2", "3")
     assert "".join(p["text"] for p in left) == "ab 12"
     assert spare_issue_service.SINGLE_CHECKS
+
+
+def test_stopped_equipment_is_named_in_the_list(client, spare_workshop, admin_h):  # noqa: F811
+    """用户 2026-12-31：停用的设备只显示内部编号，看不出是哪台。不去掉照旧不能保存。"""
+    w = spare_workshop
+    stopped, moved = (add_equipment(client, w["h"], name={"zh": n}) for n in ("停用机", "搬走机"))
+    part = api_part(client, w, equipment_ids=[w["equipment"]["id"], stopped["id"], moved["id"]])
+    other = client.post("/api/departments", headers=admin_h, json={"name_en": "Other " + uuid4().hex[:8]}).json()["id"]
+    assert client.patch(f"/api/equipment/{stopped['id']}", headers=w["h"], json={"is_active": False}).status_code == 200
+    with SessionLocal() as db:
+        db.get(Equipment, moved["id"]).department_id = other
+        db.commit()
+    assert client.post("/api/spares/self-check", headers=w["h"]).status_code == 200
+
+    def listed():
+        items = client.get("/api/spares/issues", headers=w["h"], params={"status": "all", "page_size": 100}).json()["items"]
+        assert all(i["invalid_equipment"] == [] for i in items if i["raw"].get("check_code") != "equipment_mapping")
+        row = next(i for i in items if i["spare_id"] == part["id"] and i["raw"].get("check_code") == "equipment_mapping")
+        return {e["id"]: (e["code"], (e["name"] or {}).get("zh"), e["states"]) for e in row["invalid_equipment"]}
+
+    assert listed() == {stopped["id"]: (stopped["code"], "停用机", ["inactive"]),
+                        moved["id"]: (moved["code"], "搬走机", ["other_department"])}
+
+    def save(ids):
+        return client.patch(f"/api/spares/{part['id']}", headers=w["h"], json={"equipment_ids": ids})
+
+    assert save([w["equipment"]["id"], stopped["id"]]).status_code == 400
+    assert save([w["equipment"]["id"]]).status_code == 200
+    assert listed() == {}

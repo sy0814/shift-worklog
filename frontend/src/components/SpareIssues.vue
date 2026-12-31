@@ -12,7 +12,7 @@ import { onNetworkRecovery } from '../net'
 import { useAuth } from '../stores/auth'
 import { useActionsWidth, useNarrow } from '../rowActions'
 import { uuid } from '../offline'
-import { asItems, requireStockOnline, spareEquipmentLabel, spareName } from '../spareUi'
+import { asItems, linkedEquipmentName, linkedEquipmentState, requireStockOnline, spareEquipmentLabel, spareName } from '../spareUi'
 import { offerUndo, raiseUndo, undo } from '../undo'
 import RowActions from './RowActions.vue'
 import EquipmentParts from './EquipmentParts.vue'
@@ -328,7 +328,7 @@ defineExpose({ load })
       <p v-if="!rows.length && !loading" class="spi-muted">{{ t('spare.alert.none') }}</p>
       <article v-for="row in rows" :key="row.id" class="spi-card">
         <div class="spi-head"><el-checkbox v-if="canManage && rowCanManage(row)" :model-value="allMatching || picked.includes(row.id)" @change="v => toggleCard(row, v)" /><el-tag :type="row.status === 'open' ? 'warning' : 'success'" size="small">{{ t('spare.alert.statuses.' + row.status) }}</el-tag><span>{{ categoryLabel(row.category) }}</span></div>
-        <p class="spi-problem">{{ problemText(row) }}</p>
+        <p class="spi-problem">{{ problemText(row) }}</p><ul v-if="row.invalid_equipment?.length" class="spi-machines"><li v-for="e in row.invalid_equipment" :key="e.id">{{ linkedEquipmentName(e, t) }}<template v-if="linkedEquipmentState(e, t)">：<b>{{ linkedEquipmentState(e, t) }}</b></template></li></ul>
         <p v-if="row.spare" class="spi-related"><el-button link type="primary" @click="emit('open-spare', row.spare_id)">{{ spareName(row.spare) }}</el-button> {{ row.spare.model }}</p>
         <p v-if="row.equipment" class="spi-related">{{ equipmentName(row.equipment) }}</p>
         <p v-if="source(row)" class="spi-muted">{{ source(row) }}</p>
@@ -345,7 +345,7 @@ defineExpose({ load })
           @edit-spare="v => fixSpare(row, v)" @edit-part="v => fixPart(row, v)" @new-spare="v => newSpare(row, v)" @no-spare="v => markNoSpare(row, v)" @unlink="openUnlink(row)" @merge="merging = row" @resolve="notSame(row)" @recheck="recheck(row)" /></template></el-table-column>
       <el-table-column v-if="canManage" type="selection" width="40" :selectable="row => rowCanManage(row)" />
       <el-table-column :label="t('spare.alert.status')" width="105"><template #default="{ row }"><el-tag :type="row.status === 'open' ? 'warning' : 'success'" size="small">{{ t('spare.alert.statuses.' + row.status) }}</el-tag></template></el-table-column>
-      <el-table-column :label="t('spare.alert.problem')" min-width="270"><template #default="{ row }"><small class="spi-muted">{{ categoryLabel(row.category) }}</small><p class="spi-problem">{{ problemText(row) }}</p><button type="button" class="spi-toggle" :aria-expanded="openIds.includes(row.id)" @click="toggle(row)"><span class="spi-arrow" :class="{ on: openIds.includes(row.id) }">▸</span> {{ t('spare.alert.explain.title') }}</button></template></el-table-column>
+      <el-table-column :label="t('spare.alert.problem')" min-width="270"><template #default="{ row }"><small class="spi-muted">{{ categoryLabel(row.category) }}</small><p class="spi-problem">{{ problemText(row) }}</p><ul v-if="row.invalid_equipment?.length" class="spi-machines"><li v-for="e in row.invalid_equipment" :key="e.id">{{ linkedEquipmentName(e, t) }}<template v-if="linkedEquipmentState(e, t)">：<b>{{ linkedEquipmentState(e, t) }}</b></template></li></ul><button type="button" class="spi-toggle" :aria-expanded="openIds.includes(row.id)" @click="toggle(row)"><span class="spi-arrow" :class="{ on: openIds.includes(row.id) }">▸</span> {{ t('spare.alert.explain.title') }}</button></template></el-table-column>
       <el-table-column :label="t('spare.alert.related')" min-width="180"><template #default="{ row }"><el-button v-if="row.spare" link type="primary" @click="emit('open-spare', row.spare_id)">{{ spareName(row.spare) }}</el-button><div v-if="row.spare" class="spi-model">{{ row.spare.model }}</div><div v-if="row.equipment">{{ equipmentName(row.equipment) }}</div></template></el-table-column>
       <el-table-column :label="t('spare.alert.source')" min-width="190"><template #default="{ row }"><div class="spi-source">{{ source(row) || '—' }}</div></template></el-table-column>
       <el-table-column prop="note" :label="t('spare.alert.note')" min-width="180" />
@@ -417,6 +417,8 @@ defineExpose({ load })
 .spi-note { white-space: pre-wrap; line-height: 1.6; }
 .spi-related, .spi-source, .spi-model { overflow-wrap: anywhere; line-height: 1.6; }
 .spi-meta { margin: 8px 0; }
+.spi-machines { margin: 0 0 6px; padding-left: 18px; line-height: 1.6; overflow-wrap: anywhere; }
+.spi-machines b { font-weight: 600; color: var(--warn-text); }
 .spi-toggle { border: 0; background: none; padding: 2px 0; font: inherit; font-size: 13px; line-height: 1.6; color: var(--el-color-primary); cursor: pointer; text-align: left; }
 .spi-toggle:hover { text-decoration: underline; }
 .spi-arrow { display: inline-block; transition: transform .15s; }

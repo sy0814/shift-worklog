@@ -128,6 +128,9 @@ def outputs(db, rows, user):
         Equipment.id.in_({r.equipment_id for r in rows if r.equipment_id is not None})))}
     people = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(
         {ident for r in rows for ident in (r.created_by, r.updated_by, r.resolved_by) if ident is not None}))).all())
+    # 「适用设备包含停用……」：列表里直接写明现在是哪几台、什么情况（用户 2026-12-31）
+    mapping = {r.id for r in rows if single_check(r) and r.raw.get("check_code") == "equipment_mapping" and r.spare_id in parts}
+    links = spare_service.equipment_links(db, [parts[i] for i in {r.spare_id for r in rows if r.id in mapping}]) if mapping else {}
     result = []
     for row in rows:
         part, machine = parts.get(row.spare_id), equipment.get(row.equipment_id)
@@ -137,6 +140,7 @@ def outputs(db, rows, user):
                       "technical_parameters": part.technical_parameters, "manufacturer": part.manufacturer} if part else None,
             "equipment": {"id": machine.id, "code": machine.code, "name": spare_service.tri(machine, "name"),
                           "source_lang": machine.source_lang} if machine else None,
+            "invalid_equipment": [e for e in links[row.spare_id] if not e["usable"]] if row.id in mapping else [],
             "created_at": spare_service.as_utc(row.created_at), "updated_at": spare_service.as_utc(row.updated_at),
             "resolved_at": spare_service.as_utc(row.resolved_at),
             "created_by_name": people.get(row.created_by, ""), "updated_by_name": people.get(row.updated_by, ""),

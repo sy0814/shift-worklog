@@ -224,6 +224,7 @@ export default {
         "blank": "没填",
         "noEquipment": "没有关联设备",
         "unknownEquipment": "一台已经删除的设备",
+        "deletedEquipment": "设备已删除（内部编号 {id}）",
         "states": {
           "active": "在用",
           "inactive": "已停用",
@@ -670,6 +671,7 @@ export default {
         "blank": "nije uneto",
         "noEquipment": "Nema povezane opreme",
         "unknownEquipment": "Obrisana oprema",
+        "deletedEquipment": "Oprema je obrisana (interni broj {id})",
         "states": {
           "active": "Aktivna",
           "inactive": "Isključena",
@@ -1116,6 +1118,7 @@ export default {
         "blank": "not filled in",
         "noEquipment": "No equipment linked",
         "unknownEquipment": "Deleted equipment",
+        "deletedEquipment": "Equipment deleted (internal no. {id})",
         "states": {
           "active": "In use",
           "inactive": "Deactivated",

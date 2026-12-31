@@ -256,6 +256,28 @@ def save_part(db, user, dept, data, part=None, change=None):
     return part
 
 
+def equipment_links(db, parts):
+    """备件的适用设备，逐台写明现在的情况：{备件 id: [设备]}。usable = 保存备件时后端接受（本车间在用）。"""
+    linked = db.execute(select(SpareEquipment.spare_id, SpareEquipment.equipment_id)
+                        .where(SpareEquipment.spare_id.in_([p.id for p in parts]))).all()
+    machines = {e.id: e for e in db.scalars(select(Equipment).where(Equipment.id.in_({eid for _, eid in linked})))}
+    departments, out = {p.id: p.department_id for p in parts}, {p.id: [] for p in parts}
+    for spare_id, eid in linked:
+        machine = machines.get(eid)
+        if machine is None:
+            out[spare_id].append({"id": eid, "code": None, "name": None, "area": None, "source_lang": None,
+                                  "states": ["missing"], "usable": False})
+            continue
+        states = [] if machine.is_active else ["inactive"]
+        if machine.department_id is None:
+            states.append("shared")
+        elif machine.department_id != departments[spare_id]:
+            states.append("other_department")
+        out[spare_id].append({"id": eid, "code": machine.code, "name": tri(machine, "name"), "area": tri(machine, "area"),
+                              "source_lang": machine.source_lang, "states": states or ["active"], "usable": not states})
+    return {spare_id: sorted(rows, key=lambda e: (e["usable"], e["code"] or "")) for spare_id, rows in out.items()}
+
+
 def unlink(db, user, part, note):
     """「取消关联并备注」（用户 2026-12-15：设备取消了、备件还在）：去掉停用 / 别的车间 / 不存在的适用设备，
     记下原因；以后自检不再报「找不到对应的设备部件」和「适用设备包含停用……」。"""

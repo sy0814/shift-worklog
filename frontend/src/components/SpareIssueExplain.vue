@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { ElButton, ElTag } from 'element-plus'
 import api from '../api'
 import { localText } from '../i18n'
-import { qty, spareName } from '../spareUi'
+import { linkedEquipmentName, qty, spareName } from '../spareUi'
 
 const props = defineProps({
   issue: { type: Object, required: true },
@@ -133,7 +133,7 @@ const originText = computed(() => {
         <p v-if="!data.equipment.length" class="sx-line sx-muted">{{ x('noEquipment') }}</p>
         <ul class="sx-list">
           <li v-for="e in data.equipment" :key="e.id">
-            <span>{{ e.code ? machineText(e) : x('unknownEquipment') }}</span>
+            <span>{{ e.code ? machineText(e) : linkedEquipmentName(e, t) }}</span>
             <el-tag v-for="s in e.states" :key="s" size="small" :type="stateType(s)">{{ x('states.' + s) }}</el-tag>
           </li>
         </ul>

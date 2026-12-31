@@ -1,6 +1,6 @@
 // 备件 / 设备部件的「旧值 → 新值」：保存前对比、撤销前说明共用（操作记录页另有 auditFormat.js）。
 // changes 的结构同后端 change_undo.describe：[{ field, lang?, old, new }]，设备 { field: 'equipment', removed, added }，图片 { field: 'photo' }
-import { qty, spareEquipmentLabel, visibleSpareNote } from './spareUi'
+import { linkedEquipmentName, qty, spareEquipmentLabel, visibleSpareNote } from './spareUi'
 
 const LABELS = {
   spare: { code: 'spare.code', name: 'spare.name', model: 'spare.model', technical_parameters: 'spare.technicalParameters',
@@ -21,7 +21,7 @@ export function changeRows(kind, changes, t) {
     if (field === 'source_lang') return t('guard.langs.' + v)
     return String(v)
   }
-  const machine = e => e ? spareEquipmentLabel(e) : t('spare.alert.explain.unknownEquipment')
+  const machine = e => e ? (e.id && !e.code ? linkedEquipmentName(e, t) : spareEquipmentLabel(e)) : t('spare.alert.explain.unknownEquipment')
   const rows = []
   for (const c of changes || []) {
     const key = LABELS[kind][c.field]
