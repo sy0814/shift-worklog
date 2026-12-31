@@ -87,7 +87,7 @@ function restore(old, saved) {
       if (!x) p.on = false // 刚冒出来的点没人核对过，不能跟着整组存进去
       else if (!p.linked.includes(g.device)) {
         // 只放回人亲手改过的，默认值按最新数据算；期间被别人关联走的不再勾
-        const taken = p.linked.length + p.hidden_links > x.linked.length + x.hidden_links
+        const taken = p.linked.some((id) => !x.linked.includes(id)) || p.hidden_links > x.hidden_links
         p.onSet = x.onSet
         p.on = !taken && (x.onSet ? x.on : p.on && x.on)
         if (x.roleSet && p.kind === x.kind) { p.role = x.role; p.roleSet = true } // 开关量变成数值量，旧用途不能用了
