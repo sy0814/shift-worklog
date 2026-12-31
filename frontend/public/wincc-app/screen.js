@@ -50,40 +50,8 @@
   const UNITS = ['A', 'V', 'kW', 'Hz', 'rpm', '°C', 'MPa', 'kPa', 'm', 'M', '%', 't', 'T', 't/h', 'T/h', 'm³/h'], UNIT_KEY = 'wincc_units';
   const myUnits = () => { try { const a = JSON.parse(localStorage.getItem(UNIT_KEY)); return Array.isArray(a) ? a.filter(x => typeof x === 'string' && x.length <= 20) : []; } catch { return []; } };
   const keepUnit = u => { if (!u) return; try { localStorage.setItem(UNIT_KEY, JSON.stringify([u, ...myUnits().filter(x => x !== u)].slice(0, 12))); } catch { /* 存不了就只用常见的 */ } };
-  /** 输入框下面的下拉列表。list(输过字没有) 返回 { items: [{ label, sub, value }], note }；鼠标点，或上下键加回车选 */
-  function dropMenu(input, list, choose, cls) {
-    let pop = null, at = -1, typed = false, table = null;
-    const items = () => [...pop.querySelectorAll('button')];
-    const mark = () => items().forEach((x, i) => { x.classList.toggle('on', i === at); if (i === at) x.scrollIntoView({ block: 'nearest' }); });
-    const place = () => { const r = input.getBoundingClientRect(), below = innerHeight - r.bottom - 8, up = below < 200 && r.top > below;
-      Object.assign(pop.style, { left: Math.max(4, Math.min(r.left, innerWidth - pop.offsetWidth - 4)) + 'px', minWidth: r.width + 'px', maxHeight: Math.min(260, up ? r.top - 8 : below) + 'px', top: up ? '' : r.bottom + 2 + 'px', bottom: up ? innerHeight - r.top + 2 + 'px' : '' }); };
-    const close = () => { pop?.remove(); pop = null; at = -1; typed = false; table?.removeEventListener('scroll', place); };
-    const take = v => { close(); choose(v); };
-    const fill = () => { const got = list(typed); at = typed && got.items.length ? 0 : -1;
-      pop.replaceChildren(...got.items.map(x => h('button', { type: 'button', tabIndex: -1, onmousedown: e => { e.preventDefault(); take(x.value); } }, h('span', {}, x.label), x.sub && h('small', {}, x.sub))), ...(got.note ? [h('p', { class: 'muted' }, got.note)] : [])); place(); mark(); };
-    const open = () => { if (pop) return; pop = h('div', { class: 'unitPop ' + (cls || ''), onmousedown: e => e.preventDefault() }); input.closest('dialog').append(pop); table = input.closest('.varTable'); table?.addEventListener('scroll', place); fill(); };
-    const before = input.oninput;
-    input.oninput = e => { before?.call(input, e); if (document.activeElement !== input) return; typed = true; if (pop) fill(); else open(); };
-    input.onfocus = () => { input.select(); open(); }; input.onclick = open; input.onblur = close;
-    input.onkeydown = e => {
-      if (e.key === 'Escape' && pop) { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); open(); const n = items().length; if (!n) return; at = (at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + n) % n; mark(); }
-      else if (e.key === 'Enter' && pop && at >= 0) { e.preventDefault(); e.stopPropagation(); items()[at].dispatchEvent(new MouseEvent('mousedown', { cancelable: true })); }
-      else if (e.key === 'Tab') close();
-    };
-  }
   /** 单位框：常用单位直接点；也可以自己输入。用过的排在前面 */
-  const unitMenu = (input, used) => dropMenu(input, () => ({ items: [...new Set([...myUnits(), ...used(), ...UNITS])].slice(0, 20).map(u => ({ label: u, value: u })) }), u => { input.value = u; input.onchange({ target: input }); });
-  const MAX_FOUND = 50;
-  /** 点位框：按名称、位号搜，空格隔开的几个词都要对上；列出当前数值好认 */
-  function pointMenu(input) {
-    input.removeAttribute('list');
-    dropMenu(input, typed => {
-      const words = typed ? input.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
-      const found = A.points.filter(p => { if (!A.usable(p)) return false; const hay = [A.pkey(p), p.name_zh, p.name_sr, p.name_en, p.alias].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); });
-      return { items: found.slice(0, MAX_FOUND).map(p => { const n = A.now(p.id); return { label: A.pkey(p), sub: n.fresh ? A.fmt(n.v, n.p) : '—', value: A.pkey(p) }; }), note: !found.length ? t('noPoints') : found.length > MAX_FOUND ? t('morePoints', { x: found.length - MAX_FOUND }) : '' };
-    }, key => { input.value = key; input.onchange(); }, 'points');
-  }
+  const unitMenu = (input, used) => A.dropMenu(input, () => ({ items: [...new Set([...myUnits(), ...used(), ...UNITS])].slice(0, 20).map(u => ({ label: u, value: u })) }), u => { input.value = u; input.onchange({ target: input }); });
   let ruler;
   /** 按实际字体量出文字有多宽 */
   const textWidth = (s, font, family) => { ruler ||= document.createElement('canvas').getContext('2d'); ruler.font = `${font} ${family || getComputedStyle(document.body).fontFamily}`; return ruler.measureText(s).width; };
@@ -468,7 +436,7 @@
     const get = f => fetch(f, { cache: 'no-store' }).then(r => { if (!r.ok) throw Error(f + ' ' + r.status); return r.text(); });
     const [css, ...js] = await Promise.all(['app.css', 'i18n.js', 'draw.js', 'backdrop.js', 'chart.js', 'app.js', 'keys.js', 'display.js', 'trendview.js', 'parts.js', 'texts.js', 'screen.js', 'panel.js', 'manage.js', 'pages.js'].map(get)), safe = s => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
     const data = JSON.stringify({ lang: A.lang, view: A.disp.mine, meta: { sources: A.meta.sources }, points: A.points, screens: all, parts: A.parts.used(all.flatMap(s => s.data.items)), texts: A.texts.used(all), live: { ...A.live, faults: undefined }, lost: A.lost }).replace(/</g, '\\u003c');
-    const page = `<!doctype html><html lang="${A.locale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WinCC</title><style>${css}</style></head><body><header id="bar"><nav id="tabs" role="tablist"></nav><div id="sources"></div></header><p id="notice" hidden></p><main id="view"></main><div id="toast"></div><datalist id="pointList"></datalist><datalist id="pointListAll"></datalist><script id="offlineData" type="application/json">${data}<\/script>${js.map(x => `<script>${safe(x)}<\/script>`).join('')}<script>APP.start()<\/script></body></html>`;
+    const page = `<!doctype html><html lang="${A.locale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WinCC</title><style>${css}</style></head><body><header id="bar"><nav id="tabs" role="tablist"></nav><div id="sources"></div></header><p id="notice" hidden></p><main id="view"></main><div id="toast"></div><script id="offlineData" type="application/json">${data}<\/script>${js.map(x => `<script>${safe(x)}<\/script>`).join('')}<script>APP.start()<\/script></body></html>`;
     if (A.denied) return; await A.download(`WinCC_${A.stamp()}.html`, page, 'text/html');
   }
 
@@ -660,9 +628,15 @@
       return [field('fontFamily', sel_([['', t('fontAuto')], ...Object.keys(FONTS).map(k => [k, t('font_' + k)])], same('font'), x => set('font', x))),
         field('textColor', h('div', { class: 'colorLine' }, h('input', { type: 'color', value: same('color') || '#27323c', onchange: e => set('color', e.target.value) }), h('button', { type: 'button', onclick: () => set('color', '') }, t('colorAuto'))))]; };
     const ALIGNS = () => [['', t('alignLeft')], ['middle', t('alignCenter')], ['end', t('alignRight')]];
+    /** 把文字图形的框收到现在看到的字上，字停在原地（转过的字也一样）。tall = 高度也收 */
+    function hug(o, tall) {
+      const b = c.els.get(o.id)?.querySelector('.cap.free')?.getBBox(); if (!b?.width) return;
+      const [dx, dy] = turn(o.neat ? o.rot : 0, b.x + b.width / 2 - o.w / 2, b.y + b.height / 2 - o.h / 2), cx = o.x + o.w / 2 + dx, cy = o.y + o.h / 2 + dy;
+      o.w = Math.max(20, Math.ceil(b.width)); if (tall) o.h = Math.max(20, Math.ceil(b.height)); o.x = Math.round(cx - o.w / 2); o.y = Math.round(cy - o.h / 2);
+    }
     /** 改对齐时先把框收到现在看到的文字那么宽：文字不跳，以后换语言就以这里的左边 / 中线 / 右边为准（用户 2027-01-01） */
     function setAlign(list, x) {
-      for (const o of list) { const b = c.els.get(o.id)?.querySelector('.cap.free')?.getBBox(); if (b?.width) { o.x = Math.round(o.x + b.x); o.w = Math.max(20, Math.ceil(b.width)); } if (x) o.align = x; else delete o.align; }
+      for (const o of list) { hug(o); if (x) o.align = x; else delete o.align; }
       changed(); props();
     }
     const textStyle = o => o.type === 'text' && !data.panel ? [field('textAlign', sel_(ALIGNS(), o.align || '', x => setAlign([o], x))), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.bold, onchange: e => { if (e.target.checked) o.bold = true; else delete o.bold; changed(); } }), t('bold'))] : [];
@@ -677,7 +651,7 @@
     function angles(list) {
       const all = list.map(o => DRAW.angles(o.type)), now = list.map(o => o.rot || 0), same_ = now.every(a => a === now[0]) ? now[0] : null, fix = all[0].filter(a => all.every(x => x.includes(a))), belt = list.every(o => o.type === 'conveyor');
       const icon = a => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '-15 -13 30 26'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = `<g transform="rotate(${a})" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${belt ? '<rect x="-12" y="-2" width="24" height="6" rx="3"/><path d="M-7 -6H7" stroke-dasharray="3 2.5"/>' : '<path d="M-8 -5H8V5H-8Z"/><path d="M0 -5V-11M-3 -8L0 -11L3 -8"/>'}</g>`; return s; };
-      const box = h('div', { class: 'angles', role: 'group', 'aria-label': t('rot') }), pick = a => { if (!fix.includes(a)) return; /* 旧角度那一格只是告诉人现在是多少 */ for (const o of list) if (a) { o.rot = a; o.neat = true; } else { delete o.rot; delete o.neat; } changed(); fill(a); box.querySelector('.on')?.focus(); };
+      const box = h('div', { class: 'angles', role: 'group', 'aria-label': t('rot') }), pick = a => { if (!fix.includes(a)) return; /* 旧角度那一格只是告诉人现在是多少 */ for (const o of list) if (o.type === 'text') hug(o, true); /* 先收框，字原地转 */ for (const o of list) if (a) { o.rot = a; o.neat = true; } else { delete o.rot; delete o.neat; } changed(); fill(a); box.querySelector('.on')?.focus(); };
       const fill = at => box.replaceChildren(...(at == null || fix.includes(at) ? fix : [...fix, at]).map(a => h('button', { type: 'button', class: a === at ? 'on' : '', 'aria-pressed': String(a === at), onclick: () => pick(a) }, icon(a), `${a === 180 ? '' : a > 0 ? '+' : a < 0 ? '−' : ''}${Math.abs(a)}°`)));
       fill(same_); return box;
     }
@@ -722,7 +696,7 @@
         isPile(o) && h('div', { class: 'two' }, field('pileHigh', num(o, 'high', 9, { min: .1, max: 10000 })), field('pileDrop', num(o, 'drop', DROP, { min: 5, max: 95 })), field('pileSpan', num(o, 'span', 24, { min: .5, max: 1000 })), field('pileAngle', num(o, 'angle', 37, { min: 10, max: 60 }))),
         DRAW.tint(o.type) && colors(o),
         (DRAW.isPart(o.type) ? DRAW.can(o.type, 'value') || has('value') : !['text', 'frame', 'lamp', 'button', 'orebin'].includes(o.type)) && valueBox, o.type === 'button' && field('pnOpen', sel_([['', '—'], ...A.panel.all().map(x => [x.data.panel, A.name(x)]), ...(o.open && !A.panel.of(o.open) ? [[o.open, `${o.open} (${t('pnGone')})`]] : [])], o.open || '', x => { if (x) o.open = x; else delete o.open; changed(); props(); })), data.panel && place(o),
-        h('div', { class: 'two' }, field('width', num(o, 'w', 0, { min: 20, max: MAX_SIZE })), field('height', num(o, 'h', 0, { min: 20, max: MAX_SIZE })), field('fontSize', num(o, 'size', o.type === 'text' ? 18 : 13, { min: 8, max: 80 }))), !['text', 'frame', 'value', 'button', 'orebin'].includes(o.type) && [h('label', {}, t('rot')), angles([o]), check(o, 'flip', 'flip'), DRAW.turns(o.type) && check(o, 'rev', 'rev')], ['text', 'frame', 'value', 'button'].includes(o.type) && o.rot && [h('label', {}, t('rot')), angles([o])]), tools);
+        h('div', { class: 'two' }, field('width', num(o, 'w', 0, { min: 20, max: MAX_SIZE })), field('height', num(o, 'h', 0, { min: 20, max: MAX_SIZE })), field('fontSize', num(o, 'size', o.type === 'text' ? 18 : 13, { min: 8, max: 80 }))), !['text', 'frame', 'value', 'button', 'orebin'].includes(o.type) && [h('label', {}, t('rot')), angles([o]), check(o, 'flip', 'flip'), DRAW.turns(o.type) && check(o, 'rev', 'rev')], o.type === 'text' && [h('label', {}, t('rot')), angles([o])], ['frame', 'value', 'button'].includes(o.type) && o.rot && [h('label', {}, t('rot')), angles([o])]), tools);
     }
     /** 设备弹窗的变量表：起名、接点、单位、小数位、是否显示在画面上。确定后才写进画面 */
     function editVars(o) {
@@ -734,7 +708,6 @@
       const row = v => { const narrow = matchMedia('(max-width:900px)').matches, hint_ = k => narrow ? t(k) : ''; /* 窄屏没有表头，框里要写明是什么 */
         const name = h('input', { value: A.texts.pick(v, 'label_'), maxLength: 80, placeholder: t('varName'), 'aria-label': t('varName'), onchange: e => rename(v, e.target.value.trim()) });
         const point = A.picker(v.point ?? null, id => { if (id == null) delete v.point; else { v.point = id; delete v.wait; if (!name.value) { name.value = A.name(A.byId.get(id)).slice(0, 80); rename(v, name.value); } } unit.placeholder = A.byId.get(v.point)?.unit || hint_('unit'); }, { label: t('varPoint') });
-        pointMenu(point);
         point.onmouseover = () => { point.title = point.value; };
         if (v.wait) point.placeholder = t('waiting') + ' ' + v.wait.join(':');
         const unit = h('input', { class: 'unit', value: v.unit || '', maxLength: 20, placeholder: A.byId.get(v.point)?.unit || hint_('unit'), 'aria-label': t('unit'), onchange: e => { const x = e.target.value.trim(); if (x) v.unit = x; else delete v.unit; keepUnit(x); } });
@@ -747,7 +720,9 @@
       const format = h('label', { class: 'twoFormat' }, t('twoFormat'), h('select', { onchange: e => { twoAlign = e.target.value; } }, [['', t('twoSplit')], ['start', t('alignLeft')], ['middle', t('alignCenter')], ['end', t('alignRight')]].map(([k, l]) => h('option', { value: k, selected: k === twoAlign }, l))));
       box.append(head, ...list_.map(row)); ends();
       const add_ = h('button', { onclick: () => { if (list_.length >= MAX_VARS) return; const v = { id: newId(), ...(isPile(o) ? { show: true } : {}) }; list_.push(v); box.append(row(v)); ends(); box.lastChild.querySelector('input').focus(); } }, t('addVar'));
-      const d = A.dialog(t('vars') + ' · ' + title({ data }, o), h('div', {}, h('p', { class: 'muted' }, t(isPile(o) ? 'pileHint' : 'varsHint')), box, h('div', { class: 'varFoot' }, add_, format)), [[t('cancel'), '', null], [t('ok'), 'primary kb-ctrl', () => { if (box.querySelector(':invalid')) return false; const keep = list_.filter(v => v.point != null || v.wait || ['zh', 'sr', 'en'].some(k => v['label_' + k])); if (isPile(o) && keep.filter(v => v.show).length > MAX_PROBES) { A.toast(t('pileMax', { x: MAX_PROBES }), 5000); return false; } if (isPile(o)) { const at = keep.filter(v => v.show).map((v, i, a) => where(v, i, a.length)).sort((a, b) => a - b); if (at.some((x, i) => i && x - at[i - 1] < 1)) { A.toast(t('pilePosSame'), 5000); return false; } } if (twoAlign) o.twoAlign = twoAlign; else delete o.twoAlign; if (keep.length) o.vars = keep; else delete o.vars; changed(); props(); }]]); d.classList.add('wide');
+      const addPoints = ids => { for (const id of ids) { if (list_.length >= MAX_VARS) break; const v = { id: newId(), point: id, ['label_' + code]: A.name(A.byId.get(id)).slice(0, 80), ...(isPile(o) && list_.filter(x => x.show).length < MAX_PROBES ? { show: true } : {}) }; list_.push(v); box.append(row(v)); } ends(); box.lastChild.scrollIntoView({ block: 'nearest' }); };
+      const several = A.manyButton({ have: () => list_.map(v => v.point).filter(x => x != null), room: () => MAX_VARS - list_.length, add: addPoints }, 'addVars');
+      const d = A.dialog(t('vars') + ' · ' + title({ data }, o), h('div', {}, h('p', { class: 'muted' }, t(isPile(o) ? 'pileHint' : 'varsHint')), box, h('div', { class: 'varFoot' }, add_, several, format)), [[t('cancel'), '', null], [t('ok'), 'primary kb-ctrl', () => { if (box.querySelector(':invalid')) return false; const keep = list_.filter(v => v.point != null || v.wait || ['zh', 'sr', 'en'].some(k => v['label_' + k])); if (isPile(o) && keep.filter(v => v.show).length > MAX_PROBES) { A.toast(t('pileMax', { x: MAX_PROBES }), 5000); return false; } if (isPile(o)) { const at = keep.filter(v => v.show).map((v, i, a) => where(v, i, a.length)).sort((a, b) => a - b); if (at.some((x, i) => i && x - at[i - 1] < 1)) { A.toast(t('pilePosSame'), 5000); return false; } } if (twoAlign) o.twoAlign = twoAlign; else delete o.twoAlign; if (keep.length) o.vars = keep; else delete o.vars; changed(); props(); }]]); d.classList.add('wide');
     }
     /** 旧画面上单独的数值框：按距离给出归到哪台设备、叫什么名字，人工确认后才改 */
     /** 紧挨着数值框左边（名称）或右边（单位）、同一行的文字 */

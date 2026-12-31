@@ -13,12 +13,14 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import audit, permissions, planning_service, project_service, task_service, translation_service
+from .. import equipment_access as access
 from ..db import get_db
 from ..models import Equipment, Project, SpareUsage, Task, Team, User, Worker, utcnow
 from ..schedule_service import load_schedule, local_now
 from ..departments import get_dept, get_view_dept
 from .. import departments
 from ..schemas import EquipmentBrief, Lang, TaskOut, Trilingual, UTCDateTime, WorkPlanIn, WorkPlanOut
+from .. import plant_scope
 from ..security import get_current_user
 from ..worker_history import Timelines
 from ..task_service import LANGS, OPEN, equipment_briefs, get_task_or_404, tasks_out
@@ -107,9 +109,9 @@ class PersonSlot(BaseModel):
 
 def _out(db: Session, p: Project, prog, who, names, equipment=None) -> ProjectOut:
     if equipment is None:
-        equipment = equipment_briefs(db, {p.equipment_id} if p.equipment_id else set())
+        equipment = equipment_briefs(db, {p.equipment_id} if p.equipment_id else set(), who)
     return ProjectOut(
-        equipment_id=p.equipment_id, equipment=equipment.get(p.equipment_id),
+        equipment_id=p.equipment_id if p.equipment_id in equipment else None, equipment=equipment.get(p.equipment_id),
         work_plan=planning_service.out(p.work_plan),
         id=p.id, name=Trilingual(zh=p.name_zh, sr=p.name_sr, en=p.name_en), source_lang=p.source_lang,
         translation_status=p.translation_status, transferable=p.transferable, team_id=p.team_id, deadline=p.deadline,
@@ -166,12 +168,13 @@ def _check_target(who, team_id: int) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "cannot assign to that team")
 
 
-def _check_equipment(db: Session, equipment_id: int | None, team_id: int) -> None:
+def _check_equipment(db: Session, who, equipment_id: int | None, team_id: int) -> None:
     if equipment_id is None:
         return
     equipment = db.get(Equipment, equipment_id)
     if equipment is None or not equipment.is_active:
         raise HTTPException(400, "equipment not found")
+    access.require_visible(db, who, equipment_id)
     if equipment.department_id != departments.dept_of_team(db, team_id):
         raise HTTPException(400, "equipment belongs to another department")
 
@@ -204,14 +207,16 @@ def list_projects(state: str = Query(default="open", pattern="^(open|closed|all)
     if any(project_service.refresh_closed(db, p, prog[p.id]) for p in rows):
         db.commit()
     names = _names(db)
-    equipment = equipment_briefs(db, {p.equipment_id for p in rows if p.equipment_id})
+    equipment = equipment_briefs(db, {p.equipment_id for p in rows if p.equipment_id}, who)
     return [_out(db, p, prog[p.id], who, names, equipment) for p in rows]
 
 
 @router.post("", response_model=ProjectDetail, status_code=201)
-def create_project(body: ProjectIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def create_project(body: ProjectIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                   source: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     permissions.require(who.has("project.manage"))
+    plant_scope.require_same(db, dept=source, teams=[body.team_id])
     if body.team_id is not None and who.scope("project.manage") == "plant":
         _check_target(who, body.team_id)
     team_id = body.team_id if body.team_id is not None and who.team_ok("project.manage", body.team_id) else who.my_team
@@ -222,9 +227,11 @@ def create_project(body: ProjectIn, db: Session = Depends(get_db), user: User = 
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "team_id required")
     departments.require_active(db, dept)
     targets = [_target_team(db, s) for s in body.subs]
+    plant_scope.require_same(db, dept=source, teams=[team_id, *(tid for tid, _ in targets)],
+                             workers=[w.id for _, w in targets if w])
     for tid, _w in targets:
         _check_target(who, tid)
-    _check_equipment(db, body.equipment_id, team_id)
+    _check_equipment(db, who, body.equipment_id, team_id)
     now = utcnow()
     p = Project(source_lang=body.lang, translation_status="pending", transferable=body.transferable, team_id=team_id,
                 deadline=body.deadline, created_by=user.id, updated_by=user.id, created_at=now, updated_at=now,
@@ -287,9 +294,12 @@ def update_project(pid: int, body: ProjectUpdate, db: Session = Depends(get_db),
     permissions.require(who.team_ok("project.manage", p.team_id))
     data = body.model_dump(exclude_unset=True)
     changes = {k: data[k] for k in ("transferable", "deadline", "lead_minutes") if k in data}
+    if "equipment_id" in data and p.equipment_id and access.hidden_ids(db, who, [p.equipment_id]):
+        # 表单里隐藏的设备回传 null 时不清空，也不改写继承它的子项目。
+        permissions.require(data.pop("equipment_id") in (None, p.equipment_id), "not your department")
     if "equipment_id" in data:
         if data["equipment_id"] != p.equipment_id:
-            _check_equipment(db, data["equipment_id"], p.team_id)
+            _check_equipment(db, who, data["equipment_id"], p.team_id)
             # Do not rewrite an actual work segment or a material request's equipment history.
             inherited = db.scalars(select(Task).where(
                 Task.project_id == p.id, Task.status == "not_started", Task.source_task_id.is_(None),
@@ -360,10 +370,13 @@ def add_subs(pid: int, body: SubsIn, db: Session = Depends(get_db), user: User =
     who = permissions.who(db, user)
     permissions.require(_can_add(who, p))
     if p.open_items:  # 当班自己加的小项目：都归这个项目的班组和那个班
+        plant_scope.require_same(db, teams=[p.team_id, *(s.team_id for s in body.subs)])
         for s in body.subs:
             if s.worker_id is None:
                 s.team_id = p.team_id
     targets = [_target_team(db, s) for s in body.subs]
+    plant_scope.require_same(db, teams=[p.team_id, *(tid for tid, _ in targets)],
+                             workers=[w.id for _, w in targets if w])
     for tid, _w in targets:
         if not (p.open_items and tid == p.team_id):
             _check_target(who, tid)
@@ -390,6 +403,7 @@ def assign_sub(pid: int, task_id: int, body: AssignIn, db: Session = Depends(get
     who = permissions.who(db, user)
     permissions.require(who.team_ok("project.manage", p.team_id) or who.team_ok("project.manage", t.team_id))
     team_id, worker = _target_team(db, body)
+    plant_scope.require_same(db, teams=[t.team_id, team_id], workers=[worker.id] if worker else [])
     _check_target(who, team_id)
     if team_id != t.team_id:
         departments.require_active(db, departments.dept_of_team(db, team_id))

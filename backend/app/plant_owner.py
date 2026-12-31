@@ -38,6 +38,7 @@ def _sync_plant(session: Session, _ctx, _instances):
     by_team, by_dept, shared = {}, {}, []
     pending = session.new
     moved = []
+    detached = {}
     for obj in list(pending) + list(session.dirty):
         new = obj in pending
         if isinstance(obj, Workshop) and (new or _changed(obj, "plant")):
@@ -51,7 +52,11 @@ def _sync_plant(session: Session, _ctx, _instances):
         elif isinstance(obj, Equipment) and (new or _changed(obj, "department_id", "department", "plant_id")):
             dept = _ref(obj, "department")
             if dept is None:
-                shared.append(obj)
+                # 无单位设备保留所属厂，旧入口未指定厂时仍归选矿厂。
+                if obj.plant_id is None:
+                    shared.append(obj)
+                elif not new:
+                    detached[obj] = obj.plant_id
             else:
                 by_dept[obj] = dept
         elif isinstance(obj, (Task, Project)):
@@ -74,6 +79,9 @@ def _sync_plant(session: Session, _ctx, _instances):
             deps.update(session.scalars(select(Department).where(Department.workshop_id.in_(moved))))
 
         owners = _sync_departments(session, shops, deps, shared)
+
+        for obj, plant in detached.items():
+            obj.plant_id = plant  # 同一批改动车间归属时，离开单位的共用设备保留原厂。
 
         # 普通任务批量只查一次；同次新建或调动的班组、单位优先取内存里的值。
         missing = set(by_team.values()) - teams.keys() - {None}

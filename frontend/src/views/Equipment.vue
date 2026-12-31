@@ -94,12 +94,14 @@ function openParts(row) {
   partsOpen.value = true
 }
 const dlg = ref(false)
+// 标成「全公司共用」：能管全公司设备的人，而且不止一个厂在用时才有
+const canShare = computed(() => auth.multiPlant && (editing.value ? editing.value.can_share : auth.scope('equipment.manage') === 'all'))
 const form = reactive({})
 const editing = ref(null)
 function fill(row) {
   editing.value = row || null
   const flat = (f) => Object.fromEntries(['zh', 'sr', 'en'].map((l) => [`${f}_${l}`, row?.[f]?.[l] || '']))
-  Object.assign(form, { code: row?.code || '', model: row?.model || '', is_active: row ? row.is_active : true,
+  Object.assign(form, { company_shared: !!row?.company_shared, code: row?.code || '', model: row?.model || '', is_active: row ? row.is_active : true,
     ...flat('name'), ...flat('area'), ...flat('note') })
 }
 function openEdit(row) { fill(row); dlg.value = true }
@@ -116,6 +118,7 @@ const canSave = computed(() => form.code?.trim() && (form.name_zh || form.name_s
 async function save() {
   const body = { code: form.code.trim(), model: form.model, is_active: form.is_active, lang: locale.value,
     name: tri('name'), area: tri('area'), note: tri('note') }
+  if (canShare.value) body.company_shared = form.company_shared
   try {
     if (editing.value) await api.patch(`/equipment/${editing.value.id}`, body, { silent: true })
     else await api.post('/equipment', body, { silent: true })
@@ -224,7 +227,7 @@ const fileInput = ref(null)
           <b>{{ row.code }}</b> <el-tag v-if="!row.is_active" size="small" type="info">{{ t('eq.inactive') }}</el-tag>
           <el-button link type="primary" class="eq-cn" @click="openTasks(row)">{{ t('eq.tasks') }}&nbsp;<span v-if="row.tasks_open" class="open">{{ row.tasks_open }}</span><span v-if="row.tasks_open"> / </span>{{ row.tasks_total }}</el-button>
         </div>
-        <div>{{ tx(row, 'name').text }}</div>
+        <div>{{ tx(row, 'name').text }} <el-tag v-if="row.company_shared" size="small">{{ t('eq.shared') }}</el-tag></div>
         <div v-for="o in others(row, 'name')" :key="o" class="muted small">{{ o }}</div>
         <span v-if="row.translation_status === 'pending'" class="muted small"><el-icon class="is-loading"><Loading /></el-icon> {{ t('tr.translating') }}</span>
         <div class="muted small">{{ [tx(row, 'area').text, row.model, row.last_task_date && `${t('eq.last')} ${row.last_task_date.slice(5)}`].filter(Boolean).join(' · ') }}</div>
@@ -238,7 +241,7 @@ const fileInput = ref(null)
       </el-table-column>
       <el-table-column :label="t('eq.name')" min-width="200">
         <template #default="{ row }">
-          <div>{{ tx(row, 'name').text }} <el-tag v-if="!row.is_active" size="small" type="info">{{ t('eq.inactive') }}</el-tag></div>
+          <div>{{ tx(row, 'name').text }} <el-tag v-if="!row.is_active" size="small" type="info">{{ t('eq.inactive') }}</el-tag> <el-tag v-if="row.company_shared" size="small">{{ t('eq.shared') }}</el-tag></div>
           <div v-for="o in others(row, 'name')" :key="o" class="muted small">{{ o }}</div>
           <span v-if="row.translation_status === 'pending'" class="muted small"><el-icon class="is-loading"><Loading /></el-icon> {{ t('tr.translating') }}</span>
         </template>
@@ -276,6 +279,10 @@ const fileInput = ref(null)
         <el-form-item :label="t('eq.model')"><el-input v-model="form.model" maxlength="200" /></el-form-item>
         <el-form-item :label="t('eq.note')"><TriNames v-model="form" prefix="note_" :maxlength="1000" /></el-form-item>
         <el-form-item v-if="editing"><el-checkbox v-model="form.is_active" :disabled="!editing.can_retire">{{ t('eq.active') }}</el-checkbox></el-form-item>
+        <el-form-item v-if="canShare">
+          <el-checkbox v-model="form.company_shared">{{ t('eq.shared') }}</el-checkbox>
+          <p class="muted small share-hint">{{ t('eq.sharedHint') }}</p>
+        </el-form-item>
       </el-form>
       <p class="muted small">{{ t('eq.trHint') }}</p>
       <template #footer>
@@ -318,6 +325,7 @@ const fileInput = ref(null)
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; }
 .mb { margin-bottom: 10px; }
+.share-hint { margin: 0; line-height: 1.5; }
 .open { color: var(--el-color-warning); font-weight: 600; }
 .tc { margin-bottom: 8px; cursor: pointer; }
 .eq-card { background: var(--el-bg-color); border-radius: 8px; padding: 12px; margin-bottom: 8px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }

@@ -22,6 +22,7 @@ from ..schemas import (
 )
 from pydantic import BaseModel, Field
 
+from .. import areas, plant_scope
 from ..security import get_current_user, require_admin
 from ..shifts import check_hours, coverage_problems, parse_hours
 
@@ -29,9 +30,18 @@ router = APIRouter(prefix="/api", tags=["schedule"])
 
 
 @router.get("/teams", response_model=list[TeamOut])
-def list_teams(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    """所有车间的班组（每个带 department_id；前端按当前车间筛，跨车间移交时列出别的车间）。"""
-    return db.scalars(select(Team).order_by(Team.sort_order)).all()
+def list_teams(db: Session = Depends(get_db), user: User = Depends(get_current_user),
+               for_assignment: bool = False, dept: int | None = Depends(get_dept)):
+    """保留原有班组字段。代管单位和本人当前借调组仍能解析名称。"""
+    who = permissions.who(db, user)
+    q = select(Team).order_by(Team.sort_order)
+    if for_assignment:
+        plant = db.scalar(select(Department.plant_id).where(Department.id == dept))
+        q = q.where(Team.department_id.in_(select(Department.id).where(Department.plant_id == plant)))
+    if not plant_scope.company_people(who):
+        q = q.where(Team.id.in_(who.plant_teams | (who.group or set())) |
+                    Team.department_id.in_(areas.departments_of(db, user)))
+    return db.scalars(q).all()
 
 
 @router.get("/shifts/now", response_model=ShiftNow)
@@ -237,6 +247,7 @@ def swap_team_shifts(body: TeamSwapIn, db: Session = Depends(get_db), user: User
     days = _range(body.start, body.end)
     sched = load_schedule(db)
     a, b = sched.team(body.team_a), sched.team(body.team_b)
+    plant_scope.require_same(db, teams=[body.team_a, body.team_b])
     _check_swap(a, b)
     _require_team(db, user, body.team_a, body.team_b)
     for day in days:
@@ -373,6 +384,8 @@ def update_team(team_id: int, body: TeamIn, db: Session = Depends(get_db), admin
     _require_team_manage(db, admin, t.department_id)
     dept_id = body.department_id or t.department_id
     if dept_id != t.department_id:  # 换车间：两边都要能管
+        if t.active_from or t.active_to or body.active_from or body.active_to:
+            plant_scope.require_same(db, dept=dept_id, teams=[t.id])
         _require_team_manage(db, admin, dept_id)
     audit.log_changes(db, t, _team_fields(db, body) | {"department_id": dept_id}, user_id=admin.id,
                       entity="team", entity_id=t.id)

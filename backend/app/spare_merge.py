@@ -8,7 +8,7 @@ import json
 from fastapi import HTTPException
 from sqlalchemy import or_, select, update
 
-from . import audit, spare_duplicates, spare_issue_service, spare_service
+from . import audit, equipment_access, spare_duplicates, spare_issue_service, spare_service
 from .models import (Department, SpareBalance, SpareIssue, SpareMerge, SpareMovement,
                      SparePart, SpareUsage, utcnow)
 
@@ -73,7 +73,7 @@ def _locations(keep, source):
         yield {k: str(v) for k, v in row.items()}
 
 
-def reconcile(db, user, dept, issue_id, keep_id, *, token=None):
+def reconcile(db, user, dept, issue_id, keep_id, *, who, token=None):
     """Calculate the same plan for both endpoints. Only a matching confirmation can write."""
     applying = token is not None
     if applying:
@@ -103,6 +103,8 @@ def reconcile(db, user, dept, issue_id, keep_id, *, token=None):
     parts = read(select(SparePart).where(SparePart.department_id == dept, SparePart.id.in_(ids),
                  SparePart.is_active.is_(True), spare_service.current_catalog()).order_by(SparePart.id))
     if len(parts) != 2 or not spare_duplicates.basis(*parts):
+        _stale()
+    if equipment_access.hidden_ids(db, who, (e.id for p in parts for e in p.equipment)):
         _stale()
     keep, source = parts if parts[0].id == keep_id else parts[::-1]
     balances = [b for p in parts for b in p.balances]

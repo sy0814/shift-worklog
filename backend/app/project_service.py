@@ -123,6 +123,8 @@ def create_sub(db: Session, project: Project, content: str, lang: str, user_id: 
             team_id, slot = roster.slot_team(sched, p, worker, d, k) or team_id, (d, k)
         else:
             slot = next_slot_of_worker(db, sched, worker, now_local) or slot
+    from . import plant_scope
+    plant_scope.require_same(db, teams=[project.team_id, team_id], workers=[worker.id] if worker else [])
     team = sched.team(team_id)
     if team:
         departments.require_active(db, team.dept)

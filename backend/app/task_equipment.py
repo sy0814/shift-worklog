@@ -39,7 +39,7 @@ def grouped(db: Session, tasks: list[Task]) -> dict[int, list[int]]:
     return {tid: [r.equipment_id for r in rs] for tid, rs in rows(db, tasks).items()}
 
 
-def selection(db: Session, body, previous: list[int], plant_depts: set[int] | None = None) -> list[int]:
+def selection(db: Session, body, previous: list[int], who) -> list[int]:
     """请求里选的设备（按顺序）。`devices` / `equipment_ids` / 旧客户端的 `equipment_id` 三种写法，互相矛盾 → 400。"""
     fields = body.model_fields_set
     lists = []
@@ -63,12 +63,31 @@ def selection(db: Session, body, previous: list[int], plant_depts: set[int] | No
     added = set(ids).difference(previous)
     if added:
         query = select(Equipment.id).where(Equipment.id.in_(added), Equipment.is_active.is_(True))
-        if plant_depts is not None:
-            query = query.where(Equipment.department_id.in_(plant_depts) | Equipment.department_id.is_(None))
+        from . import equipment_access
+        query = query.where(equipment_access.visible(who))
         found = db.scalars(query.order_by(Equipment.id).with_for_update())
         if set(found) != added:
             raise HTTPException(400, "unknown equipment")
     return ids
+
+
+def keep_hidden(previous: list[int], selected: list[int], hidden: set[int]) -> list[int]:
+    """隐藏行留在原序列中。删掉取消勾选的行，按表单顺序填回可见行，多出的追加。"""
+    if not hidden:
+        return selected
+    old, kept = set(previous), set(selected)
+    ordered = iter(selected)
+    merged = []
+    for eid in previous:
+        if eid in hidden:
+            merged.append(eid)
+        elif eid in kept:
+            # 插入新设备不占旧设备的位置，避免它把原来相邻的行挤到隐藏设备另一侧。
+            for incoming in ordered:
+                merged.append(incoming)
+                if incoming in old:
+                    break
+    return [*merged, *ordered]
 
 
 def save(db: Session, task: Task, ids: list[int]) -> list[Row]:

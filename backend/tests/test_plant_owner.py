@@ -4,6 +4,7 @@ import uuid
 from datetime import date
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import event, select
 
 from app.db import SessionLocal
@@ -64,7 +65,8 @@ def test_moves_and_history(db):
     part = SparePart(code="S", department_id=dep.id, **AUTHOR)
     db.add_all([eq, other, shop, part])
     db.flush()
-    assert dep.plant_id == eq.plant_id == other.plant_id == p["concentrator"]
+    assert dep.plant_id == eq.plant_id == p["concentrator"]
+    assert other.plant_id == p["market"]
     balance = SpareBalance(spare_id=part.id, location="A")
     db.add(balance)
     db.flush()
@@ -89,9 +91,9 @@ def test_moves_and_history(db):
     other.department_id = None
     db.flush()
     assert db.get(Department, 1).plant_id == db.get(Equipment, eid).plant_id == p["market"]
-    assert other.plant_id == p["concentrator"]
+    assert other.plant_id == p["mining"]
     db.refresh(other)
-    assert other.plant_id == p["concentrator"]
+    assert other.plant_id == p["mining"]
     db.expire(t)
     t.team_id = 1
     project.name_zh = "新名称"
@@ -123,10 +125,11 @@ def test_team_changes_and_handover(db):
     assert t.plant_id == project.plant_id == p["concentrator"]
     t.team_id = project.team_id = 2
     db.flush()
-    received, = perform_handover(db, [src], 2, None, "zh", 1)
-    assert received.origin_team_id == 1 and received.team_id == 2
+    with pytest.raises(HTTPException) as exc:
+        perform_handover(db, [src], 2, None, "zh", 1)
+    assert exc.value.status_code == 409
     assert src.plant_id == p["concentrator"]
-    assert received.plant_id == t.plant_id == project.plant_id == p["mining"]
+    assert t.plant_id == project.plant_id == p["mining"]
 
 
 def test_defaults_and_explicit_plant(db):

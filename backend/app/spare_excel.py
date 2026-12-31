@@ -12,9 +12,9 @@ from fastapi import HTTPException
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from sqlalchemy import or_, select, update
-from sqlalchemy.orm import Session, lazyload
+from sqlalchemy.orm import Session, lazyload, selectinload
 
-from . import audit, permissions, spare_matching, spare_service, translation_service
+from . import audit, equipment_access, permissions, spare_matching, spare_service, translation_service
 from .models import Department, Equipment, SpareBalance, SpareImportBatch, SpareMovement, SparePart, User, utcnow
 
 LANGS = ("zh", "sr", "en")
@@ -193,11 +193,16 @@ def preview(db: Session, user: User, dept: int, content: bytes, mode: str, lang:
             raise HTTPException(400, "spare excel headers invalid")
         if mode == "catalog" and not keys & {"code", "name"}:
             raise HTTPException(400, "spare excel headers invalid")
-        parts = {p.code: p for p in db.scalars(select(SparePart).where(SparePart.department_id == dept))}
+        # 替换预览只能列出本人可见的增减项。确认时重新读取完整关联并保留隐藏项。
+        visible = equipment_access.visible(permissions.who(db, user))
+        catalog = (select(SparePart).where(SparePart.department_id == dept)
+                   .options(selectinload(SparePart.equipment.and_(visible))))
+        parts = {p.code: p for p in db.scalars(catalog)}
         archived = {m.source_code for p in parts.values() for m in p.merged_codes}
         parts = {code: p for code, p in parts.items() if code not in archived}
         equipment = {e.code: e for e in db.scalars(select(Equipment).where(
-            Equipment.department_id == dept, Equipment.is_active.is_(True)))}
+            Equipment.department_id == dept, Equipment.is_active.is_(True),
+            visible))}
         seen = set()
         payload, public = [], []
         for row_no, cells in enumerate(rows, 2):
@@ -399,11 +404,17 @@ def commit(db: Session, user: User, dept: int, token: str):
             if row["action"] == "unchanged":
                 continue
             data = dict(row["data"])
+            if "equipment_ids" in data:
+                current = {e.id for e in part.equipment} if part else set()
+                target = set(data["equipment_ids"])
+                hidden = equipment_access.hidden_ids(db, who, current | target)
+                if target & hidden or sorted(current - hidden) != row.get("equipment_before"):
+                    raise HTTPException(409, "spare import changed; preview again")
             if part is not None:
                 for field in ("name", "note"):
                     if field in data:
                         data[field] = {l: getattr(part, f"{field}_{l}") or "" for l in LANGS} | data[field]
-            saved = spare_service.save_part(db, user, dept, data, part=part)
+            saved = spare_service.save_part(db, user, dept, data, part=part, who=who)
             translated_ids.append(saved.id)
         else:
             if part is None or part.id != row["part_id"]:
@@ -479,7 +490,7 @@ def template(db: Session, dept: int, mode: str, lang: str):
     return _bytes(wb)
 
 
-def inventory_export(db: Session, dept: int, lang: str, q="", equipment_id=None, include_inactive=False, stock_status="all", incomplete="all"):
+def inventory_export(db: Session, dept: int, lang: str, q="", equipment_id=None, include_inactive=False, stock_status="all", incomplete="all", *, who=None):
     wb = Workbook()
     wb.remove(wb.active)
     columns = [("code", None)] + [("name", l) for l in LANGS] + [(key, None) for key in ("model", "technical_parameters", "manufacturer", "order_number", "unit", "minimum_qty", "equipment_codes")] + [("note", l) for l in LANGS] + [(key, None) for key in ("quantity", "reserved_qty", "available_qty")]
@@ -498,7 +509,9 @@ def inventory_export(db: Session, dept: int, lang: str, q="", equipment_id=None,
         query = query.where(SparePart.equipment.any(id=equipment_id))
     from .spare_service import incomplete_filter
     query = incomplete_filter(query, incomplete)
-    for part in db.scalars(query.order_by(SparePart.code)):
+    rows = db.scalars(query.order_by(SparePart.code)).all()
+    visible = spare_service.visible_machines(db, rows, who) if who else None
+    for part in rows:
         quantity = sum((Decimal(str(b.quantity)) for b in part.balances), Decimal(0))
         reserved = sum((Decimal(str(b.reserved_qty)) for b in part.balances), Decimal(0))
         available = quantity - reserved
@@ -508,7 +521,7 @@ def inventory_export(db: Session, dept: int, lang: str, q="", equipment_id=None,
             continue
         values = [part.code, *[getattr(part, f"name_{l}") or "" for l in LANGS], part.model, part.technical_parameters, part.manufacturer, part.order_number,
                   UNITS.get(part.unit, (part.unit,) * 3)[unit_index], part.minimum_qty,
-                  "; ".join(e.code for e in part.equipment), *[getattr(part, f"note_{l}") or "" for l in LANGS], quantity, reserved, quantity - reserved]
+                  "; ".join(e.code for e in part.equipment if visible is None or e.id in visible), *[getattr(part, f"note_{l}") or "" for l in LANGS], quantity, reserved, quantity - reserved]
         _append(ws, values)
         for balance in sorted(part.balances, key=lambda b: b.location):
             _append(detail, [part.code, part.model, part.technical_parameters, part.manufacturer,
@@ -531,7 +544,7 @@ def count_sheet(db: Session, dept: int, lang: str):
     return _bytes(wb)
 
 
-def movement_export(db: Session, dept: int, lang: str, spare_id=None, task_ids=None, start=None, end=None):
+def movement_export(db: Session, dept: int, lang: str, spare_id=None, task_ids=None, start=None, end=None, *, who=None):
     from .config import get_settings
     from .models import Worker
 
@@ -549,16 +562,19 @@ def movement_export(db: Session, dept: int, lang: str, spare_id=None, task_ids=N
     if end is not None:
         query = query.where(SpareMovement.at <= end)
     index = LANGS.index(_lang(lang))
+    codes = select(Equipment.id, Equipment.code).where(Equipment.id.in_(query.with_only_columns(SpareMovement.equipment_id)))
+    if who:
+        codes = codes.where(equipment_access.visible(who))
+    equipment_codes = dict(db.execute(codes).all())
     for movement in db.scalars(query.order_by(SpareMovement.id)):
         part = db.get(SparePart, movement.spare_id)
         balance = db.get(SpareBalance, movement.balance_id)
         actor = db.get(User, movement.user_id)
         worker = db.get(Worker, movement.worker_id) if movement.worker_id else None
-        equipment = db.get(Equipment, movement.equipment_id) if movement.equipment_id else None
         _append(ws, [movement.id, _aware(movement.at).astimezone(get_settings().tz).strftime("%Y-%m-%d %H:%M"),
                      MOVEMENTS.get(movement.kind, (movement.kind,) * 3)[index], part.code, movement.original_code, part.model,
                      part.technical_parameters, part.manufacturer,
                      balance.location, movement.quantity, movement.before_qty, movement.after_qty,
                      actor.full_name if actor else "", worker.name if worker else "", movement.task_id,
-                     equipment.code if equipment else "", movement.usage_id, movement.note])
+                     equipment_codes.get(movement.equipment_id, ""), movement.usage_id, movement.note])
     return _bytes(wb)

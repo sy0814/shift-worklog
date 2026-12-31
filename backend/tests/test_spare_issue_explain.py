@@ -237,13 +237,16 @@ def test_equipment_mapping_states_and_removing_invalid_equipment(client, spare_w
     assert recheck(client, w, row)["present"] is False
 
 
-def test_link_to_equipment_that_no_longer_exists(client, spare_workshop):  # noqa: F811
+@pytest.mark.parametrize("ordinary", (False, True))
+def test_link_to_equipment_that_no_longer_exists(client, spare_workshop, admin_h, ordinary):  # noqa: F811
     from app.db import engine
     if engine.dialect.name != "sqlite":
         pytest.skip("PostgreSQL 的外键不允许造出这种数据")
     w = spare_workshop
     part = api_part(client, w)
     ghost = 987654321
+    if ordinary:  # 只管本车间的人：已删掉的设备不是「别的厂看不见的设备」，照旧能清理
+        w = {**w, "h": user_headers(client, w, admin_h, manage=True)}
 
     def orphan(sql):
         raw = engine.raw_connection()

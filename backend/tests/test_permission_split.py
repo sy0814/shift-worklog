@@ -19,6 +19,7 @@ migration = import_module("migrations.versions.0057_role_permissions")
 
 
 ADDED_AFTER_0057 = {
+    "equipment.view",
     "equipment.export", "equipment.docs_download", "topology.export", "topology.import", "wincc.export", "wincc.import",
     "experience.confirm", "overview.view", "role.manage",
     "exam.manage", "exam.assign", "exam.grade", "exam.scores", "menu.manage",
@@ -66,7 +67,7 @@ def test_roles_contract(client, admin_h):
     base = "/api/roles"
     defs = client.get(base + "/perms", headers=admin_h).json()
     assert [k for keys in permissions.GROUPS.values() for k in keys] == list(permissions.PERMS)
-    assert [d["key"] for d in defs] == list(permissions.PERMS) and len(defs) == 64
+    assert [d["key"] for d in defs] == list(permissions.PERMS) and len(defs) == 65
     presets = client.get(base + "/presets", headers=admin_h).json()
     assert presets.keys() == permissions.GROUPS.keys()
     snapshot_edit = next(d for d in defs if d["key"] == "wincc.snapshot_edit")
@@ -120,7 +121,7 @@ def test_business_grants(client, admin_h, spare_workshop):
 
     def grant(*keys, wide=()):
         nonlocal role
-        perms = {k: "dept" if k in keys else "none" for k in permissions.PERMS if k != "task.view"}
+        perms = {k: "dept" if k in keys else "none" for k in permissions.PERMS if k not in ("task.view", "equipment.view")}
         perms.update(dict.fromkeys(wide, "all"))
         role = client.patch(f"/api/roles/{role['id']}", headers=admin_h,
                             json={"revision": role["revision"], "permissions": perms}).json()

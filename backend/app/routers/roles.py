@@ -163,7 +163,8 @@ def presets(_: User = Depends(get_current_user)):
         elif group == "equipment":
             for key in ("ai.import", "equipment.export", "equipment.docs_download"):
                 full.pop(key)
-            daily = dict.fromkeys(full, "none") | {"equipment.manage": "dept", "equipment.docs_upload": "dept"}
+            full["equipment.view"] = "plant"
+            daily = dict.fromkeys(full, "none") | {"equipment.view": "plant", "equipment.manage": "dept", "equipment.docs_upload": "dept"}
             options = {"off": off, "daily": daily, "full": full}
         elif group == "spare":
             stock = off | {f"spare.{k}": "dept" for k in ("view", "request", "receive", "issue", "export")}
@@ -225,7 +226,7 @@ def _grant_ok(w: Who, dept: int | None, perms: dict, login_mode: str) -> None:
     require(dept == w.dept_id, "only your own group's roles")
     require(within(w, perms), "cannot grant more than your own permissions")
     # 「全厂」范围只有系统管理员能给（自己手里有也不能转授）；人人都有的看拓扑图除外
-    require(all(v not in ("plant", "all") or MEMBER_PERMS[k] == "all" for k, v in normalize(perms).items()),
+    require(all(v not in ("plant", "all") or MEMBER_PERMS[k] == v for k, v in normalize(perms).items()),
             "cannot grant more than your own permissions")
     # 点头像 + 个人密码登录的角色不给账号和权限的管理权
     sensitive = ("role.manage", "worker.account", "worker.assign_role")

@@ -23,10 +23,10 @@ Object.assign(TXT, {
 
   /** 选点：全部，或一个个加；再按来源收窄 */
   function which(f) {
-    const chips = h('div', { class: 'chips' }), add = A.picker(null, id => { if (id != null && !f.point_ids.includes(id)) { f.point_ids.push(id); draw(); } }, { clear: true, placeholder: t('addPoint'), label: t('addPoint') });
-    const draw = () => { add.disabled = f.all_points; chips.replaceChildren(...(f.all_points ? [] : f.point_ids.map(id => h('span', { class: 'chip' }, A.byId.has(id) ? A.pkey(A.byId.get(id)) : '#' + id, h('button', { type: 'button', 'aria-label': t('del'), onclick: () => { f.point_ids.splice(f.point_ids.indexOf(id), 1); draw(); } }, '×'))))); };
+    const chips = h('div', { class: 'chips' }), many = { max: 5000, have: () => f.point_ids, add: ids => { f.point_ids.push(...ids.filter(x => !f.point_ids.includes(x))); draw(); } }, several = A.manyButton(many), add = A.picker(null, id => { if (id != null && !f.point_ids.includes(id)) { f.point_ids.push(id); draw(); } }, { many, clear: true, placeholder: t('addPoint'), label: t('addPoint') });
+    const draw = () => { add.disabled = several.disabled = f.all_points; chips.replaceChildren(...(f.all_points ? [] : f.point_ids.map(id => h('span', { class: 'chip' }, A.byId.has(id) ? A.pkey(A.byId.get(id)) : '#' + id, h('button', { type: 'button', 'aria-label': t('del'), onclick: () => { f.point_ids.splice(f.point_ids.indexOf(id), 1); draw(); } }, '×'))))); };
     const radio = (all, l) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'ouAll', checked: f.all_points === all, onchange: () => { f.all_points = all; draw(); } }), t(l)); draw();
-    return [...field('ouWhich', h('div', { class: 'row' }, radio(true, 'ouAll'), radio(false, 'ouSome')), add, chips), ...field('sources', h('div', { class: 'row' }, [...new Set([...A.meta.sources.map(s => s.code), ...f.sources])].map(c => tick(f.sources, c, srcName(c)))), small(t('botSrcHint')))];
+    return [...field('ouWhich', h('div', { class: 'row' }, radio(true, 'ouAll'), radio(false, 'ouSome')), h('div', { class: 'pickLine' }, add, several), chips), ...field('sources', h('div', { class: 'row' }, [...new Set([...A.meta.sources.map(s => s.code), ...f.sources])].map(c => tick(f.sources, c, srcName(c)))), small(t('botSrcHint')))];
   }
   const text = (f, k, more = {}) => h('input', { value: f[k] ?? '', style: 'width:100%', 'aria-label': more.label, ...more, oninput: e => { f[k] = e.target.value.trim(); } });
   const on = f => [h('span'), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.enabled, onchange: e => { f.enabled = e.target.checked; } }), t('enabled'))];

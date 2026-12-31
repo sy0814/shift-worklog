@@ -1,5 +1,7 @@
 """异常预警（试运行）：按虚构的小时数据判断。"""
 
+from sqlalchemy import false
+
 from app.db import SessionLocal
 from app.models import AppSetting, Equipment, EquipmentPoint, WinccAnomaly, WinccPoint, WinccSource
 from app.wincc import anomalies
@@ -73,7 +75,7 @@ def test_marked_record_is_not_extended(client):
         anomalies._record(db, eid, value, "low", T + 2 * HOUR, 3.0, (8, 9))
         db.flush()
         assert db.query(WinccAnomaly).filter_by(equipment_id=eid).count() == 2 and first.end == T + 2 * HOUR
-        assert anomalies.learning(db, departments=set()) == []
+        assert anomalies.learning(db, visible=false()) == []
 
 
 def test_stop_is_not_guessed_across_missing_data(client):

@@ -62,7 +62,7 @@ const equipment = ref([])
 async function loadEquipment() { equipment.value = (await api.get('/equipment')).data }
 async function loadPeople() {
   if (workers.value.length) return
-  const [w, p] = await Promise.all([api.get('/workers'), api.get('/projects/people')])
+  const [w, p] = await Promise.all([api.get('/workers', { params: { for_assignment: true } }), api.get('/projects/people')])
   workers.value = w.data
   slots.value = Object.fromEntries(p.data.map((x) => [x.worker_id, x]))
 }
