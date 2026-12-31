@@ -696,12 +696,12 @@
       function apply() {
         const gone = new Set(), moved = new Map();
         for (const r of rows) {
-          const dev = data.items.find(i => i.id === r.to); if (!dev || (dev.vars?.length || 0) >= MAX_VARS || (isPile(dev) && probes(dev).length >= MAX_PROBES)) continue; // 放不下的留着原来的数值框
-          const v = { id: newId(), ...(r.show || isPile(dev) ? { show: true } : {}) }, src = r.typed ? null : label(r.b) ? r.b : r.name;
+          const dev = data.items.find(i => i.id === r.to); if (!dev || (dev.vars?.length || 0) >= MAX_VARS || (isPile(dev) && r.show && probes(dev).length >= MAX_PROBES)) continue; // 放不下的留着原来的数值框
+          const v = { id: newId(), ...(r.show ? { show: true } : {}) }, src = r.typed ? null : label(r.b) ? r.b : r.name;
           if (src) { for (const k of ['zh', 'sr', 'en']) if (src['label_' + k]) v['label_' + k] = src['label_' + k].slice(0, 80); } else if (r.text) v['label_' + A.code()] = r.text.slice(0, 80);
           if (r.b.bind?.value != null) v.point = r.b.bind.value; else v.wait = [...r.b.wait.value];
           if (r.b.bind?.mul != null) v.mul = r.b.bind.mul; if (r.b.unit || r.unit) v.unit = (r.b.unit || label(r.unit)).slice(0, 20); if (r.b.dec != null) v.dec = r.b.dec;
-          if (isPile(dev) && probes(dev).some(x => x.pos != null)) { const at = [0, ...probes(dev).map((x, i, a) => where(x, i, a.length)).sort((a, b) => a - b), 100]; let k = 0; for (let i = 1; i < at.length - 1; i++) if (at[i + 1] - at[i] > at[k + 1] - at[k]) k = i; probes(dev).forEach((x, i, a) => { x.pos ??= Math.round(where(x, i, a.length) * 10) / 10; }); v.pos = Math.round((at[k] + at[k + 1]) * 5) / 10; } // 填过位置的：新的放进最宽的空档，别的不挪
+          if (isPile(dev) && v.show && probes(dev).some(x => x.pos != null)) { const at = [0, ...probes(dev).map((x, i, a) => where(x, i, a.length)).sort((a, b) => a - b), 100]; let k = 0; for (let i = 1; i < at.length - 1; i++) if (at[i + 1] - at[i] > at[k + 1] - at[k]) k = i; probes(dev).forEach((x, i, a) => { x.pos ??= Math.round(where(x, i, a.length) * 10) / 10; }); v.pos = Math.round((at[k] + at[k + 1]) * 5) / 10; } // 填过位置的：新的放进最宽的空档，别的不挪
           (dev.vars ||= []).push(v); (moved.get(dev) || moved.set(dev, []).get(dev)).push(r.b); gone.add(r.b.id); if (r.name && src === r.name) gone.add(r.name.id); if (r.unit) gone.add(r.unit.id); // 只删真正并进去的文字
         }
         for (const [dev, list_] of moved) if (!isPile(dev)) dev.card ||= { dx: Math.min(...list_.map(b => b.x)) - dev.x, dy: Math.min(...list_.map(b => b.y)) - dev.y }; // 小面板放在原来数值框那里
