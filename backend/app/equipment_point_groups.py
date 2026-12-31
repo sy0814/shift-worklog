@@ -150,6 +150,8 @@ class Index:
         self.numbered = defaultdict(list)
         self.unnumbered = defaultdict(list)
         self.types = defaultdict(list)
+        self.type_lengths = set()
+        self.type_digits = {0}
         self.numbers = {}
         self.known = {}
         abbr = _abbreviations(items)
@@ -164,6 +166,8 @@ class Index:
             self.numbers[eid] = number
             for kind in kinds:
                 self.types[kind, number].append(eid)
+                self.type_lengths.add(len(kind))
+                self.type_digits.add(len(kind) - len(kind.rstrip("0123456789")))
             known = _words(e["code"])
             for name in set(e["name"].values()) - {None, ""}:
                 name = name.strip().lower()
@@ -183,6 +187,38 @@ class Index:
         # 先按编号中最少见的词查，最后仍由单台接口的 code_pattern 判断边界。
         for eid, pattern in patterns.items():
             self.codes[min(pattern.words, key=counts.get)].append((eid, pattern))
+        self.lengths = sorted(self.type_lengths, reverse=True)
+        self.digits = sorted(self.type_digits, reverse=True)
+
+    def _in_plant(self, eid, plant_id):
+        e = self.equipment[eid]
+        return e["company_shared"] or e["plant_id"] == plant_id
+
+    def _type_matches(self, prefix, plant_id):
+        """缩写可含数字。先试表中较长的类型，再试普通的「字母 + 序号」。"""
+        serial = re.search(r"[0-9]+$", prefix)
+        if not serial:
+            return None, "", ()
+        for n in self.digits:
+            if n >= len(serial[0]):
+                continue
+            end = serial.start() + n
+            number = _number(prefix[end:])
+            for size in self.lengths:
+                if size > end:
+                    continue
+                start = end - size
+                kind = prefix[start:end]
+                ids = self.types.get((kind, number))
+                if not ids:
+                    continue
+                extra = prefix[:start]
+                # 类型前可以有区域和产线号，但不能从别的类型里截取末尾几个字母。
+                matches = [eid for eid in ids if self._in_plant(eid, plant_id)
+                           and (not extra or not extra[-1].isalpha() or extra in self.known[eid])]
+                if matches:
+                    return number, extra, matches
+        return _number(serial[0]), "", ()
 
     def _matches(self, text, reason, found):
         text = text.lower()
@@ -218,31 +254,20 @@ class Index:
         # 仪表回路号后的 -N 等段不是设备编号的一部分。
         if _ISA.fullmatch(prefix):
             self._matches(prefix, "code", found)
-        serial = re.search(r"(\d+)$", prefix)
-        number = _number(serial[1]) if serial else None
-        extra = {}
-        if serial:
-            head = prefix[:serial.start()]
-            # 从长到短，允许类型前有区域、产线编号，如 QTK-12SB3。
-            for pos in range(len(head)):
-                matches = self.types.get((head[pos:], number))
-                if matches:
-                    for eid in matches:
-                        found[eid].add("abbr")
-                        extra[eid] = head[:pos]
-                    break
+        number, extra, matches = self._type_matches(prefix, plant_id)
+        for eid in matches:
+            found[eid].add("abbr")
 
         ranked = []
         order = ("linked", "screen", "code", "abbr", "comment")
         for eid, reasons in found.items():
-            e = self.equipment[eid]
-            if not e["company_shared"] and e["plant_id"] != plant_id:
+            if not self._in_plant(eid, plant_id):
                 continue
             if number and self.numbers[eid] and number != self.numbers[eid]:
                 continue
             why = [key for key in order if key in reasons]
             # 只有缩写和序号对应时才扣除这部分，其余区域、数字须能在台账里找到。
-            covered = set(_words(extra.get(eid, prefix))) <= self.known[eid]
+            covered = set(_words(extra if "abbr" in reasons else prefix)) <= self.known[eid]
             score = (tuple(key in reasons for key in order), covered)
             ranked.append((score, eid, why))
         ranked.sort(key=lambda r: r[1])
@@ -250,7 +275,7 @@ class Index:
         best = None
         if ranked and (len(ranked) == 1 or ranked[0][0] > ranked[1][0]):
             (_, covered), eid, why = ranked[0]
-            if covered and (why != ["abbr"] or len(prefix.rstrip("0123456789")) >= 2):
+            if covered and (why != ["abbr"] or len(prefix[len(extra):].rstrip("0123456789")) >= 2):
                 best = eid
         return best, [dict(equipment_id=eid, why=why) for _, eid, why in ranked[:8]]
 

@@ -37,6 +37,7 @@ def test_split(tag, prefix, suffix):
     ("QTK-12SB3", "dlxs", "", "", "current"),
     ("QTK-ZJB9", "STATUS_word", "运行", "", "status"),
     ("QTK-ZJB9", "plfk", "", "", "speed"),
+    ("QTK-ZJB9", "电流显示", "", "", "current"),
     ("QTK-ZJB9", "XDLXS", "", "", "other"),
     ("QTK-ZJB9", "truncated", "", "", "other"),
     ("QTK-ZJB9", "YX", "", "", "run"),
@@ -111,9 +112,19 @@ def test_code_boundaries_and_comment():
     assert not group["candidates"]
 
 
-def test_index_performance():
-    equipment = [_device(i, f"{i}#渣浆泵") for i in range(1, 1501)]
-    points = [_point(i, f"QTK-ZJB{i}_dlxs", f"{i}#渣浆泵 电流", kind="number") for i in range(1, 5001)]
+def test_custom_names_and_areas():
+    equipment = [_device(1, "示范泵9", "示范区")]
+    items = [dict(abbr="SF", name="示范"), dict(abbr="DEMO", name="示范区"), dict(abbr="DP1", name="示范泵")]
+    group, = build_groups(equipment, [_point(1, "DEMO-DP19_YX")], items)
+    assert group["best"] == 1 and group["candidates"] == [dict(equipment_id=1, why=["abbr"])]
+    group, = build_groups(equipment, [_point(1, "DEMO-SFB9_YX")], items)
+    assert not group["candidates"]
+
+
+@pytest.mark.parametrize("fmt", ["{}#渣浆泵", "渣浆泵{}"])
+def test_index_performance(fmt):
+    equipment = [_device(i, fmt.format(i)) for i in range(1, 1501)]
+    points = [_point(i, f"QTK-ZJB{i}_dlxs", fmt.format(i) + " 电流", kind="number") for i in range(1, 5001)]
     start = perf_counter()
     groups = build_groups(equipment, points)
     assert perf_counter() - start < 2
