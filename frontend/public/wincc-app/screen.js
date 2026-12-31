@@ -712,7 +712,7 @@
       });
       // 默认只把瞬时量留在画面上；一个瞬时量都没有的设备，照旧全部显示
       for (const r of rows) r.show = r.flow || !rows.some(x => x.near[0][0] === r.near[0][0] && x.flow); // 按最近的设备分组，离得远、还没指定设备的也算
-      const table = h('div', { class: 'imTable' }, h('table', {}, h('tr', {}, ['varPoint', 'varName', 'absorbTo', 'varShow'].map(k => h('th', {}, t(k)))), rows.map(r => h('tr', {}, h('td', {}, r.p ? r.p.item_id : r.b.wait.value.join(':'), h('small', { class: 'muted' }, reading({ point: r.b.bind?.value, mul: r.b.bind?.mul }).text)), h('td', {}, h('input', { value: r.text.slice(0, 80), maxLength: 80, 'aria-label': t('varName'), onchange: e => { r.text = e.target.value.trim(); r.typed = true; } })),
+      const table = h('div', { class: 'imTable' }, h('table', {}, h('tr', {}, ['varPoint', 'varName', 'absorbTo', 'varShow'].map(k => h('th', {}, t(k)))), rows.map(r => h('tr', {}, h('td', {}, r.p ? r.p.item_id : r.b.wait?.value?.join(':') || '—', h('small', { class: 'muted' }, reading({ point: r.b.bind?.value, mul: r.b.bind?.mul }).text)), h('td', {}, h('input', { value: r.text.slice(0, 80), maxLength: 80, 'aria-label': t('varName'), onchange: e => { r.text = e.target.value.trim(); r.typed = true; } })),
         h('td', {}, sel_([['', t('absorbSkip')], ...r.near.map(([d]) => [d.id, title({ data }, d)])], r.to, x => { r.to = x; })), h('td', {}, h('input', { type: 'checkbox', checked: r.show, 'aria-label': `${t('varShow')} ${r.text}`, onchange: e => { r.show = e.target.checked; } }))))));
       const d = A.dialog(t('absorb'), h('div', {}, h('p', { class: 'muted' }, t('absorbHow')), table), [[t('cancel'), '', null], [t('absorbDo'), 'primary', async () => {
         // 改之前先把现在编辑中的画面（含还没保存的修改）下载留底；下载不成就不归类（按钮框架会提示出错）
