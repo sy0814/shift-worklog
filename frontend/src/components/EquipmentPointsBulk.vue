@@ -86,8 +86,11 @@ function restore(old, saved) {
       const x = pts.get(p.id)
       if (!x) p.on = false // 刚冒出来的点没人核对过，不能跟着整组存进去
       else if (!p.linked.includes(g.device)) {
-        p.on = x.on
-        if (p.kind === x.kind) p.role = x.role // 开关量变成数值量，旧用途不能用了
+        // 只放回人亲手改过的，默认值按最新数据算；期间被别人关联走的不再勾
+        const taken = p.linked.length + p.hidden_links > x.linked.length + x.hidden_links
+        p.onSet = x.onSet
+        p.on = !taken && (x.onSet ? x.on : p.on && x.on)
+        if (x.roleSet && p.kind === x.kind) { p.role = x.role; p.roleSet = true } // 开关量变成数值量，旧用途不能用了
       }
     }
   }
@@ -111,7 +114,14 @@ async function load(saved = new Set()) {
     if (mine !== request) return
     // 第一次就读不到才关窗；重新读取失败时留着没保存的选择，只去掉刚存好的
     if (!old.size) open.value = false
-    else for (const g of rows.value) if (saved.has(g.key)) g.on = false
+    else for (const g of rows.value) if (saved.has(g.key)) {
+      // 已经存进去了，先在本页记上，免得再选同一台时算错上限
+      const pts = chosenPoints(g)
+      devices.value.get(g.device).linked_count += pts.length
+      for (const p of pts) { p.linked.push(g.device); p.linked_roles[g.device] = p.role }
+      g.on = false
+      g.view = kind(g)
+    }
   } finally {
     if (mine === request) loading.value = false
   }
@@ -289,13 +299,13 @@ async function closeAbbr(done) {
         </div>
         <div v-if="expanded.has(g.key)" class="eptb-pts">
           <div v-for="p in g.points" :key="p.id" class="eptb-pt">
-            <el-checkbox v-model="p.on" class="eptb-pc" :disabled="saving || p.linked.includes(g.device)" @change="g.touched = true">
+            <el-checkbox v-model="p.on" class="eptb-pc" :disabled="saving || p.linked.includes(g.device)" @change="g.touched = p.onSet = true">
               <span>{{ p.item_id }}</span>
               <span v-if="pointName(p)" class="eptb-muted"> {{ pointName(p) }}</span>
               <span v-if="p.unit" class="eptb-muted"> [{{ p.unit }}]</span>
             </el-checkbox>
             <el-tag v-if="p.linked.includes(g.device)" size="small" type="success">{{ t(p.kind === 'bool' ? 'epts.' + p.linked_roles[g.device] : 'eptb.q_' + p.quantity) }}</el-tag>
-            <el-select v-else-if="p.kind === 'bool'" v-model="p.role" size="small" :disabled="saving" :aria-label="t('epts.role')" class="eptb-role" @change="g.touched = true">
+            <el-select v-else-if="p.kind === 'bool'" v-model="p.role" size="small" :disabled="saving" :aria-label="t('epts.role')" class="eptb-role" @change="g.touched = p.roleSet = true">
               <el-option v-for="r in ROLES" :key="r" :value="r" :label="t('epts.' + r)" />
             </el-select>
             <el-tag v-else size="small" type="info">{{ t('eptb.q_' + p.quantity) }}</el-tag>
