@@ -50,6 +50,40 @@
   const UNITS = ['A', 'V', 'kW', 'Hz', 'rpm', '°C', 'MPa', 'kPa', 'm', 'M', '%', 't', 'T', 't/h', 'T/h', 'm³/h'], UNIT_KEY = 'wincc_units';
   const myUnits = () => { try { const a = JSON.parse(localStorage.getItem(UNIT_KEY)); return Array.isArray(a) ? a.filter(x => typeof x === 'string' && x.length <= 20) : []; } catch { return []; } };
   const keepUnit = u => { if (!u) return; try { localStorage.setItem(UNIT_KEY, JSON.stringify([u, ...myUnits().filter(x => x !== u)].slice(0, 12))); } catch { /* 存不了就只用常见的 */ } };
+  /** 输入框下面的下拉列表。list(输过字没有) 返回 { items: [{ label, sub, value }], note }；鼠标点，或上下键加回车选 */
+  function dropMenu(input, list, choose, cls) {
+    let pop = null, at = -1, typed = false, table = null;
+    const items = () => [...pop.querySelectorAll('button')];
+    const mark = () => items().forEach((x, i) => { x.classList.toggle('on', i === at); if (i === at) x.scrollIntoView({ block: 'nearest' }); });
+    const place = () => { const r = input.getBoundingClientRect(), below = innerHeight - r.bottom - 8, up = below < 200 && r.top > below;
+      Object.assign(pop.style, { left: Math.max(4, Math.min(r.left, innerWidth - pop.offsetWidth - 4)) + 'px', minWidth: r.width + 'px', maxHeight: Math.min(260, up ? r.top - 8 : below) + 'px', top: up ? '' : r.bottom + 2 + 'px', bottom: up ? innerHeight - r.top + 2 + 'px' : '' }); };
+    const close = () => { pop?.remove(); pop = null; at = -1; typed = false; table?.removeEventListener('scroll', place); };
+    const take = v => { close(); choose(v); };
+    const fill = () => { const got = list(typed); at = typed && got.items.length ? 0 : -1;
+      pop.replaceChildren(...got.items.map(x => h('button', { type: 'button', tabIndex: -1, onmousedown: e => { e.preventDefault(); take(x.value); } }, h('span', {}, x.label), x.sub && h('small', {}, x.sub))), ...(got.note ? [h('p', { class: 'muted' }, got.note)] : [])); place(); mark(); };
+    const open = () => { if (pop) return; pop = h('div', { class: 'unitPop ' + (cls || ''), onmousedown: e => e.preventDefault() }); input.closest('dialog').append(pop); table = input.closest('.varTable'); table?.addEventListener('scroll', place); fill(); };
+    const before = input.oninput;
+    input.oninput = e => { before?.call(input, e); if (document.activeElement !== input) return; typed = true; if (pop) fill(); else open(); };
+    input.onfocus = () => { input.select(); open(); }; input.onclick = open; input.onblur = close;
+    input.onkeydown = e => {
+      if (e.key === 'Escape' && pop) { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); open(); const n = items().length; if (!n) return; at = (at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + n) % n; mark(); }
+      else if (e.key === 'Enter' && pop && at >= 0) { e.preventDefault(); e.stopPropagation(); items()[at].dispatchEvent(new MouseEvent('mousedown', { cancelable: true })); }
+      else if (e.key === 'Tab') close();
+    };
+  }
+  /** 单位框：常用单位直接点；也可以自己输入。用过的排在前面 */
+  const unitMenu = (input, used) => dropMenu(input, () => ({ items: [...new Set([...myUnits(), ...used(), ...UNITS])].slice(0, 20).map(u => ({ label: u, value: u })) }), u => { input.value = u; input.onchange({ target: input }); });
+  const MAX_FOUND = 50;
+  /** 点位框：按名称、位号搜，空格隔开的几个词都要对上；列出当前数值好认 */
+  function pointMenu(input) {
+    input.removeAttribute('list');
+    dropMenu(input, typed => {
+      const words = typed ? input.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
+      const found = A.points.filter(p => { if (!A.usable(p)) return false; const hay = [A.pkey(p), p.name_zh, p.name_sr, p.name_en, p.alias].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); });
+      return { items: found.slice(0, MAX_FOUND).map(p => { const n = A.now(p.id); return { label: A.pkey(p), sub: n.fresh ? A.fmt(n.v, n.p) : '—', value: A.pkey(p) }; }), note: !found.length ? t('noPoints') : found.length > MAX_FOUND ? t('morePoints', { x: found.length - MAX_FOUND }) : '' };
+    }, key => { input.value = key; input.onchange(); }, 'points');
+  }
   let ruler;
   /** 按实际字体量出文字有多宽 */
   const textWidth = (s, font, family) => { ruler ||= document.createElement('canvas').getContext('2d'); ruler.font = `${font} ${family || getComputedStyle(document.body).fontFamily}`; return ruler.measureText(s).width; };
@@ -59,7 +93,8 @@
     const w = Math.ceil((Math.max(...rows.map(x => x.need)) + 14) / 8) * 8;
     const esc = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     let y = 0; // 双行的变量：名称一行、数值下一行
-    const body = rows.map(({ n, r, two }) => { const name = `<text class="vname" x="7" y="${y + 19}">${esc(n)}</text>`; if (two) y += 17; const val = `<text class="vval${r.alarm ? ' alarm' : r.out ? ' out' : r.na ? ' na' : ''}" x="${w - 7}" y="${y + 19}" text-anchor="end">${esc(r.text)}</text>`; y += 20; return name + val; }).join(''), hh = y + 8;
+    const body = rows.map(({ n, r, two }) => { const at = two && it.twoAlign, ends = { start: [7, 'start'], middle: [w / 2, 'middle'], end: [w - 7, 'end'] }, [nx, na] = ends[at] || ends.start, [vx, va] = ends[at] || ends.end;
+      const name = `<text class="vname" x="${nx}" y="${y + 19}" text-anchor="${na}">${esc(n)}</text>`; if (two) y += 17; const val = `<text class="vval${r.alarm ? ' alarm' : r.out ? ' out' : r.na ? ' na' : ''}" x="${vx}" y="${y + 19}" text-anchor="${va}">${esc(r.text)}</text>`; y += 20; return name + val; }).join(''), hh = y + 8;
     return [`<rect class="vbg" width="${w}" height="${hh}" rx="4"/>` + body, w, hh];
   }
   let clipboard = []; // 编辑时复制的设备、管线；换一张画面也能粘贴
@@ -73,7 +108,7 @@
     const okItem = i => DRAW.TYPES.includes(i.type) || A.parts.is(i.type) /* 停用、库里没有的部件也留着 */ || (i.type === 'html' && typeof i.el === 'string' && BACK.WID.test(i.el));
     const arr = a => Array.isArray(a) ? a.filter(x => x && typeof x === 'object') : [];
     const variable = v => { const o = { id: typeof v.id === 'string' && /^[\w-]{1,40}$/.test(v.id) ? v.id : newId() }; if (v.two === true) o.two = true; for (const c of ['zh', 'sr', 'en']) if (typeof v['label_' + c] === 'string' && v['label_' + c]) o['label_' + c] = v['label_' + c].slice(0, 80); if (Number.isInteger(v.point)) o.point = v.point; else if (Array.isArray(v.wait) && v.wait.length === 2 && /^[A-Z]$/.test(v.wait[0]) && typeof v.wait[1] === 'string' && v.wait[1] && v.wait[1].length <= 1024) o.wait = [v.wait[0], v.wait[1]]; if (typeof v.unit === 'string' && v.unit) o.unit = v.unit.slice(0, 20); if (Number.isInteger(v.dec) && v.dec >= 0 && v.dec <= 6) o.dec = v.dec; if (Number.isFinite(v.mul)) o.mul = v.mul; if (v.show === true) o.show = true; if (Number.isFinite(v.pos) && v.pos >= 0 && v.pos <= 100) o.pos = v.pos; return o; };
-    const extra = i => ({ ...styleOf(i), ...(arr(i.vars).length ? { vars: arr(i.vars).slice(0, MAX_VARS).map(variable) } : {}), ...(Number.isFinite(i.card?.dx) && Number.isFinite(i.card?.dy) ? { card: { dx: num(i.card.dx, 0), dy: num(i.card.dy, 0) } } : {}) });
+    const extra = i => ({ ...styleOf(i), ...(['start', 'middle', 'end'].includes(i.twoAlign) ? { twoAlign: i.twoAlign } : {}), ...(arr(i.vars).length ? { vars: arr(i.vars).slice(0, MAX_VARS).map(variable) } : {}), ...(Number.isFinite(i.card?.dx) && Number.isFinite(i.card?.dy) ? { card: { dx: num(i.card.dx, 0), dy: num(i.card.dy, 0) } } : {}) });
     const key = v => typeof v === 'string' && A.panel.KEY.test(v), nth = v => Number.isInteger(v) && v >= 0 && v <= 200;
     return tidy({ w: num(d?.w, 1500, 300, 6000), h: num(d?.h, 800, 200, 6000), ...(key(d?.panel) ? { panel: d.panel, ...(d.hidden === true ? { hidden: true } : {}) } : {}),
       items: arr(d?.items).filter(okItem).map(i => { const [w, hh] = DRAW.size(i.type), min = i.type === 'html' ? 1 : 20, max = i.type === 'html' ? 6000 : MAX_SIZE, o = { id: id(i.id), type: i.type, x: num(i.x, 0), y: num(i.y, 0), w: num(i.w, w, min, max), h: num(i.h, hh, min, max), bind: bind(i.bind), ...wait(i.bind, i.wait), ...extra(i) }; if (i.type === 'html') o.el = i.el; for (const c of ['zh', 'sr', 'en']) if (typeof i['label_' + c] === 'string') o['label_' + c] = i['label_' + c].slice(0, i.type === 'text' ? 200 : 80); /* 说明文字可以长一点、分几行 */ if (i.type === 'text') { if (i.align === 'middle' || i.align === 'end') o.align = i.align; if (i.bold === true) o.bold = true; } if (typeof i.g === 'string' && /^[\w-]{1,40}$/.test(i.g)) o.g = i.g; for (const k of ['row', 'col']) if (nth(i[k])) o[k] = i[k]; if (typeof i.unit === 'string' && i.unit) o.unit = i.unit.slice(0, 20); if (Number.isInteger(i.dec) && i.dec >= 0 && i.dec <= 6) o.dec = i.dec; if (i.tab === true) o.tab = true; if (key(i.open)) o.open = i.open; if (num(i.rot)) o.rot = num(i.rot, 0, -360, 360); if (num(i.size)) o.size = num(i.size, 13, 8, 80); for (const k of ['flip', 'rev']) if (i[k] === true) o[k] = true; if (i.neat === true && o.rot) o.neat = true; if (isPile(i)) { for (const k of ['rot', 'neat', 'flip', 'rev']) delete o[k]; /* 不能转、不能镜像 */ if (num(i.high)) o.high = num(i.high, 9, .1, 10000); if (Number.isFinite(i.drop)) o.drop = num(i.drop, DROP, 5, 95); if (Number.isFinite(i.span)) o.span = num(i.span, 24, .5, 1000); if (Number.isFinite(i.angle)) o.angle = num(i.angle, 37, 10, 60); } if (DRAW.COLOR.test(i.liquid || '') && typeof i.liquid === 'string') o.liquid = i.liquid.toLowerCase(); return o; }),
@@ -624,7 +659,13 @@
       const set = (k, x) => { for (const o of shapes) if (x) o[k] = x; else delete o[k]; changed(); if (redraw) redraw(); };
       return [field('fontFamily', sel_([['', t('fontAuto')], ...Object.keys(FONTS).map(k => [k, t('font_' + k)])], same('font'), x => set('font', x))),
         field('textColor', h('div', { class: 'colorLine' }, h('input', { type: 'color', value: same('color') || '#27323c', onchange: e => set('color', e.target.value) }), h('button', { type: 'button', onclick: () => set('color', '') }, t('colorAuto'))))]; };
-    const textStyle = o => o.type === 'text' && !data.panel ? [field('textAlign', sel_([['', t('alignLeft')], ['middle', t('alignCenter')], ['end', t('alignRight')]], o.align || '', x => { if (x) o.align = x; else delete o.align; changed(); })), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.bold, onchange: e => { if (e.target.checked) o.bold = true; else delete o.bold; changed(); } }), t('bold'))] : [];
+    const ALIGNS = () => [['', t('alignLeft')], ['middle', t('alignCenter')], ['end', t('alignRight')]];
+    /** 改对齐时先把框收到现在看到的文字那么宽：文字不跳，以后换语言就以这里的左边 / 中线 / 右边为准（用户 2027-01-01） */
+    function setAlign(list, x) {
+      for (const o of list) { const b = c.els.get(o.id)?.querySelector('.cap.free')?.getBBox(); if (b?.width) { o.x = Math.round(o.x + b.x); o.w = Math.max(20, Math.ceil(b.width)); } if (x) o.align = x; else delete o.align; }
+      changed(); props();
+    }
+    const textStyle = o => o.type === 'text' && !data.panel ? [field('textAlign', sel_(ALIGNS(), o.align || '', x => setAlign([o], x))), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.bold, onchange: e => { if (e.target.checked) o.bold = true; else delete o.bold; changed(); } }), t('bold'))] : [];
     const check = (o, k, l) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o[k], onchange: e => { if (e.target.checked) o[k] = true; else delete o[k]; changed(); } }), t(l));
     const unwait = (o, k) => { if (o.wait) { delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; } };
     const bind = (o, k, l) => [field(l, A.picker(o.bind[k], id => { if (id !== o.bind[k] && !(id != null && o.wait?.[k])) /* 给等着的信号选点：第几位、系数是文件里写好的，留着 */ for (const x of { run: ['on', 'inv', 'runBit'], fault: ['invF', 'faultBit'], value: ['mul'], level: ['min', 'max'] }[k] || []) delete o.bind[x]; if (id == null) delete o.bind[k]; else { o.bind[k] = id; unwait(o, k); } /* 换了点，原来的界限不能留着 */ changed(); props(); }, { label: t(l) })),
@@ -648,7 +689,7 @@
         h('h3', {}, t('spreadH')), h('div', { class: 'row' }, btn('spreadX', () => spread('x'), list.length < 3), btn('spreadY', () => spread('y'), list.length < 3)),
         h('h3', {}, t('sameH')), h('div', { class: 'row' }, btn('sameW', () => same('w'), shapes.length < 2), btn('sameHt', () => same('h'), shapes.length < 2)),
         ...(turnable.length ? [h('h3', {}, t('rotH')), angles(turnable)] : []),
-        h('div', { class: 'form', style: 'margin-top:14px' }, h('label', {}, t('fontSize')), A.number(shapes.every(o => o.size === shapes[0]?.size) ? shapes[0]?.size : null, x => { for (const o of shapes) if (x == null) delete o.size; else o.size = x; changed(); }, { min: 8, max: 80 }), ...(shapes.length ? colorField(shapes) : [])),
+        h('div', { class: 'form', style: 'margin-top:14px' }, h('label', {}, t('fontSize')), A.number(shapes.every(o => o.size === shapes[0]?.size) ? shapes[0]?.size : null, x => { for (const o of shapes) if (x == null) delete o.size; else o.size = x; changed(); }, { min: 8, max: 80 }), ...(shapes.length ? colorField(shapes) : []), ...(shapes.some(o => o.type === 'text') ? [h('label', {}, t('textAlign'), sel_(ALIGNS(), shapes.filter(o => o.type === 'text').every((o, i, a) => o.align === a[0].align) ? shapes.find(o => o.type === 'text').align || '' : '', x => setAlign(shapes.filter(o => o.type === 'text'), x)))] : [])),
         h('div', { class: 'row', style: 'margin-top:14px' }, btn('copy', () => paste(structuredClone(list))), btn('front', () => order(true)), btn('back', () => order(false)), h('button', { class: 'danger', onclick: remove }, t('del'))),
         h('p', { class: 'muted' }, t('multiKeys')));
     }
@@ -687,22 +728,26 @@
     function editVars(o) {
       const list_ = structuredClone(o.vars || []), box = h('div', { class: 'varTable' }), code = A.code();
       const rename = (v, x) => { for (const k of ['zh', 'sr', 'en']) delete v['label_' + k]; if (x) v['label_' + code] = x; }; // 改了名，另外两种语言让服务器重新翻
-      const row = v => { const name = h('input', { value: A.texts.pick(v, 'label_'), maxLength: 80, placeholder: t('varName'), 'aria-label': t('varName'), onchange: e => rename(v, e.target.value.trim()) });
-        const point = A.picker(v.point ?? null, id => { if (id == null) delete v.point; else { v.point = id; delete v.wait; if (!name.value) { name.value = A.name(A.byId.get(id)).slice(0, 80); rename(v, name.value); } } unit.placeholder = A.byId.get(v.point)?.unit || t('unit'); }, { label: t('varPoint') });
+      /** 上下调顺序：画面小面板、仓里的物料计都按这个顺序排 */
+      const mover = (by, v) => h('button', { type: 'button', class: by < 0 ? 'move up' : 'move down', title: t(by < 0 ? 'moveUp' : 'moveDown'), 'aria-label': t(by < 0 ? 'moveUp' : 'moveDown'), onclick: e => { const i = list_.indexOf(v), j = i + by, rows = [...box.children].slice(1); if (j < 0 || j >= list_.length) return; [list_[i], list_[j]] = [list_[j], list_[i]]; const line = rows[i]; box.insertBefore(line, by < 0 ? rows[j] : rows[j].nextSibling); ends(); const b = line.querySelector(by < 0 ? '.move.up' : '.move.down'); (b.disabled ? line.querySelector('.move:not(:disabled)') : b).focus(); line.scrollIntoView({ block: 'nearest' }); } }, by < 0 ? '↑' : '↓');
+      const ends = () => { const rows = [...box.children].slice(1); rows.forEach((r, i) => { r.querySelector('.move.up').disabled = i === 0; r.querySelector('.move.down').disabled = i === rows.length - 1; }); };
+      const row = v => { const narrow = matchMedia('(max-width:900px)').matches, hint_ = k => narrow ? t(k) : ''; /* 窄屏没有表头，框里要写明是什么 */
+        const name = h('input', { value: A.texts.pick(v, 'label_'), maxLength: 80, placeholder: t('varName'), 'aria-label': t('varName'), onchange: e => rename(v, e.target.value.trim()) });
+        const point = A.picker(v.point ?? null, id => { if (id == null) delete v.point; else { v.point = id; delete v.wait; if (!name.value) { name.value = A.name(A.byId.get(id)).slice(0, 80); rename(v, name.value); } } unit.placeholder = A.byId.get(v.point)?.unit || hint_('unit'); }, { label: t('varPoint') });
+        pointMenu(point);
+        point.onmouseover = () => { point.title = point.value; };
         if (v.wait) point.placeholder = t('waiting') + ' ' + v.wait.join(':');
-        const unit = h('input', { class: 'unit', value: v.unit || '', maxLength: 20, placeholder: A.byId.get(v.point)?.unit || t('unit'), 'aria-label': t('unit'), onfocus: e => { lastUnit = e.target; }, onchange: e => { const x = e.target.value.trim(); if (x) v.unit = x; else delete v.unit; keepUnit(x); } });
-        const dec = A.number(v.dec, x => { if (x == null) delete v.dec; else v.dec = x; }, { min: 0, max: 6, int: true, placeholder: t('decimals'), 'aria-label': t('decimals') });
+        const unit = h('input', { class: 'unit', value: v.unit || '', maxLength: 20, placeholder: A.byId.get(v.point)?.unit || hint_('unit'), 'aria-label': t('unit'), onchange: e => { const x = e.target.value.trim(); if (x) v.unit = x; else delete v.unit; keepUnit(x); } });
+        unitMenu(unit, () => data.items.flatMap(i => [i.unit, ...(i.vars || []).map(x => x.unit)]).filter(Boolean));
+        const dec = A.number(v.dec, x => { if (x == null) delete v.dec; else v.dec = x; }, { min: 0, max: 6, int: true, placeholder: hint_('decimals'), 'aria-label': t('decimals') });
         const pos = isPile(o) && A.number(v.pos, x => { if (x == null) delete v.pos; else v.pos = x; }, { min: 0, max: 100, placeholder: t('pilePos'), 'aria-label': t('pilePos'), title: t('pilePos') });
-        const line = h('div', { class: pos ? 'varLine withPos' : 'varLine' }, name, point, unit, dec, pos, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!v.show, onchange: e => { if (e.target.checked) v.show = true; else delete v.show; } }), t(isPile(o) ? 'pileShow' : 'varShow')), h('button', { type: 'button', onclick: () => pickVar(d, b => { picked(v, b); const next = row(v); line.replaceWith(next); next.querySelector('input').focus(); }) }, t('pickVar')), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!v.two, onchange: e => { if (e.target.checked) v.two = true; else delete v.two; } }), t('twoLines')), h('button', { class: 'danger', onclick: () => { list_.splice(list_.indexOf(v), 1); line.remove(); } }, t('del'))); return line; };
-      box.append(...list_.map(row));
-      /* 常用单位：先点单位框，再点下面的单位。自己用过的、这张画面上用过的排在前面 */
-      let lastUnit = null;
-      const used = data.items.flatMap(i => [i.unit, ...(i.vars || []).map(v => v.unit)]).filter(Boolean);
-      const units = h('div', { class: 'unitBar' }, h('span', { class: 'muted' }, t('units')), [...new Set([...myUnits(), ...used, ...UNITS])].slice(0, 20).map(u => h('button', { type: 'button', onmousedown: e => e.preventDefault(), onclick: () => {
-        const el = lastUnit?.isConnected ? lastUnit : box.querySelectorAll('.varLine').length === 1 ? box.querySelector('.varLine input.unit') : null;
-        if (!el) { A.toast(t('unitFirst'), 3000); return; } el.value = u; el.onchange({ target: el }); } }, u)));
-      const add_ = h('button', { onclick: () => { if (list_.length >= MAX_VARS) return; const v = { id: newId(), ...(isPile(o) ? { show: true } : {}) }; list_.push(v); box.append(row(v)); box.lastChild.querySelector('input').focus(); } }, t('addVar'));
-      const d = A.dialog(t('vars') + ' · ' + title({ data }, o), h('div', {}, h('p', { class: 'muted' }, t(isPile(o) ? 'pileHint' : 'varsHint')), box, units, add_), [[t('cancel'), '', null], [t('ok'), 'primary kb-ctrl', () => { if (box.querySelector(':invalid')) return false; const keep = list_.filter(v => v.point != null || v.wait || ['zh', 'sr', 'en'].some(k => v['label_' + k])); if (isPile(o) && keep.filter(v => v.show).length > MAX_PROBES) { A.toast(t('pileMax', { x: MAX_PROBES }), 5000); return false; } if (isPile(o)) { const at = keep.filter(v => v.show).map((v, i, a) => where(v, i, a.length)).sort((a, b) => a - b); if (at.some((x, i) => i && x - at[i - 1] < 1)) { A.toast(t('pilePosSame'), 5000); return false; } } if (keep.length) o.vars = keep; else delete o.vars; changed(); props(); }]]); d.classList.add('wide');
+        const line = h('div', { class: pos ? 'varLine withPos' : 'varLine' }, name, point, unit, dec, pos, h('label', { class: 'check' }, h('input', { type: 'checkbox', 'aria-label': t(isPile(o) ? 'pileShow' : 'varShow'), checked: !!v.show, onchange: e => { if (e.target.checked) v.show = true; else delete v.show; } }), h('span', {}, t(isPile(o) ? 'pileShow' : 'varShow'))), h('label', { class: 'check' }, h('input', { type: 'checkbox', 'aria-label': t('twoLines'), checked: !!v.two, onchange: e => { if (e.target.checked) v.two = true; else delete v.two; } }), h('span', {}, t('twoLines'))), h('div', { class: 'rowBtns' }, mover(-1, v), mover(1, v), h('button', { type: 'button', onclick: () => pickVar(d, b => { picked(v, b); const next = row(v); line.replaceWith(next); ends(); next.querySelector('input').focus(); }) }, t('pickVar')), h('button', { class: 'danger', onclick: () => { list_.splice(list_.indexOf(v), 1); line.remove(); ends(); } }, t('del')))); return line; };
+      const head = h('div', { class: isPile(o) ? 'varLine withPos varHead' : 'varLine varHead' }, [t('varName'), t('varPoint'), t('unit'), t('decimals'), ...(isPile(o) ? [t('pilePos')] : []), t(isPile(o) ? 'pileShow' : 'varShow'), t('twoLines'), ''].map(x => h('span', {}, x)));
+      let twoAlign = o.twoAlign || '';
+      const format = h('label', { class: 'twoFormat' }, t('twoFormat'), h('select', { onchange: e => { twoAlign = e.target.value; } }, [['', t('twoSplit')], ['start', t('alignLeft')], ['middle', t('alignCenter')], ['end', t('alignRight')]].map(([k, l]) => h('option', { value: k, selected: k === twoAlign }, l))));
+      box.append(head, ...list_.map(row)); ends();
+      const add_ = h('button', { onclick: () => { if (list_.length >= MAX_VARS) return; const v = { id: newId(), ...(isPile(o) ? { show: true } : {}) }; list_.push(v); box.append(row(v)); ends(); box.lastChild.querySelector('input').focus(); } }, t('addVar'));
+      const d = A.dialog(t('vars') + ' · ' + title({ data }, o), h('div', {}, h('p', { class: 'muted' }, t(isPile(o) ? 'pileHint' : 'varsHint')), box, h('div', { class: 'varFoot' }, add_, format)), [[t('cancel'), '', null], [t('ok'), 'primary kb-ctrl', () => { if (box.querySelector(':invalid')) return false; const keep = list_.filter(v => v.point != null || v.wait || ['zh', 'sr', 'en'].some(k => v['label_' + k])); if (isPile(o) && keep.filter(v => v.show).length > MAX_PROBES) { A.toast(t('pileMax', { x: MAX_PROBES }), 5000); return false; } if (isPile(o)) { const at = keep.filter(v => v.show).map((v, i, a) => where(v, i, a.length)).sort((a, b) => a - b); if (at.some((x, i) => i && x - at[i - 1] < 1)) { A.toast(t('pilePosSame'), 5000); return false; } } if (twoAlign) o.twoAlign = twoAlign; else delete o.twoAlign; if (keep.length) o.vars = keep; else delete o.vars; changed(); props(); }]]); d.classList.add('wide');
     }
     /** 旧画面上单独的数值框：按距离给出归到哪台设备、叫什么名字，人工确认后才改 */
     /** 紧挨着数值框左边（名称）或右边（单位）、同一行的文字 */
