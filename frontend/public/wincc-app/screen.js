@@ -624,7 +624,13 @@
       const set = (k, x) => { for (const o of shapes) if (x) o[k] = x; else delete o[k]; changed(); if (redraw) redraw(); };
       return [field('fontFamily', sel_([['', t('fontAuto')], ...Object.keys(FONTS).map(k => [k, t('font_' + k)])], same('font'), x => set('font', x))),
         field('textColor', h('div', { class: 'colorLine' }, h('input', { type: 'color', value: same('color') || '#27323c', onchange: e => set('color', e.target.value) }), h('button', { type: 'button', onclick: () => set('color', '') }, t('colorAuto'))))]; };
-    const textStyle = o => o.type === 'text' && !data.panel ? [field('textAlign', sel_([['', t('alignLeft')], ['middle', t('alignCenter')], ['end', t('alignRight')]], o.align || '', x => { if (x) o.align = x; else delete o.align; changed(); })), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.bold, onchange: e => { if (e.target.checked) o.bold = true; else delete o.bold; changed(); } }), t('bold'))] : [];
+    const ALIGNS = () => [['', t('alignLeft')], ['middle', t('alignCenter')], ['end', t('alignRight')]];
+    /** 改对齐时先把框收到现在看到的文字那么宽：文字不跳，以后换语言就以这里的左边 / 中线 / 右边为准（用户 2027-01-01） */
+    function setAlign(list, x) {
+      for (const o of list) { const b = c.els.get(o.id)?.querySelector('.cap.free')?.getBBox(); if (b?.width) { o.x = Math.round(o.x + b.x); o.w = Math.max(20, Math.ceil(b.width)); } if (x) o.align = x; else delete o.align; }
+      changed(); props();
+    }
+    const textStyle = o => o.type === 'text' && !data.panel ? [field('textAlign', sel_(ALIGNS(), o.align || '', x => setAlign([o], x))), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.bold, onchange: e => { if (e.target.checked) o.bold = true; else delete o.bold; changed(); } }), t('bold'))] : [];
     const check = (o, k, l) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o[k], onchange: e => { if (e.target.checked) o[k] = true; else delete o[k]; changed(); } }), t(l));
     const unwait = (o, k) => { if (o.wait) { delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; } };
     const bind = (o, k, l) => [field(l, A.picker(o.bind[k], id => { if (id !== o.bind[k] && !(id != null && o.wait?.[k])) /* 给等着的信号选点：第几位、系数是文件里写好的，留着 */ for (const x of { run: ['on', 'inv', 'runBit'], fault: ['invF', 'faultBit'], value: ['mul'], level: ['min', 'max'] }[k] || []) delete o.bind[x]; if (id == null) delete o.bind[k]; else { o.bind[k] = id; unwait(o, k); } /* 换了点，原来的界限不能留着 */ changed(); props(); }, { label: t(l) })),
@@ -648,7 +654,7 @@
         h('h3', {}, t('spreadH')), h('div', { class: 'row' }, btn('spreadX', () => spread('x'), list.length < 3), btn('spreadY', () => spread('y'), list.length < 3)),
         h('h3', {}, t('sameH')), h('div', { class: 'row' }, btn('sameW', () => same('w'), shapes.length < 2), btn('sameHt', () => same('h'), shapes.length < 2)),
         ...(turnable.length ? [h('h3', {}, t('rotH')), angles(turnable)] : []),
-        h('div', { class: 'form', style: 'margin-top:14px' }, h('label', {}, t('fontSize')), A.number(shapes.every(o => o.size === shapes[0]?.size) ? shapes[0]?.size : null, x => { for (const o of shapes) if (x == null) delete o.size; else o.size = x; changed(); }, { min: 8, max: 80 }), ...(shapes.length ? colorField(shapes) : [])),
+        h('div', { class: 'form', style: 'margin-top:14px' }, h('label', {}, t('fontSize')), A.number(shapes.every(o => o.size === shapes[0]?.size) ? shapes[0]?.size : null, x => { for (const o of shapes) if (x == null) delete o.size; else o.size = x; changed(); }, { min: 8, max: 80 }), ...(shapes.length ? colorField(shapes) : []), ...(shapes.some(o => o.type === 'text') ? [h('label', {}, t('textAlign'), sel_(ALIGNS(), shapes.filter(o => o.type === 'text').every((o, i, a) => o.align === a[0].align) ? shapes.find(o => o.type === 'text').align || '' : '', x => setAlign(shapes.filter(o => o.type === 'text'), x)))] : [])),
         h('div', { class: 'row', style: 'margin-top:14px' }, btn('copy', () => paste(structuredClone(list))), btn('front', () => order(true)), btn('back', () => order(false)), h('button', { class: 'danger', onclick: remove }, t('del'))),
         h('p', { class: 'muted' }, t('multiKeys')));
     }
