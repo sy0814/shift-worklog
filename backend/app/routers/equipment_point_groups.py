@@ -58,11 +58,13 @@ class AbbrIn(BaseModel):
 @router.put("/abbr")
 def put_abbr(body: AbbrIn, db: DB, who: Linker):
     permissions.require(who.has("equipment.manage"), "no permission to manage equipment")
-    # 和 wincc.views.revision 一样先补行再锁，首次保存也要防并发覆盖。
+    # 已有就直接锁。第一次保存时先补行再锁，两人同时存也只有一个成功。
     begin_sqlite_write(db)
-    db.execute(text("INSERT INTO app_settings (key, value) VALUES (:key, :value) ON CONFLICT (key) DO NOTHING"),
-               {"key": ABBR, "value": '{"rev":0,"items":[]}'})
     row = db.get(AppSetting, ABBR, with_for_update=True)
+    if row is None:
+        db.execute(text("INSERT INTO app_settings (key, value) VALUES (:key, :value) ON CONFLICT (key) DO NOTHING"),
+                   {"key": ABBR, "value": '{"rev":0,"items":[]}'})
+        row = db.get(AppSetting, ABBR, with_for_update=True)
     if row.value["rev"] != body.rev:
         raise HTTPException(409, "wincc abbreviations were changed by someone else")
     new = dict(rev=body.rev + 1, items=[item.model_dump() for item in body.items])
