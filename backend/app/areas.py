@@ -7,7 +7,7 @@
 
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import permissions
@@ -54,6 +54,15 @@ def covers(db: Session, scope: Areas, department_id: int | None, workshop_id: in
     return False
 
 
+def managed_plants():
+    """厂和下属车间的任命按人、厂去重。"""
+    return (select(User.worker_id, func.coalesce(Plant.code, Workshop.plant).label("code"))
+            .join(AreaAdmin, AreaAdmin.user_id == User.id)
+            .outerjoin(Plant, Plant.id == AreaAdmin.plant_id)
+            .outerjoin(Workshop, Workshop.id == AreaAdmin.workshop_id)
+            .distinct().subquery())
+
+
 def protected_ids(db: Session) -> set[int]:
     """账号受保护（见 protected）的名册编号；列名册时一次查完。"""
     return set(db.scalars(select(User.worker_id).outerjoin(AreaAdmin, AreaAdmin.user_id == User.id)
@@ -75,7 +84,7 @@ def role_within_limit(db: Session, perms: dict | None) -> bool:
     rank = permissions.RANK
     for k, v in permissions.normalize(perms or {}).items():
         member = permissions.MEMBER_PERMS[k]
-        if v == "all" and member != "all":
+        if v in ("plant", "all") and member != "all":
             return False
         if rank[v] > max(rank[limit[k]], rank[member]):
             return False

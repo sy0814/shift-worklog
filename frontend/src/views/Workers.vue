@@ -73,7 +73,7 @@ const canAccount = (w) => auth.isAdmin || (roleOf(w)?.account_ok !== false
   && (canAccounts.value || (roleOf(w)?.login_mode === 'pin' && auth.teamOk('worker.pin', w.team_id))))
 // 车间管理员不能给人设「全厂」范围的角色
 const assignableRoles = computed(() => roles.value.filter((r) => auth.isAdmin || auth.scope('worker.assign_role') === 'all'
-  || !Object.entries(r.permissions || {}).some(([k, v]) => v === 'all' && !['topology.view', 'camera.view', 'wincc.view'].includes(k))))
+  || !Object.entries(r.permissions || {}).some(([k, v]) => v === 'plant' || (v === 'all' && !['topology.view', 'camera.view', 'wincc.view'].includes(k)))))
 const accOpen = ref(false)
 const accWorker = ref(null)
 function openAccount(w) { accWorker.value = w; accOpen.value = true }

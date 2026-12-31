@@ -15,6 +15,7 @@ import { useNarrow } from '../rowActions'
 import { useAuth } from '../stores/auth'
 import { localName } from '../i18n'
 import { confirmBox } from '../confirm'
+import RoleWideReview from '../components/RoleWideReview.vue'
 
 const { t, locale } = useI18n()
 const auth = useAuth()
@@ -39,8 +40,9 @@ const lists = computed(() => {
     { key: 'own', title: localName(auth.currentDept), rows: own }]
 })
 // 班组管理员（role.manage）：只能改本班组专用的自定义角色（不含自己的），给出的权限不超过自己的。和后端 routers/roles.py 一致
-const RANK = ['none', 'self', 'team', 'dept', 'all']
-const within = (key, s) => auth.isAdmin || RANK.indexOf(s) <= RANK.indexOf(auth.scope(key))
+const RANK = ['none', 'self', 'team', 'dept', 'plant', 'all']
+// 「本厂」只有系统管理员能给，自己有也不能转授
+const within = (key, s) => auth.isAdmin || (s !== 'plant' && RANK.indexOf(s) <= RANK.indexOf(auth.scope(key)))
 const withinAll = (perms) => Object.entries(perms).every(([k, s]) => s === 'none' || (['topology.view', 'camera.view'].includes(k) && s === 'all') || within(k, s)) // 前两项人人都有
 const editable = computed(() => auth.isAdmin || (!!base.value && !base.value.is_builtin
   && base.value.department_id === auth.user?.department_id && base.value.id !== auth.user?.role_info?.id && withinAll(base.value.permissions)))
@@ -55,11 +57,22 @@ async function loadRoles(id) {
   roles.value = (await api.get('/roles')).data
   pick(roles.value.find((r) => r.id === id) || roles.value[0])
 }
+// 全公司权限清单（只有系统管理员）：改角色后数字跟着变
+const wideOpen = ref(false)
+const wide = ref(null)
+const loadWide = () => (auth.isAdmin ? wide.value?.load() : null)
+async function openWide() {
+  if (!(await mayLeave())) return
+  pick(base.value)
+  if (await loadWide()) wideOpen.value = true
+  else ElMessage.error(t('common.requestFailed'))
+}
 function pick(r) { draft.value = r ? JSON.parse(JSON.stringify(r)) : null }
 onMounted(async () => {
   const [d, p] = await Promise.all([api.get('/roles/perms'), api.get('/roles/presets'), loadRoles()])
   defs.value = d.data
   presets.value = p.data
+  loadWide()
 })
 
 // ---- 改动 ----
@@ -134,6 +147,7 @@ async function save() {
       pick(data)
       ElMessage.success(t('common.saved'))
     }
+    loadWide()
     await auth.refreshMe() // 自己的权限可能也变了
   } catch (e) {
     if (/^(role changed by|page outdated)/.test(e.response?.data?.detail || '')) {
@@ -196,7 +210,7 @@ async function add() {
 // ---- 对比（只看） ----
 const onlyDiff = ref(false)
 const compareRows = computed(() => defs.value.filter((d) => !onlyDiff.value || new Set(roles.value.map((r) => r.permissions[d.key])).size > 1))
-const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'success', all: 'danger' }
+const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'success', plant: 'warning', all: 'danger' }
 </script>
 
 <template>
@@ -207,6 +221,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
         <el-radio-button value="compare">{{ t('rp.compare') }}</el-radio-button>
       </el-radio-group>
       <span class="sp" />
+      <el-button v-if="auth.isAdmin" @click="openWide">{{ t('rp.wide.btn') }}<span class="rp-todo">{{ wide?.pending ? t('rp.wide.count', { n: wide.pending }) : '' }}</span></el-button>
       <el-button type="primary" @click="openAdd">{{ t('rp.add') }}</el-button>
     </div>
     <p class="muted small">{{ view === 'compare' && !narrow ? t('rp.compareHint') : t('rp.hint') }}</p>
@@ -264,7 +279,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
         </div>
         <details class="muted small rp-help">
           <summary>{{ t('rp.scopeHelp') }}</summary>
-          <div v-for="s in ['self', 'team', 'dept', 'all']" :key="s"><b>{{ t('rp.scopes.' + s) }}</b>：{{ t('rp.scopeText.' + s) }}</div>
+          <div v-for="s in ['self', 'team', 'dept', 'plant', 'all']" :key="s"><b>{{ t('rp.scopes.' + s) }}</b>：{{ t('rp.scopeText.' + s) }}</div>
         </details>
 
         <p v-if="!groups.length" class="muted">{{ t('rp.none') }}</p>
@@ -299,6 +314,8 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
         </div>
       </div>
     </div>
+
+    <RoleWideReview v-if="auth.isAdmin" ref="wide" v-model="wideOpen" @changed="loadRoles(draft?.id)" />
 
     <el-dialog v-model="reviewOpen" data-enter="cancel" :title="t('rp.reviewTitle', { n: name(base) })" width="min(560px, 94vw)" append-to-body>
       <template v-if="base">
@@ -385,6 +402,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
 .rp-lt.none { padding-top: 0; }
 .rp-ofhint { line-height: 1.5; margin-top: 4px; }
 .rp-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rp-todo:not(:empty) { margin-left: 4px; color: var(--el-color-warning); }
 .sp, .grow { flex: 1; min-width: 0; }
 .muted { color: var(--el-text-color-secondary); }
 .small { font-size: 12px; }

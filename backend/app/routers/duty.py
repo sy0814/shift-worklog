@@ -14,7 +14,7 @@ from ..db import get_db
 from ..models import Role, Task, User, Worker, utcnow
 from ..overtime_service import expand as expand_overtime
 from ..schedule_service import load_schedule, local_now
-from ..departments import get_dept
+from ..departments import get_view_dept
 from ..schemas import Trilingual, WorkerOut
 from ..security import get_current_user
 from ..task_service import Slot, slot_order, to_utc, worker_tasks
@@ -222,14 +222,14 @@ def _can_add(db: Session, user: User, slot_ids: set, sched) -> bool:
     """能不能在首页这个班次快捷添加任务。"""
     w = permissions.who(db, user, sched=sched)
     # 这个班在岗的人也算这个班那一组（permissions.on_duty_group），能新建任务就能在这里加
-    return w.has("task.create") and (w.is_admin or w.scope("task.create") in ("dept", "all", "team")
+    return w.has("task.create") and (w.is_admin or w.scope("task.create") in ("team", "dept", "plant", "all")
                                      and any(w.team_ok("task.create", t) for t in slot_ids)
                                      or user.team_id in slot_ids)
 
 
 @router.get("/duty", response_model=DutyOut)
 def duty(which: str = Query(default="current", pattern="^(current|next)$"), db: Session = Depends(get_db),
-         user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
+         user: User = Depends(get_current_user), dept: int | None = Depends(get_view_dept)):
     """当前车间某个班次在岗的人：按出勤（含调班、顶班）算；按正在上的班次的任务区分忙碌、已安排、空闲。
     别的车间借调来支援本车间班组的人也算在内（按他顶的班组）。管理人员（能给全车间派活的人）单独一块；
     「首页单独显示」的角色（班长等）列在最上面。"""
@@ -249,7 +249,7 @@ def duty(which: str = Query(default="current", pattern="^(current|next)$"), db: 
     roles = {r.id: r for r in db.scalars(select(Role))}
     member = next((r.id for r in roles.values() if r.code == "member"), None)
     role_of = lambda w: roles.get(w.role_id or member)
-    is_mgr = lambda w: (role_of(w) is not None and (role_of(w).permissions or {}).get("task.create") in ("dept", "all")
+    is_mgr = lambda w: (role_of(w) is not None and (role_of(w).permissions or {}).get("task.create") in ("dept", "plant", "all")
                         and (dept is None or w.department_id == dept))
     on_top = lambda w: role_of(w) is not None and role_of(w).show_on_top
     # 班长、副班长这类「首页单独显示」的角色，就算权限给到本车间也算班组的人（和当班电工一起列、计入电工人数，

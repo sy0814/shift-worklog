@@ -241,6 +241,7 @@ deploy/Caddyfile, deploy/install/install.html
 ## 4. 必须遵守的规则（不变量）
 
 1. **权限只走 `permissions.who(db, user)`**：`scope(perm)` / `has` / `team_ok` / `task_ok` / `dept_ok` / `teams_in` / `visible_team_ids`。范围有 dept（本车间）时不要再写 `scope == "all"` 这种判断，用 `team_ok` / `dept_ok`；「像管理员一样不受限」用 `scope in ("dept", "all")`。新功能要在 `GROUPS` 的对应组里加权限名和可选范围（`PERMS` 由它展开，页面也按它分组），在 `LEADER_PERMS` / `MEMBER_PERMS` 给默认值，**迁移里给已有角色补默认值**，看要不要进 `routers/roles.py` 的快捷档、依赖提示；前端 `roleMessages.js` 的 `perms` 里加三语名称（key 里的 `.` 换成 `_`；不用了的旧权限名留着，操作记录还要显示）。拆已有的权限时迁移要按旧值展开，映射写死在迁移里（例：0057），`normalize` 会把缺的键当成最小范围。前端用 `auth.can(perm)` / `auth.scope(perm)` / `auth.teamOk(perm, teamId)` / `auth.deptOk(perm)` / `auth.wide(perm)` 控制显示，但后端必须再校验。**只给系统管理员的功能**（系统设置、AI 定期报表、看所有人的 AI 问答记录、系统级异常、车间管理……）不是可分配的角色权限，用 `security.require_admin` 或 `who.is_admin`，不加进 `PERMS`（2026-12-04 以前就是这样，二十多处）。
+   - 范围从小到大 none / self / team / dept / plant（本厂）/ all（全公司）。不要直接写 `== "all"`、`in ("dept", "all")`，用 `team_ok` / `dept_ok` / `teams_in`；非写不可时把 `plant` 一起想清楚：不能漏成全公司，也不能比 dept 小。
 2. **所有修改写留痕**：`audit.log()` / `audit.log_changes()`。`audit_log` 由数据库触发器禁止 UPDATE / DELETE。系统自动的操作 `user_id=None`。留痕里不记密码、API Key。
 3. **改了 `models.py` 必须写迁移**（`backend/migrations/versions/00NN_*.py`，revision 用四位数字串 `"0017"`，down_revision 指上一个）。新增非空列给 `server_default`；布尔用 `sa.true()/sa.false()`；SQLite 改表用 `op.batch_alter_table`。`tests/test_migrations.py` 会比对模型和迁移。
 4. **三语**：

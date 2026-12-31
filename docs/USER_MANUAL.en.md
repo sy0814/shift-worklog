@@ -188,7 +188,7 @@ Tap each section heading to expand or collapse it. This device remembers the sta
 - **Red overdue warning.** Normal open tasks more than 24 hours old from their first entry, or handed over 3 or more times, appear at the top in red. The administrator can change both limits. Work with a duration or maintenance plan uses its own deadline instead of these limits.
 - **Shift cards.** See the team working now (all teams working together are listed, for example, "Team 3 + Day team") and the team taking over next. Two rows show the counts on shift, busy, assigned and free: **👔 "Managers"** (managers working now, see below) and **👷 "Electricians"** (team members, with counts for those on leave and on break).
   - Open a shift card and select an existing status badge to filter electricians. Select the managers count to see managers on shift. Select the same badge again to restore the full roster. This works on both phones and computers.
-  - **Managers** can assign tasks to all teams in the workshop. Their role has "Create tasks" set to "own workshop" or "whole plant", as with workshop administrators. They do not follow a team schedule. **Set a personal cycle for each under "Workers" → "Long-term schedule"**. For example, use a 7-day cycle of Day Day Day Day Day Off Off and offset day 1 so their days off differ. The system uses this to tell whether they are on shift. The list of people warns you if anyone has no schedule. **Team leaders and deputy leaders are not managers**: even if their "Create tasks" covers the whole workshop, they are listed with the electricians on shift and counted with them.
+  - **Managers** can assign tasks to all teams in the workshop. Their role has "Create tasks" set to "own workshop", "own division" or "whole company", as with workshop administrators. They do not follow a team schedule. **Set a personal cycle for each under "Workers" → "Long-term schedule"**. For example, use a 7-day cycle of Day Day Day Day Day Off Off and offset day 1 so their days off differ. The system uses this to tell whether they are on shift. The list of people warns you if anyone has no schedule. **Team leaders and deputy leaders are not managers**: even if their "Create tasks" covers the whole workshop, they are listed with the electricians on shift and counted with them.
   - Tap a card to see **who is on shift**. The **managers on shift** appear first, then each person grouped by team, with their photo, status and open tasks. Team leaders and deputies come first in their own team, tagged "Team leader" / "Deputy".
   - **"Busy"** means the person has a task in progress in a shift they are working. **"Assigned"** means they only have tasks that have yet to start. **"Free"** means they have neither. All three count toward the on-shift total. When overtime or custom hours carry work across shifts, tasks from both shifts count. Bookings count once they become visible.
   - Unfinished tasks from earlier shifts are marked in red as **"N left over"**. Tap the label to see up to five tasks, then tap a task to open its details. Tasks from future shifts are ignored.
@@ -423,7 +423,7 @@ These are also under "Settings" in "Schedule".
 - "Holidays / make-up workdays (day team)" applies to teams that take holidays off, such as the day team.
 
 ### 9.6 Why? (How a shift was worked out)
-Access to "Why?" comes from **"See why a shift is scheduled (“Why?”)"** under "Admin" → "Accounts & permissions" → "Roles & permissions". Choose "own team" / "own workshop" / "whole plant" / "no". By default, team leaders, deputy leaders and workshop administrators have workshop access. Members do not have access.
+Access to "Why?" comes from **"See why a shift is scheduled (“Why?”)"** under "Admin" → "Accounts & permissions" → "Roles & permissions". Choose "own team" / "own workshop" / "own division" / "whole company" / "no". By default, team leaders, deputy leaders and workshop administrators have workshop access. Members do not have access.
 
 Several things can affect the shift a person works on a given day: team cycle, holidays, team shift changes, personal schedules, moving teams and edits in Attendance (leave or covering a team).
 
@@ -611,8 +611,8 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 
 **Who can edit.** By default everyone can view and only system administrators can edit, export and import (export and import are separate permissions: "Both topologies: export" and "Both topologies: import files"). People without the permission do not see the edit buttons, and the server refuses their changes. To let others edit, a system administrator opens "Admin" → "Accounts & permissions" → "Roles & permissions":
 
-- **Managers**: choose "Team group manager", open "Topology", set "Camera topology: edit" to "whole plant" and click "Review & save". There is one map for the plant, so every team group manager can then edit all of it.
-- **Selected people**: create a new role, set "Camera topology: edit" to the whole plant, save it, then give that role to the person in the worker roster. Each person has one role only, so choose their present role under "Starting permissions" when you create the new one, then set the same sign-in method.
+- **Managers**: choose "Team group manager", open "Topology", set "Camera topology: edit" to "whole company" and click "Review & save". There is one map for the plant, so every team group manager can then edit all of it.
+- **Selected people**: create a new role, set "Camera topology: edit" to "whole company", save it, then give that role to the person in the worker roster. Each person has one role only, so choose their present role under "Starting permissions" when you create the new one, then set the same sign-in method.
 
 **After deploying the system to a new server** the map is empty. Import the data once:
 
@@ -744,12 +744,14 @@ Scopes:
   - **"own only"**: tasks the person leads or works on, and photos they uploaded.
   - **"own team"**: includes teams shown together that day.
   - **"own workshop"**: all teams in the person's workshop.
-  - **"whole plant"**: all workshops. People with "View tasks" at this scope (for example, a plant manager) can switch workshops in the top bar.
+  - **"own division"**: all workshops of the person's own division. People with "View tasks" at this scope (for example, a plant manager) can switch between them in the top bar.
+  - **"whole company"** (previously "whole plant"): all workshops of every division. People with "View tasks" at this scope can switch to any workshop.
+  - System administrators can click "Company-wide permissions" at the top right to see which roles have permissions at this scope, and choose "Keep company-wide" or "Own division only" for each. The topologies, MPP MES and the overview exist only once for the whole company, so a role with only these can only be kept. Nothing is changed automatically.
 
 - Use "Search permissions" or tick "Allowed only" to shorten the list.
 - **"Name & settings"**: the role name, the sign-in method ("Management account (username + password)" / "Personal account (photo + personal password)") and "Show on its own on home page", which lists the role separately at the top of the shift's people list. Roles you created are also deleted here.
-- **"Who can use it"** (only with several workshops, also under "Name & settings"): a "Built-in (whole plant)" role can be chosen in every workshop, and permission changes apply plant-wide; a role for one workshop is not in the other workshops' role list and cannot be chosen there (people on loan still show their own role name). Roles are listed in these two groups on the left. If people in other workshops still have the role, change their role first. "Team member" always stays plant-wide.
-- **"New role"**: enter a name and choose the starting permissions (minimum, or a copy of an existing role). With several workshops, a new role is for the current workshop by default; you can also choose "Built-in (whole plant)". Then give the role to people in "Workers".
+- **"Who can use it"** (only with several workshops, also under "Name & settings"): a "Built-in (whole company)" role can be chosen in every workshop, and permission changes apply company-wide; a role for one workshop is not in the other workshops' role list and cannot be chosen there (people on loan still show their own role name). Roles are listed in these two groups on the left. If people in other workshops still have the role, change their role first. "Team member" always stays company-wide.
+- **"New role"**: enter a name and choose the starting permissions (minimum, or a copy of an existing role). With several workshops, a new role is for the current workshop by default; you can also choose "Built-in (whole company)". Then give the role to people in "Workers".
 - On a computer, **"Compare roles"** shows all roles in one table; tick "Differences only" to see where they differ. The table is read-only.
 - If you are told that someone else just changed the role, the page already shows the latest version; make your changes again. If you are told that the page is outdated, refresh it.
 - System administrators are unrestricted. The built-in "Workshop manager" role can manage almost everything in its workshop, including the roster and teams. See [12.3](#123-workshop-administrators).
@@ -891,7 +893,7 @@ Open "Settings" → "Workshops". Add a workshop (enter its name in one language 
 ### 12.3 Workshop administrators
 The built-in "Workshop manager" role has all permissions set to "own workshop". It uses a management account.
 - Within the workshop, the role can manage all tasks, handovers, attendance, shift changes, overtime, projects, inspections, equipment and exports. It also has access to **"Workers"** (add people, edit details, change teams, set roles, open accounts, set personal schedules, import and export) and **"Teams"**. When creating a task, the administrator can choose a team and assign anyone in the workshop.
-- The role cannot manage other workshops or assign roles with "whole plant" access. Workshop management, roles and permissions, accounts, glossary, settings and the audit log are for system administrators.
+- The role cannot manage other workshops or assign roles with "own division" or "whole company" access. Workshop management, roles and permissions, accounts, glossary, settings and the audit log are for system administrators.
 - Only system administrators can add or remove custom columns in the roster.
 - **"Menu settings"** ("Admin" → "Menu settings"): rename, hide and show items in your workshop's top menu. Other workshops are not affected.
   - "Edit" changes the name. Enter one language and the others are translated automatically; all empty means the default name.
@@ -905,7 +907,7 @@ The built-in "Workshop manager" role has all permissions set to "own workshop". 
 - **Move someone to another workshop.** Change their team in the worker roster to a team in the other workshop. System administrators and anyone who can manage both workshops can do this. Earlier attendance stays the same.
 
 ### 12.5 View the whole plant
-- System administrators and roles with "View tasks" set to "whole plant" can switch workshops in the top bar. They can see each workshop's home page, handover, attendance and schedule. You can add a role like "Plant manager" in "Roles & permissions".
+- System administrators and roles with "View tasks" set to "own division" or "whole company" can switch workshops in the top bar. Within that scope they can see each workshop's home page, handover, attendance and schedule. You can add a role like "Plant manager" in "Roles & permissions".
 - Other people can see only their own workshop.
 - People from other workshops are shown only by name and team (needed for borrowing), without employee number, custom columns, attendance or equipment repair history. Everyone can see the equipment list and documents.
 - Each browser tab remembers its own workshop, so tabs do not affect each other.

@@ -18,7 +18,7 @@ from ..db import begin_sqlite_write, get_db
 from ..models import Overtime, Team, User, Worker, utcnow
 from ..overtime_service import expand, to_local
 from ..schedule_service import load_schedule, local_hours
-from ..departments import get_dept
+from ..departments import get_view_dept
 from .. import departments
 from ..schemas import UTCDateTime
 from ..security import get_current_user
@@ -87,7 +87,7 @@ def _out(db: Session, rows: list[Overtime]) -> list[OvertimeOut]:
 
 @router.get("", response_model=list[OvertimeOut])
 def list_overtime(start: date, end: date, team_id: int | None = None, db: Session = Depends(get_db),
-                  user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
+                  user: User = Depends(get_current_user), dept: int | None = Depends(get_view_dept)):
     """加班记录：某个班组的，或者（不指定班组）当前车间的。"""
     if end < start or (end - start).days > 92:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "range must be 0..92 days")
@@ -216,7 +216,7 @@ class PersonOvertime(BaseModel):
 
 @router.get("/people", response_model=list[PersonOvertime])
 def people_overtime(start: date, end: date, team_id: int | None = None, db: Session = Depends(get_db),
-                    user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
+                    user: User = Depends(get_current_user), dept: int | None = Depends(get_view_dept)):
     """展开到每个人的加班（整个班组的加班会列出当天上这个班的每个人），出勤表用。"""
     if end < start or (end - start).days > 92:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "range must be 0..92 days")

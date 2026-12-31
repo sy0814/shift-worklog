@@ -142,7 +142,7 @@ async function ensureWorkers() {
 const isGuest = (w) => data.value?.guest_ids?.includes(w.id)
 const whyOpen = ref(false) // 「为什么？」展开（每次打开格子都收起，重新读）
 // 别的车间来支援的人：只有来支援的那天能点开（其他天服务器不给看）
-const canOpen = (w, c) => auth.isHere(w) || auth.canSwitchDept
+const canOpen = (w, c) => auth.isHere(w) || auth.canSwitchDept || (auth.scope('task.view') === 'plant' && auth.user.plant_departments.includes(w.department_id))
   || (c.status === 'present' && !!c.team_id && (auth.isHere(auth.teamById(c.team_id) || {}) || auth.inGroup(c.team_id)))
 async function openCell(w, day) {
   if (!canOpen(w, data.value.cells[w.id][day])) return

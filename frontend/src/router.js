@@ -101,7 +101,7 @@ async function ensureDept(auth) {
   if (auth.multiDept && !active.some((d) => d.id === getDept())) auth.setDept(active[0].id)
 }
 
-/** 能看全厂的人刚登录、或新开一页打开首页时先到 MICA 首页；进过某个单位以后，这个标签页刷新不再跳走。 */
+/** 能看全公司或本厂的人刚登录、或新开一页打开首页时先到 MICA 首页；进过某个单位以后，这个标签页刷新不再跳走。 */
 const ENTERED = 'mica.entered'
 function toMica(auth, to, from) {
   if (to.name !== 'home' || !(auth.isWide || auth.isDirect)) return false
@@ -128,7 +128,7 @@ router.beforeEach(async (to, from) => {
   if (to.name === 'change-password' && !auth.user?.must_change_password) return { name: 'home' }
   // 公司 / 厂部 / 车间直属人员没有自己的班组页面
   if (toMica(auth, to, from) || (to.name === 'home' && auth.isDirect && !auth.canPickDept)) return { name: 'mica' }
-  if (to.name === 'mica') return auth.can('overview.view') ? { name: 'overview' } : { name: 'plant', params: { plant: 'concentrator' } }
+  if (to.name === 'mica') return auth.can('overview.view') ? { name: 'overview' } : { name: 'plant', params: { plant: (auth.seesPlant && auth.user.home_plant) || 'concentrator' } }
   const back = { name: to.meta.back || 'home' }
   if (to.meta.admin && !auth.isAdmin) return back
   if (to.meta.perm && !auth.can(to.meta.perm)) return back

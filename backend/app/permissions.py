@@ -3,7 +3,7 @@
 每个角色（roles 表）有一张权限表 {权限: 范围}：
   none = 不能；self = 只限自己（自己是带队人 / 参与人员的任务、自己传的照片）；
   team = 本班组（含当天和本班组合并显示的班组，例如常白班 ↔ 白班主班组）；dept = 本车间的所有班组；
-  all = 全厂所有车间。
+  plant = 本厂所有单位；all = 全公司。
 管理员（users.role == "admin"）拥有全部权限，不看角色。
 名册里没有设角色的人按「成员」角色算。
 """
@@ -14,77 +14,77 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import Role, Task, User, Worker
+from .models import Department, Plant, Role, Task, User, Worker, Workshop
 from .shifts import Schedule
 
-SCOPES = ("none", "self", "team", "dept", "all")
+SCOPES = ("none", "self", "team", "dept", "plant", "all")
 RANK = {s: i for i, s in enumerate(SCOPES)}
 
 # 页面分组、顺序和合法范围共用同一份定义。
 GROUPS = {
     "task": {
-        "task.view": ("team", "dept", "all"),  # 看任务（任务列表、交接班、警示）
-        "task.create": ("none", "team", "dept", "all"),  # 新建任务
-        "task.edit": ("none", "self", "team", "dept", "all"),  # 改内容、带队人、参与人员、时间
-        "task.status": ("none", "self", "team", "dept", "all"),  # 开始 / 完成
-        "task.handover": ("none", "team", "dept", "all"),  # 移交
-        "task.discard": ("none", "team", "dept", "all"),  # 废弃
-        "task.edit_done": ("none", "team", "dept", "all"),  # 改已完成的任务（含重新打开）
-        "experience.confirm": ("none", "team", "dept", "all"),  # 确认维修经验卡
-        "photo.upload": ("none", "self", "team", "dept", "all"),  # 传照片
-        "photo.delete": ("none", "self", "team", "dept", "all"),  # 删照片（self = 只删自己传的）
-        "translation.correct": ("none", "team", "dept", "all"),  # 校对译文
-        "export": ("none", "team", "dept", "all"),  # 导出 Excel
+        "task.view": ("team", "dept", "plant", "all"),  # 看任务（任务列表、交接班、警示）
+        "task.create": ("none", "team", "dept", "plant", "all"),  # 新建任务
+        "task.edit": ("none", "self", "team", "dept", "plant", "all"),  # 改内容、带队人、参与人员、时间
+        "task.status": ("none", "self", "team", "dept", "plant", "all"),  # 开始 / 完成
+        "task.handover": ("none", "team", "dept", "plant", "all"),  # 移交
+        "task.discard": ("none", "team", "dept", "plant", "all"),  # 废弃
+        "task.edit_done": ("none", "team", "dept", "plant", "all"),  # 改已完成的任务（含重新打开）
+        "experience.confirm": ("none", "team", "dept", "plant", "all"),  # 确认维修经验卡
+        "photo.upload": ("none", "self", "team", "dept", "plant", "all"),  # 传照片
+        "photo.delete": ("none", "self", "team", "dept", "plant", "all"),  # 删照片（self = 只删自己传的）
+        "translation.correct": ("none", "team", "dept", "plant", "all"),  # 校对译文
+        "export": ("none", "team", "dept", "plant", "all"),  # 导出 Excel
     },
     "project": {
-        "project.manage": ("none", "team", "dept", "all"),  # 建项目、加子项目、改派（team = 子项目只能分给本班组和合并的班组）
-        "planning.manage": ("none", "dept", "all"),  # 管理检修安排
-        "inspection.manage": ("none", "team", "dept", "all"),  # 定期巡查项（team = 固定派给本班组的）
+        "project.manage": ("none", "team", "dept", "plant", "all"),  # 建项目、加子项目、改派（team = 子项目只能分给本班组和合并的班组）
+        "planning.manage": ("none", "dept", "plant", "all"),  # 管理检修安排
+        "inspection.manage": ("none", "team", "dept", "plant", "all"),  # 定期巡查项（team = 固定派给本班组的）
     },
     "equipment": {
-        "equipment.manage": ("none", "dept", "all"),  # 新增、修改设备及部件
-        "equipment.import": ("none", "dept", "all"),  # Excel 导入设备
-        "equipment.export": ("none", "dept", "all"),  # 设备台账、设备统计 Excel
-        "equipment.retire": ("none", "dept", "all"),  # 启用、停用、删除设备
-        "equipment.docs_upload": ("none", "dept", "all"),  # 上传设备资料
-        "equipment.docs_download": ("none", "dept", "all"),  # 下载设备资料和译文
-        "equipment.docs_delete": ("none", "dept", "all"),  # 删除设备资料
-        "ai.import": ("none", "dept", "all"),  # AI 识别导入设备资料（含 OCR）
+        "equipment.manage": ("none", "dept", "plant", "all"),  # 新增、修改设备及部件
+        "equipment.import": ("none", "dept", "plant", "all"),  # Excel 导入设备
+        "equipment.export": ("none", "dept", "plant", "all"),  # 设备台账、设备统计 Excel
+        "equipment.retire": ("none", "dept", "plant", "all"),  # 启用、停用、删除设备
+        "equipment.docs_upload": ("none", "dept", "plant", "all"),  # 上传设备资料
+        "equipment.docs_download": ("none", "dept", "plant", "all"),  # 下载设备资料和译文
+        "equipment.docs_delete": ("none", "dept", "plant", "all"),  # 删除设备资料
+        "ai.import": ("none", "dept", "plant", "all"),  # AI 识别导入设备资料（含 OCR）
     },
     "spare": {
-        "spare.view": ("none", "dept", "all"),  # 查看备件和库存
-        "spare.request": ("none", "self", "team", "dept", "all"),  # 申请领用备件
-        "spare.manage": ("none", "dept", "all"),  # 管理备件资料和异常
-        "spare.receive": ("none", "dept", "all"),  # 入库、期初、调拨
-        "spare.issue": ("none", "dept", "all"),  # 确认领用、退回、取消他人申请
-        "spare.adjust": ("none", "dept", "all"),  # 盘点、冲销库存流水
-        "spare.import": ("none", "dept", "all"),  # 导入备件 Excel
-        "spare.export": ("none", "dept", "all"),  # 导出备件 Excel
+        "spare.view": ("none", "dept", "plant", "all"),  # 查看备件和库存
+        "spare.request": ("none", "self", "team", "dept", "plant", "all"),  # 申请领用备件
+        "spare.manage": ("none", "dept", "plant", "all"),  # 管理备件资料和异常
+        "spare.receive": ("none", "dept", "plant", "all"),  # 入库、期初、调拨
+        "spare.issue": ("none", "dept", "plant", "all"),  # 确认领用、退回、取消他人申请
+        "spare.adjust": ("none", "dept", "plant", "all"),  # 盘点、冲销库存流水
+        "spare.import": ("none", "dept", "plant", "all"),  # 导入备件 Excel
+        "spare.export": ("none", "dept", "plant", "all"),  # 导出备件 Excel
     },
     "attendance": {
-        "attendance.edit": ("none", "team", "dept", "all"),  # 改出勤、两人换班、批量安排
-        "overtime.edit": ("none", "team", "dept", "all"),  # 设置加班
-        "schedule.team_shift": ("none", "team", "dept", "all"),  # 班组调班（整个班组改班 / 两个班组互换）
-        "schedule.why": ("none", "team", "dept", "all"),  # 看排班原因（「为什么？」：某人 / 某班组某天的班是怎么来的）
+        "attendance.edit": ("none", "team", "dept", "plant", "all"),  # 改出勤、两人换班、批量安排
+        "overtime.edit": ("none", "team", "dept", "plant", "all"),  # 设置加班
+        "schedule.team_shift": ("none", "team", "dept", "plant", "all"),  # 班组调班（整个班组改班 / 两个班组互换）
+        "schedule.why": ("none", "team", "dept", "plant", "all"),  # 看排班原因（「为什么？」：某人 / 某班组某天的班是怎么来的）
     },
     "people": {
-        "worker.manage": ("none", "dept", "all"),  # 名册资料、导入导出
-        "worker.assign_role": ("none", "dept", "all"),  # 分配员工角色
-        "worker.account": ("none", "dept", "all"),  # 管理员工个人账号
-        "worker.schedule": ("none", "dept", "all"),  # 维护员工个人长期排班
-        "worker.avatar": ("none", "team", "dept", "all"),  # 改员工头像
-        "worker.pin": ("none", "team", "dept", "all"),  # 重设成员的个人密码
-        "team.manage": ("none", "dept", "all"),  # 班组管理：新增 / 修改 / 删除班组
-        "menu.manage": ("none", "dept", "all"),  # 菜单设置：本车间顶部菜单改名、隐藏 / 显示
+        "worker.manage": ("none", "dept", "plant", "all"),  # 名册资料、导入导出
+        "worker.assign_role": ("none", "dept", "plant", "all"),  # 分配员工角色
+        "worker.account": ("none", "dept", "plant", "all"),  # 管理员工个人账号
+        "worker.schedule": ("none", "dept", "plant", "all"),  # 维护员工个人长期排班
+        "worker.avatar": ("none", "team", "dept", "plant", "all"),  # 改员工头像
+        "worker.pin": ("none", "team", "dept", "plant", "all"),  # 重设成员的个人密码
+        "team.manage": ("none", "dept", "plant", "all"),  # 班组管理：新增 / 修改 / 删除班组
+        "menu.manage": ("none", "dept", "plant", "all"),  # 菜单设置：本车间顶部菜单改名、隐藏 / 显示
         # 班组权限下放（用户 2026-12-30）：增删改本班组专用的角色，给出的权限不能超过自己的
         "role.manage": ("none", "dept"),
     },
-    "exam": {"exam.manage": ("none", "dept", "all"), "exam.assign": ("none", "dept", "all"),
-             "exam.grade": ("none", "dept", "all"),
+    "exam": {"exam.manage": ("none", "dept", "plant", "all"), "exam.assign": ("none", "dept", "plant", "all"),
+             "exam.grade": ("none", "dept", "plant", "all"),
              "exam.scores": ("none", "team", "dept")},  # 在员工名册里看考试成绩（只有分数；有它照样能参加考试）
     "ai": {
-        "ai.ask": ("none", "dept", "all"),  # AI 问答（查到的数据仍按「看任务」等权限过滤）
-        "analysis": ("none", "dept", "all"),  # AI 工作量分析
+        "ai.ask": ("none", "dept", "plant", "all"),  # AI 问答（查到的数据仍按「看任务」等权限过滤）
+        "analysis": ("none", "dept", "plant", "all"),  # AI 工作量分析
     },
     "topology": {
         "topology.view": ("none", "all"),  # 网络拓扑图：看（台账全厂一份，不分车间）
@@ -117,6 +117,8 @@ TRANSFER_PERMS = {"equipment.export", "equipment.docs_download", "topology.expor
 def within(who: "Who", perms: dict | None) -> bool:
     """这张权限表有没有超过这个人自己的权限（下级管理员分权限不能超过自己的）。
     内置成员人人都有的那几项（MEMBER_PERMS，例如看拓扑图）自己没有也能给。"""
+    if not who.is_admin and "plant" in (perms or {}).values():
+        return False
     return all(RANK[v] <= max(RANK[who.scope(k)], RANK[MEMBER_PERMS[k]])
                for k, v in normalize(perms or {}).items() if v != "none")
 
@@ -124,15 +126,23 @@ def within(who: "Who", perms: dict | None) -> bool:
 def controls(db: Session, who: "Who", role: "Role | None") -> bool:
     """能不能管这个角色的人的账号（重设密码等于能用他的身份登录）：角色的权限不能超过自己的。
     「成员」和现在成员也有的权限不算超过，否则只管账号的人连普通成员都管不了。"""
-    if who.is_admin or role is None or role.code == "member":
+    if who.is_admin or role is None:
+        return True
+    plant = "plant" in (role.permissions or {}).values()
+    if role.code == "member" and not plant:
         return True
     member = normalize(db.scalar(select(Role.permissions).where(Role.code == "member")) or {})
-    return all(RANK[v] <= max(RANK[who.scope(k)], RANK[member[k]]) for k, v in normalize(role.permissions or {}).items())
+    return all(RANK[v] <= RANK[who.scope(k)] or (v != "plant" and RANK[v] <= RANK[member[k]])
+               for k, v in normalize(role.permissions or {}).items())
+
+
+def wide_rank(perms: dict | None, ignore: set[str] = NO_DEPT) -> int:
+    """跨单位权限的上限。"""
+    return max((RANK[v] for k, v in (perms or {}).items() if v in ("plant", "all") and k not in ignore), default=0)
 
 
 def factory_wide(perms: dict | None, ignore: set[str] = NO_DEPT) -> bool:
-    """这张权限表有没有「全厂」范围的权限。"""
-    return any(v == "all" and k not in ignore for k, v in (perms or {}).items())
+    return bool(wide_rank(perms, ignore))
 
 
 LEADER_PERMS = {
@@ -160,7 +170,7 @@ MEMBER_PERMS = {k: ("team" if k == "task.view" else "self" if k in ("task.status
 MEMBER_PERMS.update({"spare.view": "dept", "spare.request": "self", "topology.view": "all", "camera.view": "all"})
 
 # 车间管理员：本车间里什么都能做（相当于本车间的管理员）
-DEPT_ADMIN_PERMS = {k: ("dept" if "dept" in v else [s for s in v if s != "all"][-1]) for k, v in PERMS.items()}
+DEPT_ADMIN_PERMS = {k: ("dept" if "dept" in v else "none") for k, v in PERMS.items()}
 
 DEPT_ADMIN_PERMS.update(dict.fromkeys(TRANSFER_PERMS, "none"))  # 导入导出、资料下载须单独授权
 DEPT_ADMIN_PERMS["overview.view"] = "none"  # 看运营总览须单独授权
@@ -198,6 +208,9 @@ class Who:
     dept_teams: set[int] = field(default_factory=set)  # 本车间的所有班组
     sched: Schedule | None = None  # 供同一次请求里的派工、人员状态等复用
     own_perms: dict[str, str] | None = None  # 以管理员身份在别的班组时：自己角色原来的权限
+    home_plant: int | None = None
+    plant_depts: set[int] = field(default_factory=set)
+    plant_teams: set[int] = field(default_factory=set)
 
     @property
     def my_team(self) -> int | None:
@@ -209,7 +222,8 @@ class Who:
         return self.user.role == "admin"
 
     def scope(self, perm: str) -> str:
-        return "all" if self.is_admin else self.perms.get(perm, "none")
+        s = "all" if self.is_admin else self.perms.get(perm, "none")
+        return "none" if s == "plant" and self.home_plant is None else s
 
     def has(self, perm: str) -> bool:
         return self.scope(perm) != "none"
@@ -219,8 +233,9 @@ class Who:
         s = self.scope(perm)
         if s == "all":
             return None
-        if s == "dept":
-            return set(self.dept_teams) | set(self.group or set())
+        if s in ("dept", "plant"):
+            teams = self.plant_teams if s == "plant" else self.dept_teams
+            return teams | (self.group or set())
         if s == "team":
             return set(self.group or set())
         return set()
@@ -233,6 +248,8 @@ class Who:
     def dept_ok(self, perm: str, dept_id: int | None) -> bool:
         """按车间的权限（班组管理、名册、AI 分析……）：能不能管这个车间。"""
         s = self.scope(perm)
+        if s == "plant":
+            return dept_id in self.plant_depts
         return s == "all" or (s == "dept" and dept_id is not None and dept_id == self.dept_id)
 
     def task_ok(self, perm: str, task: Task) -> bool:
@@ -249,6 +266,11 @@ class Who:
         if self.worker_id is not None:
             return self.worker_id == task.lead_worker_id or any(w.id == self.worker_id for w in task.workers)
         return False
+
+    @property
+    def plant_view(self) -> bool:
+        """本人当前按本厂档看任务，包括没有所属厂的情况。"""
+        return self.perms.get("task.view") == "plant"
 
     def visible_team_ids(self) -> set[int] | None:
         """能看到哪些班组的任务。None = 全部。"""
@@ -310,16 +332,24 @@ def _acting(db: Session, user: User) -> int | None:
     return want if want in areas.departments_of(db, user) else None
 
 
-def as_group_admin(db: Session, own: dict) -> dict:
+def plant_of(db: Session, dept: int | None, shop: int | None, plant: int | None) -> int | None:
+    if dept is not None:
+        return db.scalar(select(Department.plant_id).where(Department.id == dept))
+    if shop is not None:
+        return db.scalar(select(Plant.id).join(Workshop, Workshop.plant == Plant.code).where(Workshop.id == shop))
+    return plant
+
+
+def as_group_admin(db: Session, own: dict, same_plant: bool = False) -> dict:
     """在下属班组里的权限 = 内置「班组管理员」角色。全厂范围和全厂一份的功能（拓扑图、WinCC、运营总览）仍看自己的角色。"""
     top = db.scalar(select(Role).where(Role.code == "dept_admin"))
     top = normalize(top.permissions if top else {})
     out = {}
     for k in PERMS:
         v = top[k]
-        if k in NO_DEPT or own[k] == "all":
+        if k in NO_DEPT or own[k] == "all" or (same_plant and own[k] == "plant"):
             v = own[k]
-        elif v == "all":  # 现场把班组管理员改成了全厂范围：这里最多到本班组
+        elif v in ("plant", "all"):  # 代管最多到本单位
             v = "dept" if "dept" in PERMS[k] else MEMBER_PERMS[k]
         out[k] = v
     return out
@@ -340,15 +370,22 @@ def who(db: Session, user: User, *, sched: Schedule | None = None) -> Who:
 
         sched = load_schedule(db)
     group = group_ids(db, team_id, sched) | on_duty_group(db, worker, sched)
+    plant, depts, teams = None, set(), set()
+    if "plant" in perms.values() and worker:
+        plant = plant_of(db, dept, worker.workshop_id, worker.plant_id)
+        if plant is not None:
+            depts = set(db.scalars(select(Department.id).where(Department.plant_id == plant)))
+            teams = {t.id for t in sched.teams if t.dept in depts}
     own_perms = None
     acting = _acting(db, user)
     if acting is not None:
-        here = as_group_admin(db, perms)
+        here = as_group_admin(db, perms, acting in depts)
         if acting == dept:  # 自己的班组：两边取大的
             perms = {k: max(perms[k], here[k], key=RANK.get) for k in PERMS}
         else:
             own_perms, perms, group, dept = perms, here, set(), acting
-    return Who(user, perms, user.worker_id, group, dept, departments.team_ids(db, dept), sched, own_perms)
+    return Who(user, perms, user.worker_id, group, dept, departments.team_ids(db, dept),
+               sched, own_perms, plant, depts, teams)
 
 
 def on_duty_group(db: Session, worker: Worker | None, sched: Schedule | None = None) -> set[int]:

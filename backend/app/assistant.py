@@ -27,7 +27,7 @@ from . import roster, task_equipment, topology, topology_edit, translation_servi
 from .models import (Department, Equipment, EquipmentDoc, EquipmentPart, SpareBalance, SparePart, Task, Team, TopologyLedger,
                      Plant, User, Worker, Workshop, utcnow)
 from .schedule_service import load_schedule, local_now
-from .task_service import OPEN, to_utc
+from .task_service import OPEN, to_utc, visible_query
 
 log = logging.getLogger("assistant")
 MAX_ROUNDS = 8
@@ -82,20 +82,16 @@ def _text(t: Task, lang: str, f: str = "content") -> str:
     return (getattr(t, f"{f}_{lang}", None) or src or "").strip()
 
 
-def _dept_team_ids(ctx: Ctx) -> set[int]:
-    return departments.team_ids(ctx.db, ctx.dept)
-
-
 def _visible(ctx: Ctx, q):
-    """同任务列表：只能看本班组 / 本车间（按「看任务」权限）+ 自己参与的；能看全厂的人默认当前车间。"""
-    vis = ctx.who.visible_team_ids()
-    if vis is not None:
-        if ctx.who.worker_id:
-            return q.where(or_(Task.team_id.in_(vis), Task.workers.any(Worker.id == ctx.who.worker_id)))
-        return q.where(Task.team_id.in_(vis))
-    if ctx.company:
-        return q
-    return q.where(Task.team_id.in_(_dept_team_ids(ctx)))
+    return visible_query(ctx.db, ctx.who, q, ctx.dept, all_departments=ctx.company)
+
+
+def _in_unit(ctx: Ctx, q, column, perm: str):
+    if ctx.who.perms.get(perm) == "plant":
+        q = q.where(column.in_(ctx.who.plant_depts))
+    if ctx.dept is not None or ctx.who.scope(perm) not in ("all", "plant"):
+        q = q.where(column == ctx.dept)
+    return q
 
 
 def _equipment_scope(ctx: Ctx) -> list:
@@ -122,8 +118,7 @@ def _equipment_ids(ctx: Ctx, name: str, limit: int = 5) -> list[Equipment]:
 
 def _workers(ctx: Ctx, name: str, limit: int = 5) -> list[Worker]:
     q = select(Worker).where(Worker.name.ilike(f"%{name.strip()}%"))
-    if ctx.who.scope("task.view") != "all" or ctx.dept is not None:
-        q = q.where(Worker.department_id == ctx.dept)
+    q = _in_unit(ctx, q, Worker.department_id, "task.view")
     return list(ctx.db.scalars(q.order_by(Worker.is_active.desc(), Worker.name).limit(limit)))
 
 
@@ -359,8 +354,7 @@ def tool_search_spares(ctx: Ctx, keyword: str) -> dict:
     q = select(SparePart).where(SparePart.is_active.is_(True), or_(
         SparePart.code.ilike(like), SparePart.model.ilike(like), SparePart.manufacturer.ilike(like),
         *[getattr(SparePart, f"name_{l}").ilike(like) for l in ("zh", "sr", "en")]))
-    if ctx.who.scope("spare.view") != "all" or ctx.dept is not None:
-        q = q.where(SparePart.department_id == ctx.dept)
+    q = _in_unit(ctx, q, SparePart.department_id, "spare.view")
     spares = list(ctx.db.scalars(q.limit(15)))
     bal = {}
     for b in ctx.db.scalars(select(SpareBalance).where(SpareBalance.spare_id.in_([s.id for s in spares] or [-1]))):

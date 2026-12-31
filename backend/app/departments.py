@@ -2,8 +2,7 @@
 
 - 每个班组属于一个车间（teams.department_id）；排班的主班组、合并显示、交接顺序、排班检查都只在车间内算（shifts.py）。
 - 员工的车间（workers.department_id）：有班组时自动等于班组的车间（下面的 before_flush 同步），没有班组的人单独设。
-- 「当前车间」：页面上正在看哪个车间。请求头 X-Department 指定；只有能看全厂的人（系统管理员、task.view 为 all）
-  才能切换，其他人永远是自己的车间（current / get_dept）。
+- 「当前车间」：页面上正在看哪个车间。请求头 X-Department 指定；按看任务范围和代管任命切换。
 - 只有一个车间时，前端不显示车间，和以前完全一样。
 """
 
@@ -13,8 +12,26 @@ from sqlalchemy.orm import Session
 
 from . import areas, audit, permissions
 from .db import begin_sqlite_write, get_db
-from .models import Department, Role, Team, User, Worker
+from .models import AreaAdmin, Department, Plant, Role, Team, User, Worker, Workshop
 from .security import get_current_user
+
+
+def _revoke_on_move(db: Session, w: Worker) -> None:
+    # 只看本人位置的变化，单位或车间整体换厂不算。
+    old = db.execute(select(Worker.department_id, Worker.workshop_id, Worker.plant_id)
+                     .where(Worker.id == w.id).with_for_update()).one()
+    before = permissions.plant_of(db, *old)
+    after = permissions.plant_of(db, w.department_id, w.workshop_id, w.plant_id)
+    if before is None or after is None or before == after:
+        return
+    shops = select(Workshop.id).join(Plant, Plant.code == Workshop.plant).where(Plant.id == before)
+    rows = select(AreaAdmin).join(User).where(User.worker_id == w.id,
+        (AreaAdmin.plant_id == before) | AreaAdmin.workshop_id.in_(shops)).with_for_update()
+    for row in db.scalars(rows):
+        audit.log(db, user_id=None, action="delete", entity="area_admin", entity_id=row.id,
+                  old={"user_id": row.user_id, "plant_id": row.plant_id, "workshop_id": row.workshop_id},
+                  extra={"reason": "plant changed", "from": before, "to": after, "worker_id": w.id})
+        db.delete(row)
 
 
 @event.listens_for(Session, "before_flush")
@@ -31,9 +48,14 @@ def _sync_worker_department(session: Session, _ctx, _instances) -> None:
             obj.plant_id = obj.workshop_id = None
         # 也包括无班组员工直接调车间、整个班组换车间时已写入的新值。
         state = inspect(obj)
-        if not state.persistent or not state.attrs.department_id.history.has_changes():
+        if not state.persistent or not any(state.attrs[k].history.has_changes()
+                                           for k in ("department_id", "workshop_id", "plant_id")):
             continue
         begin_sqlite_write(session)
+        if obj.is_active:
+            _revoke_on_move(session, obj)
+        if not state.attrs.department_id.history.has_changes():
+            continue
         # 排班读取名册后可能有人分配了角色。只刷新未显式修改的角色，保留同次调入时指定的新角色。
         if not state.attrs.role_id.history.has_changes():
             session.refresh(obj, ["role_id"], with_for_update=True)
@@ -65,6 +87,16 @@ def team_ids(db: Session, dept_id: int | None) -> set[int]:
     return set(db.scalars(select(Team.id).where(Team.department_id == dept_id)))
 
 
+def list_teams(db: Session, who: permissions.Who, dept: int | None) -> set[int]:
+    """跨单位看任务时，列表默认只看当前单位。"""
+    visible = who.visible_team_ids()
+    if visible is None:
+        return team_ids(db, dept)
+    if who.scope("task.view") == "plant":
+        return visible & team_ids(db, dept)
+    return visible
+
+
 def dept_of_team(db: Session, team_id: int | None) -> int | None:
     return db.scalar(select(Team.department_id).where(Team.id == team_id)) if team_id else None
 
@@ -93,9 +125,34 @@ def can_switch(db: Session, user: User) -> bool:
     return _can_switch(user, (role.permissions or {}) if role else {})
 
 
+def _plant_depts(db: Session, worker: Worker | None, perms: dict) -> set[int]:
+    if not worker or "plant" not in perms.values():
+        return set()
+    plant = permissions.plant_of(db, worker.department_id, worker.workshop_id, worker.plant_id)
+    if plant is None:
+        return set()
+    return set(db.scalars(select(Department.id).where(Department.plant_id == plant)))
+
+
+def switchable(db: Session, user: User, *, who: permissions.Who | None = None,
+               managed: set[int] | None = None) -> set[int]:
+    """本人能切换的单位，另有全公司权限的看 can_switch。"""
+    if managed is None:
+        managed = areas.departments_of(db, user)
+    if who is not None:
+        if (who.own_perms or who.perms).get("task.view") == "plant":
+            return managed | who.plant_depts
+    elif user.worker_id and user.role != "admin":
+        worker = db.get(Worker, user.worker_id)
+        role = permissions.role_of(db, worker)
+        if role and role.permissions.get("task.view") == "plant":
+            return managed | _plant_depts(db, worker, role.permissions)
+    return managed
+
+
 def sees(who: permissions.Who, dept_id: int | None, team_id: int | None = None) -> bool:
     """复用一次请求的权限上下文。借调只增加当前合并组里的班组，不开放整个车间。"""
-    return (_can_switch(who.user, who.perms) or (dept_id is not None and dept_id == who.dept_id)
+    return (who.dept_ok("task.view", dept_id) or (dept_id is not None and dept_id == who.dept_id)
             or (team_id is not None and team_id in (who.group or ())))
 
 
@@ -108,24 +165,55 @@ def require_active(db: Session, dept_id: int) -> None:
         raise HTTPException(409, "department inactive")
 
 
-def current(db: Session, user: User, header: str | None) -> int | None:
+def current(db: Session, user: User, header: str | None, *, require_view: bool = False) -> int | None:
     """当前车间：能切换的人按请求头，否则是自己的车间；都没有就用第一个车间。"""
-    own = dept_of_user(db, user)
+    worker, perms = None, {}
+    if user.role != "admin" and user.worker_id and (header or not user.team_id):
+        # 和原来查归属合并，直属人员没有请求头时也能选到本厂。
+        worker, perms = db.execute(select(Worker, Role.permissions).outerjoin(Role,
+            (Role.id == Worker.role_id) | (Worker.role_id.is_(None) & (Role.code == "member")))
+            .where(Worker.id == user.worker_id)).one()
+        perms = perms or {}
+        own = worker.department_id or dept_of_team(db, user.team_id)
+    else:
+        own = dept_of_user(db, user)
+    home = _plant_depts(db, worker, perms)
+    view = perms.get("task.view")
+    managed = None
     if header:
         try:
             want = int(header)
         except ValueError:
             want = None
-        if want is not None and db.get(Department, want) is not None \
-                and (can_switch(db, user) or want in areas.departments_of(db, user)):
-            return want
+        if want is not None and db.get(Department, want) is not None:
+            if _can_switch(user, perms) or (view == "plant" and want in home):
+                return want
+            managed = areas.departments_of(db, user)
+            if want in managed:
+                return want
+    if own is None and home:
+        if view not in ("plant", "all"):
+            home &= managed if managed is not None else areas.departments_of(db, user)
+        own = db.scalar(select(Department.id).where(Department.id.in_(home), Department.is_active.is_(True))
+                        .order_by(Department.sort_order, Department.id).limit(1))
+    if require_view and own is None and view == "plant":
+        raise HTTPException(403, "not your department")
     return own if own is not None else default_id(db)
 
 
 def get_dept(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> int | None:
     """FastAPI 依赖：当前车间 id。"""
+    return _request_dept(request, db, user, False)
+
+
+def get_view_dept(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> int | None:
+    """只按当前单位查询的页面，不能给无厂的人读默认单位。"""
+    return _request_dept(request, db, user, True)
+
+
+def _request_dept(request, db, user, require_view):
     header = request.headers.get("X-Department")
-    dept = current(db, user, header)
+    dept = current(db, user, header, require_view=require_view)
     if request.headers.get("X-Pinned-Department") == "1":
         target = db.get(Department, dept) if dept is not None else None
         if not target or not target.is_active or str(dept) != header:

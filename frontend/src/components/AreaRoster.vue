@@ -60,10 +60,24 @@ function place() {
   if (form.unit[0] === 'd') return { department_id: id, team_id: form.team_id }
   return { direct: true, workshop_id: form.unit[0] === 'w' ? id : null, plant_id: form.unit[0] === 'p' ? id : null }
 }
+// 单位（d 班组单位 / w 车间直属 / p 厂部直属）属于哪个厂；公司直属没有
+function plantOf(unit) {
+  const id = Number(unit.slice(1))
+  if (unit[0] === 'p') return auth.plants.find((p) => p.id === id)?.code
+  const shop = unit[0] === 'w' ? id : auth.deptById(id)?.workshop_id
+  if (unit[0] === 'd' && shop == null) return 'concentrator' // 不归车间的单位算选矿厂
+  return auth.workshops.find((w) => w.id === shop)?.plant
+}
 const saving = ref(false)
 async function save() {
   const name = form.name.trim()
   if (!name || saving.value) return
+  const from = editing.value && plantOf(editing.value.unit), to = plantOf(form.unit)
+  if (form.is_active && from && to && from !== to && editing.value.manages?.includes(from)) { // 调到别的厂：原来厂的管理任命会自动撤掉
+    try {
+      await confirmBox(t('roster.revoke', { n: name, p: localName(auth.plants.find((p) => p.code === from)) }), t('roster.unit'), { type: 'warning' })
+    } catch { return }
+  }
   saving.value = true
   try {
     const w = editing.value

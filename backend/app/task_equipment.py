@@ -39,7 +39,7 @@ def grouped(db: Session, tasks: list[Task]) -> dict[int, list[int]]:
     return {tid: [r.equipment_id for r in rs] for tid, rs in rows(db, tasks).items()}
 
 
-def selection(db: Session, body, previous: list[int]) -> list[int]:
+def selection(db: Session, body, previous: list[int], plant_depts: set[int] | None = None) -> list[int]:
     """请求里选的设备（按顺序）。`devices` / `equipment_ids` / 旧客户端的 `equipment_id` 三种写法，互相矛盾 → 400。"""
     fields = body.model_fields_set
     lists = []
@@ -62,8 +62,10 @@ def selection(db: Session, body, previous: list[int]) -> list[int]:
             raise HTTPException(400, "unknown equipment")
     added = set(ids).difference(previous)
     if added:
-        found = db.scalars(select(Equipment.id).where(
-            Equipment.id.in_(added), Equipment.is_active.is_(True)).order_by(Equipment.id).with_for_update())
+        query = select(Equipment.id).where(Equipment.id.in_(added), Equipment.is_active.is_(True))
+        if plant_depts is not None:
+            query = query.where(Equipment.department_id.in_(plant_depts) | Equipment.department_id.is_(None))
+        found = db.scalars(query.order_by(Equipment.id).with_for_update())
         if set(found) != added:
             raise HTTPException(400, "unknown equipment")
     return ids

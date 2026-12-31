@@ -5,13 +5,13 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from .. import audit, translation_service
-from ..db import get_db
+from ..db import begin_sqlite_write, get_db
 from ..departments import get_dept
-from ..models import Department, Role, User, Worker
+from ..models import AppSetting, Department, Role, User, Worker, utcnow
 from ..permissions import (
     GROUPS, LEADER_PERMS, MEMBER_PERMS, PERMS, TRANSFER_PERMS, Who, controls, normalize, require, role_of, who, within,
 )
@@ -74,6 +74,67 @@ def _out(db: Session, r: Role, show_permissions: bool = True) -> RoleOut:
                    permissions=normalize(r.permissions or {}) if show_permissions else {},
                    department_id=r.department_id, login_mode=r.login_mode, show_on_top=r.show_on_top,
                    sort_order=r.sort_order, is_builtin=r.is_builtin, people=db.scalar(q) or 0)
+
+
+REVIEWS = "wide_role_reviews"
+
+
+class ReviewIn(BaseModel):
+    revision: int
+
+
+def _reviews(db: Session, *, lock=False) -> AppSetting:
+    # 首次确认还没有设置行，单靠行锁不够。
+    if lock and db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(7392, 1)"))
+    return db.get(AppSetting, REVIEWS, with_for_update=lock) or AppSetting(key=REVIEWS, value={})
+
+
+def _review_item(r: Role, reviews: dict, counts: dict) -> dict | None:
+    keys = [k for k, v in normalize(r.permissions or {}).items() if v == "all"]
+    if not keys:
+        return None
+    saved = reviews.get(str(r.id), {})
+    return dict(role_id=r.id, name_zh=r.name_zh, name_sr=r.name_sr, name_en=r.name_en,
+                department_id=r.department_id, revision=r.revision,
+                people=counts.get(r.id, 0) + (counts.get(None, 0) if r.code == "member" else 0),
+                keys=keys, can_plant=[k for k in keys if "plant" in PERMS[k]],
+                reviewed=set(keys).issubset(saved.get("keys", [])),
+                reviewed_at=saved.get("at"), reviewed_by=saved.get("by"))
+
+
+def _counts(db: Session) -> dict:
+    return dict(db.execute(select(Worker.role_id, func.count()).where(Worker.is_active.is_(True))
+                           .group_by(Worker.role_id)).all())
+
+
+@router.get("/wide-review")
+def wide_review(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    reviews, counts = _reviews(db).value, _counts(db)
+    roles = db.scalars(select(Role).order_by(Role.sort_order, Role.id))
+    return [item for r in roles if (item := _review_item(r, reviews, counts))]
+
+
+@router.post("/{role_id}/wide-review")
+def confirm_wide(role_id: int, body: ReviewIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    begin_sqlite_write(db)
+    r = db.get(Role, role_id, with_for_update=True)
+    if r is None:
+        raise HTTPException(404, "role not found")
+    if r.revision != body.revision:
+        raise HTTPException(409, "role changed by someone else")
+    row = _reviews(db, lock=True)
+    item = _review_item(r, row.value, _counts(db))
+    if not item:
+        raise HTTPException(422, "invalid permission")
+    key = str(r.id)
+    saved = dict(keys=item["keys"], at=utcnow().isoformat(), by=admin.full_name, user_id=admin.id)
+    audit.log(db, user_id=admin.id, action="update", entity="role", entity_id=r.id,
+              field=REVIEWS, old=row.value.get(key), new=saved)
+    row.value = row.value | {key: saved}
+    db.add(row)
+    db.commit()
+    return item | dict(reviewed=True, reviewed_at=saved["at"], reviewed_by=saved["by"])
 
 
 @router.get("/perms", response_model=list[PermDef])
@@ -164,7 +225,7 @@ def _grant_ok(w: Who, dept: int | None, perms: dict, login_mode: str) -> None:
     require(dept == w.dept_id, "only your own group's roles")
     require(within(w, perms), "cannot grant more than your own permissions")
     # 「全厂」范围只有系统管理员能给（自己手里有也不能转授）；人人都有的看拓扑图除外
-    require(all(v != "all" or MEMBER_PERMS[k] == "all" for k, v in normalize(perms).items()),
+    require(all(v not in ("plant", "all") or MEMBER_PERMS[k] == "all" for k, v in normalize(perms).items()),
             "cannot grant more than your own permissions")
     # 点头像 + 个人密码登录的角色不给账号和权限的管理权
     sensitive = ("role.manage", "worker.account", "worker.assign_role")
@@ -263,7 +324,8 @@ def update_role(role_id: int, body: RolePatch, db: Session = Depends(get_db), w:
 
 @router.delete("/{role_id}", status_code=204)
 def delete_role(role_id: int, db: Session = Depends(get_db), w: Who = Depends(_manager)):
-    r = db.get(Role, role_id)
+    begin_sqlite_write(db)
+    r = db.get(Role, role_id, with_for_update=True)
     if r is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     _own_role(db, w, r)
@@ -272,5 +334,9 @@ def delete_role(role_id: int, db: Session = Depends(get_db), w: Who = Depends(_m
     if db.scalar(select(func.count()).select_from(Worker).where(Worker.role_id == r.id)):
         raise HTTPException(status.HTTP_409_CONFLICT, "role in use")
     audit.log(db, user_id=w.user.id, action="delete", entity="role", entity_id=r.id, old={"name_zh": r.name_zh})
+    # SQLite 可能复用刚删除的角色编号。
+    row = _reviews(db, lock=True)
+    if str(r.id) in row.value:
+        row.value = {k: v for k, v in row.value.items() if k != str(r.id)}
     db.delete(r)
     db.commit()

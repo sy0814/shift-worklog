@@ -29,7 +29,7 @@ const hasMine = !!auth.user?.worker_id
 // 班组下拉只列能看的班组（和后端 visible_team_ids 一致）：「看任务」本车间 / 全厂 = 当前车间所有班组；
 // 本班组 = 自己的班组 + 当天合并显示的班组。选了看不到的班组只会是空列表，容易以为坏了
 const visibleTeams = computed(() => {
-  if (auth.isAdmin || ['dept', 'all'].includes(auth.scope('task.view'))) return auth.teams
+  if (auth.isAdmin || ['dept', 'plant', 'all'].includes(auth.scope('task.view'))) return auth.teams
   const ids = new Set([...(auth.user?.group_team_ids || []), auth.user?.team_id])
   return auth.teams.filter((t) => ids.has(t.id))
 })
@@ -87,7 +87,7 @@ watch(() => filters.worker_id, (v) => { if (v) filters.team_id = null })
 const people = ref([])
 api.get('/workers', { silent: true }).then((r) => { people.value = r.data }).catch(() => {})
 const peopleGroups = computed(() => {
-  const wide = auth.isAdmin || ['dept', 'all'].includes(auth.scope('task.view'))
+  const wide = auth.isAdmin || ['dept', 'plant', 'all'].includes(auth.scope('task.view'))
   const groups = visibleTeams.value.map((tm) => ({ label: localName(tm), list: people.value.filter((w) => w.team_id === tm.id) }))
   if (wide) groups.push({ label: t('task.noTeam'), list: people.value.filter((w) => !w.team_id && (!auth.dept || w.department_id === auth.dept)) })
   return groups.filter((g) => g.list.length)

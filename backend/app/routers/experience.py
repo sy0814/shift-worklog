@@ -194,10 +194,12 @@ def pending(db: DB, user: Actor, limit: int = Query(50, ge=1, le=200)):
     return dict(count=count, items=_items(db, w, cards))
 
 
-def _related(db, root, rows):
+def _related(db, root, rows, w):
     if not rows:
         return []
     q, links = exp.valid_cards()
+    if w.plant_view:
+        q = q.where(links.c.team_id.in_(w.plant_teams))
     parts = [(r.equipment_id, r.equipment_part_id) for r in rows if r.equipment_part_id]
     order = [links.c.end_at.desc(), Card.id.desc()]
     if parts:
@@ -235,7 +237,7 @@ def detail(task_id: int, db: DB, user: Actor):
             candidates = [available[eid] for eid in ids]
     # 历史经验按当前打开的那一段匹配，避免泄露后续不可见班组另加设备的历史。
     viewed = rows if task_id == last.id else task_equipment.rows(db, [db.get(Task, task_id)])[task_id]
-    return dict(items=_items(db, w, cards), related=_items(db, w, _related(db, root, viewed)), can_draft=candidates)
+    return dict(items=_items(db, w, cards), related=_items(db, w, _related(db, root, viewed, w)), can_draft=candidates)
 
 
 def _conflict():

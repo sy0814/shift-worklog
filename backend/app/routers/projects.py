@@ -16,7 +16,7 @@ from .. import audit, permissions, planning_service, project_service, task_servi
 from ..db import get_db
 from ..models import Equipment, Project, SpareUsage, Task, Team, User, Worker, utcnow
 from ..schedule_service import load_schedule, local_now
-from ..departments import get_dept
+from ..departments import get_dept, get_view_dept
 from .. import departments
 from ..schemas import EquipmentBrief, Lang, TaskOut, Trilingual, UTCDateTime, WorkPlanIn, WorkPlanOut
 from ..security import get_current_user
@@ -194,9 +194,7 @@ def list_projects(state: str = Query(default="open", pattern="^(open|closed|all)
         q = q.where(Project.closed_at.is_(None))
     elif state == "closed":
         q = q.where(Project.closed_at.is_not(None))
-    vis = who.visible_team_ids()
-    if vis is None:  # 能看全厂的人：看当前车间的
-        vis = departments.team_ids(db, dept)
+    vis = departments.list_teams(db, who, dept)
     in_my_team = select(Task.project_id).where(Task.project_id.is_not(None), Task.status != "handed_over",
                                                Task.team_id.in_(vis))
     q = q.where(or_(Project.team_id.in_(vis), Project.id.in_(in_my_team)))
@@ -214,6 +212,8 @@ def list_projects(state: str = Query(default="open", pattern="^(open|closed|all)
 def create_project(body: ProjectIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     who = permissions.who(db, user)
     permissions.require(who.has("project.manage"))
+    if body.team_id is not None and who.scope("project.manage") == "plant":
+        _check_target(who, body.team_id)
     team_id = body.team_id if body.team_id is not None and who.team_ok("project.manage", body.team_id) else who.my_team
     if team_id is None:  # 管理员没选班组：用第一个子项目的班组
         team_id = next((_target_team(db, s)[0] for s in body.subs), None)
@@ -253,7 +253,7 @@ def create_project(body: ProjectIn, db: Session = Depends(get_db), user: User = 
 
 @router.get("/people", response_model=list[PersonSlot])
 def people(db: Session = Depends(get_db), user: User = Depends(get_current_user),
-           dept: int | None = Depends(get_dept)):
+           dept: int | None = Depends(get_view_dept)):
     """分给具体的人时用（当前车间的人）：每个人下一个（或正在上的）班，休息的人能看出来。"""
     sched = load_schedule(db)
     now = local_now()

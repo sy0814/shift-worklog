@@ -190,7 +190,7 @@ Dodirnite naslov svakog odeljka da ga proširite ili skupite. Uređaj pamti stan
 - **Crveno upozorenje.** Kod redovnog posla, nezavršeni zadaci stariji od 24 sata od prvog unosa ili predati najmanje 3 puta označeni su crveno na vrhu. Administrator može da promeni oba praga. Posao sa planiranim trajanjem ili remontom koristi svoj rok umesto tih pragova.
 - **Kartice smena.** Prikazuju ekipe koje sada rade (zajedno ako rade istu smenu, na primer „Smena 3 + Dnevna smena") i ekipu koja preuzima sledeću smenu. U dva reda piše koliko je ljudi na smeni, zauzeto, raspoređeno ili slobodno: **👔 „Rukovodstvo"** (rukovodioci koji sada rade, vidi ispod) i **👷 „Električari"** (članovi ekipe, uz broj odsutnih i onih na pauzi).
   - Otvorite karticu smene i dodirnite oznaku statusa da vidite električare sa tim statusom. Dodirnite broj rukovodilaca da vidite rukovodioce na smeni. Ponovo dodirnite izabranu oznaku za ceo spisak. Postupak je isti na telefonu i računaru.
-  - **Rukovodioci** mogu da dodele posao svim ekipama pogona. Pravo „Novi zadatak" za njihovu ulogu je „svoj pogon" ili „cela fabrika", na primer kod administratora pogona. Oni ne prate raspored ekipe. **Svakoj osobi odredite lični ciklus u „Radnici" → „Dugoročni raspored"**. Na primer, ciklus od 7 dana može biti: prva smena, prva smena, prva smena, prva smena, prva smena, slobodno, slobodno. Pomerite dan 1 za svakog da im slobodni dani budu različiti. Sistem po tom ciklusu određuje ko je na smeni. Ako neko nema raspored, u pregledu radnika se pojavljuje upozorenje. **Šef smene i zamenik šefa nisu rukovodioci**: čak i kada im „Novi zadatak" važi za ceo pogon, prikazuju se sa električarima na smeni i ulaze u broj električara.
+  - **Rukovodioci** mogu da dodele posao svim ekipama pogona. Pravo „Novi zadatak" za njihovu ulogu je „svoj pogon", „svoja celina" ili „celo preduzeće", na primer kod administratora pogona. Oni ne prate raspored ekipe. **Svakoj osobi odredite lični ciklus u „Radnici" → „Dugoročni raspored"**. Na primer, ciklus od 7 dana može biti: prva smena, prva smena, prva smena, prva smena, prva smena, slobodno, slobodno. Pomerite dan 1 za svakog da im slobodni dani budu različiti. Sistem po tom ciklusu određuje ko je na smeni. Ako neko nema raspored, u pregledu radnika se pojavljuje upozorenje. **Šef smene i zamenik šefa nisu rukovodioci**: čak i kada im „Novi zadatak" važi za ceo pogon, prikazuju se sa električarima na smeni i ulaze u broj električara.
   - Dodirnite karticu da vidite **ko je na smeni**. Na vrhu su **rukovodioci na smeni**, zatim radnici po ekipama sa slikom, stanjem i zadacima na kojima rade. Šefovi smena i zamenici su na početku svoje ekipe, sa oznakom „Šef smene" / „Zamenik".
   - **„Zauzet"** znači da osoba ima zadatak koji je u toku u smeni u kojoj radi. Ako ima samo zadatke koji još nisu započeti, stanje je **„Raspoređen"**. Ako nema takvih zadataka, stanje je **„Slobodan"**. Sva tri stanja se računaju u broj ljudi na smeni. Pri prekovremenom radu ili preklapanju posebnog radnog vremena sa drugom smenom računaju se zadaci iz obe smene. Rezervisani zadaci ulaze u obračun od vremena prikaza.
   - Nezavršeni zadaci iz ranijih smena označeni su crvenim tekstom **„Zaostalo: N"**. Dodirnite ga da vidite do pet zadataka, pa dodirnite zadatak da otvorite detalje. Zadaci iz budućih smena se ne računaju.
@@ -425,7 +425,7 @@ I ovo je u „Raspored" pod „Podešavanja".
 - „Praznici / radne subote (dnevna smena)" važi za ekipe koje ne rade praznicima, kao što je dnevna ekipa.
 
 ### 9.6 Zašto? (Kako je određena smena)
-Ko vidi „Zašto?" određuje pravo **„Uzrok rasporeda („Zašto?”)"** u meniju „Upravljanje" → „Nalozi i prava" → „Uloge i prava". Izbor je „svoja ekipa" / „svoj pogon" / „cela fabrika" / „ne". Podrazumevano šefovi smena, zamenici i administratori pogona imaju pristup za svoj pogon. Članovi nemaju pristup.
+Ko vidi „Zašto?" određuje pravo **„Uzrok rasporeda („Zašto?”)"** u meniju „Upravljanje" → „Nalozi i prava" → „Uloge i prava". Izbor je „svoja ekipa" / „svoj pogon" / „svoja celina" / „celo preduzeće" / „ne". Podrazumevano šefovi smena, zamenici i administratori pogona imaju pristup za svoj pogon. Članovi nemaju pristup.
 
 Na smenu neke osobe određenog dana mogu da utiču ciklus ekipe, praznici, promena smene ekipe, lični raspored, promena ekipe i izmene na strani za prisustvo (odsustvo ili zamena ekipe).
 
@@ -613,8 +613,8 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 
 **Ko može da menja.** Podrazumevano svi mogu da gledaju, a samo administratori sistema mogu da menjaju, izvoze i uvoze (izvoz i uvoz su posebna prava „Obe topologije: izvoz” i „Obe topologije: uvoz datoteka”). Ko nema pravo, ne vidi dugmad za izmene, a server odbija njegove izmene. Da bi i drugi mogli da menjaju, administrator sistema otvara „Upravljanje" → „Nalozi i prava" → „Uloge i prava":
 
-- **Rukovodioci**: izaberite „Upravnik grupe", otvorite „Topologija", postavite „Topologija video-nadzora: izmena" na „cela fabrika" i kliknite „Pregledaj i sačuvaj". Šema je jedna za celu fabriku, pa svaki upravnik grupe tada može da menja celu šemu.
-- **Određene osobe**: napravite novu ulogu, postavite „Topologija video-nadzora: izmena" na celu fabriku i sačuvajte, pa u spisku radnika dodelite tu ulogu osobi. Svako ima samo jednu ulogu, zato pri pravljenju nove pod „Početna prava" izaberite dosadašnju ulogu te osobe, pa podesite isti način prijave.
+- **Rukovodioci**: izaberite „Upravnik grupe", otvorite „Topologija", postavite „Topologija video-nadzora: izmena" na „celo preduzeće" i kliknite „Pregledaj i sačuvaj". Šema je jedna za celu fabriku, pa svaki upravnik grupe tada može da menja celu šemu.
+- **Određene osobe**: napravite novu ulogu, postavite „Topologija video-nadzora: izmena" na „celo preduzeće" i sačuvajte, pa u spisku radnika dodelite tu ulogu osobi. Svako ima samo jednu ulogu, zato pri pravljenju nove pod „Početna prava" izaberite dosadašnju ulogu te osobe, pa podesite isti način prijave.
 
 **Posle postavljanja sistema na novi server** šema je prazna. Podatke uvezite jednom:
 
@@ -746,12 +746,14 @@ Obimi:
   - **„samo svoje"**: zadaci koje osoba vodi ili u kojima učestvuje i slike koje je poslala.
   - **„svoja ekipa"**: obuhvata i ekipe koje se tog dana prikazuju zajedno.
   - **„svoj pogon"**: sve ekipe u pogonu osobe.
-  - **„cela fabrika"**: svi pogoni. Osoba sa pravom „Pregled zadataka" u tom obimu, na primer direktor fabrike, može da menja pogone u gornjoj traci.
+  - **„svoja celina"**: svi pogoni celine kojoj osoba pripada. Osoba sa pravom „Pregled zadataka" u tom obimu, na primer direktor fabrike, može da bira te pogone u gornjoj traci.
+  - **„celo preduzeće"** (ranije „cela fabrika"): svi pogoni svih celina. Osoba sa pravom „Pregled zadataka" u tom obimu može da izabere bilo koji pogon.
+  - Administrator sistema dugmetom „Prava za celo preduzeće" gore desno vidi koje uloge imaju prava u tom obimu i za svaku bira „Zadrži" ili „Samo svoja celina". Topologije, MPP MES i pregled poslovanja postoje samo jednom za celo preduzeće, pa se uloga koja ima samo ta prava može samo zadržati. Ništa se ne menja automatski.
 
 - Koristite „Pretraga prava" ili označite „Samo dozvoljeno" da skratite spisak.
 - **„Naziv i podešavanja"**: naziv uloge, način prijave („Nalog za rukovodstvo (korisničko ime + lozinka)" / „Lični nalog (slika + lična lozinka)") i „Posebno na početnoj", za prikaz uloge odvojeno na vrhu pregleda radnika u smeni. Uloge koje ste sami napravili ovde se i brišu.
-- **„Ko koristi ulogu"** (samo kad ima više pogona, takođe u „Naziv i podešavanja"): „Ugrađena (cela fabrika)" mogu da izaberu svi pogoni, a izmena prava važi za celu fabriku; ulogu „Samo …" drugi pogoni nemaju na svom spisku i ne mogu da izaberu (kod pozajmljenih radnika naziv uloge se i dalje vidi). Uloge su levo podeljene u te dve grupe. Ako ulogu koriste i ljudi iz drugih pogona, prvo im promenite ulogu. „Član ekipe" uvek važi za celu fabriku.
-- **„Nova uloga"**: unesite naziv i izaberite početna prava (najmanja ili kopija postojeće uloge). Kad ima više pogona, nova uloga je na početku samo za trenutni pogon; možete da izaberete i „Ugrađena (cela fabrika)". Zatim ulogu dodelite ljudima u „Radnici".
+- **„Ko koristi ulogu"** (samo kad ima više pogona, takođe u „Naziv i podešavanja"): „Ugrađena (celo preduzeće)" mogu da izaberu svi pogoni, a izmena prava važi za celo preduzeće; ulogu „Samo …" drugi pogoni nemaju na svom spisku i ne mogu da izaberu (kod pozajmljenih radnika naziv uloge se i dalje vidi). Uloge su levo podeljene u te dve grupe. Ako ulogu koriste i ljudi iz drugih pogona, prvo im promenite ulogu. „Član ekipe" uvek važi za celo preduzeće.
+- **„Nova uloga"**: unesite naziv i izaberite početna prava (najmanja ili kopija postojeće uloge). Kad ima više pogona, nova uloga je na početku samo za trenutni pogon; možete da izaberete i „Ugrađena (celo preduzeće)". Zatim ulogu dodelite ljudima u „Radnici".
 - Na računaru **„Poređenje uloga"** prikazuje sve uloge u jednoj tabeli; označite „Samo razlike" da vidite po čemu se razlikuju. Tabela je samo za pregled.
 - Ako piše da je neko upravo izmenio ulogu, strana već prikazuje najnovije podatke; unesite izmene ponovo. Ako piše da je strana zastarela, osvežite je.
 - Administrator sistema nema ograničenja. Ugrađena uloga „Upravnik pogona" može da upravlja gotovo svim u svom pogonu, uključujući spisak radnika i ekipe. Vidi [12.3](#123-administratori-pogona).
@@ -891,7 +893,7 @@ Otvorite „Podešavanja" → „Pogoni". Dodajte pogon (unesite naziv na jednom
 ### 12.3 Administratori pogona
 Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje se nalogom za rukovodstvo.
 - Može da upravlja svim zadacima, predajama, prisustvom, promenama smena, prekovremenim radom, projektima, obilascima, opremom i izvozom u svom pogonu. Može da koristi **„Radnici"** (dodavanje radnika, izmena podataka, promena ekipe, podešavanje uloga, otvaranje naloga, lični raspored, uvoz i izvoz) i **„Ekipe"**. Pri kreiranju zadatka može da izabere ekipu i dodeli ga bilo kome u pogonu.
-- Ne može da upravlja drugim pogonima ni da dodeli ulogu obima „cela fabrika". Upravljanje pogonima, uloge i prava, nalozi, rečnik, podešavanja i evidencija radnji dostupni su administratoru sistema.
+- Ne može da upravlja drugim pogonima ni da dodeli ulogu obima „svoja celina" ili „celo preduzeće". Upravljanje pogonima, uloge i prava, nalozi, rečnik, podešavanja i evidencija radnji dostupni su administratoru sistema.
 - Samo administrator sistema može da dodaje ili uklanja prilagođene kolone u spisku radnika.
 - **„Podešavanje menija"** („Upravljanje" → „Podešavanje menija"): stavke gornjeg menija svog pogona mogu da se preimenuju, sakriju i ponovo prikažu. Drugi pogoni se ne menjaju.
   - „Izmeni" menja naziv. Unesite naziv na jednom jeziku, ostali se prevode automatski; sve prazno znači podrazumevani naziv.
@@ -905,7 +907,7 @@ Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje 
 - **Premeštaj u drugi pogon.** U spisku radnika prebacite osobu u ekipu drugog pogona. To radi administrator sistema ili osoba koja može da upravlja oba pogona. Ranije prisustvo se ne menja.
 
 ### 12.5 Pregled cele fabrike
-- Administratori sistema i uloge sa pravom „Pregled zadataka" obima „cela fabrika" mogu da menjaju pogone u gornjoj traci. Vide početnu stranu, primopredaju, prisustvo i raspored svakog pogona. U „Uloge i prava" možete dodati takvu ulogu, na primer „Direktor fabrike".
+- Administratori sistema i uloge sa pravom „Pregled zadataka" obima „svoja celina" ili „celo preduzeće" mogu da menjaju pogone u gornjoj traci. U tom obimu vide početnu stranu, primopredaju, prisustvo i raspored svakog pogona. U „Uloge i prava" možete dodati takvu ulogu, na primer „Direktor fabrike".
 - Ostali mogu da vide samo svoj pogon.
 - Ljudi iz drugih pogona vide se samo po imenu i ekipi (zbog pozajmljivanja), bez broja radnika, dodatnih kolona, prisustva i istorije popravki opreme. Spisak opreme i dokumentaciju vide svi.
 - Svaka kartica pregledača pamti svoj pogon, pa ne utiču jedna na drugu.
