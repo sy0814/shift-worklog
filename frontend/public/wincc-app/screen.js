@@ -648,7 +648,7 @@
         h('h3', {}, t('spreadH')), h('div', { class: 'row' }, btn('spreadX', () => spread('x'), list.length < 3), btn('spreadY', () => spread('y'), list.length < 3)),
         h('h3', {}, t('sameH')), h('div', { class: 'row' }, btn('sameW', () => same('w'), shapes.length < 2), btn('sameHt', () => same('h'), shapes.length < 2)),
         ...(turnable.length ? [h('h3', {}, t('rotH')), angles(turnable)] : []),
-        h('div', { class: 'form', style: 'margin-top:14px' }, h('label', {}, t('fontSize')), A.number(shapes.every(o => o.size === shapes[0]?.size) ? shapes[0]?.size : null, x => { for (const o of shapes) if (x == null) delete o.size; else o.size = x; changed(); }, { min: 8, max: 80 }), ...colorField(shapes)),
+        h('div', { class: 'form', style: 'margin-top:14px' }, h('label', {}, t('fontSize')), A.number(shapes.every(o => o.size === shapes[0]?.size) ? shapes[0]?.size : null, x => { for (const o of shapes) if (x == null) delete o.size; else o.size = x; changed(); }, { min: 8, max: 80 }), ...(shapes.length ? colorField(shapes) : [])),
         h('div', { class: 'row', style: 'margin-top:14px' }, btn('copy', () => paste(structuredClone(list))), btn('front', () => order(true)), btn('back', () => order(false)), h('button', { class: 'danger', onclick: remove }, t('del'))),
         h('p', { class: 'muted' }, t('multiKeys')));
     }
