@@ -217,7 +217,7 @@ def _slot_value(ids, pair, end):
     new, prior = ([now.get(p, (None, None))[i] for p in keys] for i in (0, 1))
     if None in old or None in new or new != prior or new == old or (total is not None and not new[-1]):
         return None
-    if new[0] == old[0] and at < end + GIVE_UP - 60:
+    if new[0] == old[0] and at < end + GIVE_UP:
         return None
     return new[0]
 
@@ -422,7 +422,7 @@ def run_due(now=None):
                 end = window[1] * 1000
                 if r.last_period is not None and r.last_period >= end:
                     continue
-                if r.kind == "hourly" and _epoch(now) - window[1] < GIVE_UP and pending(db, r, window):
+                if r.kind == "hourly" and _epoch(now) - window[1] < GIVE_UP + WRITE_WAIT and pending(db, r, window):
                     continue
                 # 发送之前先提交占位。网络超时也可能已经送达，失败后由用户决定是否手动重发。
                 last = r.last_period

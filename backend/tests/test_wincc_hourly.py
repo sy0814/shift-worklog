@@ -65,6 +65,8 @@ def test_total_updated_before_weight(monkeypatch):
     monkeypatch.setattr(reports, "_latest", lambda ids, at: _minutes({70: 100, 71: 400 if at < end else 500}))
     monkeypatch.setattr(reports, "_read_at", lambda end: end + 120)
     assert reports._slot_value([70, 71], (70, 71), end) is None
+    monkeypatch.setattr(reports, "_read_at", lambda end: end + reports.GIVE_UP - 1)
+    assert reports._slot_value([70, 71], (70, 71), end) is None
     monkeypatch.setattr(reports, "_read_at", lambda end: end + reports.GIVE_UP)
     assert reports._slot_value([70, 71], (70, 71), end) == 100
 
