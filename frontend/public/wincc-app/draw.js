@@ -214,7 +214,7 @@ const DRAW = (() => {
   /* ===== 角度 =====
      全厂只用这几档，画面才整齐：皮带只有一种坡度 ±15°，其他设备横平竖直（给料机本身就带坡度）。旧画面里别的角度照原样画，改了才换成档位。
      neat = 按新排法画：皮带的支腿保持竖直、落在同一条地面线上，名称和读数让到转过以后的图形下面。只有点了角度按钮才有，旧画面不变样。 */
-  const TILT = 15, angles = type => type === 'conveyor' ? [0, -TILT, TILT, -90, 90] : ['text', 'frame', 'value', 'button', 'html', 'orebin'].includes(type) ? [0] /* 不用转；旧画面里转过的还能转回来 */ : [0, 90, 180, -90];
+  const TILT = 15, angles = type => type === 'conveyor' || type === 'text' /* 文字跟着皮带、设备的方向摆 */ ? [0, -TILT, TILT, -90, 90] : ['frame', 'value', 'button', 'html', 'orebin'].includes(type) ? [0] /* 不用转；旧画面里转过的还能转回来 */ : [0, 90, 180, -90];
   const lean = it => { const a = (it.rot || 0) * Math.PI / 180; return [Math.sin(a), Math.cos(a)]; };
   const foot = it => { if (!it.neat || !it.rot) return it.h; const [s, c] = lean(it); return it.h / 2 + (Math.abs(it.w * s) + Math.abs(it.h * c)) / 2; };
   const sloped = it => !!it.neat && it.type === 'conveyor' && !!it.rot && Math.abs(lean(it)[0]) < .8; // 有竖直支腿的斜皮带
@@ -242,8 +242,8 @@ const DRAW = (() => {
     const { w } = it, h = foot(it) /* 名称、读数从这里往下排 */, m = it.flip && it.type !== 'orebin' ? ` translate(${w} 0) scale(-1 1)` : '', spin_ = `rotate(${it.rot || 0} ${w / 2} ${it.h / 2})${m}`, slope = it.neat && it.rot && it.type === 'conveyor';
     const size = it.size || (it.type === 'text' ? 18 : 13);
     // 说明文字可以分几行：整块上下居中，靠左 / 居中 / 靠右
-    const free = () => { const lines = String(label).split('\n'), px = size * k, lh = px * 1.3, x = it.align === 'middle' ? w / 2 : it.align === 'end' ? w : 0, top = h / 2 - (lines.length - 1) * lh / 2;
-      return `<text class="cap free${it.bold ? ' bold' : ''}" x="${x}" y="${top}"${it.align ? ` text-anchor="${it.align}"` : ''} dominant-baseline="central" style="font-size:${px}px">${lines.length < 2 ? esc(label) : lines.map((s, i) => `<tspan x="${x}" y="${top + i * lh}">${esc(s) || ' '}</tspan>`).join('')}</text>`; };
+    const free = () => { const lines = String(label).split('\n'), px = size * k, lh = px * 1.3, x = it.align === 'middle' ? w / 2 : it.align === 'end' ? w : 0, top = it.h / 2 /* 不用上面的 h：那是设备名称往下排的位置 */ - (lines.length - 1) * lh / 2;
+      return `<text class="cap free${it.bold ? ' bold' : ''}" x="${x}" y="${top}"${it.align ? ` text-anchor="${it.align}"` : ''}${it.neat && it.rot ? ` transform="rotate(${it.rot} ${w / 2} ${it.h / 2})"` : '' /* 只有点过角度按钮的才转字，旧画面不变 */} dominant-baseline="central" style="font-size:${px}px">${lines.length < 2 ? esc(label) : lines.map((s, i) => `<tspan x="${x}" y="${top + i * lh}">${esc(s) || ' '}</tspan>`).join('')}</text>`; };
     const cap = it.type === 'text' ? free()
       : it.type === 'frame' ? `<text class="cap frameCap" x="12" y="22" style="font-size:${(size + 1) * k}px">${esc(label)}</text>`
       : it.type === 'html' ? `<text class="num" x="${w / 2}" y="${h / 2}" text-anchor="middle" dominant-baseline="central" style="font-size:${Math.max(10, Math.min(18, h * .6))}px"></text>`

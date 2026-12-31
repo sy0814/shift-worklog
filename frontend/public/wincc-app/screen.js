@@ -660,9 +660,15 @@
       return [field('fontFamily', sel_([['', t('fontAuto')], ...Object.keys(FONTS).map(k => [k, t('font_' + k)])], same('font'), x => set('font', x))),
         field('textColor', h('div', { class: 'colorLine' }, h('input', { type: 'color', value: same('color') || '#27323c', onchange: e => set('color', e.target.value) }), h('button', { type: 'button', onclick: () => set('color', '') }, t('colorAuto'))))]; };
     const ALIGNS = () => [['', t('alignLeft')], ['middle', t('alignCenter')], ['end', t('alignRight')]];
+    /** 把文字图形的框收到现在看到的字上，字停在原地（转过的字也一样）。tall = 高度也收 */
+    function hug(o, tall) {
+      const b = c.els.get(o.id)?.querySelector('.cap.free')?.getBBox(); if (!b?.width) return;
+      const [dx, dy] = turn(o.neat ? o.rot : 0, b.x + b.width / 2 - o.w / 2, b.y + b.height / 2 - o.h / 2), cx = o.x + o.w / 2 + dx, cy = o.y + o.h / 2 + dy;
+      o.w = Math.max(20, Math.ceil(b.width)); if (tall) o.h = Math.max(20, Math.ceil(b.height)); o.x = Math.round(cx - o.w / 2); o.y = Math.round(cy - o.h / 2);
+    }
     /** 改对齐时先把框收到现在看到的文字那么宽：文字不跳，以后换语言就以这里的左边 / 中线 / 右边为准（用户 2027-01-01） */
     function setAlign(list, x) {
-      for (const o of list) { const b = c.els.get(o.id)?.querySelector('.cap.free')?.getBBox(); if (b?.width) { o.x = Math.round(o.x + b.x); o.w = Math.max(20, Math.ceil(b.width)); } if (x) o.align = x; else delete o.align; }
+      for (const o of list) { hug(o); if (x) o.align = x; else delete o.align; }
       changed(); props();
     }
     const textStyle = o => o.type === 'text' && !data.panel ? [field('textAlign', sel_(ALIGNS(), o.align || '', x => setAlign([o], x))), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.bold, onchange: e => { if (e.target.checked) o.bold = true; else delete o.bold; changed(); } }), t('bold'))] : [];
@@ -677,7 +683,7 @@
     function angles(list) {
       const all = list.map(o => DRAW.angles(o.type)), now = list.map(o => o.rot || 0), same_ = now.every(a => a === now[0]) ? now[0] : null, fix = all[0].filter(a => all.every(x => x.includes(a))), belt = list.every(o => o.type === 'conveyor');
       const icon = a => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '-15 -13 30 26'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = `<g transform="rotate(${a})" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${belt ? '<rect x="-12" y="-2" width="24" height="6" rx="3"/><path d="M-7 -6H7" stroke-dasharray="3 2.5"/>' : '<path d="M-8 -5H8V5H-8Z"/><path d="M0 -5V-11M-3 -8L0 -11L3 -8"/>'}</g>`; return s; };
-      const box = h('div', { class: 'angles', role: 'group', 'aria-label': t('rot') }), pick = a => { if (!fix.includes(a)) return; /* 旧角度那一格只是告诉人现在是多少 */ for (const o of list) if (a) { o.rot = a; o.neat = true; } else { delete o.rot; delete o.neat; } changed(); fill(a); box.querySelector('.on')?.focus(); };
+      const box = h('div', { class: 'angles', role: 'group', 'aria-label': t('rot') }), pick = a => { if (!fix.includes(a)) return; /* 旧角度那一格只是告诉人现在是多少 */ for (const o of list) if (o.type === 'text') hug(o, true); /* 先收框，字原地转 */ for (const o of list) if (a) { o.rot = a; o.neat = true; } else { delete o.rot; delete o.neat; } changed(); fill(a); box.querySelector('.on')?.focus(); };
       const fill = at => box.replaceChildren(...(at == null || fix.includes(at) ? fix : [...fix, at]).map(a => h('button', { type: 'button', class: a === at ? 'on' : '', 'aria-pressed': String(a === at), onclick: () => pick(a) }, icon(a), `${a === 180 ? '' : a > 0 ? '+' : a < 0 ? '−' : ''}${Math.abs(a)}°`)));
       fill(same_); return box;
     }
@@ -722,7 +728,7 @@
         isPile(o) && h('div', { class: 'two' }, field('pileHigh', num(o, 'high', 9, { min: .1, max: 10000 })), field('pileDrop', num(o, 'drop', DROP, { min: 5, max: 95 })), field('pileSpan', num(o, 'span', 24, { min: .5, max: 1000 })), field('pileAngle', num(o, 'angle', 37, { min: 10, max: 60 }))),
         DRAW.tint(o.type) && colors(o),
         (DRAW.isPart(o.type) ? DRAW.can(o.type, 'value') || has('value') : !['text', 'frame', 'lamp', 'button', 'orebin'].includes(o.type)) && valueBox, o.type === 'button' && field('pnOpen', sel_([['', '—'], ...A.panel.all().map(x => [x.data.panel, A.name(x)]), ...(o.open && !A.panel.of(o.open) ? [[o.open, `${o.open} (${t('pnGone')})`]] : [])], o.open || '', x => { if (x) o.open = x; else delete o.open; changed(); props(); })), data.panel && place(o),
-        h('div', { class: 'two' }, field('width', num(o, 'w', 0, { min: 20, max: MAX_SIZE })), field('height', num(o, 'h', 0, { min: 20, max: MAX_SIZE })), field('fontSize', num(o, 'size', o.type === 'text' ? 18 : 13, { min: 8, max: 80 }))), !['text', 'frame', 'value', 'button', 'orebin'].includes(o.type) && [h('label', {}, t('rot')), angles([o]), check(o, 'flip', 'flip'), DRAW.turns(o.type) && check(o, 'rev', 'rev')], ['text', 'frame', 'value', 'button'].includes(o.type) && o.rot && [h('label', {}, t('rot')), angles([o])]), tools);
+        h('div', { class: 'two' }, field('width', num(o, 'w', 0, { min: 20, max: MAX_SIZE })), field('height', num(o, 'h', 0, { min: 20, max: MAX_SIZE })), field('fontSize', num(o, 'size', o.type === 'text' ? 18 : 13, { min: 8, max: 80 }))), !['text', 'frame', 'value', 'button', 'orebin'].includes(o.type) && [h('label', {}, t('rot')), angles([o]), check(o, 'flip', 'flip'), DRAW.turns(o.type) && check(o, 'rev', 'rev')], o.type === 'text' && [h('label', {}, t('rot')), angles([o])], ['frame', 'value', 'button'].includes(o.type) && o.rot && [h('label', {}, t('rot')), angles([o])]), tools);
     }
     /** 设备弹窗的变量表：起名、接点、单位、小数位、是否显示在画面上。确定后才写进画面 */
     function editVars(o) {
