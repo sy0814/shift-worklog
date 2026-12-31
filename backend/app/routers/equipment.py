@@ -20,7 +20,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import equipment_access as access
-from .. import audit, change_undo, equipment_parts, part_match, permissions, translation_service, usage
+from .. import audit, change_undo, equipment_codes, equipment_parts, part_match, permissions, translation_service, usage
 from ..db import begin_sqlite_write, get_db
 from ..models import Equipment, EquipmentPart, EquipmentPoint, Task, User, utcnow
 from ..schemas import Lang, Trilingual, UTCDateTime
@@ -116,7 +116,8 @@ def _in_dept(query, dept: int | None, all_departments: bool = False):
     """当前车间的设备 + 全厂共用的。"""
     if all_departments:
         return query
-    return query.where(or_(Equipment.department_id == dept, Equipment.department_id.is_(None), Equipment.company_shared.is_(True)))
+    return query.where(access.code_scope(dept), or_(Equipment.department_id == dept,
+                       Equipment.department_id.is_(None), Equipment.company_shared.is_(True)))
 
 
 def _clean_code(code: str | None) -> str:
@@ -186,11 +187,10 @@ def get_equipment(eid: int, db: Session = Depends(get_db), user: User = Depends(
 def create_equipment(body: EquipmentIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                      dept: int | None = Depends(get_dept)):
     """新设备属于当前车间。"""
+    equipment_codes.lock(db)
     who = permissions.who(db, user)
     _require_create(db, who, dept)
     code = _clean_code(body.code)
-    if db.scalar(select(Equipment.id).where(Equipment.code == code)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "equipment code already exists")
     if body.name is None or not any((getattr(body.name, l) or "").strip() for l in LANGS):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "equipment name required")
     if body.company_shared:
@@ -225,6 +225,7 @@ def _create(db: Session, user: User, code: str, body: EquipmentIn, dept: int | N
 
 @router.patch("/{eid}", response_model=EquipmentOut)
 def update_equipment(eid: int, body: EquipmentIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    equipment_codes.lock(db)
     e = db.get(Equipment, eid)
     if e is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
@@ -258,8 +259,6 @@ def _update(db: Session, e: Equipment, body: EquipmentIn) -> dict:
     if body.code is not None:
         code = _clean_code(body.code)
         if code != e.code:
-            if db.scalar(select(Equipment.id).where(Equipment.code == code, Equipment.id != e.id)):
-                raise HTTPException(status.HTTP_409_CONFLICT, "equipment code already exists")
             changes["code"] = code
     if body.model is not None:
         changes["model"] = body.model.strip()
@@ -417,6 +416,8 @@ def add_part(eid: int, body: PartIn, db: Session = Depends(get_db), user: User =
 @router.post("/{eid}/parts/copy", response_model=list[PartOut])
 def copy_parts(eid: int, body: PartsCopy, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     who = permissions.who(db, user)
+    # 复制只按明确的设备 id，不用编号反查同名设备。
+    equipment_codes.lock(db)
     _part_owner(db, eid, user, who=who)
     access.require_visible(db, who, _part_owner(db, body.equipment_id).id)
     if eid == body.equipment_id:
@@ -672,8 +673,11 @@ async def import_equipment(file: UploadFile = File(...), lang: Lang = Form("zh")
     cols = [_header_key(str(h) if h is not None else "") for h in rows[0]]
     if not any(c and c[0] == "code" for c in cols):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "missing column: equipment code")
-    existing = {e.code: e for e in db.scalars(select(Equipment).where(access.visible(who)))}
-    taken = set(db.scalars(select(Equipment.code)))
+    if not dry_run:
+        equipment_codes.lock(db)
+    scope = access.code_scope(dept)
+    existing = {e.code: e for e in db.scalars(select(Equipment).where(scope, access.visible(who)))}
+    taken = set(db.scalars(select(Equipment.code).where(scope)))
     errors: list[ImportRowError] = []
     plan: list[tuple[str, Equipment | None, EquipmentIn, list[tuple[str, str]]]] = []
     seen: set[str] = set()

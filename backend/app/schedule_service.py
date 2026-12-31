@@ -9,13 +9,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import Holiday, ShiftConfig, Team, TeamShiftOverride
+from .models import Department, Holiday, Plant, ShiftConfig, Team, TeamShiftOverride
 from .schemas import ShiftSlot
 from .shifts import ALL, KINDS, MAX_CYCLE, OFF, ORDER, Cycle, Schedule, TeamInfo, check_hours
 
 
-def night_start(db: Session):
-    cfg = db.get(ShiftConfig, 1)
+def night_start(db: Session, dept: int | None):
+    from .app_settings import plant_for
+    cfg = db.scalar(select(ShiftConfig).where(ShiftConfig.plant_id == plant_for(db, dept)))
     return cfg.night_start if cfg else time(23)
 
 
@@ -81,18 +82,28 @@ def vote_member_shifts(rows, nonmain: set) -> dict:
 
 
 def _load_base(db: Session) -> Schedule:
-    cfg = db.get(ShiftConfig, 1)
     teams = db.scalars(select(Team).order_by(Team.sort_order, Team.id)).all()
-    rows = db.execute(select(Holiday.day, Holiday.kind)).all()
-    holidays = frozenset(d for d, k in rows if k != "workday")
-    workdays = frozenset(d for d, k in rows if k == "workday")
+    dept_plants = dict(db.execute(select(Department.id, Department.plant_id)).all())
+    holidays, workdays = {}, {}
+    for pid, day, kind in db.execute(select(Holiday.plant_id, Holiday.day, Holiday.kind)):
+        (workdays if kind == "workday" else holidays).setdefault(pid, set()).add(day)
+    calendars = {}
+    home = None
+    for pid, code, cfg in db.execute(select(Plant.id, Plant.code, ShiftConfig).outerjoin(ShiftConfig)):
+        if code == "concentrator":
+            home = pid
+        calendars[pid] = dict(day_start=cfg.day_start if cfg else time(7),
+                              middle_start=cfg.middle_start if cfg else time(15),
+                              night_start=cfg.night_start if cfg else time(23),
+                              holidays=frozenset(holidays.get(pid, ())),
+                              extra_workdays=frozenset(workdays.get(pid, ())))
+    home = home or next(iter(calendars))
+    # 保留原有单厂调用；配置不同就要求显式选单位，防止漏传时静默套用选矿厂。
+    same = all(c == calendars[home] for c in calendars.values())
     return Schedule(
         teams=tuple(team_info(t) for t in teams),
-        day_start=cfg.day_start,
-        middle_start=cfg.middle_start,
-        night_start=cfg.night_start,
-        holidays=holidays,
-        extra_workdays=workdays,
+        dept_plants=dept_plants, calendars=calendars, concentrator_id=home,
+        plant_id=home if same else None, **calendars[home],
         overrides={(o.team_id, o.day): o.hours or o.shift_kind  # 自定义时间段优先
                    for o in db.execute(select(TeamShiftOverride.team_id, TeamShiftOverride.day,
                                               TeamShiftOverride.shift_kind, TeamShiftOverride.hours)).all()},
@@ -122,6 +133,8 @@ def local_hours(a: datetime, b: datetime) -> float:
 
 def slot(sched: Schedule, d: date, kind: str, dept=ALL) -> ShiftSlot:
     tz = get_settings().tz
+    if dept is not ALL:
+        sched = sched.for_dept(dept)
     start, end = sched.shift_window(d, kind)
     return ShiftSlot(
         shift_date=d,

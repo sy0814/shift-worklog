@@ -5,14 +5,14 @@
   改项目、加子项目、改派：项目所属班组在自己范围内。
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import audit, permissions, planning_service, project_service, task_service, translation_service
+from .. import attendance_service, audit, permissions, planning_service, project_service, task_service, translation_service
 from .. import equipment_access as access
 from ..db import get_db
 from ..models import Equipment, Project, SpareUsage, Task, Team, User, Worker, utcnow
@@ -249,7 +249,8 @@ def create_project(body: ProjectIn, db: Session = Depends(get_db), user: User = 
                    "deadline": str(body.deadline) if body.deadline else None, "subs": len(body.subs),
                    "work_plan": planning_service.snapshot(p.work_plan), "equipment_id": p.equipment_id,
                    "start_at": p.start_at.isoformat() if p.start_at else None, "lead_minutes": body.lead_minutes})
-    subs = [project_service.create_sub(db, p, s.content, body.lang, user.id, team_id=tid, worker=w)
+    sched = who.sched or load_schedule(db)
+    subs = [project_service.create_sub(db, p, s.content, body.lang, user.id, team_id=tid, worker=w, sched=sched)
             for s, (tid, w) in zip(body.subs, targets)]
     db.commit()
     translation_service.enqueue_project(p.id)
@@ -264,12 +265,16 @@ def people(db: Session = Depends(get_db), user: User = Depends(get_current_user)
     """分给具体的人时用（当前车间的人）：每个人下一个（或正在上的）班，休息的人能看出来。"""
     sched = load_schedule(db)
     now = local_now()
-    d, k = sched.shift_at(now)
     out = []
-    for w in db.scalars(select(Worker).where(Worker.is_active.is_(True), Worker.department_id == dept)):
-        slot = project_service.next_slot_of_worker(db, sched, w, now)
+    workers = list(db.scalars(select(Worker).where(Worker.is_active.is_(True), Worker.department_id == dept)))
+    # 夜班日可能已经是明天，前后各多取一天。
+    rows = attendance_service.effective(db, workers, now.date() - timedelta(days=1), now.date() + timedelta(days=22), sched)
+    for w in workers:
+        row = rows[w.id]
+        slot = project_service.next_slot_in_row(sched, w, now, row)
+        on_now = slot is not None and slot == sched.for_team(row[slot[0]].team_id, w.department_id).shift_at(now)
         out.append(PersonSlot(worker_id=w.id, next_date=slot[0] if slot else None, next_kind=slot[1] if slot else None,
-                              on_now=slot == (d, k)))
+                              on_now=on_now))
     return out
 
 
@@ -380,7 +385,8 @@ def add_subs(pid: int, body: SubsIn, db: Session = Depends(get_db), user: User =
     for tid, _w in targets:
         if not (p.open_items and tid == p.team_id):
             _check_target(who, tid)
-    subs = [project_service.create_sub(db, p, s.content, body.lang, user.id, team_id=tid, worker=w)
+    sched = who.sched or load_schedule(db)
+    subs = [project_service.create_sub(db, p, s.content, body.lang, user.id, team_id=tid, worker=w, sched=sched)
             for s, (tid, w) in zip(body.subs, targets)]
     p.updated_by, p.updated_at = user.id, utcnow()
     project_service.refresh_closed(db, p)
@@ -407,7 +413,7 @@ def assign_sub(pid: int, task_id: int, body: AssignIn, db: Session = Depends(get
     _check_target(who, team_id)
     if team_id != t.team_id:
         departments.require_active(db, departments.dept_of_team(db, team_id))
-    sched = who.sched or load_schedule(db)
+    sched = (who.sched or load_schedule(db)).for_team(team_id)
     now_local = local_now()
     now = task_service.to_utc(now_local)
     if worker and team_id == t.team_id and t.status == "not_started" and task_service.carried_over(t, sched.shift_at(now_local), now):

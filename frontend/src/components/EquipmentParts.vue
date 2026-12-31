@@ -8,7 +8,7 @@ import {
 } from 'element-plus'
 import api from '../api'
 import { useAuth } from '../stores/auth'
-import { localText } from '../i18n'
+import { localName, localText } from '../i18n'
 import { spareName } from '../spareUi'
 import { triChanges } from '../spareChanges'
 import { offerUndo, photoSaved, raiseUndo, undo } from '../undo'
@@ -101,6 +101,11 @@ window.addEventListener('resize', onResize)
 const langs = ['zh', 'sr', 'en']
 const base = computed(() => `/equipment/${props.equipment?.id}/parts`)
 const label = (e) => `${e.code} · ${localText(e.name, e.source_lang).text}`
+// 两个厂可以有同样的编号：别的厂的设备带上厂名
+const sourceLabel = (e) => {
+  const p = e.plant_id !== props.equipment?.plant_id && auth.plants.find((x) => x.id === e.plant_id)
+  return p ? `${label(e)} · ${localName(p)}` : label(e)
+}
 const actionsWidth = useActionsWidth(() => [t('parts.rename'), t('parts.deactivate'), t('parts.reactivate'),
   t('parts.up'), t('parts.down'), t('common.delete')], 1, true, () => 1)
 let timer
@@ -425,7 +430,7 @@ function actions(row, index) {
 
   <el-dialog v-model="copier" data-enter="ctrl" :title="t('parts.copy')" width="min(460px, 94vw)" append-to-body>
     <el-select v-model="sourceId" filterable :placeholder="t('eq.pick')" style="width: 100%">
-      <el-option v-for="e in equipmentList" :key="e.id" :value="e.id" :label="label(e)" />
+      <el-option v-for="e in equipmentList" :key="e.id" :value="e.id" :label="sourceLabel(e)" />
     </el-select>
     <template #footer>
       <el-button @click="copier = false">{{ t('common.cancel') }}</el-button>

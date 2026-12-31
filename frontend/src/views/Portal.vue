@@ -93,7 +93,7 @@ async function enter(d) {
       <button v-for="d in deps" :key="d.id" type="button" :class="['card', { last: d.id === last }]" @click="enter(d)">
         <div class="name">{{ localName(d) }}</div>
         <div v-if="d.on_duty_teams.length" class="duty">
-          <ShiftTag :kind="data.shift_kind" />
+          <ShiftTag :kind="d.shift_kind || data.shift_kind" />
           <span>{{ d.on_duty_teams.map((x) => localName(x)).join(' + ') }}</span>
         </div>
         <div v-else class="duty muted">{{ d.teams ? t('shift.off') : t('dept.noTeams') }}</div>

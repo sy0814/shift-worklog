@@ -207,6 +207,15 @@ def get_dept(request: Request, db: Session = Depends(get_db), user: User = Depen
     return _request_dept(request, db, user, False)
 
 
+def target_plant(plant_id: int | None = None, db: Session = Depends(get_db), dept: int | None = Depends(get_dept)) -> int:
+    """改本厂设置用，返回要改的厂。页面带上它显示的是哪个厂：打开后单位换了厂就不保存，免得改到另一个厂。"""
+    from .app_settings import plant_for
+    current_id = plant_for(db, dept)
+    if plant_id is not None and plant_id != current_id:
+        raise HTTPException(409, "record changed by others")
+    return current_id
+
+
 def get_view_dept(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> int | None:
     """只按当前单位查询的页面，不能给无厂的人读默认单位。"""
     return _request_dept(request, db, user, True)

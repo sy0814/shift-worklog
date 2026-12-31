@@ -9,7 +9,7 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from .. import audit, permissions, spare_issue_service as service, spare_merge, spare_service
+from .. import audit, equipment_access, permissions, spare_issue_service as service, spare_merge, spare_service
 from ..db import get_db
 from ..departments import get_dept
 from ..models import Equipment, EquipmentPart, SpareIssue, SparePart, User, utcnow
@@ -109,7 +109,8 @@ def _search(q, dept):
     raw = SpareIssue.raw
     spares = select(SparePart.id).where(SparePart.department_id == dept, or_(
         *like(SparePart.code, SparePart.model, *names(SparePart))))
-    machines = select(Equipment.id).where(or_(*like(Equipment.code, *names(Equipment))))
+    machines = select(Equipment.id).where(equipment_access.code_scope(dept),
+                                          or_(*like(Equipment.code, *names(Equipment))))
     items = select(cast(EquipmentPart.id, String)).where(or_(*like(*names(EquipmentPart))))
     return or_(
         *like(SpareIssue.problem, SpareIssue.note, SpareIssue.source_file, SpareIssue.source_sheet),

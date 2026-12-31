@@ -64,18 +64,21 @@ def _out(db: Session, rows: list[Overtime]) -> list[OvertimeOut]:
     if not rows:
         return []
     names = dict(db.execute(select(User.id, User.full_name)).all())
-    wnames = dict(db.execute(select(Worker.id, Worker.name)).all())
+    workers = {w.id: w for w in db.scalars(select(Worker))}
+    wnames = {i: w.name for i, w in workers.items()}
     start, end = min(r.day for r in rows), max(r.day for r in rows)
     counts: dict[int, int] = {}
     personal = {}
-    for x in expand(db, start, end):
+    sched = load_schedule(db)
+    for x in expand(db, start, end, sched=sched):
         if not x.whole_team:
             personal[x.overtime_id] = x.hours
         counts[x.overtime_id] = counts.get(x.overtime_id, 0) + 1
-    sched = load_schedule(db)
     out = []
     for r in rows:
-        shift_end = sched.shift_window(r.day, r.shift_kind)[1]
+        worker = workers.get(r.worker_id)
+        calendar = sched.for_team(r.team_id, worker.department_id if worker else None)
+        shift_end = calendar.shift_window(r.day, r.shift_kind)[1]
         out.append(OvertimeOut(
             id=r.id, day=r.day, shift_kind=r.shift_kind, team_id=r.team_id, worker_id=r.worker_id,
             worker_name=wnames.get(r.worker_id), until=r.until,
@@ -126,7 +129,7 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
         kind = body.shift_kind or sched.shift_of(team, body.day)
         if kind not in ("day", "middle", "night"):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "team is off that day; choose a shift")
-        until, _h = _until(sched.shift_window(body.day, kind)[1], body.until)
+        until, _h = _until(sched.for_dept(team.dept).shift_window(body.day, kind)[1], body.until)
         until = until.replace(tzinfo=tz).astimezone(timezone.utc)
         existing = db.scalar(select(Overtime).where(
             Overtime.team_id == body.team_id, Overtime.day == body.day, Overtime.shift_kind == kind,
@@ -141,7 +144,7 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
                                   .order_by(Worker.id).with_for_update(of=Worker)))
         if len(workers) != len(set(body.worker_ids)):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown worker")
-        eff = att.effective(db, workers, body.day, body.day)
+        eff = att.effective(db, workers, body.day, body.day, sched)
         previous = {}
         for row in db.scalars(select(Overtime).where(
                 Overtime.day == body.day, Overtime.worker_id.in_(body.worker_ids)
@@ -155,7 +158,7 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
             if kind is None:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{w.name} is not on duty that day; choose a shift")
             entry = a.hours if a.hours and a.shift_kind == kind else kind
-            end = sched.entry_hours(entry, body.day)[-1][1]
+            end = sched.for_team(a.team_id, w.department_id).entry_hours(entry, body.day)[-1][1]
             old = previous.get((w.id, kind), [])
             cancel = bool(old) and body.until == end.time()
             # 旧版本重复设置会留下多条记录，缩短或取消时一并清理。

@@ -130,6 +130,10 @@ def labels(db, rows, lang):
             attendance[key] = (str(wid), parts[1])
             want["worker"].add(wid)
 
+    # 旧日志仍用原来的日期 / 设置键 / 1。新日志在 extra 标厂，不把厂拼进 entity_id。
+    scoped = {r.id: r.extra["plant_id"] for r in rows if r.entity in ("shift_config", "holiday", "setting")
+              and (r.extra or {}).get("plant_id")}
+    want["plant"].update(scoped.values())
     names = _lookup(db, want, lang)
     for entity, links in tasks.items():
         names[entity] = {str(k): names["task"].get(str(v)) for k, v in links.items()}
@@ -151,7 +155,13 @@ def labels(db, rows, lang):
                 m.SparePart, model.spare_id == m.SparePart.id)
             for i, name, code, qty in db.execute(q.where(model.id.in_(ids))):
                 names[key][str(i)] = f"{name or code} × {qty.normalize():f}"
-    return {r.id: names.get(r.entity, {}).get(str(_key(r))) or _snapshot(r, lang) for r in rows}
+    labels = {r.id: names.get(r.entity, {}).get(str(_key(r))) or _snapshot(r, lang) for r in rows}
+    for r in rows:
+        if r.id in scoped:
+            pid = scoped[r.id]
+            plant = names["plant"].get(str(pid), f"#{pid}")
+            labels[r.id] = f"{plant} · {r.entity_id}" if r.entity == "holiday" else plant
+    return labels
 
 
 _FIELDS = {

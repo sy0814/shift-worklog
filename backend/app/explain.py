@@ -43,7 +43,7 @@ def _utc(dt: datetime | None) -> datetime | None:
     return dt
 
 
-def _enrich(db: Session, steps: list[dict], d: date, worker: Worker | None = None) -> list[dict]:
+def _enrich(db: Session, steps: list[dict], d: date, plant_id: int, worker: Worker | None = None) -> list[dict]:
     """补上每一步是谁、什么时候设的，以及节假日名称。"""
     for s in steps:
         c = s["code"]
@@ -59,7 +59,7 @@ def _enrich(db: Session, steps: list[dict], d: date, worker: Worker | None = Non
             if r is not None and not s["always"]:
                 s.update(by=r.created_by, at=r.created_at, note=r.note)
         elif c == "holiday":
-            h = db.get(Holiday, d)
+            h = db.get(Holiday, (plant_id, d))
             s["name"] = h.name if h else ""
     ids = {s["by"] for s in steps if s.get("by")}
     names = {u.id: u.full_name or u.username for u in db.scalars(select(User).where(User.id.in_(ids)))} if ids else {}
@@ -94,7 +94,7 @@ def worker_day(db: Session, worker: Worker, d: date) -> dict:
         _group(sched, trace, res.team_id, d, res.shift_kind)
     for x in expand_overtime(db, d, d, [worker]):
         note(trace, "overtime", kind=x.shift_kind, until=x.until_local, hours=x.hours, whole_team=x.whole_team)
-    return {"day": d, "result": dataclasses.asdict(res), "steps": _enrich(db, trace, d, worker)}
+    return {"day": d, "result": dataclasses.asdict(res), "steps": _enrich(db, trace, d, sched.for_team(entry.team_id, worker.department_id).plant_id, worker)}
 
 
 def _member_workers(db: Session, sched: Schedule, team_id: int, d: date, kind: str) -> list[dict]:
@@ -121,4 +121,4 @@ def team_day(db: Session, team: Team, d: date) -> dict:
     if kind != OFF:
         _group(sched, trace, team.id, d, kind)
     return {"day": d, "result": {"kind": kind, "entry": entry, "team_id": team.id},
-            "steps": _enrich(db, trace, d)}
+            "steps": _enrich(db, trace, d, sched.for_dept(info.dept).plant_id)}

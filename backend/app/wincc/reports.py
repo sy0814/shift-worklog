@@ -60,7 +60,7 @@ def _epoch(local):
 
 
 def period(db, report, now, scheduled=False):
-    sched = schedule_service.load_schedule(db)
+    sched = schedule_service.load_schedule(db).for_dept(None)  # 选矿厂，3C 再按来源分厂
     if report.kind == "hourly":
         # 本班开始到最近一个满的小时；刚交班、本班还没满一小时就是整个上一班
         # 定时发送看 5 分钟前（等 MES 把上一小时写进来），班次也按这个时刻定。
@@ -402,7 +402,7 @@ def _missed_shift(db, kind, last, window, lang):
     更早的不补；本班内漏的几个小时下一份本来就带着。"""
     if kind != "hourly" or last is None:
         return None
-    sched = schedule_service.load_schedule(db)
+    sched = schedule_service.load_schedule(db).for_dept(None)  # 选矿厂，3C 再按来源分厂
     day, shift = sched.shift_at(datetime.fromtimestamp(window[0], get_settings().tz).replace(tzinfo=None))
     day, shift = sched.prev_shift(day, shift)
     start, end = map(_epoch, sched.shift_window(day, shift))

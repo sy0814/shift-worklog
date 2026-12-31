@@ -109,7 +109,7 @@ def reconcile(db, user, dept, issue_id, keep_id, *, who, token=None):
     keep, source = parts if parts[0].id == keep_id else parts[::-1]
     balances = [b for p in parts for b in p.balances]
     reasons = spare_duplicates.conflicts(keep, source)
-    if any(e.department_id != dept or not e.is_active for p in parts for e in p.equipment):
+    if any((e.department_id != dept and not e.company_shared) or not e.is_active for p in parts for e in p.equipment):
         reasons.append("equipment")
     if not _check_ledger(dept, balances, usages, movements):
         reasons.append("ledger")

@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import nav_fixed
-from .. import areas, audit, inspection_service, permissions, translation_service
+from .. import areas, audit, equipment_codes, inspection_service, permissions, translation_service
 from ..db import Base, begin_sqlite_write, get_db
 from ..departments import all_departments
 from ..models import Department, Plant, Team, User, Worker, Workshop
@@ -44,6 +44,7 @@ class TeamName(BaseModel):
 
 class PortalDept(DepartmentOut):
     teams: int  # 有几个班组
+    shift_kind: str  # 此刻是哪个班次（按本厂的班次时间）
     on_duty_team_ids: list[int]  # 此刻在班的班组（主班组在前）
     on_duty_teams: list[TeamName]  # 同上，带名字（导航页没登录，拿不到班组列表）
 
@@ -70,19 +71,21 @@ class PortalOut(BaseModel):
 def portal(db: Session = Depends(get_db)):
     """导航页：所有车间（含停用的，前端只显示在用的）和此刻各车间在班的班组。不需要登录。"""
     sched = load_schedule(db)
-    d, k = sched.shift_at(local_now())
+    now = local_now()
+    _, company_kind = sched.for_dept(None).shift_at(now)  # 公司级导航沿用选矿厂
     names = {t.id: t for t in db.scalars(select(Team))}
     out = []
     for dep in all_departments(db):
+        d, k = sched.for_dept(dep.id).shift_at(now)
         on = sched.teams_on(d, k, dep.id)
         on.sort(key=lambda t: not t.is_main)
-        out.append(PortalDept(**DepartmentOut.model_validate(dep).model_dump(),
+        out.append(PortalDept(**DepartmentOut.model_validate(dep).model_dump(), shift_kind=k,
                               teams=sum(1 for t in sched.teams if t.dept == dep.id),
                               on_duty_team_ids=[t.id for t in on],
                               on_duty_teams=[TeamName(id=t.id, name_zh=names[t.id].name_zh, name_sr=names[t.id].name_sr,
                                                       name_en=names[t.id].name_en) for t in on]))
     shops = db.scalars(select(Workshop).order_by(Workshop.sort_order, Workshop.id)).all()
-    return PortalOut(fixed=nav_fixed.load(db), shift_kind=k, departments=out, workshops=[WorkshopOut.model_validate(w) for w in shops],
+    return PortalOut(fixed=nav_fixed.load(db), shift_kind=company_kind, departments=out, workshops=[WorkshopOut.model_validate(w) for w in shops],
                      plants=[PlantOut.model_validate(p) for p in db.scalars(select(Plant).order_by(Plant.sort_order, Plant.id))])
 
 
@@ -154,6 +157,8 @@ def _keep_active(db: Session, dept_id: int) -> None:
 @router.put("/{dept_id}", response_model=DepartmentOut)
 def update_department(dept_id: int, body: DepartmentIn, db: Session = Depends(get_db),
                       admin: User = Depends(get_current_user)):
+    if "workshop_id" in body.model_fields_set:
+        equipment_codes.lock(db)
     scope = areas.of(db, admin)
     dep = db.get(Department, dept_id)
     if dep is None:
@@ -263,6 +268,7 @@ def create_workshop(body: WorkshopIn, db: Session = Depends(get_db), admin: User
 @workshop_router.put("/{workshop_id}", response_model=WorkshopOut)
 def update_workshop(workshop_id: int, body: WorkshopIn, db: Session = Depends(get_db),
                     admin: User = Depends(get_current_user)):
+    equipment_codes.lock(db)
     scope = areas.of(db, admin)
     shop = db.get(Workshop, workshop_id)
     if shop is None:
@@ -316,6 +322,8 @@ def create_plant(body: PlantIn, db: Session = Depends(get_db), admin: User = Dep
     plant = Plant(code=f"p{uuid.uuid4().hex[:8]}", **f)
     db.add(plant)
     db.flush()
+    from ..app_settings import copy_to_plant
+    copy_to_plant(db, plant.id)
     audit.log(db, user_id=admin.id, action="create", entity="plant", entity_id=plant.id, new=f)
     db.commit()
     return plant

@@ -13,10 +13,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import app_settings, audit, departments, inspection_service, translation_service, work_periods
-from ..departments import get_dept
+from ..departments import get_dept, target_plant
 from ..experience import move_cards
 from ..db import get_db
-from ..models import Attachment, AppSetting, Task, TaskHandover, Team, User, utcnow
+from ..models import Attachment, PlantSetting, Task, TaskHandover, Team, User, utcnow
 from ..schedule_service import load_schedule, local_now
 from ..schemas import (
     BoardOut,
@@ -24,6 +24,7 @@ from ..schemas import (
     HandoverDefault,
     HandoverRequest,
     SettingsIO,
+    SettingsOut,
     TaskOut,
 )
 from .. import plant_scope
@@ -128,7 +129,7 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
         rd, rk = receiving_slot if receiving_slot is not None else sched.receiving_slot(team, now_local)
         # 离班后 receiving_slot 已经是最近下一班；仅当前班（含查无排班的回退）需再前进。
         if (kind == "handover" and target == src.team_id and receiving_slot is None
-                and (rd, rk) == sched.shift_at(now_local)):
+                and (rd, rk) == sched.for_dept(team.dept).shift_at(now_local)):
             try:
                 rd, rk = sched.next_shift_of_team(team, rd, rk)
             except ValueError:  # 不固定班组没安排班：至少放到下一个班次
@@ -240,7 +241,7 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
     不指定班组时：有班组的人看本班组；管理员、车间管理员看当前车间此刻在班的主班组。
     常白班上班的日子，常白班和当天白班的倒班班组合并显示（两边班长都能操作）。
     """
-    sched = load_schedule(db)
+    sched = load_schedule(db).for_team(team_id, dept)
     now_local = local_now()
     d, k = sched.shift_at(now_local)
     if team_id is None:
@@ -403,23 +404,24 @@ def overdue(db: Session = Depends(get_db), user: User = Depends(get_current_user
     return tasks_out(db, rows, user, who=who)
 
 
-@router.get("/settings", response_model=SettingsIO)
-def get_app_settings(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    return app_settings.get_all(db)
+@router.get("/settings", response_model=SettingsOut)
+def get_app_settings(db: Session = Depends(get_db), dept: int | None = Depends(get_dept)):
+    return app_settings.get_all(db, app_settings.plant_for(db, dept))
 
 
-@router.put("/settings", response_model=SettingsIO)
-def put_app_settings(body: SettingsIO, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    current = app_settings.get_all(db)
+@router.put("/settings", response_model=SettingsOut)
+def put_app_settings(body: SettingsIO, db: Session = Depends(get_db), admin: User = Depends(require_admin),
+                     pid: int = Depends(target_plant)):
+    current = app_settings.get_all(db, pid)
     for key, value in body.model_dump().items():
         if current[key] == value:
             continue
-        row = db.get(AppSetting, key)
+        row = db.get(PlantSetting, (pid, key))
         if row is None:
-            db.add(AppSetting(key=key, value=value))
+            db.add(PlantSetting(plant_id=pid, key=key, value=value))
         else:
             row.value = value
         audit.log(db, user_id=admin.id, action="update", entity="setting", entity_id=key,
-                  field=key, old=current[key], new=value)
+                  field=key, old=current[key], new=value, extra={"plant_id": pid})
     db.commit()
-    return app_settings.get_all(db)
+    return app_settings.get_all(db, pid)

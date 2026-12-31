@@ -333,7 +333,7 @@ def group_ids(db: Session, team_id: int | None, sched: Schedule | None = None) -
     today = now.date()
     out = {team_id} | {t.id for t in sched.paired_teams(team, today)}
     # 首页交接班显示的是它当前在上的班；不在班就是它的下一个班（例如常白班 15:00 下班后显示明天和它合并的班组）
-    d, k = sched.shift_at(now)
+    d, k = sched.for_dept(team.dept).shift_at(now)
     try:
         sd, sk = (d, k) if sched.is_on(team, d, k) else sched.next_shift_of_team(team, d, k)
         out |= {t.id for t in sched.paired_teams(team, sd, sk)}

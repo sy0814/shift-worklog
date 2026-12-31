@@ -128,6 +128,7 @@ class MeUpdate(BaseModel):
 
 class ShiftConfigOut(ORM):
     """班次时间（各班组的循环在「班组管理」里各自设置）。"""
+    plant_id: int
     day_start: time
     middle_start: time
     night_start: time
@@ -143,6 +144,10 @@ class HolidayIO(ORM):
     day: date
     name: str = ""
     kind: Literal["holiday", "workday"] = "holiday"
+
+
+class HolidayOut(HolidayIO):
+    plant_id: int
 
 
 class ShiftSlot(BaseModel):
@@ -441,6 +446,10 @@ class HandoverInfo(BaseModel):
 class SettingsIO(BaseModel):
     overdue_hours: int = Field(ge=1, le=24 * 60)
     overdue_handovers: int = Field(ge=1, le=100)
+
+
+class SettingsOut(SettingsIO):
+    plant_id: int
 
 
 class TaskStatusChange(BaseModel):

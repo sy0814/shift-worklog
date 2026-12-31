@@ -51,10 +51,16 @@ def scope(db: Session = Depends(get_db), user: User = Depends(get_current_user),
           dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     permissions.require(all(who.dept_ok(key, dept) for key in ("ai.import", "equipment.docs_upload")))
-    equipment = db.scalars(select(Equipment).where(Equipment.is_active.is_(True), access.visible(who)).order_by(Equipment.code))
-    allowed = {e.id: e for e in equipment if e.department_id in (dept, None) and
-               all(access.allowed(who, key, e) for key in ("ai.import", "equipment.docs_upload"))}
-    return db, user, dept, allowed
+    return db, user, dept, _allowed(db, who, dept)
+
+
+def _allowed(db, who, dept, targets=None):
+    q = select(Equipment).where(Equipment.is_active.is_(True), access.visible(who), access.code_scope(dept))
+    if targets is not None:
+        q = q.where(Equipment.id.in_(targets)).execution_options(populate_existing=True)
+    return {e.id: e for e in db.scalars(q.order_by(Equipment.code))
+            if (e.department_id in (dept, None) or e.company_shared)
+            and all(access.allowed(who, key, e) for key in ("ai.import", "equipment.docs_upload"))}
 
 
 def _file(token):
@@ -449,12 +455,16 @@ def revise(token: str, body: Revision, ctx=Depends(scope)):
 
 @router.post("/{token}/confirm")
 def confirm(token: str, body: Confirm, background: BackgroundTasks, ctx=Depends(scope)):
-    db, user, _, allowed = ctx
+    db, user, dept, allowed = ctx
     targets = list(dict.fromkeys(body.targets))
     if not targets or not body.title.strip():
         raise HTTPException(400, "missing title or equipment")
     permissions.require(set(targets).issubset(allowed))
     with _gate:
+        from .. import equipment_codes
+        equipment_codes.lock(db)
+        current = _allowed(db, permissions.who(db, user), dept, targets)
+        permissions.require(set(targets) == set(current))
         item = _get(ctx, token)
         data = item.data
         if data["state"] != "draft":

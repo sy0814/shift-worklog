@@ -44,9 +44,9 @@ async function saveName() {
 }
 
 // ---------------- 未闭环警示 ----------------
-const alertCfg = reactive({ overdue_hours: 24, overdue_handovers: 3 })
+const alertCfg = reactive({ overdue_hours: 24, overdue_handovers: 3, plant_id: 0 })
 async function saveAlert() {
-  Object.assign(alertCfg, (await api.put('/settings', alertCfg)).data)
+  Object.assign(alertCfg, (await api.put('/settings', alertCfg, { params: { plant_id: alertCfg.plant_id } })).data)
   ElMessage.success(t('common.saved'))
 }
 
@@ -100,7 +100,7 @@ onMounted(async () => {
 
     <el-card shadow="never">
       <template #header><b>{{ t('overdue.settings') }}</b></template>
-      <SharedNote />
+      <SharedNote :plant="alertCfg.plant_id" />
       <el-form label-width="auto" label-position="left" style="max-width: 520px">
         <el-form-item :label="t('overdue.hoursLabel')"><el-input-number v-model="alertCfg.overdue_hours" :min="1" :max="1440" /></el-form-item>
         <el-form-item :label="t('overdue.handoversLabel')"><el-input-number v-model="alertCfg.overdue_handovers" :min="1" :max="100" /></el-form-item>

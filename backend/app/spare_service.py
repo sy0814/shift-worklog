@@ -241,7 +241,8 @@ def save_part(db, user, dept, data, part=None, change=None, *, who=None):
         hidden = equipment_access.hidden_ids(db, who, old.get("equipment_ids", []))
         ids = set(data["equipment_ids"] or []) - hidden
         machines = list(db.scalars(select(Equipment).where(
-            Equipment.id.in_(ids), Equipment.department_id == dept, Equipment.is_active.is_(True),
+            Equipment.id.in_(ids), (Equipment.department_id == dept) | Equipment.company_shared,
+            Equipment.is_active.is_(True),
             equipment_access.visible(who))))
         if len(machines) != len(ids):
             raise HTTPException(400, "spare equipment invalid")
@@ -277,9 +278,9 @@ def equipment_links(db, parts, who):
                                   "states": ["missing"], "usable": False})
             continue
         states = [] if machine.is_active else ["inactive"]
-        if machine.department_id is None:
+        if machine.department_id is None and not machine.company_shared:
             states.append("shared")
-        elif machine.department_id != departments[spare_id]:
+        elif machine.department_id != departments[spare_id] and not machine.company_shared:
             states.append("other_department")
         out[spare_id].append({"id": eid, "code": machine.code, "name": tri(machine, "name"), "area": tri(machine, "area"),
                               "source_lang": machine.source_lang, "states": states or ["active"], "usable": not states})
@@ -296,7 +297,8 @@ def unlink(db, user, part, note, who):
     links = list(db.scalars(select(SpareEquipment).where(SpareEquipment.spare_id == part.id)))
     machines = {e.id: e for e in db.scalars(select(Equipment).where(Equipment.id.in_([l.equipment_id for l in links])))}
     removed = [l.equipment_id for l in links if l.equipment_id not in machines
-               or not machines[l.equipment_id].is_active or machines[l.equipment_id].department_id != part.department_id]
+               or not machines[l.equipment_id].is_active or (machines[l.equipment_id].department_id != part.department_id
+                   and not machines[l.equipment_id].company_shared)]
     if equipment_access.hidden_ids(db, who, removed):
         raise HTTPException(409, "record changed by others")
     old = {"equipment_ids": sorted(l.equipment_id for l in links), "no_part_note": part.no_part_note}
@@ -326,7 +328,7 @@ def check_equipment(db, equipment_id, dept, who):
     if equipment_id is None:
         return None
     equipment = db.get(Equipment, equipment_id)
-    if equipment is None or equipment.department_id != dept or not equipment.is_active:
+    if equipment is None or (equipment.department_id != dept and not equipment.company_shared) or not equipment.is_active:
         raise HTTPException(400, "spare equipment invalid")
     equipment_access.require_visible(db, who, equipment_id)
     return equipment

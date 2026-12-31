@@ -285,7 +285,7 @@ Obe kartice su na strani „Projekti". Kartica „Plan remonta" sadrži termine 
 4. Ako je osoba slobodna ili odsutna, izaberite „Dodeli drugačije" da pošaljete podprojekat drugoj osobi ili ekipi.
 5. Ako se projekat može predavati, nezavršeni podprojekti se automatski predaju ekipi na smeni 30 minuta po završetku smene. Ako je predaja isključena, ostaju prvobitnoj ekipi i ne mogu se predati ni ručno.
    - **Pregled na primopredaji.** Od 15 minuta pre kraja smene (06:45, 14:45, 22:45) smena koja preuzima na početnoj strani vidi te poslove u delu „Za preuzimanje". Tada je moguć samo pregled, a prethodna smena radi kao i do sada.
-   - **Početak rada posle promene smene.** Od 07:00, 15:00 ili 23:00 otvorite stavku i izaberite „Preuzmi i započni". Posao prelazi vašoj smeni i počinje da se meri vreme; zatim izaberite radnike. Potrebna je mreža.
+   - **Početak rada posle promene smene.** Od promene smene (podrazumevano 07:00, 15:00 ili 23:00) otvorite stavku i izaberite „Preuzmi i započni". Posao prelazi vašoj smeni i počinje da se meri vreme; zatim izaberite radnike. Potrebna je mreža.
    - **Automatska predaja.** Ako niko ne preuzme, 30 minuta posle kraja smene posao se automatski predaje i pojavljuje u „Predato od prethodne smene".
    - Ako je prethodna smena zaboravila da izabere „Završi", može to da uradi dok posao ne bude preuzet, ali više ne može da izabere „Započni". Posle preuzimanja o poslu odlučuje nova smena.
    - Više stavki istog projekta prikazano je u jednom redu (📁 naziv projekta i napredak); dodirnite ga da ga otvorite.
@@ -446,7 +446,7 @@ Kad je rezultat nejasan, dodirnite „Zašto?". Sistem navodi korake **redosledo
 
 Na strani „Oprema" su „Šifra opreme", „Naziv", „Lokacija", „Model / tip" i „Napomena".
 
-- **„Nova oprema".** Šifra opreme mora biti jedinstvena. Naziv, oblast i napomenu unesite na jednom jeziku. Posle čuvanja sistem prevodi na druga dva. Ako promenite prevod, vaša izmena se čuva. Ako promenite original, sistem ponovo prevodi.
+- **„Nova oprema".** Šifra opreme mora biti jedinstvena u okviru celine. Naziv, oblast i napomenu unesite na jednom jeziku. Posle čuvanja sistem prevodi na druga dva. Ako promenite prevod, vaša izmena se čuva. Ako promenite original, sistem ponovo prevodi.
 - Pri kreiranju ili izmeni zadatka možete izabrati opremu (i više komada). Na kartici piše prva oprema „⚙ Šifra Naziv", a kada ih ima više, iza stoji broj, na primer „+2"; u detaljima zadatka vidi se sva oprema. Zadatak se računa kod svake opreme sa kojom je povezan.
 - U koloni „Radnje” otvorite **„Delovi opreme” → „Dodaj deo”**. Unesite naziv na jednom jeziku. Sistem posle čuvanja prevodi prazna polja. Možete upisati i „Model / tip” (čuva se kako je upisan, bez prevoda), „Proizvođač” (zajedno sa modelom služi da se nađe odgovarajući rezervni deo, vidi „Rezervni delovi → Upozorenja”), označiti „Nije potreban rezervni deo” i dodati jednu „Sliku” (na telefonu možete odmah fotografisati); kliknite malu sliku u tabeli da je uvećate, a model se prikazuje i kada birate deo u zadatku. „Izmeni deo” menja naziv, model i sliku. Ispraznite polja koja treba ponovo prevesti. U meniju „⋯” koristite „Pomeri gore” i „Pomeri dole”. Za deo sa zadacima izaberite „Deaktiviraj”, a za nekorišćeni deo „Obriši”.
 - **Dokumentacija (crteži, uputstva).** U koloni „Radnje” kliknite **„Dokumentacija”**. Svi u celini mogu da pregledaju na ekranu; za preuzimanje je potrebno pravo „Preuzimanje originalne dokumentacije” (podrazumevano samo administrator sistema), bez njega nema dugmeta „Preuzmi”, a Word i Excel fajlovi se ne mogu otvoriti; za otpremanje je potrebno pravo „Otpremanje dokumentacije opreme”, a za brisanje „Brisanje dokumentacije opreme” (administrator ih dodeljuje u „Upravljanje → Nalozi i prava → Uloge i prava”). Izaberite vrstu (Uputstvo / Crtež / Ostalo), po želji naslov, pa „Otpremi” i fajl (PDF, Word, Excel, tekst, slika, DWG / DXF, ZIP, najviše 200 MB). Tekst iz PDF, Word i tekstualnih fajlova sistem čita („Pretraživo”); slike i skenirani PDF se samo čuvaju („Nije pretraživo”).
@@ -918,7 +918,8 @@ Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje 
   - Dokumentacija opreme i spisak ljudi prikazuju samo svoju celinu. Da neko vidi opremu svih celina, administrator sistema u ulozi podesi „Pregled opreme i dokumentacije" na „celo preduzeće". Da jednu opremu vide sve celine, pri izmeni označite „Za celo preduzeće" (potrebno je pravo upravljanja opremom za celo preduzeće); druge celine mogu samo da je gledaju.
   - Predaja, pozajmica i dodela između celina traže potvrdu druge celine. Ta mogućnost još nije uključena, pa se ne mogu uraditi direktno. Trajni premeštaj osobe u drugu celinu i dalje radi.
 - Svaka kartica pregledača pamti svoj pogon, pa ne utiču jedna na drugu.
-- Vreme smena, praznici, podrazumevana lozinka, upozorenja, rečnik i dodatne kolone u spisku radnika su zajednički: izmena važi za sve pogone, što piše i na tim stranama.
+- Podrazumevana lozinka, rečnik i dodatne kolone u spisku radnika zajednički su za celo preduzeće: izmena važi za sve pogone. Vreme smena, praznici i upozorenja podešavaju se posebno za svaku celinu: menjate podešavanja celine kojoj pripada trenutni pogon, a druge celine ostaju iste. Na stranama piše šta važi.
+- Šifra opreme mora biti jedinstvena u okviru celine. Šifra opreme označene „Za celo preduzeće" ne sme da se koristi ni u jednoj celini.
 
 ## 13. Kada nema mreže
 

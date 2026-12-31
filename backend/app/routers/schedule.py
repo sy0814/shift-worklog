@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import audit, departments, permissions, translation_service
-from ..departments import get_dept, get_view_dept
+from .. import app_settings, audit, departments, permissions, translation_service
+from ..departments import get_dept, get_view_dept, target_plant
 from ..db import get_db
 from ..db import Base
 from ..models import Department, Holiday, ShiftConfig, Team, TeamShiftOverride, User, Worker, utcnow
@@ -15,6 +15,7 @@ from ..schedule_service import check_cycle, load_schedule, local_now, night_star
 from ..schemas import (
     CalendarDay,
     HolidayIO,
+    HolidayOut,
     ShiftConfigIn,
     ShiftConfigOut,
     ShiftNow,
@@ -46,7 +47,7 @@ def list_teams(db: Session = Depends(get_db), user: User = Depends(get_current_u
 
 @router.get("/shifts/now", response_model=ShiftNow)
 def shifts_now(db: Session = Depends(get_db), _: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
-    sched = load_schedule(db)
+    sched = load_schedule(db).for_dept(dept)
     now = local_now()
     d, k = sched.shift_at(now)
     nd, nk = sched.next_shift(d, k)
@@ -59,7 +60,7 @@ def shifts_calendar(start: date, end: date, db: Session = Depends(get_db),
     """当前车间的排班日历。"""
     if end < start or (end - start).days > 92:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "range must be 0..92 days")
-    sched = load_schedule(db)
+    sched = load_schedule(db).for_dept(dept)
     teams = [t for t in sched.teams if t.dept == dept]
     out = []
     d = start
@@ -76,53 +77,54 @@ def shifts_calendar(start: date, end: date, db: Session = Depends(get_db),
 
 
 @router.get("/shifts/config", response_model=ShiftConfigOut)
-def get_config(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    return db.get(ShiftConfig, 1)
+def get_config(db: Session = Depends(get_db), dept: int | None = Depends(get_dept)):
+    return db.scalar(select(ShiftConfig).where(ShiftConfig.plant_id == app_settings.plant_for(db, dept)))
 
 
 @router.put("/shifts/config", response_model=ShiftConfigOut)
 def put_config(body: ShiftConfigIn, db: Session = Depends(get_db),
-               admin: User = Depends(require_admin)):
+               admin: User = Depends(require_admin), pid: int = Depends(target_plant)):
     """班次时间。各班组的循环在「班组管理」里各自设置。"""
     if not (body.day_start < body.middle_start < body.night_start):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "shift start times must be increasing")
-    cfg = db.get(ShiftConfig, 1)
-    audit.log_changes(db, cfg, body.model_dump(), user_id=admin.id, entity="shift_config", entity_id=1)
+    cfg = db.scalar(select(ShiftConfig).where(ShiftConfig.plant_id == pid))
+    audit.log_changes(db, cfg, body.model_dump(), user_id=admin.id, entity="shift_config", entity_id=cfg.id,
+                      extra={"plant_id": cfg.plant_id})
     db.commit()
     return cfg
 
 
 @router.get("/holidays", response_model=list[HolidayIO])
 def list_holidays(year: int | None = Query(default=None), db: Session = Depends(get_db),
-                  _: User = Depends(get_current_user)):
-    q = select(Holiday).order_by(Holiday.day)
+                  dept: int | None = Depends(get_dept)):
+    q = select(Holiday).where(Holiday.plant_id == app_settings.plant_for(db, dept)).order_by(Holiday.day)
     if year:
         q = q.where(Holiday.day >= date(year, 1, 1), Holiday.day <= date(year, 12, 31))
     return db.scalars(q).all()
 
 
-@router.put("/holidays/{day}", response_model=HolidayIO)
+@router.put("/holidays/{day}", response_model=HolidayOut)
 def put_holiday(day: date, body: HolidayIO, db: Session = Depends(get_db),
-                admin: User = Depends(require_admin)):
-    h = db.get(Holiday, day)
+                admin: User = Depends(require_admin), pid: int = Depends(target_plant)):
+    h = db.get(Holiday, (pid, day))
     if h is None:
-        h = Holiday(day=day, name=body.name, kind=body.kind)
+        h = Holiday(plant_id=pid, day=day, name=body.name, kind=body.kind)
         db.add(h)
-        audit.log(db, user_id=admin.id, action="create", entity="holiday", entity_id=day,
+        audit.log(db, user_id=admin.id, action="create", entity="holiday", entity_id=day, extra={"plant_id": pid},
                   new={"name": body.name, "kind": body.kind})
     else:
         audit.log_changes(db, h, {"name": body.name, "kind": body.kind}, user_id=admin.id,
-                          entity="holiday", entity_id=day)
+                          entity="holiday", entity_id=day, extra={"plant_id": pid})
     db.commit()
     return h
 
 
 @router.delete("/holidays/{day}", status_code=204)
-def delete_holiday(day: date, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    h = db.get(Holiday, day)
+def delete_holiday(day: date, db: Session = Depends(get_db), admin: User = Depends(require_admin), pid: int = Depends(target_plant)):
+    h = db.get(Holiday, (pid, day))
     if h is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    audit.log(db, user_id=admin.id, action="delete", entity="holiday", entity_id=day, old=h.name)
+    audit.log(db, user_id=admin.id, action="delete", entity="holiday", entity_id=day, extra={"plant_id": pid}, old=h.name)
     db.delete(h)
     db.commit()
 
@@ -181,7 +183,7 @@ def set_team_shift(body: TeamShiftIn, db: Session = Depends(get_db), admin: User
     entry = body.shift_kind
     if body.hours and body.hours.strip():
         try:
-            entry = check_hours(body.hours.replace(" ", "").replace("，", ","), night_start(db))
+            entry = check_hours(body.hours.replace(" ", "").replace("，", ","), night_start(db, team.department_id))
         except ValueError as e:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"bad hours: {e}") from e
         if parse_hours(entry) is None:
@@ -203,7 +205,7 @@ def _apply_team_shift(db: Session, team_id: int, days: list[date], kind_of, note
     info = next(t for t in sched.teams if t.id == team_id)
     for d in days:
         entry = kind_of(d)
-        kind = sched.entry_kind(entry)
+        kind = sched.for_dept(info.dept).entry_kind(entry)
         hours = entry if entry != kind else None
         row = db.scalar(select(TeamShiftOverride).where(TeamShiftOverride.team_id == team_id,
                                                         TeamShiftOverride.day == d))
@@ -330,7 +332,7 @@ class TeamIn(BaseModel):
     active_to: date | None = None
 
 
-def _team_fields(db: Session, body: TeamIn) -> dict:
+def _team_fields(db: Session, body: TeamIn, dept_id: int) -> dict:
     names = {k: getattr(body, k).strip() for k in ("name_zh", "name_sr", "name_en")}
     first = next((v for v in names.values() if v), "")
     if not first:
@@ -341,7 +343,7 @@ def _team_fields(db: Session, body: TeamIn) -> dict:
     if body.active_from and body.active_to and body.active_to < body.active_from:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "active_to before active_from")
     if body.kind == "cycle":
-        cyc = dict(pattern=check_cycle(body.pattern, body.cycle_start, night_start(db)), cycle_start=body.cycle_start,
+        cyc = dict(pattern=check_cycle(body.pattern, body.cycle_start, night_start(db, dept_id)), cycle_start=body.cycle_start,
                    holiday_off=body.holiday_off)
     else:
         cyc = dict(pattern=None, cycle_start=None, holiday_off=False)
@@ -361,7 +363,7 @@ def create_team(body: TeamIn, db: Session = Depends(get_db), admin: User = Depen
                 dept: int | None = Depends(get_dept)):
     dept_id = body.department_id or dept
     _require_team_manage(db, admin, dept_id)
-    d = _team_fields(db, body) | {"department_id": dept_id}
+    d = _team_fields(db, body, dept_id) | {"department_id": dept_id}
     n = (db.scalar(select(func.max(Team.id))) or 0) + 1
     code = f"X{n}"
     while db.scalar(select(Team.id).where(Team.code == code)):
@@ -387,7 +389,7 @@ def update_team(team_id: int, body: TeamIn, db: Session = Depends(get_db), admin
         if t.active_from or t.active_to or body.active_from or body.active_to:
             plant_scope.require_same(db, dept=dept_id, teams=[t.id])
         _require_team_manage(db, admin, dept_id)
-    audit.log_changes(db, t, _team_fields(db, body) | {"department_id": dept_id}, user_id=admin.id,
+    audit.log_changes(db, t, _team_fields(db, body, dept_id) | {"department_id": dept_id}, user_id=admin.id,
                       entity="team", entity_id=t.id)
     db.flush()
     for w in db.scalars(select(Worker).where(Worker.team_id == t.id, Worker.department_id != dept_id)):

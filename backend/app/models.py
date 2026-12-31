@@ -41,6 +41,9 @@ class Plant(Base):
 
     __tablename__ = "plants"
 
+    # 仅预留。空值表示 APP_TIMEZONE，当前不接接口，所有计算仍统一使用 APP_TIMEZONE。
+    timezone: Mapped[str | None] = mapped_column(String(64))
+
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(20), unique=True)
     name_zh: Mapped[str] = mapped_column(String(100))
@@ -171,9 +174,11 @@ class User(Base):
 
 
 class ShiftConfig(Base):
-    """排班配置，只有一行（id=1）。"""
+    """每厂一行，保留选矿厂的 id=1。"""
 
     __tablename__ = "shift_config"
+
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id", ondelete="CASCADE"), unique=True)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     day_start: Mapped[time] = mapped_column(Time)
@@ -181,8 +186,18 @@ class ShiftConfig(Base):
     night_start: Mapped[time] = mapped_column(Time)
 
 
+class PlantSetting(Base):
+    __tablename__ = "plant_settings"
+
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[dict | list | int | str | None] = mapped_column(JSON)
+
+
 class Holiday(Base):
     __tablename__ = "holidays"
+
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id", ondelete="CASCADE"), primary_key=True)
 
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     name: Mapped[str] = mapped_column(String(100), default="")
@@ -334,11 +349,12 @@ class Equipment(Base):
     任务可以关联到设备（tasks.equipment_id），设备页能看到它的所有任务。"""
 
     __tablename__ = "equipment"
+    __table_args__ = (UniqueConstraint("plant_id", "code"),)
     company_shared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    code: Mapped[str] = mapped_column(String(60), unique=True)  # 设备编号（唯一）
+    code: Mapped[str] = mapped_column(String(60), index=True)  # 跨厂校验公司共用编号，唯一性由厂和编号联合约束
     name_zh: Mapped[str | None] = mapped_column(String(200), nullable=True)
     name_sr: Mapped[str | None] = mapped_column(String(200), nullable=True)
     name_en: Mapped[str | None] = mapped_column(String(200), nullable=True)

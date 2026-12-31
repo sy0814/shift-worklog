@@ -48,9 +48,7 @@ def expand(db: Session, start: date, end: date, workers: list[Worker] | None = N
     eff = att.effective(db, workers, start, end, sched)
     best: dict[tuple, WorkerOvertime] = {}  # 同一人同一班次有多条（个人 + 全班）时，取加班到最晚的那条
     for o in rows:
-        shift_end = sched.shift_window(o.day, o.shift_kind)[1]
         until = to_local(o.until)
-        hours = round(max(0.0, local_hours(shift_end, until)), 2)  # 真实时长（夏令时那一夜和钟面差不一样）
         if o.worker_id is not None:
             ids = [o.worker_id] if o.worker_id in by_id else []
         else:
@@ -60,9 +58,10 @@ def expand(db: Session, start: date, end: date, workers: list[Worker] | None = N
         for wid in ids:
             # 有自定义上班时间的人（例如 07:00-12:00,14:00-17:00）：加班从他实际下班的时间算
             a = eff[wid][o.day] if wid in eff else None
-            end_w = shift_end
+            calendar = sched.for_team(o.team_id or a.team_id, by_id[wid].department_id)
+            end_w = calendar.shift_window(o.day, o.shift_kind)[1]
             if a is not None and a.hours and a.shift_kind == o.shift_kind:
-                end_w = sched.entry_hours(a.hours, o.day)[-1][1]
+                end_w = calendar.entry_hours(a.hours, o.day)[-1][1]
             hours_w = round(max(0.0, local_hours(end_w, until)), 2)
             key = (wid, o.day, o.shift_kind)
             if key not in best or best[key].until_local < until:

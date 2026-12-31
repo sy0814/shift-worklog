@@ -123,7 +123,7 @@ def add_log(task_id: int, body: LogIn, db: Session = Depends(get_db), user: User
     from ..config import get_settings
 
     local = at.astimezone(get_settings().tz).replace(tzinfo=None)
-    d, k = sched.shift_at(local)
+    d, k = sched.for_team(task.team_id).shift_at(local)
     x = TaskLog(task_id=task.id, client_id=body.client_id, source_lang=body.lang, translation_status="pending",
                 shift_date=d, shift_kind=k, team_id=task.team_id, worker_id=w.worker_id, created_by=user.id,
                 recorded_at=at, created_at=now)

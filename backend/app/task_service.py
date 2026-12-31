@@ -129,7 +129,7 @@ def segment_end(sched, task: Task, now: datetime) -> datetime:
     """默认结束时间：暂停时间，或现在与下班时间中较早的一个。"""
     if is_paused(task):
         return aware(task.end_at)
-    shift_end = to_utc(sched.shift_window(task.shift_date, task.shift_kind)[1])
+    shift_end = to_utc(sched.for_team(task.team_id).shift_window(task.shift_date, task.shift_kind)[1])
     if task.start_at is not None and aware(task.start_at) >= shift_end:
         return now
     return min(now, shift_end)
@@ -188,8 +188,7 @@ class OutCtx:
     names: dict[int, str]
     ho_from: dict[int, TaskHandover]  # from_task_id → 移交记录
     ho_to: dict[int, TaskHandover]  # to_task_id → 移交记录
-    overdue_hours: int
-    overdue_handovers: int
+    thresholds: dict[int, dict]
     now: datetime
     inspections: dict[int, str]  # 巡查项 id → 名称
     who: "permissions.Who | None"  # 当前用户的权限
@@ -310,6 +309,7 @@ def _team_slot(sched: Schedule, team_id: int, current: Slot, now: datetime, *,
     team = sched.team(team_id)
     if team is None:
         return None
+    sched = sched.for_dept(team.dept)
     if sched.is_on(team, *current):
         return current
     cutoff = (to_utc(sched.shift_window(*start_floor)[1]) if start_floor
@@ -330,13 +330,14 @@ def _team_slot(sched: Schedule, team_id: int, current: Slot, now: datetime, *,
 def effective_shifts(tasks: Sequence[Task], sched: Schedule, now: datetime, *,
                      display: bool = False) -> dict[int, Slot]:
     """只返回和归属不同的有效班次。派人和人员状态只看未开始，显示还包括进行中。"""
-    current = sched.shift_at(project_service.to_local(now))
+    local = project_service.to_local(now)
     slots: dict[int, Slot | None] = {}
     out = {}
     for t in tasks:
         if not display and t.status != "not_started":
             continue
         original = (t.shift_date, t.shift_kind)
+        current = sched.for_team(t.team_id).shift_at(local)
         if not carried_over(t, current, now):
             continue
         if t.team_id not in slots:
@@ -354,7 +355,7 @@ def assignment_slot(task: Task, sched: Schedule, now: datetime) -> Slot:
 def start_slot(task: Task, sched: Schedule, at: datetime) -> Slot:
     """首次开工或直接完成，按实际时间回溯，最多回到原归属。"""
     original = (task.shift_date, task.shift_kind)
-    current = sched.shift_at(project_service.to_local(at))
+    current = sched.for_team(task.team_id).shift_at(project_service.to_local(at))
     if slot_order(current) <= slot_order(original):
         return original
     return _team_slot(sched, task.team_id, current, at, start_floor=original) or original
@@ -378,7 +379,7 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         incoming.update({h.to_task_id: h for h in db.scalars(
             select(TaskHandover).join(ancestors, TaskHandover.to_task_id == ancestors.c.to_task_id)
         )})
-    cfg = app_settings.get_all(db)
+    cfg = app_settings.thresholds(db)
     insp_ids = {t.inspection_id for t in tasks if t.inspection_id}
     inspections = dict(db.execute(select(InspectionTemplate.id, InspectionTemplate.name)
                                   .where(InspectionTemplate.id.in_(insp_ids))).all()) if insp_ids else {}
@@ -429,8 +430,7 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         names=names(db),
         ho_from={h.from_task_id: h for h in hos},
         ho_to={h.to_task_id: h for h in hos},
-        overdue_hours=cfg["overdue_hours"],
-        overdue_handovers=cfg["overdue_handovers"],
+        thresholds=cfg,
         now=now,
     )
 
@@ -470,8 +470,13 @@ def worker_tasks(db: Session, ids: set[int], sched: Schedule, now: datetime, *,
 
 def overdue_clause(db: Session, now: datetime):
     """SQL 条件：未完成且达到时长、移交次数或计划开工警示。"""
-    cfg = app_settings.get_all(db)
-    return planning_service.overdue_clause(now, cfg["overdue_hours"], cfg["overdue_handovers"])
+    cfg = app_settings.thresholds(db)
+    if not cfg:
+        return planning_service.overdue_clause(now, **app_settings.DEFAULTS)
+    unspecified = or_(Task.plant_id.is_(None), Task.plant_id.not_in(cfg))
+    return or_(unspecified & planning_service.overdue_clause(now, **app_settings.DEFAULTS),
+               *((Task.plant_id == pid) & planning_service.overdue_clause(now, **values)
+                 for pid, values in cfg.items()))
 
 
 def ho_info(h: TaskHandover | None, incoming: bool, names: dict[int, str]) -> HandoverInfo | None:
@@ -516,7 +521,7 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
     perms["takeover"] = can_takeover(ctx.who, target)
     age = (ctx.now - aware(task.chain_started_at)).total_seconds() / 3600
     late_start = (task.work_plan is None or task.work_plan.mode == "normal") and task.status == "not_started" and task.visible_from is not None and age >= 0
-    overdue = planning_service.is_overdue(task, ctx.now, ctx.overdue_hours, ctx.overdue_handovers)
+    overdue = planning_service.is_overdue(task, ctx.now, **ctx.thresholds.get(task.plant_id, app_settings.DEFAULTS))
     rows = [r for r in ctx.devices.get(task.id, []) if r.equipment_id in ctx.equipment]
     first = rows[0] if rows else None
     return TaskOut(
@@ -534,7 +539,7 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
         can_assign_round=can_assign_round(ctx.who, task, ctx.ho_to.get(task.id)),
         continue_end_default=segment_end(ctx.sched, task, ctx.now) if task.status == "in_progress" else None,
         shift_over=bool(task.status == "in_progress" and ctx.sched is not None
-                        and to_utc(ctx.sched.shift_window(task.shift_date, task.shift_kind)[1]) <= ctx.now),
+                        and to_utc(ctx.sched.for_team(task.team_id).shift_window(task.shift_date, task.shift_kind)[1]) <= ctx.now),
         content=Trilingual(zh=task.content_zh, sr=task.content_sr, en=task.content_en),
         source_lang=task.source_lang,
         leftover=Trilingual(zh=task.leftover_zh, sr=task.leftover_sr, en=task.leftover_en),
