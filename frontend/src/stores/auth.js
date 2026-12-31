@@ -34,6 +34,13 @@ export const useAuth = defineStore('auth', {
     // 这个人是不是当前车间的（选人下拉、名册用）
     isHere: (s) => (w) => !(w.department_id === null && 'plant_id' in w) && (s.departments.length === 1 || !s.dept || w.department_id === s.dept),
     deptName: (s) => (id) => localName(s.departments.find((d) => d.id === id)),
+    // 单位属于哪个厂（厂的代码）；不归车间的单位算选矿厂
+    plantOfDept: (s) => (id) => {
+      const shop = s.departments.find((d) => d.id === id)?.workshop_id
+      return shop == null ? 'concentrator' : s.workshops.find((w) => w.id === shop)?.plant
+    },
+    // 不止一个厂有在用的单位：只有一个厂时不显示和「全公司共用」有关的东西
+    multiPlant() { return new Set(this.departments.filter((d) => d.is_active).map((d) => this.plantOfDept(d.id))).size > 1 },
     currentDept: (s) => s.departments.find((d) => d.id === s.dept) || null,
     // 本人角色「看任务」是本厂的人（例如厂长）：能在本厂的单位之间切换（不受正在代管哪个单位影响）
     seesPlant: (s) => !!s.user?.plant_view,

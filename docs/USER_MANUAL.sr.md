@@ -909,7 +909,10 @@ Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje 
 ### 12.5 Pregled cele fabrike
 - Administratori sistema i uloge sa pravom „Pregled zadataka" obima „svoja celina" ili „celo preduzeće" mogu da menjaju pogone u gornjoj traci. U tom obimu vide početnu stranu, primopredaju, prisustvo i raspored svakog pogona. U „Uloge i prava" možete dodati takvu ulogu, na primer „Direktor fabrike".
 - Ostali mogu da vide samo svoj pogon.
-- Ljudi iz drugih pogona vide se samo po imenu i ekipi (zbog pozajmljivanja), bez broja radnika, dodatnih kolona, prisustva i istorije popravki opreme. Spisak opreme i dokumentaciju vide svi.
+- Ljudi iz drugih pogona svoje celine vide se samo po imenu i ekipi (zbog pozajmljivanja), bez broja radnika, dodatnih kolona, prisustva i istorije popravki opreme. Spisak opreme i dokumentaciju celine vide svi u toj celini.
+- **Kad ima više celina:**
+  - Dokumentacija opreme i spisak ljudi prikazuju samo svoju celinu. Da neko vidi opremu svih celina, administrator sistema u ulozi podesi „Pregled opreme i dokumentacije" na „celo preduzeće". Da jednu opremu vide sve celine, pri izmeni označite „Za celo preduzeće" (potrebno je pravo upravljanja opremom za celo preduzeće); druge celine mogu samo da je gledaju.
+  - Predaja, pozajmica i dodela između celina traže potvrdu druge celine. Ta mogućnost još nije uključena, pa se ne mogu uraditi direktno. Trajni premeštaj osobe u drugu celinu i dalje radi.
 - Svaka kartica pregledača pamti svoj pogon, pa ne utiču jedna na drugu.
 - Vreme smena, praznici, podrazumevana lozinka, upozorenja, rečnik i dodatne kolone u spisku radnika su zajednički: izmena važi za sve pogone, što piše i na tim stranama.
 

@@ -276,7 +276,7 @@ const slotBody = (id) => (id ? { shift_date: id.split('|')[0], shift_kind: id.sp
 async function loadWorkers() {
   const key = 'workers_cache:' + auth.user.id + ':' + auth.dept
   try {
-    const list = (await api.get('/workers', { silent: true })).data
+    const list = (await api.get('/workers', { params: { for_assignment: true }, silent: true })).data
     try { localStorage.setItem(key, JSON.stringify(list)) } catch { /* 存不下就算了 */ }
     return list
   } catch {

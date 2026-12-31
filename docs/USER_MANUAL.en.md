@@ -909,7 +909,10 @@ The built-in "Workshop manager" role has all permissions set to "own workshop". 
 ### 12.5 View the whole plant
 - System administrators and roles with "View tasks" set to "own division" or "whole company" can switch workshops in the top bar. Within that scope they can see each workshop's home page, handover, attendance and schedule. You can add a role like "Plant manager" in "Roles & permissions".
 - Other people can see only their own workshop.
-- People from other workshops are shown only by name and team (needed for borrowing), without employee number, custom columns, attendance or equipment repair history. Everyone can see the equipment list and documents.
+- People from other workshops of your division are shown only by name and team (needed for borrowing), without employee number, custom columns, attendance or equipment repair history. Everyone in the division can see its equipment list and documents.
+- **With several divisions:**
+  - Equipment documents and people lists show your own division only. To let someone see equipment of all divisions, the system administrator sets "View equipment and documents" to "whole company" in the role. To let all divisions see one item, tick "Shared company-wide" when editing it (requires managing equipment for the whole company); other divisions can only view it.
+  - Handovers, loans and assignments between divisions need the other division's approval. This is not available yet, so they cannot be made directly. Moving someone permanently to another division still works.
 - Each browser tab remembers its own workshop, so tabs do not affect each other.
 - Shift times, holidays, the default password, alert settings, the glossary and custom roster columns are shared: a change applies to every workshop, and those pages say so.
 

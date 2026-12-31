@@ -42,7 +42,7 @@ watch(visible, async (v) => {
   })
   assignable.value = null
   const [ws, asg] = await Promise.all([
-    api.get('/workers', { silent: true }).then((r) => r.data).catch(() => []),
+    api.get('/workers', { params: { for_assignment: true }, silent: true }).then((r) => r.data).catch(() => []),
     api.get('/assignable', { params: { task_id: s.id }, silent: true }).then((r) => r.data).catch(() => null),
   ])
   workers.value = ws
