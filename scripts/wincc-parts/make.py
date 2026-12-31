@@ -3,6 +3,7 @@
 用法：python scripts/wincc-parts/make.py  → 同目录 selection.wincc-part.json
 """
 import json
+from math import cos, radians, sin
 from pathlib import Path
 
 R = lambda x, y, w, h, role="body", r=0, **k: dict(t="rect", x=x, y=y, w=w, h=h, r=r, role=role, **k)
@@ -46,28 +47,64 @@ part("hydrostation", "液压站 / 油站", "Hidraulična stanica", "Hydraulic / 
     G([R(80.5, 25, 3, 18, "hub")], anim="spin", cx=82, cy=34), L([[94, 34], [122, 34], [122, 8], [150, 8]], "#66727d", 5), C(122, 22, 8, "roller"), L([[122, 22], [126, 18]], "#dc3c3d", 1.5), R(14, 100, 12, 8, "steel"), R(124, 100, 12, 8, "steel")])
 
 # 柜式加药机：和上面的加药装置（药罐加泵）是两种设备。15 个灯只跟整机状态变色，不代表 15 路各自的状态
-part("dosingcab001", "加药机（柜式）", "Dozirna mašina (orman)", "Dosing machine (cabinet)", 90, 200, RUN, [
-    R(6, 190, 78, 10, "steel", 1), R(2, 2, 86, 188, "body", 3), R(8, 8, 74, 176, "shell", 2, fill="none", stroke="#6c7883", sw=1.2), R(17, 18, 56, 38, "steel", 5), R(21, 22, 48, 30, "dark", 2),
-    G([L([[25, 42], [33, 42], [38, 31], [45, 46], [51, 36], [65, 36]], "#ffffff", 1.8)], show="run", anim="blink", dur=2), G([L([[25, 40], [65, 40]], "#8b97a3", 1.5)], show=["stop", "fault", "na"]),
-    *[C(17 + i * 14, 72 + j * 14, 4, "indicator") for j in range(3) for i in range(5)], R(15, 118, 9, 30, "steel", 2), C(19.5, 133, 3, "hub")])
-# 螺旋叶片每次正好走一个节距（16），两头藏在端盖后面，所以看不出接头。不用 spin：反向时叶片不会跟着反
-part("screwconvey1", "螺旋输送机", "Pužni transporter", "Screw conveyor", 220, 90, RUN, [
-    P("M62 4H142L124 38H80Z", "body"), R(58, 1, 88, 5, "steel", 1), R(46, 38, 162, 26, "plate", 2, stroke="#66727d", sw=1.5), R(46, 49, 162, 4, "steel"),
-    G([P(f"M{x} 40C{x + 7} 40 {x + 1} 62 {x + 8} 62H{x + 12}C{x + 5} 62 {x + 11} 40 {x + 4} 40Z", "blade", stroke="#7b8791", sw=1) for x in range(44, 192, 16)], anim="move", dx=16, dy=0, dur=1.2),
-    R(40, 34, 20, 34, "body", 2), R(194, 34, 22, 34, "body", 2), R(60, 36, 134, 4, "steel"), R(60, 62, 134, 4, "steel"), P("M172 66H194V80H172Z", "body"), R(169, 79, 28, 5, "steel", 1),
-    R(32, 46, 9, 10, "steel"), R(2, 36, 30, 30, "motor", 5), *[L([[8 + i * 6, 40], [8 + i * 6, 62]], "#55687a", 1.5) for i in range(4)], R(4, 66, 26, 4, "steel"), R(48, 68, 6, 20, "steel"), R(202, 68, 6, 20, "steel"), R(43, 86, 16, 4, "steel"), R(197, 86, 16, 4, "steel")])
+part("dosingcab001", "加药机（柜式）", "Dozirni uređaj u ormanu", "Cabinet-type dosing machine", 72, 200, RUN, [
+    R(6, 190, 60, 9, "steel", 1), R(2, 2, 68, 188, "body", 3), R(7, 7, 58, 178, "shell", 2, stroke="#6c7883", sw=1.2),
+    P("M17 18H55L61 24V53L55 59H17L11 53V24Z", "steel"), P("M19 22H53L57 26V51L53 55H19L15 51V26Z", "dark"),
+    G([L([[19, 42], [25, 42], [30, 31], [37, 46], [43, 36], [53, 36]], "#ffffff", 1.8)], show="run"),
+    # 运行时扫描线匀速划过。不用 blink：闪烁在系统里表示故障
+    G([L([[19, 28], [19, 49]], "#7ccf8a", 1.8)], show="run", anim="move", dx=34, dy=0, dur=2.4),
+    G([L([[19, 40], [53, 40]], "#8b97a3", 1.5)], show=["stop", "fault", "na"]),
+    *[C(14 + i * 11, 74 + j * 14, 3.8, "indicator", stroke="#46525c", sw=1.2) for j in range(3) for i in range(5)],
+    R(12, 120, 9, 30, "steel", 2), C(16.5, 135, 3, "hub")])
+
+# 螺旋每次走一个节距，首尾多出的一片分别藏在两端盖后。move 不支持反向，减速机不用 spin。
+pitch = 16
+part("screwconvey1", "螺旋输送机", "Pužni transporter", "Screw conveyor", 280, 70, RUN, [
+    P("M65 4H169L148 33H86Z", "body"), R(61, 1, 112, 4, "steel", 1),
+    R(239, 51, 15, 15), R(236, 65, 21, 3, "steel", 1),
+    *[R(x, 52, 5, 14, "steel") for x in (62, 265)], *[R(x, 66, 15, 3, "steel") for x in (57, 260)],
+    R(65, 33, 201, 18, "plate"), R(65, 40, 201, 4, "steel"),
+    G([P(f"M{x} 34c5 0 4 16 9 16h4c-5 0 -4 -16 -9 -16Z", "blade", stroke="#66727d", sw=1)
+       for x in range(56, 257, pitch)], anim="move", dx=pitch, dur=1.2),
+    R(65, 32, 201, 3, "steel"), R(65, 49, 201, 3, "steel"),
+    R(25, 38, 34, 8, "steel"), R(55, 30, 18, 24, "body", 2), R(257, 30, 21, 24, "body", 2),
+    R(32, 33, 19, 18, "steel", 3), C(41.5, 42, 6, "roller"), C(41.5, 42, 2.5, "hub"),
+    R(4, 53, 22, 4, "steel"), R(2, 30, 26, 24, "motor", 4), *[L([[7 + i * 5, 34], [7 + i * 5, 50]], "#55687a", 1.5) for i in range(4)]])
+
+
+def petal(cx, cy, r, deg):
+    """一片风叶，形状和系统自带的（draw.js 的 blades）一样"""
+    c, n = cos(radians(deg)), sin(radians(deg))
+    q = [f"{cx + r * (x * c - y * n):.1f} {cy + r * (x * n + y * c):.1f}" for x, y in ((.55, -.25), (.9, -.15), (1, .12), (.7, .25), (.3, .2), (0, 0))]
+    return f"M{cx} {cy}C{q[0]} {q[1]} {q[2]}C{q[3]} {q[4]} {q[5]}Z"
 
 
 def cell(x):
-    """冷却塔的一格：上面电机和风机，中间塔体，下面进风口落水"""
-    return [P(f"M{x + 22} 40L{x + 8} 52H{x + 88}L{x + 74} 40Z", "body"), P(f"M{x + 14} 28V38A34 8 0 0 0 {x + 82} 38V28Z", "body"), dict(t="ellipse", x=x + 48, y=28, rx=34, ry=8, role="dark"),
-            G([R(x + 18, 26, 60, 4, "blade", 2)], anim="flip", cx=x + 48, cy=28), R(x + 45, 18, 6, 10, "steel"), R(x + 38, 2, 20, 17, "motor", 3), *[L([[x + 43 + i * 5, 5], [x + 43 + i * 5, 16]], "#55687a", 1.3) for i in range(3)],
-            R(x + 2, 52, 92, 66, "body", 2), *[L([[x + 11 + i * 9.25, 57], [x + 11 + i * 9.25, 113]], "#6c7883", 1) for i in range(9)], R(x + 36, 80, 24, 38, "plate", 1, stroke="#6c7883", sw=1), C(x + 55, 100, 1.8, "hub"),
-            G([L([[x + 14 + i * 17, 120 + i % 2 * 4], [x + 14 + i * 17, 126 + i % 2 * 4]], "#2f7fd0", 2) for i in range(5)], show="run", anim="move", dx=0, dy=8, dur=0.6)]
+    """冷却塔的一格，百叶在双塔外侧。"""
+    cx = x + 48
+    vent, panel = (6, 32) if x == 0 else (71, 10)
+    return [
+        # 每列落水平移一个间距，首尾分别由塔身和接水盘遮住。
+        G([L([[x + 14 + i * 17, y], [x + 14 + i * 17, y + 5]], "#4a9be6", 2)
+           for i in range(5) for y in range(109 + i % 2 * 4, 136, 10)], show="run", anim="move", dy=10, dur=0.6),
+        P(f"M{x + 24} 43L{x + 8} 59H{x + 88}L{x + 72} 43Z", "body"),
+        P(f"M{cx - 29} 35V42A29 16 0 0 0 {cx + 29} 42V35Z", "body"),
+        dict(t="ellipse", x=cx, y=35, rx=29, ry=18, role="dark"),
+        # 旋转半径小于风筒口的短半轴，转到哪里都不出界
+        G([P(petal(cx, 35, 16, a), "blade") for a in range(18, 378, 72)], anim="spin", cx=cx, cy=35, dur=1.2),
+        R(cx - 2, 16, 4, 18, "steel"), C(cx, 35, 3.5, "roller"), R(cx - 10, 2, 20, 15, "motor", 3),
+        *[L([[cx + i, 5], [cx + i, 14]], "#55687a", 1.3) for i in (-5, 0, 5)],
+        R(x + 2, 59, 92, 59, "body", 2),
+        *[L([[x + i, 64], [x + i, 113]], "#6c7883", 1) for i in range(panel, panel + 55, 9)],
+        R(x + vent, 67, 19, 44, "dark", 1),
+        *[L([[x + vent + 2, y], [x + vent + 17, y]], "#aab4bd", 1.5) for y in range(72, 110, 6)],
+        R(cx - 11, 87, 22, 31, "plate", 1, stroke="#6c7883"), C(cx + 6, 103, 2, "hub"),
+        R(cx - 6, 148, 12, 9, "steel"), R(cx - 9, 156, 18, 3, "plate")]
 
 
 part("coolingtower", "冷却水塔", "Rashladni toranj", "Cooling tower", 196, 160, RUN, [
-    *cell(0), *cell(100), R(94, 58, 8, 54, "steel"), *[R(x, 118, 6, 24, "steel") for x in (4, 95, 186)], R(0, 138, 196, 12, "body", 2), *[R(x, 150, 10, 10, "steel") for x in (8, 93, 178)]])
+    R(94, 64, 8, 50, "steel"), *[R(x, 116, 6, 24, "steel") for x in (4, 95, 186)],
+    *cell(0), *cell(100), *[R(x, 149, 10, 10, "steel") for x in (8, 93, 178)], R(1, 136, 194, 14, "body", 2)])
 
 out = Path(__file__).with_name("selection.wincc-part.json")
 out.write_text(json.dumps(dict(wincc_parts=1, parts=parts), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
