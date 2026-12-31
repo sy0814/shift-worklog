@@ -28,6 +28,8 @@ from ..models import (
     WinccAlarm,
     WinccAlarmLog,
     WinccBot,
+    Equipment,
+    WinccAnomaly,
     WinccEvent,
     WinccPart,
     WinccPartImage,
@@ -40,7 +42,7 @@ from ..models import (
     WinccTrendGroup,
 )
 from ..security import get_current_user, require_admin
-from ..wincc import ai, parts, protocol, reports, screens as drawings, store, texts, views
+from ..wincc import ai, anomalies, parts, protocol, reports, screens as drawings, store, texts, views
 from ..wincc.views import revision as _revision
 from ..wincc.receiver import millis, source_version, state
 from . import transfers, translation
@@ -1224,6 +1226,34 @@ def delete_screen(id: int, db: DB, uid: Edit):
 @router.get("/events")
 def events(db: DB, w: View, limit: int = Query(200, ge=1, le=10000)):
     return db.scalars(select(WinccEvent).order_by(WinccEvent.at.desc(), WinccEvent.id.desc()).limit(limit)).all()
+
+
+@router.get("/anomalies")
+def anomaly_list(db: DB, w: View):
+    """异常预警（试运行）：最近的记录和每台设备学到哪了。"""
+    rows = db.scalars(select(WinccAnomaly).order_by(WinccAnomaly.start.desc(), WinccAnomaly.id.desc()).limit(200)).all()
+    names = dict(db.execute(select(Equipment.id, Equipment.code)
+                            .where(Equipment.id.in_({r.equipment_id for r in rows}))).all())
+    items = [dict(id=r.id, equipment_id=r.equipment_id, code=names.get(r.equipment_id), point_id=r.point_id,
+                  kind=r.kind, start=r.start * 1000, end=r.end * 1000, value=r.value, lo=r.lo, hi=r.hi,
+                  verdict=r.verdict) for r in rows]
+    return dict(items=items, equipment=anomalies.learning(db))
+
+
+class Verdict(BaseModel):
+    verdict: Literal["", "real", "false"]
+
+
+@router.post("/anomalies/{id}")
+def anomaly_verdict(id: int, body: Verdict, db: DB, uid: Edit):
+    """人标「确实异常 / 误报」，以后据此调整判断。"""
+    row = _get(db, WinccAnomaly, id, lock=True)
+    if row.verdict != body.verdict:
+        audit.log(db, user_id=uid, entity="wincc_anomaly", entity_id=row.id, action="update",
+                  field="verdict", old=row.verdict, new=body.verdict)
+        row.verdict = body.verdict
+    db.commit()
+    return {"ok": True}
 
 
 class Report(BaseModel):
