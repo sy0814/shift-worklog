@@ -42,8 +42,10 @@ const lists = computed(() => {
 // 班组管理员（role.manage）：只能改本班组专用的自定义角色（不含自己的），给出的权限不超过自己的。和后端 routers/roles.py 一致
 const RANK = ['none', 'self', 'team', 'dept', 'plant', 'all']
 // 「本厂」只有系统管理员能给，自己有也不能转授
-const within = (key, s) => auth.isAdmin || (s !== 'plant' && RANK.indexOf(s) <= RANK.indexOf(auth.scope(key)))
-const withinAll = (perms) => Object.entries(perms).every(([k, s]) => s === 'none' || (['topology.view', 'camera.view'].includes(k) && s === 'all') || within(k, s)) // 前两项人人都有
+// 看设备（本厂）、看两张拓扑图人人都有，不算更高的权限
+const common = (k, s) => (k === 'equipment.view' && s === 'plant') || (['topology.view', 'camera.view'].includes(k) && s === 'all')
+const within = (key, s) => auth.isAdmin || common(key, s) || (s !== 'plant' && RANK.indexOf(s) <= RANK.indexOf(auth.scope(key)))
+const withinAll = (perms) => Object.entries(perms).every(([k, s]) => s === 'none' || within(k, s))
 const editable = computed(() => auth.isAdmin || (!!base.value && !base.value.is_builtin
   && base.value.department_id === auth.user?.department_id && base.value.id !== auth.user?.role_info?.id && withinAll(base.value.permissions)))
 const usable = computed(() => roles.value.filter((r) => withinAll(r.permissions))) // 能拿来复制的

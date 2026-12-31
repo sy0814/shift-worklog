@@ -234,7 +234,7 @@ function devicesBody(edit) {
 const byTask = computed(() => !!props.task && (form.booked
   ? !!original.value.booked && !!props.task.current_shift && !planChanged.value : !original.value.booked))
 // 能分配的人：同一班次在岗的人（班长只能选这些；管理员不限，但「本班在岗」排在最前）
-const assignable = ref(null) // { shift_date, shift_kind, restricted, worker_ids }
+const assignable = ref(null) // { shift_date, shift_kind, restricted, worker_ids, on_duty_ids }
 watch(() => [visible.value, form.booked, form.planned_at, form.plan_auto, fixedTeam.value, teamChosen.value, slotPick.value, byTask.value, slotRefresh.value],
   async ([open, booked, at, auto, team, chosen, picked, saved], _, onCleanup) => {
     let current = true
@@ -300,21 +300,25 @@ const workerGroups = computed(() => {
       groups.get(w.team_id).push(w)
     }
   }
+  // worker_ids = 能派的人；on_duty_ids = 其中真正在岗的（多个厂时能派的比在岗的多）
   const ok = assignable.value ? new Set(assignable.value.worker_ids) : null
+  const duty = assignable.value ? new Set(assignable.value.on_duty_ids || assignable.value.worker_ids) : null
   const keep = new Set([...(props.task?.workers || []), ...(props.task?.lead ? [props.task.lead] : [])].map((w) => w.id))
   const out = []
   if (ok) { // 最前面一组：这个班次在岗的人（含合并班组、来支援的）
-    const onDuty = workers.value.filter((w) => ok.has(w.id))
+    const onDuty = workers.value.filter((w) => duty.has(w.id))
     if (onDuty.length) out.push({ label: t('assign.onDuty'), list: onDuty })
+    const rest = workers.value.filter((w) => ok.has(w.id) && !duty.has(w.id))
+    if (assignable.value.restricted && rest.length) out.push({ label: t('seg.others'), list: rest })
   }
   if (!assignable.value?.restricted) {
     out.push(...[...groups.entries()]
       .sort(([a], [b]) => (a === myTeam ? -1 : b === myTeam ? 1 : (a ?? 999) - (b ?? 999)))
-      .map(([tid, list]) => ({ label: tid ? auth.teamLabel(tid) : t('workers.noTeam'), list: list.filter((w) => !ok?.has(w.id)) }))
+      .map(([tid, list]) => ({ label: tid ? auth.teamLabel(tid) : t('workers.noTeam'), list: list.filter((w) => !duty?.has(w.id)) }))
       .filter((g) => g.list.length))
   } else {
     // 只能选在岗的人；编辑时已经在任务里的人保留显示
-    const kept = workers.value.filter((w) => keep.has(w.id) && !ok.has(w.id))
+    const kept = [...groups.values()].flat().filter((w) => keep.has(w.id) && !ok.has(w.id))
     if (kept.length) out.push({ label: t('assign.current'), list: kept })
   }
   return out
