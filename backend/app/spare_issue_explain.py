@@ -3,7 +3,7 @@ from difflib import SequenceMatcher
 
 from sqlalchemy import select
 
-from . import equipment_parts, part_match, spare_duplicates, spare_issue_service as issues
+from . import equipment_access, equipment_parts, part_match, spare_duplicates, spare_issue_service as issues
 from . import spare_service, task_service
 from .models import (Equipment, EquipmentPart, Project, Role, SpareBalance, SpareMerge,
                      SpareMovement, SparePart, SpareUsage, Task, Team, User, Worker)
@@ -104,8 +104,8 @@ def _item(item, machine, who):
             "can_manage": who.dept_ok("equipment.manage", machine.department_id)}
 
 
-def equipment_links(db, part):
-    return spare_service.equipment_links(db, [part])[part.id]
+def equipment_links(db, part, who):
+    return spare_service.equipment_links(db, [part], who)[part.id]
 
 
 def _own_part(db, row, spare_id):
@@ -129,7 +129,7 @@ def _object(db, row, who):
         part = record and _own_part(db, row, record.spare_id)
         return out(spare_service.tri(part, "name"), part.code, balance.location if balance else None) if part else None
     if kind == "equipment":
-        machine = db.get(Equipment, key)
+        machine = db.scalar(select(Equipment).where(Equipment.id == key, equipment_access.visible(who)))
         return out(spare_service.tri(machine, "name"), machine.code) if machine else None
     if kind == "task":
         task = db.get(Task, key)
@@ -160,10 +160,10 @@ def _part_issue(db, row, who, code):
         names = spare_service.tri(part, "name").values()
         return {**data, "missing": [key for key, blank in (
             ("name", all(spare_service.is_blank(n) for n in names)), ("model", spare_service.is_blank(part.model))) if blank]}
-    data["equipment"] = equipment_links(db, part)
+    data["equipment"] = equipment_links(db, part, who)
     if code == "no_part":
         rows = []
-        for item, machine in part_match.active_parts(db, row.department_id):
+        for item, machine in part_match.active_parts(db, row.department_id, who):
             found = _compare(part, item)
             if found:
                 rows.append((found, (machine.code, item.sort_order, item.id),
@@ -174,7 +174,8 @@ def _part_issue(db, row, who, code):
 
 def _equipment_part_issue(db, row, who, code):
     item = db.get(EquipmentPart, row.raw.get("object_id"))
-    machine = item and db.get(Equipment, item.equipment_id)
+    machine = item and db.scalar(select(Equipment).where(
+        Equipment.id == item.equipment_id, equipment_access.visible(who)))
     if machine is None or machine.department_id != row.department_id:
         return {"part": None}
     data = {"part": _item(item, machine, who)}

@@ -84,33 +84,51 @@ def log_changes(
     return changed
 
 
-def _device_ids(row: AuditLog) -> tuple[set[int], set[int]]:
-    """改前、改后都算；旧记录里格式不对的值跳过。"""
+def _ident(value):
+    if isinstance(value, str) and len(value) <= 10 and value.isdecimal():
+        value = int(value)
+    if type(value) is int and 0 < value <= 2**31 - 1:
+        return value
+
+
+def _parsed(raw):
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError, RecursionError):
+        return None
+
+
+def _snapshot(field, raw):
+    """新建时写整份快照，修改时只写单列。兼容格式不完整的旧记录。"""
+    if field in ("equipment_id", "equipment_part_id"):
+        return {field: raw}
+    if field not in (None, "devices", "equipment_ids"):
+        return {}
+    data = _parsed(raw)
+    snapshot = data if field is None else {field: data}
+    if not isinstance(snapshot, dict):
+        return {}
+    for key in ("equipment_ids", "devices"):
+        if key in snapshot and not isinstance(snapshot[key], list):
+            snapshot[key] = []
+    return snapshot
+
+
+def _device_ids(row: AuditLog, restricted: bool) -> tuple[set[int], set[int]]:
+    """改前、改后都算。任务历史还需核对新建快照里的设备，管理员操作记录保持原样。"""
     equipment, parts = set(), set()
-
-    def add(ids, value):
-        if isinstance(value, str) and len(value) <= 10 and value.isdecimal():
-            value = int(value)
-        if type(value) is int and 0 < value <= 2**31 - 1:
-            ids.add(value)
-
+    if row.field is None and not restricted:
+        return equipment, parts
     for raw in (row.old_value, row.new_value):
-        if row.field == "equipment_id":
-            add(equipment, raw)
-        elif row.field in ("devices", "equipment_ids") and raw:
-            try:
-                items = json.loads(raw)
-            except (ValueError, TypeError, RecursionError):
-                continue
-            if not isinstance(items, list):
-                continue
-            for item in items:
-                if row.field == "equipment_ids":
-                    add(equipment, item)
-                elif isinstance(item, dict):
-                    add(equipment, item.get("equipment_id"))
-                    add(parts, item.get("part_id"))
-    return equipment, parts
+        data = _snapshot(row.field, raw)
+        equipment.add(_ident(data.get("equipment_id")))
+        equipment.update(map(_ident, data.get("equipment_ids", [])))
+        parts.add(_ident(data.get("equipment_part_id")))
+        for item in data.get("devices", []):
+            if isinstance(item, dict):
+                equipment.add(_ident(item.get("equipment_id")))
+                parts.add(_ident(item.get("part_id")))
+    return equipment - {None}, parts - {None}
 
 
 class DeviceNames:
@@ -118,7 +136,8 @@ class DeviceNames:
 
     def __init__(self, db: Session, rows: list[AuditLog], lang: str, who=None):
         from . import equipment_access as access
-        self.ids = {r.id: _device_ids(r) for r in rows}
+        self.restricted = who is not None and access.view_plants(who) is not None
+        self.ids = {r.id: _device_ids(r, self.restricted) for r in rows}
         equipment = {i for ids, _ in self.ids.values() for i in ids}
         parts = {i for _, ids in self.ids.values() for i in ids}
         codes = select(Equipment.id, Equipment.code).where(Equipment.id.in_(equipment))
@@ -132,11 +151,43 @@ class DeviceNames:
                       for p in found}
 
     def for_row(self, row: AuditLog):
+        if row.field is None:
+            return {"equipment_codes": {}, "part_names": {}}
         equipment, parts = self.ids[row.id]
         return {
             "equipment_codes": {i: self.codes[i] for i in equipment if i in self.codes},
             "part_names": {i: self.parts[i] for i in parts if i in self.parts},
         }
+
+    def history_value(self, field, raw):
+        """任务历史只返回可见设备的改前、改后值，库里的留痕不动。"""
+        if not self.restricted or raw is None:
+            return raw
+        if field == "equipment_id":
+            return raw if _ident(raw) in self.codes else None
+        if field == "equipment_part_id":
+            return raw if _ident(raw) in self.parts else None
+        if field not in (None, "equipment_ids", "devices"):
+            return raw
+        snapshot = _snapshot(field, raw)
+        if not snapshot:
+            return None
+        if "equipment_part_id" in snapshot and _ident(snapshot["equipment_part_id"]) not in self.parts:
+            snapshot["equipment_part_id"] = None
+        if "equipment_ids" in snapshot:
+            snapshot["equipment_ids"] = [i for i in snapshot["equipment_ids"] if _ident(i) in self.codes]
+        if "devices" in snapshot:
+            snapshot["devices"] = [d for d in snapshot["devices"]
+                                   if isinstance(d, dict) and _ident(d.get("equipment_id")) in self.codes]
+            for item in snapshot["devices"]:
+                if "part_id" in item and _ident(item["part_id"]) not in self.parts:
+                    item["part_id"] = None
+        if "equipment_id" in snapshot and _ident(snapshot["equipment_id"]) not in self.codes:
+            snapshot["equipment_id"] = next(iter(snapshot.get("equipment_ids", [])), None)
+            for key in ("equipment_part_id", "fault_category"):
+                if key in snapshot:
+                    snapshot[key] = None
+        return _s(snapshot if field is None else snapshot[field])
 
 
 _SQLITE_TRIGGERS = [

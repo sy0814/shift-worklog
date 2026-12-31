@@ -979,7 +979,9 @@ def task_history(task_id: int, lang: str = Query(default="zh", pattern="^(zh|sr|
     rows = db.scalars(select(AuditLog).where(AuditLog.entity == "task", AuditLog.entity_id == str(task_id))
                       .order_by(AuditLog.id)).all()
     devices = audit.DeviceNames(db, rows, lang, who)
-    return [HistoryOut(**AuditOut.model_validate(r).model_dump(), user_name=names.get(r.user_id),
+    return [HistoryOut(**AuditOut.model_validate(r).model_dump(exclude={"old_value", "new_value"}),
+                       old_value=devices.history_value(r.field, r.old_value),
+                       new_value=devices.history_value(r.field, r.new_value), user_name=names.get(r.user_id),
                        **devices.for_row(r))
             for r in rows]
 

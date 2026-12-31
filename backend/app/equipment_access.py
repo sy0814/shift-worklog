@@ -60,11 +60,12 @@ def stats_tasks(w: Who):
 
 
 def hidden_ids(db: Session, w: Who, existing) -> set[int]:
-    """表单只能替换返回给它的关联。未显示的旧关联不参与删除和更新。"""
+    """表单只能替换返回给它的关联。未显示的旧关联不参与删除和更新。
+    只算还在台账里、但本人看不见的；已经删掉的设备不算，本厂的人要能清理这种失效关联。"""
     existing = set(existing)
     if not existing or view_plants(w) is None:
         return set()
-    return existing - set(db.scalars(ids(w).where(Equipment.id.in_(existing))))
+    return set(db.scalars(select(Equipment.id).where(Equipment.id.in_(existing), ~Equipment.id.in_(ids(w)))))
 
 
 def require_visible(db: Session, w: Who, eid: int):

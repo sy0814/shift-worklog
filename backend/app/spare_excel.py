@@ -404,6 +404,12 @@ def commit(db: Session, user: User, dept: int, token: str):
             if row["action"] == "unchanged":
                 continue
             data = dict(row["data"])
+            if "equipment_ids" in data:
+                current = {e.id for e in part.equipment} if part else set()
+                target = set(data["equipment_ids"])
+                hidden = equipment_access.hidden_ids(db, who, current | target)
+                if target & hidden or sorted(current - hidden) != row.get("equipment_before"):
+                    raise HTTPException(409, "spare import changed; preview again")
             if part is not None:
                 for field in ("name", "note"):
                     if field in data:

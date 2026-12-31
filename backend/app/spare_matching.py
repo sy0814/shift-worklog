@@ -196,6 +196,9 @@ def plan(rows, public, parts, equipment, previous, choices, replace, err, stamp)
         if unit in INTEGER_UNITS and minimum != minimum.to_integral_value():
             row["errors"].append(err("integer"))
         added, removed = _changes(data, part, not row["generated"], replace)
+        if "equipment_ids" in data:
+            # 保存预览时看得到的旧关联，确认时不能把后来才可见的设备当作待删除项。
+            row["equipment_before"] = sorted(e.id for e in part.equipment) if part else []
         action = "create" if not part else "update" if data.keys() - {"code", "lang"} else "unchanged"
         row["action"] = action
         view.update(action=action, target=_details(part) if part else None, source_rows=sorted(row["source_rows"]),

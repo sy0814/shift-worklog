@@ -1,4 +1,5 @@
 """两个厂，A/B 是同厂两个车间，C 在外厂。"""
+import json
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from uuid import uuid4
@@ -182,6 +183,21 @@ def test_shared_equipment_task_scope(client, admin_h, factory):
     data = client.get(stats + "/xlsx", headers=h, params=params)
     sheet = load_workbook(BytesIO(data.content)).worksheets[1]
     assert {r[1] for r in sheet.iter_rows(min_row=2, values_only=True)} == allowed
+
+
+def test_equipment_timeline_only_visible_handover_segments(client, factory):
+    a, b, c, manager, _ = factory
+    eid = equipment(client, a, company_shared=True)["id"]
+    source = ok(client.post("/api/tasks", headers=a.h, json=task(a.team, equipment_id=eid)))
+    received, = ok(client.post("/api/handover", headers=a.h, json=dict(task_ids=[source["id"]], to_team_id=b.team)))
+    path = f"/api/equipment-stats/{eid}/timeline"
+    for hidden, visible, team in [(source, received, b.team), (received, source, a.team)]:
+        with SessionLocal.begin() as db:
+            db.get(Task, hidden["id"]).team_id = c.team
+            db.get(Task, visible["id"]).team_id = team
+        row, = ok(client.get(path, headers=manager.h, params=dict(start=source["shift_date"], end=source["shift_date"])))
+        assert row["task_id"] == row["last_task_id"] == visible["id"]
+        assert row["team_ids"] == [team]
 
 
 def test_people_and_existing_loan(client, admin_h, factory, monkeypatch):
@@ -471,6 +487,29 @@ def test_preserve_hidden_task_devices(client, admin_h, factory):
     assert (second["result"], second["fault_category"]) == ("pending", "mechanical")
 
 
+def test_task_history_filters_device_values(client, factory):
+    a, b, c, _, role = factory
+    h = person(b.team, role).h
+    hidden, local = equipment(client, c), equipment(client, a)
+    part = ok(client.post(f"/api/equipment/{hidden['id']}/parts", headers=c.h, json={"name": {"zh": "外厂部件"}}))[0]
+    devices = [dict(equipment_id=hidden["id"], part_id=part["id"], result="pending", fault_category="mechanical"),
+               dict(equipment_id=local["id"], result="normal")]
+    t = ok(client.post("/api/tasks", headers=a.h, json=task(a.team, devices=devices)))
+    url = f"/api/tasks/{t['id']}"
+    ok(client.patch(url, headers=a.h, json={"devices": devices[1:]}))
+    history = ok(client.get(url + "/history", headers=h))
+    rows = {row["field"]: row for row in history}
+    created = json.loads(rows[None]["new_value"])
+    assert created["equipment_id"] == local["id"] and created["equipment_ids"] == [local["id"]]
+    assert rows["equipment_id"]["old_value"] is None
+    assert json.loads(rows["equipment_ids"]["old_value"]) == [local["id"]]
+    assert created["devices"] == json.loads(rows["devices"]["old_value"]) == json.loads(rows["devices"]["new_value"])
+    assert [d["equipment_id"] for d in created["devices"]] == [local["id"]]
+    assert all(not r["part_names"] and hidden["code"] not in r["equipment_codes"].values() for r in history)
+    original = ok(client.get(url + "/history", headers=a.h))
+    assert json.loads(original[0]["new_value"])["devices"][0]["part_id"] == part["id"]
+
+
 def test_preserve_hidden_project_and_spare(client, admin_h, factory):
     a, _, _, _, _ = factory
     role = custom(client, admin_h, **{"equipment.view": "none", "project.manage": "dept",
@@ -493,6 +532,39 @@ def test_preserve_hidden_project_and_spare(client, admin_h, factory):
     assert ok(client.get(url, headers=a.h))["equipment_ids"] == [machine]
     ok(client.patch(url, headers=a.h, json={"equipment_ids": []}))
     assert not ok(client.get(url, headers=a.h))["equipment_ids"]
+
+
+def test_spare_issue_equipment_scope(client, admin_h, factory):
+    a, _, _, _, _ = factory
+    h = person(a.team, custom(client, admin_h, **{
+        "equipment.view": "none", "spare.view": "dept", "spare.manage": "dept", "spare.adjust": "dept"})).h
+    hidden, stopped = equipment(client, a), equipment(client, a)
+    ok(client.post(f"/api/equipment/{hidden['id']}/parts", headers=a.h,
+                   json=dict(name={"zh": "隐藏部件"}, model="ABC1234")))
+    base = "/api/spares"
+    body = dict(name={"zh": "轴承"}, model="ABC123")
+    spare = ok(client.post(base, headers=a.h, json=dict(**body, equipment_ids=[hidden["id"], stopped["id"]])))
+    ok(client.post(base, headers=a.h, json=body))
+    ok(client.patch(f"/api/equipment/{stopped['id']}", headers=a.h, json={"is_active": False}))
+    ok(client.post(base + "/self-check", headers=a.h))
+    url = f"{base}/{spare['id']}"
+    assert not ok(client.get(url + "/equipment-links", headers=h))
+    issues = base + "/issues"
+    rows = ok(client.get(issues, headers=h))["items"]
+    mapping = next(r for r in rows if r["raw"]["check_code"] == "equipment_mapping")
+    assert not mapping["invalid_equipment"] and not mapping["raw"]["equipment_ids"]
+    assert not ok(client.get(issues, headers=h, params={"q": "隐藏部件"}))["total"]
+    for row in rows:
+        if row["spare_id"] == spare["id"] and row["raw"]["check_code"] in ("no_part", "equipment_mapping"):
+            detail = ok(client.get(f"{issues}/{row['id']}/explain", headers=h))
+            assert not detail["equipment"] and not detail.get("candidates")
+    duplicate = next(r for r in rows if r["raw"]["check_code"] == "duplicate")
+    merge = dict(issue_id=duplicate["id"], keep_id=spare["id"])
+    for path, data in [(url + "/unlink", dict(note="核对")), (base + "/merge/preview", merge),
+                       (issues + "/batch", dict(ids=[mapping["id"]], action="unlink", note="核对"))]:
+        r = client.post(path, headers=h, json=data)
+        assert r.status_code == 409 and hidden["code"] not in r.text and stopped["code"] not in r.text
+    assert set(ok(client.get(url, headers=a.h))["equipment_ids"]) == {hidden["id"], stopped["id"]}
 
 
 def test_spare_undo_rechecks_changed_equipment(client, admin_h, factory):
@@ -569,7 +641,7 @@ def test_spare_replace_only_visible_links(client, admin_h, factory):
     h = person(a.team, role).h
     hidden, local, new = [equipment(client, a) for _ in range(3)]
     # 班组只通过在办任务看得到其中两台。
-    ok(client.post("/api/tasks", headers=a.h, json=task(a.team, equipment_ids=[local["id"], new["id"]])))
+    t = ok(client.post("/api/tasks", headers=a.h, json=task(a.team, equipment_ids=[local["id"], new["id"]])))
     part = ok(client.post("/api/spares", headers=a.h, json=dict(code="SP95", name={"zh": "电机"},
         model="M95", equipment_ids=[hidden["id"], local["id"]])))
     path = f"/api/spares/{part['id']}"
@@ -577,5 +649,11 @@ def test_spare_replace_only_visible_links(client, admin_h, factory):
     changed = preview(client, {"h": h}, [["备件编码", "适用设备编号"], ["SP95", new["code"]]],
                       equipment_mode="replace")
     assert changed["valid"] and changed["rows"][0]["removed"] == [local["code"]]
+    for ids in ([local["id"]], [new["id"]], [hidden["id"], local["id"], new["id"]]):
+        ok(client.patch(f"/api/tasks/{t['id']}", headers=a.h, json={"equipment_ids": ids}))
+        refused = commit(client, {"h": h}, changed)
+        assert refused.status_code == 409 and refused.json()["detail"] == "spare import changed; preview again"
+        assert set(ok(client.get(path, headers=a.h))["equipment_ids"]) == {hidden["id"], local["id"]}
+    ok(client.patch(f"/api/tasks/{t['id']}", headers=a.h, json={"equipment_ids": [local["id"], new["id"]]}))
     ok(commit(client, {"h": h}, changed))
     assert set(ok(client.get(path, headers=a.h))["equipment_ids"]) == {hidden["id"], new["id"]}

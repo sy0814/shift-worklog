@@ -44,26 +44,33 @@ def source_name(value):
     return (value or "").replace("\\", "/").rsplit("/", 1)[-1] or None
 
 
-def visible_query(user, dept):
+def visible_query(who, dept):
     query = select(SpareIssue).where(SpareIssue.department_id == dept)
-    return query if user.role == "admin" else query.where(SpareIssue.visibility != "admin")
+    if not who.is_admin:
+        query = query.where(SpareIssue.visibility != "admin")
+    if equipment_access.view_plants(who) is not None:
+        # 自检原始数据里也有部件名称和型号。列表、搜索、计数、详情和批量处理共用此范围。
+        query = query.where(or_(SpareIssue.equipment_id.is_(None),
+                                SpareIssue.equipment_id.in_(equipment_access.ids(who)),
+                                ~SpareIssue.equipment_id.in_(select(Equipment.id))))  # 设备已删掉的照旧能看
+    return query
 
 
-def open_count(db, user, dept):
+def open_count(db, who, dept):
     from sqlalchemy import func
     return db.scalar(select(func.count()).select_from(
-        visible_query(user, dept).where(SpareIssue.status == "open").subquery())) or 0
+        visible_query(who, dept).where(SpareIssue.status == "open").subquery())) or 0
 
 
-def validate_links(db, dept, spare_id, equipment_id):
+def validate_links(db, who, dept, spare_id, equipment_id):
     from fastapi import HTTPException
     if spare_id is not None:
         part = db.scalar(select(SparePart).where(SparePart.id == spare_id, spare_service.current_catalog()))
         if part is None or part.department_id != dept:
             raise HTTPException(400, "spare issue link invalid")
     if equipment_id is not None:
-        equipment = db.get(Equipment, equipment_id)
-        if equipment is None or equipment.department_id != dept:
+        if db.scalar(equipment_access.ids(who).where(
+                Equipment.id == equipment_id, Equipment.department_id == dept)) is None:
             raise HTTPException(400, "spare issue link invalid")
 
 
@@ -120,8 +127,7 @@ def upsert_issue(db, user, dept, *, source_key, category, problem, note="", orig
     return row, "unchanged"
 
 
-def outputs(db, rows, user):
-    who = permissions.who(db, user)
+def outputs(db, rows, who):
     parts = {part.id: part for part in db.scalars(select(SparePart).where(
         SparePart.id.in_({r.spare_id for r in rows if r.spare_id is not None})))}
     equipment = {item.id: item for item in db.scalars(select(Equipment).where(
@@ -130,11 +136,17 @@ def outputs(db, rows, user):
         {ident for r in rows for ident in (r.created_by, r.updated_by, r.resolved_by) if ident is not None}))).all())
     # 「适用设备包含停用……」：列表里直接写明现在是哪几台、什么情况（用户 2026-12-31）
     mapping = {r.id for r in rows if single_check(r) and r.raw.get("check_code") == "equipment_mapping" and r.spare_id in parts}
-    links = spare_service.equipment_links(db, [parts[i] for i in {r.spare_id for r in rows if r.id in mapping}]) if mapping else {}
+    links = spare_service.equipment_links(db, [parts[i] for i in {r.spare_id for r in rows if r.id in mapping}], who) if mapping else {}
+    fields = ("equipment_ids", "inactive_equipment_ids")
+    hidden = equipment_access.hidden_ids(db, who, (
+        eid for row in rows if row.origin == "self_check" for key in fields for eid in row.raw.get(key, [])))
     result = []
     for row in rows:
         part, machine = parts.get(row.spare_id), equipment.get(row.equipment_id)
-        result.append({**snapshot(row), "id": row.id, "equipment_id": machine.id if machine else None,
+        raw = row.raw
+        if hidden and row.origin == "self_check":
+            raw = {**raw, **{key: [i for i in raw[key] if i not in hidden] for key in fields if key in raw}}
+        result.append({**snapshot(row), "raw": raw, "id": row.id, "equipment_id": machine.id if machine else None,
             "spare": {"id": part.id, "code": part.code, "name": spare_service.tri(part, "name"),
                       "source_lang": part.source_lang, "model": part.model,
                       "technical_parameters": part.technical_parameters, "manufacturer": part.manufacturer} if part else None,
@@ -146,7 +158,7 @@ def outputs(db, rows, user):
             "created_by_name": people.get(row.created_by, ""), "updated_by_name": people.get(row.updated_by, ""),
             "resolved_by_name": people.get(row.resolved_by),
             "can_manage": who.dept_ok("spare.manage", row.department_id) and
-                          (row.visibility != "admin" or user.role == "admin")})
+                          (row.visibility != "admin" or who.is_admin)})
     return result
 
 
@@ -542,7 +554,7 @@ def self_check(db, user, dept):
         resolved += 1
     db.flush()  # 会话关了 autoflush：先写入刚关闭的，下面的「待核对」数才对
     result = {"scanned": sum(counts.values()), "created": created, "updated": updated, "resolved": resolved,
-              "open_count": open_count(db, user, dept), "modules_checked": modules,
+              "open_count": open_count(db, permissions.who(db, user), dept), "modules_checked": modules,
               "checked_at": spare_service.as_utc(utcnow()), "counts": counts}
     audit.log(db, user_id=user.id, action="self_check", entity="spare_issue", entity_id=f"department:{dept}", new=result)
     return result

@@ -260,15 +260,19 @@ def save_part(db, user, dept, data, part=None, change=None, *, who=None):
     return part
 
 
-def equipment_links(db, parts):
+def equipment_links(db, parts, who):
     """备件的适用设备，逐台写明现在的情况：{备件 id: [设备]}。usable = 保存备件时后端接受（本车间在用）。"""
     linked = db.execute(select(SpareEquipment.spare_id, SpareEquipment.equipment_id)
                         .where(SpareEquipment.spare_id.in_([p.id for p in parts]))).all()
-    machines = {e.id: e for e in db.scalars(select(Equipment).where(Equipment.id.in_({eid for _, eid in linked})))}
+    machines = {e.id: e for e in db.scalars(select(Equipment).where(
+        Equipment.id.in_({eid for _, eid in linked}), equipment_access.visible(who)))}
+    hidden = equipment_access.hidden_ids(db, who, (eid for _, eid in linked))
     departments, out = {p.id: p.department_id for p in parts}, {p.id: [] for p in parts}
     for spare_id, eid in linked:
         machine = machines.get(eid)
         if machine is None:
+            if eid in hidden:
+                continue  # 别的厂的设备：不发给他，也不当成可以清理的失效关联
             out[spare_id].append({"id": eid, "code": None, "name": None, "area": None, "source_lang": None,
                                   "states": ["missing"], "usable": False})
             continue
@@ -282,7 +286,7 @@ def equipment_links(db, parts):
     return {spare_id: sorted(rows, key=lambda e: (e["usable"], e["code"] or "")) for spare_id, rows in out.items()}
 
 
-def unlink(db, user, part, note):
+def unlink(db, user, part, note, who):
     """「取消关联并备注」（用户 2026-12-15：设备取消了、备件还在）：去掉停用 / 别的车间 / 不存在的适用设备，
     记下原因；以后自检不再报「找不到对应的设备部件」和「适用设备包含停用……」。"""
     from .models import SpareIssue
@@ -293,6 +297,8 @@ def unlink(db, user, part, note):
     machines = {e.id: e for e in db.scalars(select(Equipment).where(Equipment.id.in_([l.equipment_id for l in links])))}
     removed = [l.equipment_id for l in links if l.equipment_id not in machines
                or not machines[l.equipment_id].is_active or machines[l.equipment_id].department_id != part.department_id]
+    if equipment_access.hidden_ids(db, who, removed):
+        raise HTTPException(409, "record changed by others")
     old = {"equipment_ids": sorted(l.equipment_id for l in links), "no_part_note": part.no_part_note}
     for link in links:
         if link.equipment_id in removed:

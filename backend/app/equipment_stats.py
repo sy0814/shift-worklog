@@ -20,7 +20,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal, select
 from sqlalchemy.orm import Session
 
 from . import app_settings, equipment_access, equipment_parts, task_equipment
@@ -70,29 +70,27 @@ def chains(db: Session, equipment_ids: list[int], start: date, end: date, who: W
     """{设备 id: [移交链]}，链的第一条任务班次日期在 [start, end] 里。"""
     if not equipment_ids:
         return {}
-    allowed = equipment_access.stats_tasks(who)
-    chain_ids = select(Task.id).where(
+    # 旧跨厂移交链可能只有中间或末尾几段可见。按原链去重，只读取可见段的内容和日志。
+    chain_ids = select(Task.id, Task.id.label("root"), literal(0).label("depth")).where(
         task_equipment.matches(equipment_ids), Task.source_task_id.is_(None),
-        Task.shift_date.between(start, end), allowed,
+        Task.shift_date.between(start, end),
     ).cte(recursive=True)
-    chain_ids = chain_ids.union_all(select(Task.id).join(chain_ids, Task.source_task_id == chain_ids.c.id)
-                                    .where(allowed))
-    rows = list(db.scalars(select(Task).join(chain_ids, Task.id == chain_ids.c.id)))
-    selected = task_equipment.grouped(db, [t for t in rows if t.source_task_id is None])
+    chain_ids = chain_ids.union_all(select(Task.id, chain_ids.c.root, chain_ids.c.depth + 1)
+                                    .join(chain_ids, Task.source_task_id == chain_ids.c.id))
+    query = (select(chain_ids.c.root, Task).join_from(chain_ids, Task, Task.id == chain_ids.c.id)
+             .where(equipment_access.stats_tasks(who)).order_by(chain_ids.c.root, chain_ids.c.depth))
+    sequences = defaultdict(list)
+    for root, task in db.execute(query):
+        sequences[root].append(task)
+    selected = task_equipment.grouped(db, [seq[0] for seq in sequences.values()])
     wanted = set(equipment_ids)
-    by_id = {t.id: t for t in rows}
-    child = {t.source_task_id: t for t in rows if t.source_task_id}
     out: dict[int, list[Chain]] = defaultdict(list)
-    for t in rows:
-        if t.source_task_id is not None:
-            continue
-        seq = [t]
-        while seq[-1].id in child:
-            seq.append(child[seq[-1].id])
+    for seq in sequences.values():
+        t = seq[0]
         for eid in selected[t.id]:
             if eid in wanted:
                 out[eid].append(Chain(t, seq))
-    last = task_equipment.rows(db, [by_id[c.last.id] for cs in out.values() for c in cs])
+    last = task_equipment.rows(db, [seq[-1] for seq in sequences.values()])
     for eid, cs in out.items():
         for c in cs:
             c.device = next((r for r in last.get(c.last.id, []) if r.equipment_id == eid), None)
