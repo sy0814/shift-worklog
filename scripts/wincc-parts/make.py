@@ -46,22 +46,21 @@ part("hydrostation", "液压站 / 油站", "Hidraulična stanica", "Hydraulic / 
     dict(t="liquid", d="M8 56H142V100H8Z", top=60, bottom=100), R(4, 50, 142, 8, "steel", 2), R(18, 20, 44, 28, "motor", 4), *[L([[28 + i * 8, 24], [28 + i * 8, 44]], "#55687a", 1.5) for i in range(4)], R(62, 30, 10, 8, "steel"), C(82, 34, 12, "body"),
     G([R(80.5, 25, 3, 18, "hub")], anim="spin", cx=82, cy=34), L([[94, 34], [122, 34], [122, 8], [150, 8]], "#66727d", 5), C(122, 22, 8, "roller"), L([[122, 22], [126, 18]], "#dc3c3d", 1.5), R(14, 100, 12, 8, "steel"), R(124, 100, 12, 8, "steel")])
 
-# 柜式加药机：和上面的加药装置（药罐加泵）是两种设备。15 个灯只跟整机状态变色，不代表 15 路各自的状态
+# 柜式加药机：和上面的加药装置（药罐加泵）是两种设备。15 个灯不变色：只有一个整机信号，变绿会被看成 15 路都在运行。屏幕上不画曲线，免得被当成实时数据
 part("dosingcab001", "加药机（柜式）", "Dozirni uređaj u ormanu", "Cabinet-type dosing machine", 72, 200, RUN, [
     R(6, 190, 60, 9, "steel", 1), R(2, 2, 68, 188, "body", 3), R(7, 7, 58, 178, "shell", 2, stroke="#6c7883", sw=1.2),
     P("M17 18H55L61 24V53L55 59H17L11 53V24Z", "steel"), P("M19 22H53L57 26V51L53 55H19L15 51V26Z", "dark"),
-    G([L([[19, 42], [25, 42], [30, 31], [37, 46], [43, 36], [53, 36]], "#ffffff", 1.8)], show="run"),
     # 运行时扫描线匀速划过。不用 blink：闪烁在系统里表示故障
     G([L([[19, 28], [19, 49]], "#7ccf8a", 1.8)], show="run", anim="move", dx=34, dy=0, dur=2.4),
     G([L([[19, 40], [53, 40]], "#8b97a3", 1.5)], show=["stop", "fault", "na"]),
-    *[C(14 + i * 11, 74 + j * 14, 3.8, "indicator", stroke="#46525c", sw=1.2) for j in range(3) for i in range(5)],
+    *[C(14 + i * 11, 74 + j * 14, 3.8, "roller", stroke="#46525c", sw=1.2) for j in range(3) for i in range(5)],
     R(12, 120, 9, 30, "steel", 2), C(16.5, 135, 3, "hub")])
 
 # 螺旋每次走一个节距，首尾多出的一片分别藏在两端盖后。move 不支持反向，减速机不用 spin。
 pitch = 16
 part("screwconvey1", "螺旋输送机", "Pužni transporter", "Screw conveyor", 280, 70, RUN, [
     P("M65 4H169L148 33H86Z", "body"), R(61, 1, 112, 4, "steel", 1),
-    R(239, 51, 15, 15), R(236, 65, 21, 3, "steel", 1),
+    R(222, 51, 26, 15), R(218, 65, 34, 4, "steel", 1),
     *[R(x, 52, 5, 14, "steel") for x in (62, 265)], *[R(x, 66, 15, 3, "steel") for x in (57, 260)],
     R(65, 33, 201, 18, "plate"), R(65, 40, 201, 4, "steel"),
     G([P(f"M{x} 34c5 0 4 16 9 16h4c-5 0 -4 -16 -9 -16Z", "blade", stroke="#66727d", sw=1)
@@ -80,13 +79,10 @@ def petal(cx, cy, r, deg):
 
 
 def cell(x):
-    """冷却塔的一格，百叶在双塔外侧。"""
+    """冷却塔的一格，百叶在双塔外侧。不画落水：运行信号只说明风机在转，不说明有循环水"""
     cx = x + 48
     vent, panel = (6, 32) if x == 0 else (71, 10)
     return [
-        # 每列落水平移一个间距，首尾分别由塔身和接水盘遮住。
-        G([L([[x + 14 + i * 17, y], [x + 14 + i * 17, y + 5]], "#4a9be6", 2)
-           for i in range(5) for y in range(109 + i % 2 * 4, 136, 10)], show="run", anim="move", dy=10, dur=0.6),
         P(f"M{x + 24} 43L{x + 8} 59H{x + 88}L{x + 72} 43Z", "body"),
         P(f"M{cx - 29} 35V42A29 16 0 0 0 {cx + 29} 42V35Z", "body"),
         dict(t="ellipse", x=cx, y=35, rx=29, ry=18, role="dark"),
@@ -102,9 +98,12 @@ def cell(x):
         R(cx - 6, 148, 12, 9, "steel"), R(cx - 9, 156, 18, 3, "plate")]
 
 
-part("coolingtower", "冷却水塔", "Rashladni toranj", "Cooling tower", 196, 160, RUN, [
+part("coolingtower", "冷却水塔（双格）", "Rashladni toranj (dve ćelije)", "Cooling tower (two cells)", 196, 160, RUN, [
     R(94, 64, 8, 50, "steel"), *[R(x, 116, 6, 24, "steel") for x in (4, 95, 186)],
     *cell(0), *cell(100), *[R(x, 149, 10, 10, "steel") for x in (8, 93, 178)], R(1, 136, 194, 14, "body", 2)])
+# 两台风机分开启停的，用单格的放两个，各绑各的信号
+part("coolingcell1", "冷却水塔（单格）", "Rashladni toranj (jedna ćelija)", "Cooling tower (single cell)", 96, 160, RUN, [
+    *[R(x, 116, 6, 24, "steel") for x in (4, 86)], *cell(0), *[R(x, 149, 10, 10, "steel") for x in (8, 78)], R(1, 136, 94, 14, "body", 2)])
 
 out = Path(__file__).with_name("selection.wincc-part.json")
 out.write_text(json.dumps(dict(wincc_parts=1, parts=parts), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

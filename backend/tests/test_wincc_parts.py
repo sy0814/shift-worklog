@@ -3,7 +3,10 @@ import hashlib
 import io
 import json
 import re
+import runpy
+import shutil
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier, Event
 
 import pytest
@@ -201,6 +204,23 @@ def test_import(api):
     batch(changed | dict(name_en="x" * 81), status=422)
     assert batch(changed, replace=True) == [dict(uid=a["uid"], result="updated", version=2)]
     assert batch(changed)[0]["result"] == "same"
+
+
+def test_import_selection(api, tmp_path):
+    folder = Path(__file__).resolve().parents[2] / "scripts" / "wincc-parts"
+    selection = folder / "selection.wincc-part.json"
+    # make.py 在脚本旁写文件，只运行临时副本。
+    script = shutil.copy(folder / "make.py", tmp_path)
+    runpy.run_path(str(script), run_name="__main__")
+    source = selection.read_text(encoding="utf-8")
+    assert (tmp_path / selection.name).read_text(encoding="utf-8") == source
+
+    data = json.loads(source)
+    assert data["wincc_parts"] == 1
+    items = data["parts"]
+    for result in ("new", "same"):
+        batch = api("POST", "/import", dict(replace=False, items=items))
+        assert batch["results"] == [dict(uid=p["uid"], result=result, version=1) for p in items]
 
 
 def test_concurrent_edits(api, client, admin_h):
