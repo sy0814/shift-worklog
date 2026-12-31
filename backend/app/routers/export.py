@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, selectinload
 from .. import attendance_service as att
 from .. import audit, overtime_service, permissions, work_periods
 from ..config import get_settings
+from .. import equipment_access as access
 from ..db import get_db
 from ..models import Task, TaskHandover, Team, User, Worker
 from ..schedule_service import load_schedule
@@ -123,7 +124,7 @@ def _header(ws, row: list[str]) -> None:
 
 
 def build_workbook(db: Session, start: date, end: date, team_id: int | None, worker_id: int | None,
-                   lang: str, dept_id: int | None = None) -> Workbook:
+                   lang: str, dept_id: int | None = None, who=None) -> Workbook:
     """dept_id：没选班组时只导出这个车间（空 = 全厂）。"""
     T = L[lang]
     teams = {t.id: t for t in db.scalars(select(Team))}
@@ -149,6 +150,10 @@ def build_workbook(db: Session, start: date, end: date, team_id: int | None, wor
     from ..models import Equipment, EquipmentPart
 
     devices = task_equipment.rows(db, tasks)
+    if who:
+        visible = set(db.scalars(access.ids(who).where(Equipment.id.in_(
+            {r.equipment_id for rs in devices.values() for r in rs}))))
+        devices = {tid: [r for r in rs if r.equipment_id in visible] for tid, rs in devices.items()}
     selected = {tid: [r.equipment_id for r in rs] for tid, rs in devices.items()}
     eq_ids = {eid for group in selected.values() for eid in group}
     eq = {e.id: f"{e.code} {getattr(e, f'name_{lang}') or e.name_zh or e.name_sr or e.name_en or ''}".strip()
@@ -332,7 +337,7 @@ def export_tasks(
             dept = worker.department_id
     if scope == "plant" and team_id is None:
         permissions.require(who.dept_ok("export", dept), "not your department")
-    wb = build_workbook(db, start, end, team_id, worker_id, lang, dept)
+    wb = build_workbook(db, start, end, team_id, worker_id, lang, dept, who)
     audit.log(db, user_id=user.id, action="export", entity="export", entity_id="tasks",
               new={"start": start, "end": end, "team_id": team_id, "worker_id": worker_id, "lang": lang,
                    "department_id": dept})

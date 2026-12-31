@@ -84,7 +84,7 @@ def role_within_limit(db: Session, perms: dict | None) -> bool:
     rank = permissions.RANK
     for k, v in permissions.normalize(perms or {}).items():
         member = permissions.MEMBER_PERMS[k]
-        if v in ("plant", "all") and member != "all":
+        if v in ("plant", "all") and member != v:
             return False
         if rank[v] > max(rank[limit[k]], rank[member]):
             return False

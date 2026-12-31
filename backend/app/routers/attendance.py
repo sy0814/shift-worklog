@@ -9,7 +9,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import attendance_service as att, permissions, task_service, worker_history
@@ -19,6 +19,7 @@ from ..schedule_service import load_schedule
 from ..shifts import check_hours, parse_hours
 from ..models import Attendance, Overtime, Task, Team, User, Worker, utcnow
 from ..schemas import TaskOut, WorkerOut
+from .. import plant_scope
 from ..security import get_current_user, require_admin
 from ..departments import get_dept, get_view_dept
 
@@ -177,14 +178,28 @@ def _reset_personal_overtime(db: Session, workers: list[Worker], start: date, en
         db.delete(row)
 
 
+def _check_loan(db, team_id, workers, start, end):
+    # 同一天原样保留目标（例如只改备注）不算新借调。批量扩展一天也要重新检查。
+    existing = select(Attendance.worker_id).where(
+        Attendance.worker_id.in_(workers), Attendance.team_id == team_id, Attendance.status == "present",
+        Attendance.day.between(start, end)).group_by(Attendance.worker_id).having(
+            func.count() == (end - start).days + 1)
+    added = set(workers) - set(db.scalars(existing))
+    if added:
+        plant_scope.require_same(db, teams=[team_id], workers=added)
+    return bool(added)
+
+
 @router.put("/attendance", response_model=Cell)
 def set_attendance(body: AttendanceSet, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     w = db.get(Worker, body.worker_id)
     if w is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     who = permissions.who(db, user)
-    if who.scope("attendance.edit") == "plant" and body.team_id is not None:
-        permissions.require(who.team_ok("attendance.edit", body.team_id), "not your team")
+    if body.status == "present" and body.team_id is not None:
+        changed = _check_loan(db, body.team_id, [w.id], body.day, body.day)
+        if changed and who.scope("attendance.edit") == "plant":
+            permissions.require(who.team_ok("attendance.edit", body.team_id), "not your team")
     if not who.team_ok("attendance.edit", w.team_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's worker")
     _validate(db, body.status, body.shift_kind, body.team_id)
@@ -286,9 +301,12 @@ def set_batch(body: AttendanceBatch, db: Session = Depends(get_db), user: User =
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown worker")
     who = permissions.who(db, user)
     # 本班组的人可以改；别的班组的人只能安排来「本班组」上班（顶班 / 支援）
+    if body.status == "present" and body.team_id is not None:
+        changed = _check_loan(db, body.team_id, body.worker_ids, body.start, body.end)
+        if changed and who.scope("attendance.edit") == "plant":
+            permissions.require(who.team_ok("attendance.edit", body.team_id), "not your team")
     helping_me = body.status == "present" and body.team_id is not None and who.team_ok("attendance.edit", body.team_id)
     if who.scope("attendance.edit") == "plant":
-        permissions.require(body.team_id is None or who.team_ok("attendance.edit", body.team_id), "not your team")
         helping_me = False
     if not all(who.team_ok("attendance.edit", w.team_id) or helping_me for w in workers):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's worker")
@@ -314,6 +332,7 @@ def swap(body: AttendanceSwap, db: Session = Depends(get_db), user: User = Depen
     a, b = db.get(Worker, body.worker_a), db.get(Worker, body.worker_b)
     if a is None or b is None or a.id == b.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "need two different workers")
+    plant_scope.require_same(db, workers=[a.id, b.id])
     if a.department_id != b.department_id:
         raise HTTPException(400, "swap across departments")
     who = permissions.who(db, user)
@@ -333,6 +352,8 @@ def swap(body: AttendanceSwap, db: Session = Depends(get_db), user: User = Depen
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "worker without team cannot be swapped")
         mine = tl.on(w.id, body.day).team_id  # 这个人当天所属的班组
         team = other.team_id if other.status == "present" and other.team_id != mine else None
+        if team is not None:
+            plant_scope.require_same(db, workers=[w.id], teams=[team])
         _apply(db, w, body.day, other.status, other.shift_kind, team, note, "manual", user.id, hours=other.hours)
     audit.log(db, user_id=user.id, action="swap", entity="attendance", entity_id=f"{a.id}:{b.id}:{body.day}",
               new={"day": body.day, "a": a.name, "b": b.name, "note": note})

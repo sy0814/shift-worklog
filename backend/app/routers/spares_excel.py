@@ -29,6 +29,7 @@ def _permission(db, user, dept, *actions):
     permissions.require(any(who.dept_ok("spare." + action, dept) for action in actions))
     if dept is None:
         raise HTTPException(400, "department required")
+    return who
 
 
 def _download(db, user, data, name, kind):
@@ -52,24 +53,24 @@ def export_inventory(lang: Lang = "zh", q: str = "", equipment_id: int | None = 
                      incomplete: Literal["all", "any", "model", "manufacturer", "technical_parameters", "equipment"] = "all",
                      db: Session = Depends(get_db),
                      user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
-    _permission(db, user, dept, "export")
+    who = _permission(db, user, dept, "export")
     if equipment_id is not None:
-        spare_service.check_equipment(db, equipment_id, dept)
-    return _download(db, user, spare_excel.inventory_export(db, dept, lang, q, equipment_id, include_inactive, stock_status, incomplete), "spares-inventory", "inventory")
+        spare_service.check_equipment(db, equipment_id, dept, who)
+    return _download(db, user, spare_excel.inventory_export(db, dept, lang, q, equipment_id, include_inactive, stock_status, incomplete, who=who), "spares-inventory", "inventory")
 
 
 @router.get("/movements/export")
 def export_movements(lang: Lang = "zh", spare_id: int | None = None, task_id: int | None = None,
                      start: datetime | None = None, end: datetime | None = None, db: Session = Depends(get_db),
                      user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
-    _permission(db, user, dept, "export")
+    who = _permission(db, user, dept, "export")
     task_ids = None
     if task_id is not None:
         task = task_service.get_task_or_404(db, task_id)
         if departments.dept_of_team(db, task.team_id) != dept or not task_service.visible(permissions.who(db, user), task):
             raise HTTPException(403, "spare task not allowed")
         task_ids = task_service.chain_task_ids(db, task)
-    return _download(db, user, spare_excel.movement_export(db, dept, lang, spare_id, task_ids, start, end), "spares-movements", "movements")
+    return _download(db, user, spare_excel.movement_export(db, dept, lang, spare_id, task_ids, start, end, who=who), "spares-movements", "movements")
 
 
 @router.get("/count-sheet")

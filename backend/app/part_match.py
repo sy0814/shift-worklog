@@ -11,7 +11,8 @@ import re
 
 from sqlalchemy import select
 
-from .models import Equipment, EquipmentPart, SparePart
+from . import equipment_access
+from .models import Department, Equipment, EquipmentPart, SparePart
 from .spare_service import is_blank
 
 _SPACE = re.compile(r"\s+")
@@ -39,6 +40,8 @@ def spares_by_part(db, parts, equipment):
     q = select(SparePart).where(SparePart.is_active.is_(True))
     if equipment.department_id is not None:
         q = q.where(SparePart.department_id == equipment.department_id)
+    else:
+        q = q.where(SparePart.department_id.in_(select(Department.id).where(Department.plant_id == equipment.plant_id)))
     by_model = defaultdict(list)
     for spare in db.scalars(q.order_by(SparePart.code, SparePart.id)):
         key = norm(spare.model)
@@ -48,10 +51,12 @@ def spares_by_part(db, parts, equipment):
             for p in parts if norm(p.model)}
 
 
-def active_parts(db, dept):
+def active_parts(db, dept, who=None):
     """本车间和全厂共用的在用设备上的在用部件：[(part, equipment)]。"""
     rows = db.execute(select(EquipmentPart, Equipment).join(Equipment, Equipment.id == EquipmentPart.equipment_id)
                       .where(EquipmentPart.is_active.is_(True), Equipment.is_active.is_(True),
+                             equipment_access.visible(who) if who else
+                             Equipment.plant_id == select(Department.plant_id).where(Department.id == dept).scalar_subquery(),
                              (Equipment.department_id == dept) | Equipment.department_id.is_(None))
                       .order_by(Equipment.code, EquipmentPart.sort_order, EquipmentPart.id)).all()
     return [(p, e) for p, e in rows]

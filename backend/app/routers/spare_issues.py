@@ -122,9 +122,9 @@ def _search(q, dept):
             *like(raw["model"].as_string(), *(raw[("part_name", lang)].as_string() for lang in ("zh", "sr", "en")))))
 
 
-def _filtered(user, dept, status="open", q="", kind="", duplicates_only=False):
+def _filtered(who, dept, status="open", q="", kind="", duplicates_only=False):
     """状态 + 搜索 + 类型（+ 只看疑似重复）。类型：自检的 `check:<对象>.<问题代码>`，人工 / 导入的 `<来源>:<分类>`。"""
-    query = service.visible_query(user, dept)
+    query = service.visible_query(who, dept)
     if duplicates_only:
         query = query.where(SpareIssue.origin == "self_check",
                             SpareIssue.source_key.like("check:spares:part:%:duplicate"))
@@ -148,8 +148,8 @@ def issue_kinds(status: Literal["open", "resolved", "all"] = "open", q: str = ""
                 db: Session = Depends(get_db), user: User = Depends(get_current_user),
                 dept: int | None = Depends(get_dept)):
     """同一种异常各有多少条（按当前状态和搜索），给「类型」筛选用。"""
-    _who(db, user, dept, "spare.view")
-    sub = _filtered(user, dept, status, q, duplicates_only=duplicates_only).subquery()
+    who = _who(db, user, dept, "spare.view")
+    sub = _filtered(who, dept, status, q, duplicates_only=duplicates_only).subquery()
     raw = sub.c.raw
     obj, code = raw["object_type"].as_string(), raw["check_code"].as_string()
     rows = db.execute(select(sub.c.origin, sub.c.category, obj, code, func.count())
@@ -170,42 +170,42 @@ def issue_kinds(status: Literal["open", "resolved", "all"] = "open", q: str = ""
 def issues(status: Literal["open", "resolved", "all"] = "open", q: str = "", kind: str = "", duplicates_only: bool = False,
            page: int = Query(1, ge=1), page_size: int = Query(30, ge=1, le=200),
            db: Session = Depends(get_db), user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
-    _who(db, user, dept, "spare.view")
-    query = _filtered(user, dept, status, q, kind, duplicates_only)
+    who = _who(db, user, dept, "spare.view")
+    query = _filtered(who, dept, status, q, kind, duplicates_only)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = list(db.scalars(query.order_by(SpareIssue.status, SpareIssue.updated_at.desc(), SpareIssue.id.desc())
                           .offset((page - 1) * page_size).limit(page_size)))
-    return {"items": service.outputs(db, rows, user), "total": total, "open_count": service.open_count(db, user, dept)}
+    return {"items": service.outputs(db, rows, who), "total": total, "open_count": service.open_count(db, who, dept)}
 
 
 @router.post("/issues", status_code=201)
 def create_issue(body: IssueIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                  dept: int | None = Depends(get_dept)):
-    _who(db, user, dept, "spare.manage")
-    service.validate_links(db, dept, body.spare_id, body.equipment_id)
+    who = _who(db, user, dept, "spare.manage")
+    service.validate_links(db, who, dept, body.spare_id, body.equipment_id)
     values = body.model_dump(exclude={"client_id", "source_key"})
     # A caller cannot masquerade as a system check or replace a check's note.
     key = body.origin + ":" + (body.source_key or body.client_id or str(uuid4()))
     issue, _ = service.upsert_issue(db, user, dept, source_key=key, **values)
     db.commit()
-    return service.outputs(db, [issue], user)[0]
+    return service.outputs(db, [issue], who)[0]
 
 
 @router.patch("/issues/{issue_id:int}")
 def update_issue(issue_id: int, body: IssueUpdate, db: Session = Depends(get_db),
                  user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
-    _who(db, user, dept, "spare.manage")
-    row = db.scalar(service.visible_query(user, dept).where(SpareIssue.id == issue_id).with_for_update())
+    who = _who(db, user, dept, "spare.manage")
+    row = db.scalar(service.visible_query(who, dept).where(SpareIssue.id == issue_id).with_for_update())
     if row is None:
         raise HTTPException(404)
     changes = body.model_dump(exclude_unset=True)
     for key in ("note", "status"):
         if changes.get(key) is None:
             changes.pop(key, None)
-    service.validate_links(db, dept, changes.get("spare_id", row.spare_id), changes.get("equipment_id", row.equipment_id))
+    service.validate_links(db, who, dept, changes.get("spare_id", row.spare_id), changes.get("equipment_id", row.equipment_id))
     _apply(db, row, changes, user)
     db.commit()
-    return service.outputs(db, [row], user)[0]
+    return service.outputs(db, [row], who)[0]
 
 
 def _apply(db, row, changes, user):
@@ -226,17 +226,17 @@ def _apply(db, row, changes, user):
 def batch_issues(body: BatchIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                  dept: int | None = Depends(get_dept)):
     """批量：标已处理 / 重新打开 / 加备注（追加在原备注后面，不覆盖）/ 取消关联并备注。"""
-    _who(db, user, dept, "spare.manage")
+    who = _who(db, user, dept, "spare.manage")
     if (body.ids is None) == (body.filter is None):
         raise HTTPException(400, "ids or filter required")
     note = body.note.strip()
     if body.action in ("note", "unlink") and not note:
         raise HTTPException(400, "note required")
     if body.ids is not None:
-        query = service.visible_query(user, dept).where(SpareIssue.id.in_(set(body.ids)))
+        query = service.visible_query(who, dept).where(SpareIssue.id.in_(set(body.ids)))
     else:
         f = body.filter
-        query = _filtered(user, dept, f.status, f.q, f.kind, f.duplicates_only)
+        query = _filtered(who, dept, f.status, f.q, f.kind, f.duplicates_only)
     rows = list(db.scalars(query.order_by(SpareIssue.id).limit(BATCH_LIMIT + 1).with_for_update()))
     if len(rows) > BATCH_LIMIT:
         raise HTTPException(400, "too many issues")
@@ -251,7 +251,7 @@ def batch_issues(body: BatchIn, db: Session = Depends(get_db), user: User = Depe
             part = db.get(SparePart, spare_id, with_for_update=True)
             if part is None or part.department_id != dept:
                 continue
-            spare_service.unlink(db, user, part, note)  # 同时把这个备件的这两种问题写上备注、关掉
+            spare_service.unlink(db, user, part, note, who)  # 同时把这个备件的这两种问题写上备注、关掉
             done.add(spare_id)
         db.flush()
         changed = sum(1 for r in eligible if r.spare_id in done)
@@ -270,7 +270,7 @@ def batch_issues(body: BatchIn, db: Session = Depends(get_db), user: User = Depe
             else:
                 skipped += 1
     db.commit()
-    return {"changed": changed, "skipped": skipped, "open_count": service.open_count(db, user, dept)}
+    return {"changed": changed, "skipped": skipped, "open_count": service.open_count(db, who, dept)}
 
 
 @router.post("/self-check")
@@ -295,8 +295,8 @@ class MergeConfirm(MergePreview):
 @router.post("/merge/preview")
 def preview_merge(body: MergePreview, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                   dept: int | None = Depends(get_dept)):
-    _who(db, user, dept, "spare.manage")
-    return spare_merge.reconcile(db, user, dept, body.issue_id, body.keep_id)
+    who = _who(db, user, dept, "spare.manage")
+    return spare_merge.reconcile(db, user, dept, body.issue_id, body.keep_id, who=who)
 
 
 @router.post("/merge/confirm")
@@ -304,6 +304,6 @@ def confirm_merge(body: MergeConfirm, db: Session = Depends(get_db), user: User 
                   dept: int | None = Depends(get_dept)):
     who = _who(db, user, dept, "spare.manage")
     permissions.require(who.dept_ok("spare.adjust", dept))
-    result = spare_merge.reconcile(db, user, dept, body.issue_id, body.keep_id, token=body.token)
+    result = spare_merge.reconcile(db, user, dept, body.issue_id, body.keep_id, who=who, token=body.token)
     db.commit()
     return result

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import equipment_access as access
 from .. import audit, drawing_translate, knowledge, permissions, translation_service, translator
 from ..db import get_db
 from ..models import DrawingTranslation, Equipment, EquipmentDoc, User, utcnow
@@ -44,9 +45,7 @@ class DocList(BaseModel):
 
 
 def _can_download(w: permissions.Who, e: Equipment) -> bool:
-    if e.department_id is None:  # 全厂共用设备
-        return w.has("equipment.docs_download")
-    return w.dept_ok("equipment.docs_download", e.department_id)
+    return access.allowed(w, "equipment.docs_download", e)
 
 
 def _log_download(db: Session, user: User, d: EquipmentDoc, name: str, lang: str | None) -> None:
@@ -55,10 +54,11 @@ def _log_download(db: Session, user: User, d: EquipmentDoc, name: str, lang: str
     db.commit()
 
 
-def _equipment(db: Session, eid: int) -> Equipment:
+def _equipment(db: Session, eid: int, who: permissions.Who) -> Equipment:
     e = db.get(Equipment, eid)
     if e is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "equipment not found")
+    access.require_visible(db, who, eid)
     return e
 
 
@@ -70,12 +70,12 @@ def _out(d: EquipmentDoc, can: bool) -> DocOut:
 
 @router.get("/{eid}/docs", response_model=DocList)
 def list_docs(eid: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    e = _equipment(db, eid)
     who = permissions.who(db, user)
-    can = who.dept_ok("equipment.docs_upload", e.department_id)
+    e = _equipment(db, eid, who)
+    can = access.allowed(who, "equipment.docs_upload", e)
     rows = db.scalars(select(EquipmentDoc).where(EquipmentDoc.equipment_id == eid, EquipmentDoc.is_active.is_(True))
                       .order_by(EquipmentDoc.kind, EquipmentDoc.title))
-    return DocList(items=[_out(d, who.dept_ok("equipment.docs_delete", e.department_id)) for d in rows],
+    return DocList(items=[_out(d, access.allowed(who, "equipment.docs_delete", e)) for d in rows],
                    can_upload=can, can_download=_can_download(who, e))
 
 
@@ -105,7 +105,7 @@ class DocSearch(BaseModel):
 def search_docs(eid: int, q: str, doc_id: int | None = None,
                 lang: Literal["original", "en", "sr"] | None = None, db: Session = Depends(get_db),
                 user: User = Depends(get_current_user)):
-    _equipment(db, eid)
+    _equipment(db, eid, permissions.who(db, user))
     if not 1 <= len(q.strip()) <= 100:
         raise HTTPException(422)
     if doc_id is not None:
@@ -121,8 +121,9 @@ def search_docs(eid: int, q: str, doc_id: int | None = None,
 @router.post("/{eid}/docs", response_model=DocOut, status_code=201)
 def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(...), title: str = Form(""), kind: str = Form("manual"),
                      db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    e = _equipment(db, eid)
-    permissions.require(permissions.who(db, user).dept_ok("equipment.docs_upload", e.department_id),
+    who = permissions.who(db, user)
+    e = _equipment(db, eid, who)
+    permissions.require(access.allowed(who, "equipment.docs_upload", e),
                         "no permission to manage equipment documents")
     with knowledge.upload_lock(file.size):
         try:
@@ -140,15 +141,17 @@ def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(..
         background.add_task(knowledge.index_pending, doc.id)
     if translation_service.missing_doc_titles(doc):
         background.add_task(translation_service.enqueue_doc, doc.id)
-    result = _out(doc, permissions.who(db, user).dept_ok("equipment.docs_delete", e.department_id))
+    result = _out(doc, access.allowed(who, "equipment.docs_delete", e))
     result.duplicate = duplicate
     return result
 
 
-def _previewable(db, doc_id, *, cad=False):
+def _previewable(db, doc_id, who, *, cad=False):
     doc = db.get(EquipmentDoc, doc_id)
     if not doc or not doc.is_active:
         raise HTTPException(404)
+    if who is not None:  # 已签发的短期预览令牌由 preview_user 校验
+        _equipment(db, doc.equipment_id, who)
     if cad and doc.content_type not in knowledge.CAD_TYPES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "unsupported file type")
     if doc.content_type not in {
@@ -198,14 +201,14 @@ class TranslateIn(BaseModel):
     redo: bool = False  # 重新翻译，不用以前的译文
 
 
-def _may_redo(db: Session, doc: EquipmentDoc, user: User) -> None:
-    permissions.require(permissions.who(db, user).dept_ok("equipment.docs_upload", _equipment(db, doc.equipment_id).department_id),
+def _may_redo(db: Session, doc: EquipmentDoc, who: permissions.Who) -> None:
+    permissions.require(access.allowed(who, "equipment.docs_upload", db.get(Equipment, doc.equipment_id)),
                         "no permission to manage equipment documents")
 
 
 @router.get("/docs/{doc_id}/translation")
 def translation_state(doc_id: int, lang: Lang, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    _previewable(db, doc_id)
+    _previewable(db, doc_id, permissions.who(db, user))
     return _state(db, doc_id, lang)
 
 
@@ -213,11 +216,12 @@ def translation_state(doc_id: int, lang: Lang, db: Session = Depends(get_db), us
 def start_translation(doc_id: int, body: TranslateIn, background: BackgroundTasks, db: Session = Depends(get_db),
                       user: User = Depends(get_current_user)):
     """PDF 的译文：能看的人都能要（做一次大家共用）；重新翻译要有上传资料的权限。"""
-    doc = _previewable(db, doc_id)
+    who = permissions.who(db, user)
+    doc = _previewable(db, doc_id, who)
     if doc.content_type != "application/pdf":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "unsupported file type")
     if body.redo:
-        _may_redo(db, doc, user)
+        _may_redo(db, doc, who)
     with drawing_translate.queue_lock:
         lost = _state(db, doc_id, body.lang)["status"] == "new"
         row = drawing_translate.ask(db, doc, body.lang, anyway=body.anyway, redo=body.redo)
@@ -250,7 +254,7 @@ def save_cad_text(doc_id: int, body: CadIndexIn, db: Session = Depends(get_db), 
     db.rollback()  # 等另一个浏览器提交时不占连接
     items = list(dict.fromkeys(body.items))
     with _cad_locks[doc_id % len(_cad_locks)]:
-        doc = _previewable(db, doc_id, cad=True)
+        doc = _previewable(db, doc_id, permissions.who(db, user), cad=True)
         first = doc.text_status == "unread"
         langs = knowledge.index_cad(db, doc, items)
         if first:
@@ -269,11 +273,12 @@ class CadTextsIn(TranslateIn):
 def translate_cad_texts(doc_id: int, body: CadTextsIn, background: BackgroundTasks, db: Session = Depends(get_db),
                         user: User = Depends(get_current_user)):
     """DXF / DWG：浏览器取出图上的文字来要译文。results 和 items 一一对应：[状态, 译文, 短译文]。"""
-    doc = _previewable(db, doc_id, cad=True)
+    who = permissions.who(db, user)
+    doc = _previewable(db, doc_id, who, cad=True)
     if len(body.items) > drawing_translate.MAX_CAD_TEXTS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "too many texts in the drawing")
     if body.redo:
-        _may_redo(db, doc, user)
+        _may_redo(db, doc, who)
     if body.first:
         if not body.anyway and not body.redo and (twin := drawing_translate.twin_by_name(db, doc, body.lang)):
             return {"twin": _twin(db, twin.id), "results": [], "error": None}
@@ -297,9 +302,11 @@ def translate_cad_texts(doc_id: int, body: CadTextsIn, background: BackgroundTas
 def start_preview(doc_id: int, request: Request, response: Response, lang: Lang | None = None, tab: bool = False, db: Session = Depends(get_db),
                   user: User = Depends(get_current_user)):
     """tab = 在新标签页打开：那里能直接另存，和下载一样核对权限、留痕。"""
-    doc = _previewable(db, doc_id)
+    who = permissions.who(db, user)
+    doc = _previewable(db, doc_id, who)
+    download = _can_download(who, db.get(Equipment, doc.equipment_id))
     if tab:
-        permissions.require(_can_download(permissions.who(db, user), _equipment(db, doc.equipment_id)))
+        permissions.require(download)
     name = _translated_file(db, doc, lang)[1] if lang else doc.filename
     if tab:
         _log_download(db, user, doc, name, lang)
@@ -308,13 +315,13 @@ def start_preview(doc_id: int, request: Request, response: Response, lang: Lang 
                         secure=request.url.scheme == "https", samesite="strict", max_age=PREVIEW_SECONDS)
     response.headers["Cache-Control"] = "no-store"
     return {"url": path + (f"?lang={lang}" if lang else ""),
-            "can_download": _can_download(permissions.who(db, user), _equipment(db, doc.equipment_id))}
+            "can_download": download}
 
 
 @router.api_route("/docs/{doc_id}/preview", methods=["GET", "HEAD"], include_in_schema=False)
 def preview_doc(doc_id: int, request: Request, lang: Lang | None = None, db: Session = Depends(get_db)):
     preview_user(request.cookies.get("doc_preview", ""), doc_id, db)
-    doc = _previewable(db, doc_id)
+    doc = _previewable(db, doc_id, None)
     path, name = _translated_file(db, doc, lang) if lang else (knowledge.file_path(doc), doc.filename)
     return FileResponse(path, filename=name, media_type=doc.content_type,
                         content_disposition_type="inline", headers={
@@ -328,7 +335,8 @@ def download_doc(doc_id: int, lang: Lang | None = None, db: Session = Depends(ge
     d = db.get(EquipmentDoc, doc_id)
     if d is None or not d.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    permissions.require(_can_download(permissions.who(db, user), _equipment(db, d.equipment_id)))
+    who = permissions.who(db, user)
+    permissions.require(_can_download(who, _equipment(db, d.equipment_id, who)))
     path, name = _translated_file(db, d, lang) if lang else (knowledge.file_path(d), d.filename)
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "file missing")
@@ -343,8 +351,9 @@ def delete_doc(doc_id: int, db: Session = Depends(get_db), user: User = Depends(
     d = db.get(EquipmentDoc, doc_id)
     if d is None or not d.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    e = _equipment(db, d.equipment_id)
-    permissions.require(permissions.who(db, user).dept_ok("equipment.docs_delete", e.department_id),
+    who = permissions.who(db, user)
+    e = _equipment(db, d.equipment_id, who)
+    permissions.require(access.allowed(who, "equipment.docs_delete", e),
                         "no permission to manage equipment documents")
     d.is_active, d.deleted_by, d.deleted_at = False, user.id, utcnow()
     audit.log(db, user_id=user.id, action="delete", entity="equipment_doc", entity_id=d.id,

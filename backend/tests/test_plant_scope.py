@@ -13,7 +13,7 @@ from sqlalchemy import event, select
 
 from app import areas, assistant, departments, permissions as p
 from app.db import SessionLocal
-from app.models import AiReport, AreaAdmin, AuditLog, Department, Role, User, Worker, Workshop
+from app.models import Attendance, Task, AiReport, AreaAdmin, AuditLog, Department, Role, User, Worker, Workshop
 from app.routers.equipment_docs import _can_download
 from app.routers.roles import presets
 from app.schedule_service import local_now
@@ -24,12 +24,19 @@ from .test_exam_bank import CHOICE
 
 def test_scopes_and_defaults():
     assert p.SCOPES == ("none", "self", "team", "dept", "plant", "all")
-    for scopes in p.PERMS.values():
-        assert ("plant" in scopes) == ("dept" in scopes and "all" in scopes)
+    for key, scopes in p.PERMS.items():
+        assert ("plant" in scopes) == (key == "equipment.view" or ("dept" in scopes and "all" in scopes))
         assert tuple(sorted(scopes, key=p.RANK.get)) == scopes
-    # 加范围前的完整权限表和快捷档。
+    assert p.PERMS["equipment.view"] == ("none", "plant", "all")
+    defaults = [dict(x) for x in (p.DEPT_ADMIN_PERMS, p.LEADER_PERMS, p.MEMBER_PERMS)]
+    for x in defaults:
+        assert x.pop("equipment.view") == "plant"
+    options = presets()
+    for option in options["equipment"]:
+        assert option["permissions"].pop("equipment.view") == ("none" if option["key"] == "off" else "plant")
+    # 其余权限表和快捷档逐项不变。
     assert [hashlib.sha256(json.dumps(x, sort_keys=True).encode()).hexdigest()
-            for x in (p.DEPT_ADMIN_PERMS, p.LEADER_PERMS, p.MEMBER_PERMS, presets())] == [
+            for x in [*defaults, options]] == [
         "194d7e64681b3a605a04e9539ace1ab35ece796b153e5ec63080d59d6e7cf420",
         "7bc3e66a086f2a4300334eceafee7a3fd0292a2282b9b5c6a689d4fd5197b765",
         "0ea9fb14b2ebae728ad5ac782cd960a65f0350b329b0a0e687331f61a070b30e",
@@ -67,6 +74,10 @@ def factory(client, admin_h, rollback_case):
 
 def task(team, **kw):
     return dict(content="检修", lang="zh", client_id=str(uuid4()), team_id=team, team_chosen=True, **kw)
+
+
+def blocked(r):
+    assert r.status_code == 409 and r.json()["detail"] == "cross-plant changes need the other plant's approval", r.text
 
 
 def denied(r):
@@ -115,15 +126,15 @@ def test_business(client, factory, monkeypatch):
     assert {x["id"] for x in ok(client.get("/api/work-planning/windows", headers=h))} == {mine.window}
     assert not ok(client.get("/api/work-planning/windows", headers=fake))
     denied(client.post("/api/exams/questions", headers=fake, json=CHOICE))
-    denied(client.post("/api/tasks", headers=fake, json=task(c.team)))
-    denied(client.post("/api/projects", headers=fake, json=dict(team_id=c.team, lang="zh", name="项目")))
+    blocked(client.post("/api/tasks", headers=fake, json=task(c.team)))
+    blocked(client.post("/api/projects", headers=fake, json=dict(team_id=c.team, lang="zh", name="项目")))
     assert client.post("/api/tasks", headers=h, json=task(b.team, equipment_id=other.eq)).status_code == 400
-    denied(client.post("/api/inspections", headers=h, json=dict(name="巡查", content="检查", kind="daily",
+    blocked(client.post("/api/inspections", headers=h, json=dict(name="巡查", content="检查", kind="daily",
         assign="fixed", team_id=b.team, worker_ids=[other.w])))
-    denied(client.post("/api/handover", headers=h, json=dict(task_ids=[mine.task], to_team_id=c.team)))
-    denied(client.put("/api/attendance/batch", headers=h, json=dict(start=DAY, end=DAY,
+    blocked(client.post("/api/handover", headers=h, json=dict(task_ids=[mine.task], to_team_id=c.team)))
+    blocked(client.put("/api/attendance/batch", headers=h, json=dict(start=DAY, end=DAY,
         status="present", team_id=b.team, worker_ids=[other.w])))
-    denied(client.put("/api/attendance", headers=h, json=dict(day=DAY, status="present", team_id=c.team, worker_id=mine.w)))
+    blocked(client.put("/api/attendance", headers=h, json=dict(day=DAY, status="present", team_id=c.team, worker_id=mine.w)))
     for unit, row, headers in [(c, other, fake), (b, mine, h)]:
         days = f"team_id={unit.team}&start={DAY}&end={DAY}"
         calls = [
@@ -210,8 +221,12 @@ def test_borrowed_and_participating(client, admin_h, factory, monkeypatch):
         return ok(client.post("/api/tasks", headers=unit.h, json=task(unit.team, **kw)))["id"]
 
     home, other, borrowed = create(a), create(b), create(c)
-    lead = create(c, lead_worker_id=manager.id)
-    member = create(c, worker_ids=[manager.id, company.id])
+    lead, member = create(c), create(c)
+    # 模拟升级前的跨厂参与，不能再通过新接口构造。
+    with SessionLocal.begin() as db:
+        db.get(Task, lead).lead_worker_id = manager.id
+        db.get(Task, lead).workers = [db.get(Worker, manager.id)]
+        db.get(Task, member).workers = [db.get(Worker, manager.id), db.get(Worker, company.id)]
     assert [x["id"] for x in ok(client.get("/api/tasks", headers=company.h))["items"]] == [member]
     ok(client.get(f"/api/tasks/{member}", headers=company.h))
     with SessionLocal() as db:
@@ -223,11 +238,11 @@ def test_borrowed_and_participating(client, admin_h, factory, monkeypatch):
     def check(scope, expected):
         with SessionLocal.begin() as db:
             r = db.get(Role, role)
-            r.permissions = {k: scope if v in ("dept", "plant") and "plant" in p.PERMS[k] else v
+            r.permissions = {k: scope if v in ("dept", "plant") and scope in p.PERMS[k] else v
                              for k, v in r.permissions.items()}
             db.flush()
             who = p.who(db, db.get(User, manager.uid))
-            assert _can_download(who, SimpleNamespace(department_id=None))
+            assert _can_download(who, SimpleNamespace(department_id=None, plant_id=a.plant))
         rows = ok(client.get("/api/tasks?all_departments=true", headers=h))["items"]
         assert {x["id"] for x in rows} == expected
         for tid in expected:
@@ -239,8 +254,9 @@ def test_borrowed_and_participating(client, admin_h, factory, monkeypatch):
     ok(client.get(f"/api/assignable?task_id={member}", headers=h))
     denied(client.get(f"/api/assignable?task_id={borrowed}", headers=h))
     denied(client.get(f"/api/tasks/{borrowed}", headers=h))
-    ok(client.put("/api/attendance", headers=admin_h, json=dict(day=DAY, worker_id=manager.id,
-        team_id=c.team, status="present", shift_kind="day")))
+    with SessionLocal.begin() as db:
+        db.add(Attendance(day=date.fromisoformat(DAY), worker_id=manager.id, team_id=c.team,
+                          status="present", shift_kind="day", updated_by=manager.uid, source="manual"))
     check("dept", {home, borrowed, lead, member})
     check("plant", {home, other, borrowed, lead, member})
     ok(client.get(f"/api/board?team_id={c.team}", headers=h))
@@ -259,11 +275,10 @@ def test_dispatch(client, factory):
     body = task(b.team, worker_ids=[local.id])
     t = ok(client.post("/api/tasks", headers=h, json=body))
     change = dict(worker_ids=[foreign.id])
-    assert client.patch(f"/api/tasks/{t['id']}", headers=h, json=change).status_code in (400, 403)
-    assert client.post("/api/tasks", headers=h, json=task(b.team, **change)).status_code in (400, 403)
-    ok(client.put("/api/attendance", headers=b.h, json=dict(worker_id=foreign.id, team_id=b.team,
+    blocked(client.patch(f"/api/tasks/{t['id']}", headers=h, json=change))
+    blocked(client.post("/api/tasks", headers=h, json=task(b.team, **change)))
+    blocked(client.put("/api/attendance", headers=b.h, json=dict(worker_id=foreign.id, team_id=b.team,
         day=r["shift_date"], status="present", shift_kind=r["shift_kind"])))
-    ok(client.post("/api/tasks", headers=h, json=task(b.team, **change)))
 
 
 def test_home_and_acting(client, admin_h, factory):
@@ -409,7 +424,9 @@ def test_move(client, admin_h, factory, move):
     ok(client.patch(path, headers=admin_h, json=dict(team_id=b.team)))
     assert manages(admin_h) == ["market", "mining"]
     if move == "schedule":
-        ok(client.put(path + "/schedule", headers=admin_h, json=dict(team_id=c.team, effective_from=str(local_now().date()))))
+        blocked(client.put(path + "/schedule", headers=admin_h, json=dict(team_id=c.team, effective_from=str(local_now().date()))))
+        assert manages(admin_h) == ["market", "mining"]
+        return
     else:
         body = dict(team_id=c.team) if move == "team" else dict(direct=True, workshop_id=c.shop)
         ok(client.patch(path, headers=admin_h, json=body))
@@ -434,16 +451,16 @@ def test_no_move_for_unit_or_inactive(client, admin_h, factory):
         assert db.scalar(select(AreaAdmin.id).where(AreaAdmin.user_id == manager.uid)) is not None
 
 
-def test_no_plant_queries(monkeypatch):
+def test_plant_queries(monkeypatch):
     with SessionLocal() as db:
         u = db.scalar(select(User).where(User.username == "t1_leader1"))
         statements = []
         monkeypatch.setattr(p, "on_duty_group", lambda *args: set())
         monkeypatch.setattr(p, "group_ids", lambda *args: set())
         event.listen(db.connection(), "before_cursor_execute", lambda conn, cur, stmt, *rest: statements.append(stmt))
-        w = p.who(db, u, sched=object())
-        assert not w.plant_depts and w.home_plant is None
-        assert len(statements) == 3  # 名册、角色、本单位班组
+        w = p.who(db, u, sched=SimpleNamespace(teams=[]))
+        assert w.dept_id in w.plant_depts and w.home_plant is not None
+        assert len(statements) == 5  # 名册、角色、本人厂、本厂单位、本单位班组
         statements.clear()
         assert departments.current(db, u, None) == w.dept_id
         assert len(statements) == 1

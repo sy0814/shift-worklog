@@ -42,6 +42,7 @@ GROUPS = {
         "inspection.manage": ("none", "team", "dept", "plant", "all"),  # 定期巡查项（team = 固定派给本班组的）
     },
     "equipment": {
+        "equipment.view": ("none", "plant", "all"),
         "equipment.manage": ("none", "dept", "plant", "all"),  # 新增、修改设备及部件
         "equipment.import": ("none", "dept", "plant", "all"),  # Excel 导入设备
         "equipment.export": ("none", "dept", "plant", "all"),  # 设备台账、设备统计 Excel
@@ -114,10 +115,15 @@ TRANSFER_PERMS = {"equipment.export", "equipment.docs_download", "topology.expor
                   "wincc.export", "wincc.import"}
 
 
+def elevated_plant(perms: dict | None) -> set[str]:
+    """成员默认的本厂设备查看不影响分角色、账号和下级管理员的权限上限。"""
+    return {k for k, v in (perms or {}).items() if v == "plant" and k != "equipment.view"}
+
+
 def within(who: "Who", perms: dict | None) -> bool:
     """这张权限表有没有超过这个人自己的权限（下级管理员分权限不能超过自己的）。
     内置成员人人都有的那几项（MEMBER_PERMS，例如看拓扑图）自己没有也能给。"""
-    if not who.is_admin and "plant" in (perms or {}).values():
+    if not who.is_admin and elevated_plant(perms):
         return False
     return all(RANK[v] <= max(RANK[who.scope(k)], RANK[MEMBER_PERMS[k]])
                for k, v in normalize(perms or {}).items() if v != "none")
@@ -128,17 +134,19 @@ def controls(db: Session, who: "Who", role: "Role | None") -> bool:
     「成员」和现在成员也有的权限不算超过，否则只管账号的人连普通成员都管不了。"""
     if who.is_admin or role is None:
         return True
-    plant = "plant" in (role.permissions or {}).values()
+    plant = elevated_plant(role.permissions)
     if role.code == "member" and not plant:
         return True
     member = normalize(db.scalar(select(Role.permissions).where(Role.code == "member")) or {})
-    return all(RANK[v] <= RANK[who.scope(k)] or (v != "plant" and RANK[v] <= RANK[member[k]])
+    return all(RANK[v] <= RANK[who.scope(k)] or (k not in plant and RANK[v] <= RANK[member[k]])
                for k, v in normalize(role.permissions or {}).items())
 
 
 def wide_rank(perms: dict | None, ignore: set[str] = NO_DEPT) -> int:
     """跨单位权限的上限。"""
-    return max((RANK[v] for k, v in (perms or {}).items() if v in ("plant", "all") and k not in ignore), default=0)
+    plant = elevated_plant(perms)
+    return max((RANK[v] for k, v in (perms or {}).items()
+                if (v == "all" or k in plant) and k not in ignore), default=0)
 
 
 def factory_wide(perms: dict | None, ignore: set[str] = NO_DEPT) -> bool:
@@ -146,6 +154,7 @@ def factory_wide(perms: dict | None, ignore: set[str] = NO_DEPT) -> bool:
 
 
 LEADER_PERMS = {
+    "equipment.view": "plant",
     **dict.fromkeys(TRANSFER_PERMS, "none"),
     "wincc.view": "none", "wincc.edit": "none", "wincc.link": "none",
     "wincc.snapshot": "none", "wincc.snapshot_edit": "none",
@@ -167,11 +176,12 @@ LEADER_PERMS = {
 MEMBER_PERMS = {k: ("team" if k == "task.view" else "self" if k in ("task.status", "photo.upload", "photo.delete")
                     else "none") for k in PERMS}
 
-MEMBER_PERMS.update({"spare.view": "dept", "spare.request": "self", "topology.view": "all", "camera.view": "all"})
+MEMBER_PERMS.update({"equipment.view": "plant", "spare.view": "dept", "spare.request": "self", "topology.view": "all", "camera.view": "all"})
 
 # 车间管理员：本车间里什么都能做（相当于本车间的管理员）
 DEPT_ADMIN_PERMS = {k: ("dept" if "dept" in v else "none") for k, v in PERMS.items()}
 
+DEPT_ADMIN_PERMS["equipment.view"] = "plant"
 DEPT_ADMIN_PERMS.update(dict.fromkeys(TRANSFER_PERMS, "none"))  # 导入导出、资料下载须单独授权
 DEPT_ADMIN_PERMS["overview.view"] = "none"  # 看运营总览须单独授权
 DEPT_ADMIN_PERMS["ai.import"] = "none"  # 允许外部识别须单独授权
@@ -191,7 +201,7 @@ def normalize(perms: dict) -> dict:
     """补齐缺的权限（按最小范围），去掉不认识的、范围不合法的。"""
     out = {}
     for k, allowed in PERMS.items():
-        v = perms.get(k)
+        v = perms.get(k, "plant" if k == "equipment.view" else None)
         out[k] = v if v in allowed else allowed[0]
     return out
 
@@ -211,6 +221,16 @@ class Who:
     home_plant: int | None = None
     plant_depts: set[int] = field(default_factory=set)
     plant_teams: set[int] = field(default_factory=set)
+    acting_plant: int | None = None  # 仅当前请求实际进入的代管单位，不扩大本人的 plant 权限
+
+    @property
+    def company_direct(self) -> bool:
+        """公司直属人员没有所属厂。仅设备查看与人员名单沿用原有的公司范围。"""
+        return self.worker_id is not None and self.home_plant is None
+
+    @property
+    def equipment_plants(self) -> set[int]:
+        return {self.home_plant, self.acting_plant} - {None}
 
     @property
     def my_team(self) -> int | None:
@@ -223,7 +243,10 @@ class Who:
 
     def scope(self, perm: str) -> str:
         s = "all" if self.is_admin else self.perms.get(perm, "none")
-        return "none" if s == "plant" and self.home_plant is None else s
+        if s == "plant" and self.home_plant is None:
+            # 保留配置值，不把查看例外变成可以转授的 all。
+            return s if perm == "equipment.view" and self.company_direct else "none"
+        return s
 
     def has(self, perm: str) -> bool:
         return self.scope(perm) != "none"
@@ -347,7 +370,7 @@ def as_group_admin(db: Session, own: dict, same_plant: bool = False) -> dict:
     out = {}
     for k in PERMS:
         v = top[k]
-        if k in NO_DEPT or own[k] == "all" or (same_plant and own[k] == "plant"):
+        if k in NO_DEPT or k == "equipment.view" or own[k] == "all" or (same_plant and own[k] == "plant"):
             v = own[k]
         elif v in ("plant", "all"):  # 代管最多到本单位
             v = "dept" if "dept" in PERMS[k] else MEMBER_PERMS[k]
@@ -370,22 +393,23 @@ def who(db: Session, user: User, *, sched: Schedule | None = None) -> Who:
 
         sched = load_schedule(db)
     group = group_ids(db, team_id, sched) | on_duty_group(db, worker, sched)
-    plant, depts, teams = None, set(), set()
-    if "plant" in perms.values() and worker:
-        plant = plant_of(db, dept, worker.workshop_id, worker.plant_id)
-        if plant is not None:
-            depts = set(db.scalars(select(Department.id).where(Department.plant_id == plant)))
-            teams = {t.id for t in sched.teams if t.dept in depts}
-    own_perms = None
+    # 旧账号可能只有班组，仍能通过班组的单位取得所属厂。
+    plant = plant_of(db, dept, worker.workshop_id if worker else None, worker.plant_id if worker else None)
+    depts, teams = set(), set()
+    if plant is not None:
+        depts = set(db.scalars(select(Department.id).where(Department.plant_id == plant)))
+        teams = {t.id for t in sched.teams if t.dept in depts}
+    own_perms = acting_plant = None
     acting = _acting(db, user)
     if acting is not None:
+        acting_plant = plant if acting in depts else plant_of(db, acting, None, None)
         here = as_group_admin(db, perms, acting in depts)
         if acting == dept:  # 自己的班组：两边取大的
             perms = {k: max(perms[k], here[k], key=RANK.get) for k in PERMS}
         else:
             own_perms, perms, group, dept = perms, here, set(), acting
     return Who(user, perms, user.worker_id, group, dept, departments.team_ids(db, dept),
-               sched, own_perms, plant, depts, teams)
+               sched, own_perms, plant, depts, teams, acting_plant)
 
 
 def on_duty_group(db: Session, worker: Worker | None, sched: Schedule | None = None) -> set[int]:
