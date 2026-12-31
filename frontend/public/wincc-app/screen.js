@@ -159,6 +159,23 @@
   // bound：看画面时只能看画面自己的宽高以内（缩小到整张为止，拖不出去）；编辑时照旧可以拖到外面
   const spun = (it, cx, cy) => it.rot ? `transform="rotate(${it.rot} ${cx} ${cy})"` : '';
   const turn = (deg, x, y, way = 1) => { const a = way * (deg || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; };
+  /** 编辑画面右边和底部的拖拽条：范围 = 整张画面加上现在看到的地方 */
+  function scrollbars(c, data) {
+    return [['x', 0, 'w', 'width', 'left'], ['y', 1, 'h', 'height', 'top']].map(([axis, i, size, css, side_]) => {
+      const thumb = h('i'), bar = h('div', { class: 'edBar ' + axis, 'aria-hidden': 'true' }, thumb);
+      const view = () => { const m = c.svg.getScreenCTM(), r = c.svg.getBoundingClientRect(); if (!m || !r[css]) return null; const k = i ? m.d : m.a, from = (r[side_] - (i ? m.f : m.e)) / k, len = r[css] / k, lo = Math.min(-20, from), hi = Math.max(data[size] + 20, from + len); return { from, len, lo, all: hi - lo }; };
+      bar.update = () => { const v = view(); if (!v) return; thumb.style[side_] = (v.from - v.lo) / v.all * 100 + '%'; thumb.style[css] = v.len / v.all * 100 + '%'; };
+      bar.onpointerdown = e => {
+        const v = view(); if (!v || e.button) return; e.preventDefault(); bar.setPointerCapture(e.pointerId);
+        const track = bar.getBoundingClientRect(), per = v.all / track[css], start = e[i ? 'clientY' : 'clientX'];
+        // 点在滑块外面：先跳到那里
+        const jump = e.target === thumb ? 0 : v.lo + (start - track[side_]) * per - v.len / 2 - v.from, base = c.box[i] + jump;
+        const move = ev => { const at = base + (ev[i ? 'clientY' : 'clientX'] - start) * per, least = c.box[i] - view().from + v.lo; c.box[i] = Math.min(least + v.all - v.len, Math.max(least, at)); c.set(); };
+        move(e); bar.onpointermove = move; bar.onpointerup = bar.onpointercancel = () => { bar.onpointermove = null; };
+      };
+      return bar;
+    });
+  }
   function canvas(data, bound) {
     const svg = document.createElementNS(NS, 'svg'), root = document.createElementNS(NS, 'g'); svg.append(root);
     const c = { svg, root, data, box: null, els: new Map(), back: null }, pts = new Map(); let pinch = 0;
@@ -172,7 +189,7 @@
       const at = (from, all, vis, room) => vis >= all && !room ? (all - vis) / 2 : Math.min(Math.max(0, all - vis) + room / k, Math.max(Math.min(0, (all - vis) / 2), from));
       c.box = [at(x + w / 2 - vw / 2, data.w, vw, c.room?.r || 0), at(y + h / 2 - vh / 2, data.h, vh, c.room?.b || 0), vw, vh]; c.whole = k <= min * 1.001;
     }
-    const place = () => { const m = svg.getScreenCTM(), r = svg.getBoundingClientRect(); if (m) c.back?.place([m.a, 0, 0, m.d, m.e - r.x, m.f - r.y]); };
+    const place = () => { const m = svg.getScreenCTM(), r = svg.getBoundingClientRect(); if (m) c.back?.place([m.a, 0, 0, m.d, m.e - r.x, m.f - r.y]); c.viewed?.(); };
     const set = c.set = () => { if (bound) limit(); svg.setAttribute('viewBox', c.box.join(' ')); place(); };
     const ro = new ResizeObserver(bound ? set : place); ro.observe(svg);
     /** 换底图；元素的位置按这份底图重新量，找不到的元素返回出来 */
@@ -426,7 +443,8 @@
   async function edit(v, s, here = () => true, varsOf = null) {
     A.twin.close(); // 不然在曲线窗里按删除、方向键会动到画面上选中的设备
     let html = await backOf(s); if (!here()) return; A.cleanup?.(); A.cleanup = null; // 看画面时的快捷键先撤掉。底图单独放，撤回只记是第几份，不把几 MB 正文复制一百遍
-    const data = structuredClone(s.data), names = { name_zh: s.name_zh, name_sr: s.name_sr, name_en: s.name_en }, c = canvas(data), stage = h('div', { class: 'stage editing' }, c.svg), side = h('div', { class: 'side' });
+    const data = structuredClone(s.data), names = { name_zh: s.name_zh, name_sr: s.name_sr, name_en: s.name_en }, c = canvas(data), bars = scrollbars(c, data), stage = h('div', { class: 'stage editing' }, c.svg, bars), side = h('div', { class: 'side' });
+    c.viewed = () => bars.forEach(b => b.update());
     let off = [0, 0]; // 改宽高时内容一共挪了多少：撤销时，还没画完的管线照着挪回去
     let many = []; // 多选的编号（2 个以上时 sel = null）
     let sel = null, drag = null, pipe = null, tap = 0, dirty = false, past = [], future = [], cand = null; // cand = 点中了、还没绑信号的底图元素
@@ -508,7 +526,9 @@
     function pickEl(e) { if (!e) return; many = []; const old = data.items.find(i => i.type === 'html' && i.el === e.el); cand = old ? null : { id: newId(), type: 'html', bind: {}, ...e }; sel = old?.id || cand.id; marks(); props(); }
 
     const second = e => e.pointerType === 'touch' && !e.isPrimary; // 第二根手指只用来缩放，不选、不拖、不加拐点
+    c.svg.onmousedown = e => { if (e.button === 1) e.preventDefault(); }; // 不让浏览器进入中键自动滚屏
     c.svg.onpointerdown = e => {
+      if (e.button === 1) { if (!drag) c.down(e); return; }
       if (e.button) return;
       if (second(e)) { if (!drag && !pipe) c.down(e); return; }
       const [x, y] = c.at(e);
@@ -524,13 +544,13 @@
       if (many.length && many.includes(hitId())) drag = { group: objs().map(q => ({ q, from: structuredClone(q) })), hit: hitId(), x, y };
       else if (d.size) drag = { o, size: true, x, y, w: o.w, h: o.h, cx: o.x + o.w / 2, cy: o.y + o.h / 2 };
       else if (d.pt) drag = { o, pt: +d.pt };
-      else { pick(hitId() || null); const n = get(); if (n?.type === 'html') return; if (n) drag = n.pts ? { o: n, x, y, all: structuredClone(n.pts) } : { o: n, x, y, ox: n.x, oy: n.y }; else { c.down(e); return; } }
+      else { pick(hitId() || null); const n = get(); if (n?.type === 'html') return; if (n) drag = n.pts ? { o: n, x, y, all: structuredClone(n.pts) } : { o: n, x, y, ox: n.x, oy: n.y }; else if (e.pointerType === 'touch') { c.down(e); return; } else drag = { box: true, plain: true, x, y, x2: x, y2: y, sx: e.clientX, sy: e.clientY }; }
       drag.id = e.pointerId; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ }
     };
     c.svg.onpointermove = e => {
       if (second(e)) { if (!drag && !pipe) c.move(e); return; }
       const [x, y] = c.at(e);
-      if (pipe) { if (!pipe.length) return; const p = ortho(pipe.at(-1), x, y); over.firstChild?.setAttribute('d', DRAW.pipePath([...pipe, p])); return; }
+      if (pipe && !(e.buttons & 4)) { if (!pipe.length) return; const p = ortho(pipe.at(-1), x, y); over.firstChild?.setAttribute('d', DRAW.pipePath([...pipe, p])); return; }
       if (!drag) { c.move(e); return; }
       if (e.pointerId !== drag.id) return;
       if (drag.box) { drag.x2 = x; drag.y2 = y; marks(); over.insertAdjacentHTML('beforeend', `<rect class="sel box" x="${Math.min(x, drag.x)}" y="${Math.min(y, drag.y)}" width="${Math.abs(x - drag.x)}" height="${Math.abs(y - drag.y)}"/>`); return; }
@@ -549,6 +569,7 @@
       paint();
     };
     c.svg.onpointerup = c.svg.onpointercancel = e => { if (second(e)) { c.up(e); return; } if (drag) { if (e.pointerId !== drag.id) return; const done = drag; drag = null;
+      if (done.plain && Math.hypot(e.clientX - done.sx, e.clientY - done.sy) < 5) { marks(); if (c.back && !pipe && e.type === 'pointerup') pickEl(c.back.at(...c.at(e))); return; } // 只是点了一下空白处
       if (done.box) { // 整个框进去的才算选中
         const [x1, x2] = [done.x, done.x2].sort((a, b) => a - b), [y1, y2] = [done.y, done.y2].sort((a, b) => a - b);
         const inside = [...data.items, ...data.pipes].filter(o => { if (o.type === 'html') return false; const r = c.rect(o); return r.x >= x1 && r.y >= y1 && r.x + r.w <= x2 && r.y + r.h <= y2; }).map(o => o.id);
@@ -660,10 +681,13 @@
       const isUnit = s => /^(%|‰|°C|℃|[kM]?(A|V|W|Pa|Hz)|kWh|rpm|[mc]?m|m[²³3](\/h)?|[Tt](\/h)?|kg(\/h)?|L(\/(s|min|h))?|bar|mm\/s)$/.test(s);
       const rows = boxes.map(b => {
         const unit = b.unit ? null /* 数值框自己有单位，旁边的文字不动 */ : beside(b, false, isUnit, 60), name = label(b) ? null : beside(b, true, s => !isUnit(s) && s.length <= 30 && !/[↑↓←→]/.test(s), 150), near = devices.map(d => [d, gap(b, d)]).sort((p, q) => p[1] - q[1]).slice(0, 8), p = A.byId.get(b.bind?.value);
-        return { b, unit, name, to: near[0][1] <= 150 ? near[0][0].id : '', near, text: label(b) || (name ? label(name) : p ? A.name(p) : b.wait.value[1]), typed: false, p };
+        const text = label(b) || (name ? label(name) : p ? A.name(p) : b.wait.value[1]);
+        return { b, unit, name, to: near[0][1] <= 150 ? near[0][0].id : '', near, text, typed: false, p, flow: /\/h$/i.test(b.unit || (unit && label(unit)) || p?.unit || '') && !/平均|prosek|average/i.test(text) };
       });
-      const table = h('div', { class: 'imTable' }, h('table', {}, h('tr', {}, ['varPoint', 'varName', 'absorbTo'].map(k => h('th', {}, t(k)))), rows.map(r => h('tr', {}, h('td', {}, r.p ? r.p.item_id : r.b.wait.value.join(':'), h('small', { class: 'muted' }, reading({ point: r.b.bind?.value, mul: r.b.bind?.mul }).text)), h('td', {}, h('input', { value: r.text.slice(0, 80), maxLength: 80, 'aria-label': t('varName'), onchange: e => { r.text = e.target.value.trim(); r.typed = true; } })),
-        h('td', {}, sel_([['', t('absorbSkip')], ...r.near.map(([d]) => [d.id, title({ data }, d)])], r.to, x => { r.to = x; }))))));
+      // 默认只把瞬时量留在画面上；一个瞬时量都没有的设备，照旧全部显示
+      for (const r of rows) r.show = r.flow || !rows.some(x => x.near[0][0] === r.near[0][0] && x.flow); // 按最近的设备分组，离得远、还没指定设备的也算
+      const table = h('div', { class: 'imTable' }, h('table', {}, h('tr', {}, ['varPoint', 'varName', 'absorbTo', 'varShow'].map(k => h('th', {}, t(k)))), rows.map(r => h('tr', {}, h('td', {}, r.p ? r.p.item_id : r.b.wait.value.join(':'), h('small', { class: 'muted' }, reading({ point: r.b.bind?.value, mul: r.b.bind?.mul }).text)), h('td', {}, h('input', { value: r.text.slice(0, 80), maxLength: 80, 'aria-label': t('varName'), onchange: e => { r.text = e.target.value.trim(); r.typed = true; } })),
+        h('td', {}, sel_([['', t('absorbSkip')], ...r.near.map(([d]) => [d.id, title({ data }, d)])], r.to, x => { r.to = x; })), h('td', {}, h('input', { type: 'checkbox', checked: r.show, 'aria-label': `${t('varShow')} ${r.text}`, onchange: e => { r.show = e.target.checked; } }))))));
       const d = A.dialog(t('absorb'), h('div', {}, h('p', { class: 'muted' }, t('absorbHow')), table), [[t('cancel'), '', null], [t('absorbDo'), 'primary', async () => {
         // 改之前先把现在编辑中的画面（含还没保存的修改）下载留底；下载不成就不归类（按钮框架会提示出错）
         await A.manage.backup([{ ...s, ...names, data: structuredClone(data), html, has_html: !!html }]);
@@ -673,7 +697,7 @@
         const gone = new Set(), moved = new Map();
         for (const r of rows) {
           const dev = data.items.find(i => i.id === r.to); if (!dev || (dev.vars?.length || 0) >= MAX_VARS || (isPile(dev) && probes(dev).length >= MAX_PROBES)) continue; // 放不下的留着原来的数值框
-          const v = { id: newId(), show: true }, src = r.typed ? null : label(r.b) ? r.b : r.name;
+          const v = { id: newId(), ...(r.show || isPile(dev) ? { show: true } : {}) }, src = r.typed ? null : label(r.b) ? r.b : r.name;
           if (src) { for (const k of ['zh', 'sr', 'en']) if (src['label_' + k]) v['label_' + k] = src['label_' + k].slice(0, 80); } else if (r.text) v['label_' + A.code()] = r.text.slice(0, 80);
           if (r.b.bind?.value != null) v.point = r.b.bind.value; else v.wait = [...r.b.wait.value];
           if (r.b.bind?.mul != null) v.mul = r.b.bind.mul; if (r.b.unit || r.unit) v.unit = (r.b.unit || label(r.unit)).slice(0, 20); if (r.b.dec != null) v.dec = r.b.dec;
