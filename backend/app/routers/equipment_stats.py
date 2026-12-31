@@ -17,6 +17,7 @@ from .. import audit, departments, equipment_parts, equipment_stats as es, permi
 from ..config import get_settings
 from ..db import get_db
 from ..departments import get_dept
+from .. import equipment_access as access
 from ..models import Equipment, EquipmentPart, Task, TaskLog, User, Worker, utcnow
 from ..schemas import Lang, Trilingual, UTCDateTime
 from ..security import get_current_user
@@ -102,8 +103,12 @@ def _check(db: Session, user: User, eid: int | None = None) -> permissions.Who:
         equipment = db.get(Equipment, eid)
         if equipment is None:
             raise HTTPException(404, "equipment not found")
+        access.require_visible(db, w, eid)
         if equipment.department_id is not None:
             permissions.require(departments.sees(w, equipment.department_id), "not your department")
+        elif equipment.plant_id not in w.equipment_plants:
+            # 全公司共用只共享设备资料，时间线还会返回原厂的任务内容、日志和姓名。
+            permissions.require(w.scope("task.view") == "all", "not your department")
     return w
 
 
@@ -124,9 +129,9 @@ def _brief(e: Equipment) -> EqBrief:
                    is_active=e.is_active)
 
 
-def _stats(db: Session, dept: int | None, start: date, end: date) -> tuple[list[es.Row], int]:
-    equipment = list(db.scalars(_in_dept(select(Equipment), dept).order_by(Equipment.code)))
-    rows = es.build(db, equipment, start, end, utcnow())
+def _stats(db: Session, w, dept: int | None, start: date, end: date) -> tuple[list[es.Row], int]:
+    equipment = list(db.scalars(_in_dept(select(Equipment), dept).where(access.visible(w)).order_by(Equipment.code)))
+    rows = es.build(db, equipment, start, end, utcnow(), w)
     idle = sum(1 for e in equipment if e.is_active) - sum(1 for r in rows if r.equipment.is_active)
     return rows, idle
 
@@ -134,9 +139,9 @@ def _stats(db: Session, dept: int | None, start: date, end: date) -> tuple[list[
 @router.get("", response_model=StatsOut)
 def get_stats(start: date | None = None, end: date | None = None, db: Session = Depends(get_db),
               user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
-    _check(db, user)
+    w = _check(db, user)
     start, end = _range(start, end)
-    rows, idle = _stats(db, dept, start, end)
+    rows, idle = _stats(db, w, dept, start, end)
     faults = {tid for row in rows for tid in row.fault_roots}
     opened = {tid for row in rows for tid in row.open_roots}
     return StatsOut(start=start, end=end, idle=idle, unique_faults=len(faults), unique_open=len(opened), items=[StatRow(
@@ -163,9 +168,9 @@ class BreakdownOut(BaseModel):
 @router.get("/{eid}/breakdown", response_model=BreakdownOut)
 def breakdown(eid: int, start: date | None = None, end: date | None = None, db: Session = Depends(get_db),
               user: User = Depends(get_current_user)):
-    _check(db, user, eid)
+    w = _check(db, user, eid)
     start, end = _range(start, end)
-    cs = es.chains(db, [eid], start, end).get(eid, [])
+    cs = es.chains(db, [eid], start, end, w).get(eid, [])
     return es.breakdown(db, eid, cs)
 
 
@@ -173,9 +178,9 @@ def breakdown(eid: int, start: date | None = None, end: date | None = None, db: 
 def timeline(eid: int, start: date | None = None, end: date | None = None, db: Session = Depends(get_db),
              user: User = Depends(get_current_user)):
     """这台设备在这段时间里的每一件事（移交链），新的在前，带上链上所有班次日志。"""
-    _check(db, user, eid)
+    w = _check(db, user, eid)
     start, end = _range(start, end)
-    cs = es.chains(db, [eid], start, end).get(eid, [])
+    cs = es.chains(db, [eid], start, end, w).get(eid, [])
     ids = [t.id for c in cs for t in c.tasks]
     logs = list(db.scalars(select(TaskLog).where(TaskLog.task_id.in_(ids), TaskLog.deleted_at.is_(None))
                            .order_by(TaskLog.recorded_at))) if ids else []
@@ -227,7 +232,7 @@ def export_stats(start: date | None = None, end: date | None = None, lang: Lang 
     w = _check(db, user)
     permissions.require(w.dept_ok("equipment.export", dept))
     start, end = _range(start, end)
-    rows, _idle = _stats(db, dept, start, end)
+    rows, _idle = _stats(db, w, dept, start, end)
     tz = get_settings().tz
     wb = Workbook()
     ws = wb.active
@@ -248,10 +253,10 @@ def export_stats(start: date | None = None, end: date | None = None, lang: Lang 
                    r.repeat_max, YES[lang] if r.repeat else ""])
         if r.repeat:
             ws.cell(ws.max_row, len(HEAD[lang])).font = Font(bold=True, color="C00000")
-    for i, w in enumerate([14, 28, 18] + [10] * 16, start=1):
-        ws.column_dimensions[get_column_letter(i)].width = w
+    for i, width in enumerate([14, 28, 18] + [10] * 16, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = width
     ws.freeze_panes = "D3"
-    by_equipment = es.chains(db, [r.equipment.id for r in rows], start, end)
+    by_equipment = es.chains(db, [r.equipment.id for r in rows], start, end, w)
     parts = {p.id: p for p in db.scalars(select(EquipmentPart).where(
         EquipmentPart.equipment_id.in_(by_equipment)))}
     i = equipment_parts.LANGS.index(lang)

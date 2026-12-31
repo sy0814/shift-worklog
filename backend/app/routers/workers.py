@@ -1,4 +1,4 @@
-"""员工名册：所有人可查看；系统管理员维护全厂，有「员工名册」权限（worker.manage）的车间管理员维护本车间
+"""员工名册：姓名和班组默认本厂可见；系统管理员维护全公司，有「员工名册」权限（worker.manage）的车间管理员维护本车间
 （网页上逐格修改、加行、Excel 导入导出）。自定义列只有系统管理员能加减（全厂共用）。"""
 
 import io
@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import app_settings, areas, audit, departments, permissions, worker_history
@@ -20,6 +20,7 @@ from ..models import Department, Plant, Role, Team, User, Worker, WorkerField, W
 from ..schemas import RosterWorkerOut, WorkerBulkCreate, WorkerCreate, WorkerOut, WorkerUpdate
 from ..config import get_settings
 from ..images import InvalidImage, process_avatar
+from .. import plant_scope
 from ..security import get_current_user, hash_password, require_admin, verify_avatar_token
 
 router = APIRouter(prefix="/api/workers", tags=["workers"])
@@ -231,12 +232,15 @@ def delete_field(fid: int, db: Session = Depends(get_db), admin: User = Depends(
 
 @router.get("", response_model=list[RosterWorkerOut])
 def list_workers(include_inactive: bool = False, db: Session = Depends(get_db),
-                 user: User = Depends(get_current_user)):
+                 user: User = Depends(get_current_user), for_assignment: bool = False,
+                 dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     scopes = {who.scope(p) for p in ("worker.manage", "worker.assign_role", "worker.account", "worker.schedule")}
     q = select(Worker).order_by(Worker.team_id, Worker.name)
     if not include_inactive:
         q = q.where(Worker.is_active.is_(True))
+    if for_assignment:
+        q = q.where(Worker.id.in_(plant_scope.local_workers(dept)))
     if who.is_admin:
         managed = areas.managed_plants()
         rows = db.execute(q.add_columns(managed.c.code).outerjoin(managed, managed.c.worker_id == Worker.id)
@@ -249,6 +253,20 @@ def list_workers(include_inactive: bool = False, db: Session = Depends(get_db),
                 out[worker.id].manages.append(code)
         return list(out.values())
     scope = areas.of(db, user)
+    if not plant_scope.company_people(who):
+        places = [Worker.id == who.worker_id, Worker.department_id.in_(who.plant_depts)]
+        if who.home_plant is not None:
+            # 单厂仍保留原来可选的公司直属人员（只给姓名等原有字段）。
+            places.append(Worker.department_id.is_(None) & Worker.workshop_id.is_(None) &
+                          Worker.plant_id.is_(None) & ~plant_scope.multiple_plants())
+            places += [Worker.plant_id == who.home_plant,
+                       Worker.workshop_id.in_(select(Workshop.id).join(Plant, Workshop.plant == Plant.code)
+                                              .where(Plant.id == who.home_plant))]
+        if scope.plants or scope.workshops:
+            places += [Worker.department_id.in_(areas.departments_of(db, user)),
+                       Worker.plant_id.in_(select(Plant.id).where(Plant.code.in_(scope.plants))),
+                       Worker.workshop_id.in_(scope.workshops)]
+        q = q.where(or_(*places))
     return [w if "all" in scopes or ("plant" in scopes and w.department_id in who.plant_depts)
             or departments.sees(who, w.department_id)
             or areas.covers(db, scope, w.department_id, w.workshop_id, w.plant_id) else WorkerOut.model_validate(w).model_dump()
@@ -365,7 +383,7 @@ def update_worker(worker_id: int, body: WorkerUpdate, db: Session = Depends(get_
     if not role_changed or changes.keys() - {"role_id"}:
         required.append("worker.manage")
     if role_changed:
-        if "plant" in (member or {}).values():
+        if permissions.elevated_plant(member):
             permissions.require(who.scope("worker.assign_role") == "all", "cannot assign a factory-wide role")
         required.append("worker.assign_role")
     how = _check_edit(db, admin, who, w, *required)
@@ -384,6 +402,10 @@ def update_worker(worker_id: int, body: WorkerUpdate, db: Session = Depends(get_
         changes.pop("workshop_id", None)
         if "team_id" in changes or "department_id" in changes:  # 换到别的车间：那个车间也要能管
             new_dept = _team_dept(db, changes.get("team_id", w.team_id), changes.get("department_id") or w.department_id)
+            if body.team_id and body.team_id != w.team_id:
+                team = db.get(Team, body.team_id)
+                if team.active_from or team.active_to:
+                    plant_scope.require_same(db, teams=[team.id], workers=[w.id])
             target = Worker(department_id=new_dept, workshop_id=w.workshop_id, plant_id=w.plant_id)
             for perm in required:
                 how = _edit_ok(db, admin, who, target, perm)
@@ -497,13 +519,13 @@ def _can_manage_account(db: Session, user: User, w: Worker, who=None, scope=None
     if user.worker_id != w.id and not permissions.controls(db, who, role):
         return False
     perms = role.permissions if role else {}
-    if "plant" in perms.values() and w.department_id not in who.plant_depts:
-        if any(who.scope(k) != "all" for k, v in perms.items() if v == "plant"):
+    if permissions.elevated_plant(perms) and w.department_id not in who.plant_depts:
+        if any(who.scope(k) != "all" for k in permissions.elevated_plant(perms)):
             return False
     if who.dept_ok("worker.account", w.department_id) \
             and permissions.RANK[who.scope("worker.account")] >= permissions.wide_rank(perms):
         return True
-    if "plant" in perms.values() and who.scope("worker.pin") not in ("plant", "all"):
+    if permissions.elevated_plant(perms) and who.scope("worker.pin") not in ("plant", "all"):
         return False
     return (role is not None and permissions.account_mode(db, w) == "pin" and who.team_ok("worker.pin", w.team_id))
 
@@ -898,6 +920,11 @@ def put_schedule(worker_id: int, body: ScheduleEntryIn, db: Session = Depends(ge
     if w is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     _manager(db, admin, w.department_id, "worker.schedule")
+    if body.team_id is not None and body.team_id != w.team_id:
+        previous = db.scalar(select(WorkerSchedule.team_id).where(
+            WorkerSchedule.worker_id == w.id, WorkerSchedule.effective_from == body.effective_from))
+        if previous != body.team_id:
+            plant_scope.require_same(db, teams=[body.team_id], workers=[w.id])
     _manager(db, admin, _team_dept(db, body.team_id, w.department_id), "worker.schedule")
     cycle = None
     if body.personal:

@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import departments, equipment_stats, permissions, roster
+from .. import equipment_access as access
 from ..db import get_db
 from ..models import Equipment, SparePart, SpareUsage, Task, Team, User
 from ..schedule_service import load_schedule, local_now
@@ -41,7 +42,8 @@ def _count_tasks(db: Session, *conditions) -> dict[int, int]:
 
 @router.get("", response_model=DashboardOut)
 def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    permissions.require(permissions.who(db, user).has("overview.view"))
+    who = permissions.who(db, user)
+    permissions.require(who.has("overview.view"))
     sched = load_schedule(db)
     now = local_now()
     day, kind = sched.shift_at(now)
@@ -57,10 +59,10 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
                 setattr(out[dept], field, n)
 
     # 本月故障：口径和「设备统计」一样，一条移交链算一次（一条链关联几台设备也只算一次）
-    equipment = list(db.scalars(select(Equipment.id)))
+    equipment = list(db.scalars(access.ids(who)))
     teams = dict(db.execute(select(Team.id, Team.department_id)).all())
     faults = defaultdict(set)
-    for chain_list in equipment_stats.chains(db, equipment, day.replace(day=1), day).values():
+    for chain_list in equipment_stats.chains(db, equipment, day.replace(day=1), day, who).values():
         for c in chain_list:
             if c.fault:
                 faults[teams.get(c.root.team_id)].add(c.root.id)

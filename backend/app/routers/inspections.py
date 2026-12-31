@@ -213,7 +213,9 @@ def list_inspections(db: Session = Depends(get_db), user: User = Depends(get_cur
 def preview(body: InspectionIn, count: int = Query(default=5, le=20), iid: int | None = None,
             db: Session = Depends(get_db), user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     """按表单里的设置（不保存）算出接下来几次的时间和派给谁。iid = 正在修改的巡查项（按它的车间算）。"""
-    d = _validate(db, body, _get(db, iid).department_id if iid else dept)
+    source = _get(db, iid).department_id if iid else dept
+    d = _validate(db, body, source)
+    inspection_service.check_targets(db, source, d["team_id"], d["worker_ids"], d["sub_items"])
     _require_manage(user, d["assign"], d["team_id"], d["department_id"])
     rule = Rule(kind=d["kind"], at_time=d["at_time"], every_n=d["every_n"], weekdays=d["weekdays"],
                 month_days=d["month_days"], year_dates=d.get("year_dates", []), shift_kinds=d["shift_kinds"], start_date=d["start_date"],
@@ -231,6 +233,7 @@ def preview(body: InspectionIn, count: int = Query(default=5, le=20), iid: int |
 def create(body: InspectionIn, db: Session = Depends(get_db), admin: User = Depends(get_current_user),
            dept: int | None = Depends(get_dept)):
     d = _validate(db, body, dept)
+    inspection_service.check_targets(db, dept, d["team_id"], d["worker_ids"], d["sub_items"])
     _require_manage(admin, d["assign"], d["team_id"], d["department_id"], d["worker_ids"])
     departments.require_active(db, d["department_id"])
     _check_sub_targets(db, admin, d["sub_items"])
@@ -249,10 +252,15 @@ def update(iid: int, body: InspectionIn, db: Session = Depends(get_db), admin: U
     t = _get(db, iid)
     _require_manage(admin, t.assign, t.team_id, t.department_id)
     d = _validate(db, body, t.department_id)
-    _require_manage(admin, d["assign"], d["team_id"], d["department_id"], d["worker_ids"])
+    old = {(i.get("team_id"), i.get("worker_id")) for i in t.sub_items or []}
+    added = [i for i in d["sub_items"] if (i["team_id"], i["worker_id"]) not in old]
+    people = set(d["worker_ids"]) - set(t.worker_ids or [])
+    target = d["team_id"] if d["team_id"] != t.team_id else None
+    inspection_service.check_targets(db, t.department_id, target, people, added)
+    _require_manage(admin, d["assign"], d["team_id"], d["department_id"], people)
     if d["department_id"] != t.department_id:
         departments.require_active(db, d["department_id"])
-    _check_sub_targets(db, admin, d["sub_items"], check_active=d["enabled"] and d["sub_items"] != t.sub_items)
+    _check_sub_targets(db, admin, added, check_active=d["enabled"] and d["sub_items"] != t.sub_items)
     if audit.log_changes(db, t, d, user_id=admin.id, entity="inspection", entity_id=t.id):
         t.updated_by, t.updated_at = admin.id, utcnow()
     inspection_service.schedule_next(db, t)  # 改了规则就从现在起重新算
@@ -275,7 +283,7 @@ def delete(iid: int, db: Session = Depends(get_db), admin: User = Depends(get_cu
 def run_now(iid: int, db: Session = Depends(get_db), admin: User = Depends(get_current_user)):
     """立即派发一次（不影响正常周期）。"""
     t = _get(db, iid)
-    _require_manage(admin, t.assign, t.team_id, t.department_id, t.worker_ids)
+    _require_manage(admin, t.assign, t.team_id, t.department_id)
     departments.require_active(db, t.department_id)
     # 手动派发用精确到微秒的时间，连点两次也不会和「同一次不能派两遍」的规则冲突
     run = inspection_service.create_task(db, t, inspection_service.to_local(utcnow()),

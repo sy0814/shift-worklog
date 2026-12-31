@@ -126,7 +126,8 @@ def can_switch(db: Session, user: User) -> bool:
 
 
 def _plant_depts(db: Session, worker: Worker | None, perms: dict) -> set[int]:
-    if not worker or "plant" not in perms.values():
+    # 默认的设备查看不参与选择当前单位，沿用 2A 的切换和回退规则。
+    if not worker or not permissions.elevated_plant(perms):
         return set()
     plant = permissions.plant_of(db, worker.department_id, worker.workshop_id, worker.plant_id)
     if plant is None:
@@ -217,5 +218,10 @@ def _request_dept(request, db, user, require_view):
     if request.headers.get("X-Pinned-Department") == "1":
         target = db.get(Department, dept) if dept is not None else None
         if not target or not target.is_active or str(dept) != header:
+            from . import plant_scope
+            if header and header.isascii() and header.isdecimal() and len(header) <= 18:
+                pinned = db.get(Department, int(header))
+                if pinned and pinned.is_active:
+                    plant_scope.require_same(db, dept=dept, plant=pinned.plant_id)
             raise HTTPException(409, "draft department unavailable")
     return dept

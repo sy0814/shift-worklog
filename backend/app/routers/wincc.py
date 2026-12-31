@@ -19,7 +19,7 @@ from pydantic import (
 from sqlalchemy import func, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
-from .. import analysis, audit, feishu, llm_config, permissions, secretbox, translation_service, translations, translator
+from .. import analysis, audit, equipment_access, feishu, llm_config, permissions, secretbox, translation_service, translations, translator
 from ..config import get_settings
 from ..db import begin_sqlite_write, get_db
 from ..models import (
@@ -1232,17 +1232,15 @@ def events(db: DB, w: View, limit: int = Query(200, ge=1, le=10000)):
 def anomaly_list(db: DB, w: View):
     """异常预警（试运行）：最近的记录和每台设备学到哪了。"""
     query = select(WinccAnomaly).order_by(WinccAnomaly.start.desc(), WinccAnomaly.id.desc())
-    # 按本厂看任务的人（例如厂长）只看本厂设备的
-    depts = w.plant_depts if w.plant_view else None
-    if depts is not None:
-        query = query.join(Equipment, Equipment.id == WinccAnomaly.equipment_id).where(Equipment.department_id.in_(depts))
+    # 看不见的设备（别的厂的）不列
+    query = query.where(WinccAnomaly.equipment_id.in_(equipment_access.ids(w)))
     rows = db.scalars(query.limit(200)).all()
     names = dict(db.execute(select(Equipment.id, Equipment.code)
                             .where(Equipment.id.in_({r.equipment_id for r in rows}))).all())
     items = [dict(id=r.id, equipment_id=r.equipment_id, code=names.get(r.equipment_id), point_id=r.point_id,
                   kind=r.kind, start=r.start * 1000, end=r.end * 1000, value=r.value, lo=r.lo, hi=r.hi,
                   verdict=r.verdict) for r in rows]
-    return dict(items=items, equipment=anomalies.learning(db, departments=depts))
+    return dict(items=items, equipment=anomalies.learning(db, visible=equipment_access.visible(w)))
 
 
 class Verdict(BaseModel):
@@ -1253,7 +1251,7 @@ class Verdict(BaseModel):
 def anomaly_verdict(id: int, body: Verdict, db: DB, w: View, uid: Edit):
     """人标「确实异常 / 误报」，以后据此调整判断。"""
     row = _get(db, WinccAnomaly, id, lock=True)
-    if w.plant_view and db.get(Equipment, row.equipment_id).department_id not in w.plant_depts:
+    if equipment_access.hidden_ids(db, w, [row.equipment_id]):
         raise HTTPException(404)
     if row.verdict != body.verdict:
         audit.log(db, user_id=uid, entity="wincc_anomaly", entity_id=row.id, action="update",

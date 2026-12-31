@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .. import audit, equipment_parts, permissions, task_service
 from .. import fault_snapshots as fs
+from .. import equipment_access as access
 from ..db import begin_sqlite_write, get_db
 from ..models import Equipment, FaultSnapshot, Task, User, utcnow
 from ..security import get_current_user
@@ -94,7 +95,7 @@ def snapshots(
         raise HTTPException(422)
     if roots is not None and equipment_id is None:
         raise HTTPException(422)
-    q = select(FaultSnapshot).order_by(FaultSnapshot.fault_at.desc(), FaultSnapshot.id.desc())
+    q = select(FaultSnapshot).where(FaultSnapshot.equipment_id.in_(access.ids(w))).order_by(FaultSnapshot.fault_at.desc(), FaultSnapshot.id.desc())
     if task_id is not None:
         root = fs.endpoints(db, [task_id], backwards=True).get(task_id)
         q = q.where(FaultSnapshot.root_task_id == root)
@@ -142,6 +143,7 @@ def _get(db, w, ident, edit=False):
     row = db.get(FaultSnapshot, ident, with_for_update=edit)
     if row is None:
         raise HTTPException(404, "snapshot not found")
+    access.require_visible(db, w, row.equipment_id)
     root = db.get(Task, row.root_task_id)
     last_id = fs.endpoints(db, [root.id])[root.id]
     task = db.get(Task, last_id, with_for_update=edit, populate_existing=edit)

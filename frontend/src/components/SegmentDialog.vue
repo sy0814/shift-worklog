@@ -25,7 +25,7 @@ const MAX = 4
 const form = reactive({ start_at: null, end_at: null, lead_worker_id: null, worker_ids: [], custom: {} })
 const busy = ref(false)
 const workers = ref([])
-const assignable = ref(null) // { restricted, worker_ids }
+const assignable = ref(null) // { restricted, worker_ids, on_duty_ids }
 
 const open = computed(() => props.segment?.status === 'in_progress' && !props.segment?.paused) // 进行中：没有结束时间
 const fmt = (v) => (v ? dayjs(v).format(DT) : null)
@@ -42,7 +42,7 @@ watch(visible, async (v) => {
   })
   assignable.value = null
   const [ws, asg] = await Promise.all([
-    api.get('/workers', { silent: true }).then((r) => r.data).catch(() => []),
+    api.get('/workers', { params: { for_assignment: true }, silent: true }).then((r) => r.data).catch(() => []),
     api.get('/assignable', { params: { task_id: s.id }, silent: true }).then((r) => r.data).catch(() => null),
   ])
   workers.value = ws
@@ -53,12 +53,13 @@ watch(visible, async (v) => {
 const options = computed(() => {
   const have = new Map((props.segment?.workers || []).map((w) => [w.id, { id: w.id, name: w.name }]))
   const ok = new Set(assignable.value?.worker_ids || [])
+  const duty = new Set(assignable.value?.on_duty_ids || ok)
   const all = new Map([...workers.value.map((w) => [w.id, w]), ...have])
-  const onDuty = [...all.values()].filter((w) => ok.has(w.id))
-  const rest = [...all.values()].filter((w) => !ok.has(w.id) && (!assignable.value?.restricted || have.has(w.id)))
+  const onDuty = [...all.values()].filter((w) => duty.has(w.id))
+  const rest = [...all.values()].filter((w) => !duty.has(w.id) && (!assignable.value?.restricted || ok.has(w.id) || have.has(w.id)))
   return [
     { label: t('assign.onDuty'), list: onDuty },
-    { label: assignable.value?.restricted ? t('assign.current') : t('seg.others'), list: rest },
+    { label: assignable.value?.restricted && !rest.some((w) => ok.has(w.id)) ? t('assign.current') : t('seg.others'), list: rest },
   ].filter((g) => g.list.length)
 })
 const nameOf = (id) => workers.value.find((w) => w.id === id)?.name

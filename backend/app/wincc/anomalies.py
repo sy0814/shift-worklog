@@ -141,13 +141,13 @@ def run_due(now=None):
         log.error("WinCC 异常预警计算失败", exc_info=True)
 
 
-def learning(db, now=None, departments=None):
-    """每台关联了测点的设备学到哪了。departments 不为空时只列这些单位的设备。"""
+def learning(db, now=None, visible=None):
+    """每台关联了测点的设备学到哪了。visible 不为空时只列符合这个条件的设备（equipment_access.visible）。"""
     end = int(now or time.time()) // HOUR * HOUR
     devices = _devices(db)
     query = select(Equipment).where(Equipment.id.in_(devices))
-    if departments is not None:
-        query = query.where(Equipment.department_id.in_(departments))
+    if visible is not None:
+        query = query.where(visible)
     names = {e.id: e for e in db.scalars(query)}
     devices = {eid: v for eid, v in devices.items() if eid in names}
     points = [p for runs, values in devices.values() for p in runs + values]

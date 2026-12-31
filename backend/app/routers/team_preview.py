@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import attendance_service, permissions, roster, worker_history
+from .. import attendance_service, permissions, plant_scope, roster, worker_history
 from ..config import get_settings
 from ..db import get_db
 from ..departments import get_dept
@@ -133,6 +133,7 @@ def _simulate(db, user, dept, change):
     before = load_schedule(db)
     teams = [before.team(tid) for tid in ids]
     if isinstance(change, TeamSwapIn):
+        plant_scope.require_same(db, teams=ids)
         _check_swap(*teams)
     who = permissions.who(db, user, sched=before)
     permissions.require(any(who.team_ok("schedule.team_shift", tid) for tid in ids), "not your team")

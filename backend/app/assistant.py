@@ -95,7 +95,8 @@ def _in_unit(ctx: Ctx, q, column, perm: str):
 
 
 def _equipment_scope(ctx: Ctx) -> list:
-    return [] if ctx.company else [or_(Equipment.department_id == ctx.dept, Equipment.department_id.is_(None))]
+    from . import equipment_access
+    return [equipment_access.visible(ctx.who)]
 
 
 def _on_duty(ctx: Ctx, d: date, k: str, now: datetime | None) -> dict:
@@ -170,10 +171,10 @@ def _rows(ctx: Ctx, tasks: list[Task]) -> list[dict]:
     eids = {d.equipment_id for ds in devices.values() for d in ds}
     pids = {d.equipment_part_id for ds in devices.values() for d in ds if d.equipment_part_id}
     eq = {e.id: f"{outbound.tag(e.code)} {_l(e, 'name', ctx.lang)}".strip()
-          for e in ctx.db.scalars(select(Equipment).where(Equipment.id.in_(eids or [-1])))}
+          for e in ctx.db.scalars(select(Equipment).where(Equipment.id.in_(eids or [-1]), *_equipment_scope(ctx)))}
     parts = {p.id: _l(p, "name", ctx.lang) for p in ctx.db.scalars(select(EquipmentPart).where(EquipmentPart.id.in_(pids or [-1])))}
     cfg = app_settings.get_all(ctx.db)
-    return [_task_row(ctx, t, teams, eq, parts, cfg, devices[t.id]) for t in tasks]
+    return [_task_row(ctx, t, teams, eq, parts, cfg, [d for d in devices[t.id] if d.equipment_id in eq]) for t in tasks]
 
 
 # ---------------- 工具 ----------------
@@ -331,7 +332,10 @@ def tool_search_documents(ctx: Ctx, query: str, equipment: str = "") -> dict:
 
 def tool_recommend_workers(ctx: Ctx, equipment: str = "", kind: str = "", description: str = "") -> dict:
     d, k = ctx.sched.shift_at(ctx.now)
+    from . import plant_scope
     ids = set(_on_duty(ctx, d, k, ctx.now))
+    if ctx.dept is not None:
+        ids.intersection_update(ctx.db.scalars(plant_scope.local_workers(ctx.dept)))
     eq = _equipment_ids(ctx, equipment, 1) if equipment else []
     recs = dispatch.recommend(ctx.db, ids, today=ctx.now.date(), sched=ctx.sched, now=to_utc(ctx.now),
                               equipment_id=eq[0].id if eq else None,

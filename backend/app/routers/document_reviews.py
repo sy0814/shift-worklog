@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import assistant, audit, document_ocr, drawing_translate, knowledge, llm_config, permissions, translation_service
+from .. import equipment_access as access
 from ..db import SessionLocal, get_db
 from ..departments import get_dept
 from ..models import DocumentReview, Equipment, EquipmentDoc, User, utcnow
@@ -50,9 +51,9 @@ def scope(db: Session = Depends(get_db), user: User = Depends(get_current_user),
           dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     permissions.require(all(who.dept_ok(key, dept) for key in ("ai.import", "equipment.docs_upload")))
-    equipment = db.scalars(select(Equipment).where(Equipment.is_active.is_(True)).order_by(Equipment.code))
+    equipment = db.scalars(select(Equipment).where(Equipment.is_active.is_(True), access.visible(who)).order_by(Equipment.code))
     allowed = {e.id: e for e in equipment if e.department_id in (dept, None) and
-               all(who.dept_ok(key, e.department_id) for key in ("ai.import", "equipment.docs_upload"))}
+               all(access.allowed(who, key, e) for key in ("ai.import", "equipment.docs_upload"))}
     return db, user, dept, allowed
 
 

@@ -12,7 +12,7 @@ import json
 from fastapi import HTTPException
 from sqlalchemy import select, update
 
-from . import audit, equipment_parts, part_match, spare_issue_service, spare_service
+from . import audit, equipment_access, equipment_parts, part_match, permissions, spare_issue_service, spare_service
 from .models import AuditLog, Equipment, EquipmentPart, SparePart, utcnow
 
 LANGS = ("zh", "sr", "en")
@@ -140,6 +140,10 @@ def spare_plan(db, user, part, change):
     old, saved = json.loads(rows[0].old_value), json.loads(rows[0].new_value)
     current = spare_service.snapshot(part)
     target = _target(db, SPARE, part.id, rows, old, saved, current)
+    # 只核对本次增删。预览和执行都按当前权限重新查，不在冲突信息里带出设备。
+    changed = set(old["equipment_ids"]) ^ set(saved["equipment_ids"])
+    if changed and equipment_access.hidden_ids(db, permissions.who(db, user), changed):
+        raise conflict()
     # 适用设备：只放回这次修改确实去掉的（当时就关联着，停用、别的车间的也放回）；已经不存在的放不回
     removed = set(old["equipment_ids"]) - set(saved["equipment_ids"])
     found = machines(db, [old, saved, current])

@@ -137,7 +137,7 @@ const form = reactive({ status: 'present', shift_kind: null, team_id: null, note
 const allWorkers = ref([])
 const swapWith = ref(null)
 async function ensureWorkers() {
-  if (!allWorkers.value.length) allWorkers.value = (await api.get('/workers')).data
+  if (!allWorkers.value.length) allWorkers.value = (await api.get('/workers', { params: { for_assignment: true } })).data
 }
 const isGuest = (w) => data.value?.guest_ids?.includes(w.id)
 const whyOpen = ref(false) // 「为什么？」展开（每次打开格子都收起，重新读）

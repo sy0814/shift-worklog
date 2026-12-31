@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, raiseload, selectinload
 
 from .. import audit, equipment_parts, permissions, task_equipment, task_service, translation_service
 from .. import experience as exp
+from .. import equipment_access as access
 from ..db import begin_sqlite_write, get_db
 from ..models import (AppSetting, Equipment, EquipmentPart, ExperienceCard as Card, SparePart, SpareUsage,
                       Task, TaskLog, User, utcnow)
@@ -186,6 +187,7 @@ def pending(db: DB, user: Actor, limit: int = Query(50, ge=1, le=200)):
     if teams is not None and not teams:
         return dict(count=0, items=[])
     q, links = exp.valid_cards()
+    q = q.where(Card.equipment_id.in_(access.ids(w)))
     q = q.where(Card.status.in_(("draft", "failed")))
     if teams is not None:
         q = q.where(links.c.team_id.in_(teams))
@@ -198,6 +200,7 @@ def _related(db, root, rows, w):
     if not rows:
         return []
     q, links = exp.valid_cards()
+    q = q.where(Card.equipment_id.in_(access.ids(w)))
     if w.plant_view:
         q = q.where(links.c.team_id.in_(w.plant_teams))
     parts = [(r.equipment_id, r.equipment_part_id) for r in rows if r.equipment_part_id]
@@ -225,7 +228,7 @@ def _chain(db, w, task_id, lock=False):
 def detail(task_id: int, db: DB, user: Actor):
     w = permissions.who(db, user)
     root, last = _chain(db, w, task_id)
-    cards = db.scalars(select(Card).where(Card.task_id == root).order_by(Card.id)).all()
+    cards = db.scalars(select(Card).where(Card.task_id == root, Card.equipment_id.in_(access.ids(w))).order_by(Card.id)).all()
     own = {c.equipment_id for c in cards}
     rows = task_equipment.rows(db, [last])[last.id]
     candidates = []
@@ -233,8 +236,8 @@ def detail(task_id: int, db: DB, user: Actor):
         ids = [r.equipment_id for r in rows
                if r.equipment_id not in own and task_equipment.is_fault(last.kind, r)]
         if ids:
-            available = {e.id: equipment(e) for e in db.scalars(select(Equipment).where(Equipment.id.in_(ids)))}
-            candidates = [available[eid] for eid in ids]
+            available = {e.id: equipment(e) for e in db.scalars(select(Equipment).where(Equipment.id.in_(ids), access.visible(w)))}
+            candidates = [available[eid] for eid in ids if eid in available]
     # 历史经验按当前打开的那一段匹配，避免泄露后续不可见班组另加设备的历史。
     viewed = rows if task_id == last.id else task_equipment.rows(db, [db.get(Task, task_id)])[task_id]
     return dict(items=_items(db, w, cards), related=_items(db, w, _related(db, root, viewed, w)), can_draft=candidates)
@@ -246,6 +249,7 @@ def _conflict():
 
 def _require(db, w, t, eid):
     permissions.require(w.team_ok(exp.PERM, t.team_id))
+    access.require_visible(db, w, eid)
     if t.status != "done":
         raise HTTPException(400, "task is not done")
     if not exp.fault(db, t, eid):
