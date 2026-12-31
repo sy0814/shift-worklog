@@ -153,10 +153,6 @@ const teamLabel = computed(() => teams.value.find((x) => x.id === teamId.value))
         <h2>{{ appTitle(locale) }}</h2>
         <LangSwitch />
       </div>
-      <div v-if="auth.multiDept" class="dept-line">
-        <span>{{ deptObj ? localName(deptObj) : t('dept.choose') }}</span>
-        <router-link :to="{ name: 'portal' }">{{ t('dept.switch') }}</router-link>
-      </div>
       <el-segmented v-model="mode" :options="[{ value: 'personal', label: t('login.personal') }, { value: 'team', label: t('login.team') }]"
                     block size="large" class="modes" />
 
@@ -173,6 +169,11 @@ const teamLabel = computed(() => teams.value.find((x) => x.id === teamId.value))
       </el-form>
 
       <div v-else class="team-login">
+        <!-- 只有点头像登录要先知道是哪个车间（列班组）；密码登录按账号归属进入，不显示（用户 2027-01-01） -->
+        <div v-if="auth.multiDept" class="dept-line">
+          <span>{{ deptObj ? localName(deptObj) : t('dept.choose') }}</span>
+          <router-link :to="{ name: 'portal' }">{{ t('dept.switch') }}</router-link>
+        </div>
         <div v-if="loadFailed" class="load-failed">
           <span>{{ t('login.loadFailed') }}</span>
           <el-button size="small" :loading="teamsLoading" @click="retry">{{ t('login.retry') }}</el-button>
