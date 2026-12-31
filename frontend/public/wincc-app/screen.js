@@ -699,7 +699,7 @@
       const texts = data.items.filter(i => i.type === 'text' && label(i)), taken = new Set(), beside = besideIn(texts, taken);
       const unit = b.unit ? null : beside(b, false, isUnit, 60), name = label(b) ? null : beside(b, true, s => !isUnit(s) && s.length <= 30 && !/[↑↓←→]/.test(s), 150), p = A.byId.get(b.bind?.value);
       for (const k of ['point', 'wait', 'mul', 'unit', 'dec', 'label_zh', 'label_sr', 'label_en']) delete v[k];
-      fromBox(v, b, name, unit, p ? A.name(p) : b.wait.value[1]);
+      fromBox(v, b, name, unit, p ? A.name(p) : b.wait?.value?.[1] || '');
     }
     function absorb() {
       const gap = (a, b) => Math.hypot(Math.max(0, a.x - b.x - b.w, b.x - a.x - a.w), Math.max(0, a.y - b.y - b.h, b.y - a.y - a.h)), devices = data.items.filter(i => hasVars(i.type));
@@ -707,7 +707,7 @@
       if (!boxes.length || !devices.length) { A.toast(t('absorbNone'), 5000); return; }
       const rows = boxes.map(b => {
         const unit = b.unit ? null /* 数值框自己有单位，旁边的文字不动 */ : beside(b, false, isUnit, 60), name = label(b) ? null : beside(b, true, s => !isUnit(s) && s.length <= 30 && !/[↑↓←→]/.test(s), 150), near = devices.map(d => [d, gap(b, d)]).sort((p, q) => p[1] - q[1]).slice(0, 8), p = A.byId.get(b.bind?.value);
-        const text = label(b) || (name ? label(name) : p ? A.name(p) : b.wait.value[1]);
+        const text = label(b) || (name ? label(name) : p ? A.name(p) : b.wait?.value?.[1] || '');
         return { b, unit, name, to: near[0][1] <= 150 ? near[0][0].id : '', near, text, typed: false, p, flow: /\/h$/i.test(b.unit || (unit && label(unit)) || p?.unit || '') && !/平均|prosek|average/i.test(text) };
       });
       // 默认只把瞬时量留在画面上；一个瞬时量都没有的设备，照旧全部显示
