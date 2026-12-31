@@ -76,6 +76,19 @@ def test_marked_record_is_not_extended(client):
         assert anomalies.learning(db, departments=set()) == []
 
 
+def test_stop_is_not_guessed_across_missing_data(client):
+    with SessionLocal() as db:
+        eid, run, _ = _setup(db, "W")
+        past = dict.fromkeys(range(T - 30 * DAY, T - HOUR, HOUR), 1.0)
+        devices = {eid: ([db.get(WinccPoint, run)], [])}
+        anomalies._check(db, devices, Fake({run: past | {T: 0.0}}), T)  # 上一小时缺数据
+        db.flush()
+        assert not db.query(WinccAnomaly).filter_by(equipment_id=eid).count()
+        anomalies._check(db, devices, Fake({run: past | {T - HOUR: 0.5, T: 0.0}}), T)  # 上一小时开了一半
+        db.flush()
+        assert db.query(WinccAnomaly).filter_by(equipment_id=eid, kind="stop").count() == 1
+
+
 def test_list_and_verdict(client, admin_h):
     with SessionLocal() as db:
         eid, _, value = _setup(db, "Y")

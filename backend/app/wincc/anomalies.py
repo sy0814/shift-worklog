@@ -59,13 +59,13 @@ class Hours:
                 self.data[r.pid][r.t] = r.avg
 
     def state(self, runs, t):
-        """run / stop / None（说不清：没信号、缺数据、开开停停）。多个运行信号任一在运行就算运行。"""
+        """run / stop / mixed（开开停停）/ None（没信号、缺数据）。多个运行信号任一在运行就算运行。"""
         seen = [self.data[p.id].get(t) for p in runs]
         if not seen or None in seen:
             return None
         if max(seen) >= FULL:
             return "run"
-        return "stop" if max(seen) <= 1 - FULL else None
+        return "stop" if max(seen) <= 1 - FULL else "mixed"
 
 
 def normal_range(values):
@@ -97,9 +97,11 @@ def _check(db, devices, hours, t):
     for eid, (runs, values) in devices.items():
         state = hours.state(runs, t)
         if state == "stop":
-            usual = [s for k in range(1, DAYS + 1) if (s := hours.state(runs, t - k * DAY))]
-            # 停下来的那一小时常常一半开一半停（说不清），再往前看一小时
-            before = hours.state(runs, t - HOUR) or hours.state(runs, t - 2 * HOUR)
+            usual = [s for k in range(1, DAYS + 1) if (s := hours.state(runs, t - k * DAY)) in ("run", "stop")]
+            # 停下来的那一小时常常一半开一半停，再往前看一小时；缺数据时不推断
+            before = hours.state(runs, t - HOUR)
+            if before == "mixed":
+                before = hours.state(runs, t - 2 * HOUR)
             fresh = (before == "run" and len(usual) >= MIN_DAYS
                      and usual.count("run") >= 0.9 * len(usual))
             going = db.scalar(select(WinccAnomaly.id).where(
