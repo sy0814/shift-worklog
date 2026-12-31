@@ -20,11 +20,11 @@ from .test_plant_scope import at, blocked, denied, factory, person, task
 from .test_spares_excel import commit, preview
 
 
-def test_migration_0095(engine):
+def test_migration_0096(engine):
     cfg = migrate.alembic_config()
     with engine.begin() as db:
         cfg.attributes["connection"] = db
-        command.upgrade(cfg, "0094")
+        command.upgrade(cfg, "0095")
         _seed(db)
         db.execute(sa.text("""INSERT INTO equipment (id, code, source_lang, translation_status,
             created_by, updated_by, created_at, updated_at, plant_id)
@@ -40,18 +40,18 @@ def test_migration_0095(engine):
             return dict(db.execute(select(roles.c.code, roles.c.permissions)).all())
 
         before = snapshot()
-        command.upgrade(cfg, "0095")
+        command.upgrade(cfg, "0096")
         for code, perms in snapshot().items():
             old = before[code]
             wide = any(v == "all" and k in {"task.view", *permissions.GROUPS["equipment"]} for k, v in old.items())
             assert perms == old | {"equipment.view": "all" if wide else "plant"}
         assert not db.scalar(sa.text("SELECT company_shared FROM equipment WHERE code='EQ95'"))
         db.execute(sa.text("UPDATE equipment SET company_shared=true"))
-        command.downgrade(cfg, "0094")
+        command.downgrade(cfg, "0095")
         assert snapshot() == before
         assert "company_shared" not in {c["name"] for c in sa.inspect(db).get_columns("equipment")}
         assert db.scalar(sa.text("SELECT code FROM equipment")) == "EQ95"
-        command.upgrade(cfg, "0095")
+        command.upgrade(cfg, "0096")
         assert db.scalar(sa.text("SELECT count(*) FROM equipment WHERE NOT company_shared")) == 1
 
 
@@ -590,7 +590,7 @@ def test_spare_undo_rechecks_changed_equipment(client, admin_h, factory):
     assert set(ok(client.get(url, headers=a.h))["equipment_ids"]) == {old, hidden}
 
 
-def test_concentrator_only_before_0095(client, admin_h, rollback_case):
+def test_concentrator_only_before_0096(client, admin_h, rollback_case):
     """单厂对照 0094 的范围：全名册、全部班组和设备，派工返回当班名单，管理员另可选未当班者。"""
     a, b = [site(client, admin_h, "concentrator") for _ in range(2)]
     with SessionLocal() as db:
@@ -657,3 +657,26 @@ def test_spare_replace_only_visible_links(client, admin_h, factory):
     ok(client.patch(f"/api/tasks/{t['id']}", headers=a.h, json={"equipment_ids": [local["id"], new["id"]]}))
     ok(commit(client, {"h": h}, changed))
     assert set(ok(client.get(path, headers=a.h))["equipment_ids"]) == {hidden["id"], new["id"]}
+
+
+def test_wincc_anomalies_equipment_scope(client, admin_h, factory):
+    """异常预警跟设备走：别的厂的设备不列、不能标，标了全公司共用才看得到。"""
+    from app.models import WinccAnomaly
+    a, _, c, _, _ = factory
+    viewer = person(a.team, custom(client, admin_h, **{"equipment.view": "plant", "wincc.view": "all", "wincc.edit": "all"}))
+    mine, other = equipment(client, a)["id"], equipment(client, c)["id"]
+    with SessionLocal.begin() as db:
+        rows = [WinccAnomaly(equipment_id=eid, kind="stop", start=3600, end=7200) for eid in (mine, other)]
+        db.add_all(rows)
+        db.flush()
+        ids = [r.id for r in rows]
+
+    def seen(h):
+        return {i["id"] for i in ok(client.get("/api/wincc/anomalies", headers=h))["items"]} & set(ids)
+
+    assert seen(viewer.h) == {ids[0]} and seen(admin_h) == set(ids)
+    ok(client.post(f"/api/wincc/anomalies/{ids[0]}", headers=viewer.h, json={"verdict": "real"}))
+    denied(client.post(f"/api/wincc/anomalies/{ids[1]}", headers=viewer.h, json={"verdict": "real"}))
+    with SessionLocal.begin() as db:
+        db.get(Equipment, other).company_shared = True
+    assert seen(viewer.h) == set(ids)

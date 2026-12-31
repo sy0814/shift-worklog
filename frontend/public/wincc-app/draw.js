@@ -241,7 +241,10 @@ const DRAW = (() => {
   function item(it, label, k = 1) {
     const { w } = it, h = foot(it) /* 名称、读数从这里往下排 */, m = it.flip && it.type !== 'orebin' ? ` translate(${w} 0) scale(-1 1)` : '', spin_ = `rotate(${it.rot || 0} ${w / 2} ${it.h / 2})${m}`, slope = it.neat && it.rot && it.type === 'conveyor';
     const size = it.size || (it.type === 'text' ? 18 : 13);
-    const cap = it.type === 'text' ? `<text class="cap free" x="0" y="${h / 2}" dominant-baseline="central" style="font-size:${(size) * k}px">${esc(label)}</text>`
+    // 说明文字可以分几行：整块上下居中，靠左 / 居中 / 靠右
+    const free = () => { const lines = String(label).split('\n'), px = size * k, lh = px * 1.3, x = it.align === 'middle' ? w / 2 : it.align === 'end' ? w : 0, top = h / 2 - (lines.length - 1) * lh / 2;
+      return `<text class="cap free${it.bold ? ' bold' : ''}" x="${x}" y="${top}"${it.align ? ` text-anchor="${it.align}"` : ''} dominant-baseline="central" style="font-size:${px}px">${lines.length < 2 ? esc(label) : lines.map((s, i) => `<tspan x="${x}" y="${top + i * lh}">${esc(s) || ' '}</tspan>`).join('')}</text>`; };
+    const cap = it.type === 'text' ? free()
       : it.type === 'frame' ? `<text class="cap frameCap" x="12" y="22" style="font-size:${(size + 1) * k}px">${esc(label)}</text>`
       : it.type === 'html' ? `<text class="num" x="${w / 2}" y="${h / 2}" text-anchor="middle" dominant-baseline="central" style="font-size:${Math.max(10, Math.min(18, h * .6))}px"></text>`
       : it.type === 'button' ? `<text class="cap btnCap" x="${w / 2}" y="${h / 2}" text-anchor="middle" dominant-baseline="central" style="font-size:${size * k}px">${esc(label)}</text>`

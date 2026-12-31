@@ -1569,6 +1569,24 @@ class WinccReport(Base):
     last_period: Mapped[int | None] = mapped_column(BigInteger)
 
 
+class WinccAnomaly(Base):
+    """异常预警（试运行，只记录不通知，迁移 0095）。由 wincc/anomalies.py 每小时写。"""
+
+    __tablename__ = "wincc_anomalies"
+    __table_args__ = (Index("ix_wincc_anomalies_device", "equipment_id", "start"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id", ondelete="CASCADE"))
+    point_id: Mapped[int | None]  # 空 = 整台设备（停机）
+    kind: Mapped[str] = mapped_column(String(5))  # low / high / stop
+    start: Mapped[int] = mapped_column(BigInteger, index=True)  # UTC 秒，整点
+    end: Mapped[int] = mapped_column(BigInteger)
+    value: Mapped[float | None] = mapped_column(Float)  # 偏得最远的那一小时平均值
+    lo: Mapped[float | None] = mapped_column(Float)
+    hi: Mapped[float | None] = mapped_column(Float)
+    verdict: Mapped[str] = mapped_column(String(5), default="", server_default="")  # 空 / real / false
+
+
 class WinccEvent(Base):
     __tablename__ = "wincc_events"
 

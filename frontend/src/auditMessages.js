@@ -30,6 +30,8 @@ const VERB = [
   ['restore_item', '恢复了', 'je vratio', 'restored'],
 ]
 const FIELD = [
+  // WinCC 异常预警
+  ['verdict', '人工判断', 'ocena', 'verdict'],
   // 任务、项目、巡查
   ['confirmed_at', '确认时间', 'vreme potvrde', 'confirmed at'],
   ['discarded_by', '废弃人', 'odbacio', 'discarded by'],

@@ -126,14 +126,14 @@
   // 三页：WinCC 当前故障、故障历史、本系统的超限和断线。没接 WinCC 故障消息时先看后一页
   let evTab = null;
   A.pages.events = async (v, arg, here) => {
-    if (arg) evTab = arg; const F = A.faults, tab = evTab || (F.used() ? 'now' : 'own'), KEYS = ['now', 'hist', 'own'], box = h('div'); let stop = null, turn = 0;
+    if (arg) evTab = arg; const F = A.faults, tab = evTab || (F.used() ? 'now' : 'own'), KEYS = ['now', 'hist', 'own', 'anom'], box = h('div'); let stop = null, turn = 0;
     const btns = KEYS.map(k => h('button', { role: 'tab', type: 'button', onclick: () => pick(k) }, t('ev_' + k)));
     async function pick(k, first) {
       stop?.(); stop = null; if (!first) evTab = k; const mine = ++turn; btns.forEach((b, i) => { b.setAttribute('aria-selected', String(KEYS[i] === k)); b.tabIndex = KEYS[i] === k ? 0 : -1; }); box.replaceChildren();
       const ok = () => here() && mine === turn;
-      if (k === 'now') { if (F.used()) stop = F.now(box); else { box.append(h('div', { class: 'empty' }, t('fNone'))); const wait = F.onLive = () => { if (F.used()) pick('now', first); }; stop = () => { if (F.onLive === wait) F.onLive = null; }; } } else if (k === 'hist') stop = F.history(box, ok); else try { await own(box, ok); } catch (e) { if (ok()) box.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: () => pick(k) }, t('retry'))))); }
+      if (k === 'now') { if (F.used()) stop = F.now(box); else { box.append(h('div', { class: 'empty' }, t('fNone'))); const wait = F.onLive = () => { if (F.used()) pick('now', first); }; stop = () => { if (F.onLive === wait) F.onLive = null; }; } } else if (k === 'hist') stop = F.history(box, ok); else try { await (k === 'anom' ? anomalies : own)(box, ok); } catch (e) { if (ok()) box.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: () => pick(k) }, t('retry'))))); }
     }
-    v.append(h('div', { class: 'pnTabs', role: 'tablist', onkeydown: e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const i = (btns.indexOf(document.activeElement) + d + 3) % 3; pick(KEYS[i]); btns[i].focus(); } }, btns), box);
+    v.append(h('div', { class: 'pnTabs', role: 'tablist', onkeydown: e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const i = (btns.indexOf(document.activeElement) + d + KEYS.length) % KEYS.length; pick(KEYS[i]); btns[i].focus(); } }, btns), box);
     A.cleanup = () => { turn++; stop?.(); }; await pick(tab, true);
   };
   async function own(v, here) {
@@ -141,6 +141,20 @@
     if (A.meta.is_admin) v.append(h('div', { class: 'row gap' }, h('button', { onclick: () => A.go('settings', 'bots') }, t('botsBtn'))));
     if (!rows.length) { v.append(h('div', { class: 'empty' }, t('noEvents'))); return; }
     v.append(h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, [t('time'), t('event'), t('name'), t('value'), t('limit'), t('lasted')].map((x, i) => h('th', { class: i > 2 ? 'num' : '' }, x)))), h('tbody', {}, rows.map(e => { const p = A.byId.get(e.point_id); return h('tr', {}, h('td', { class: 'nw' }, A.time(e.at)), h('td', {}, h('span', { class: 'pill ' + (['online', 'normal'].includes(e.kind) ? 'good' : 'bad') }, t('e_' + e.kind))), h('td', {}, p ? A.pname(p) : srcName(e.source)), h('td', { class: 'num' }, e.value == null ? '' : A.fmt(e.value, p)), h('td', { class: 'num' }, e.limit == null ? '' : A.fmt(e.limit, p)), h('td', { class: 'num' }, e.duration_s == null ? '' : t('nSec', { x: e.duration_s }))); })))));
+  }
+
+  // 异常预警（试运行）：学到哪了 + 记录下来的异常；不发通知
+  async function anomalies(v, here) {
+    const d = await A.call('/anomalies'); if (!here()) return;
+    const table = (heads, rows) => h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, heads.map(x => h('th', {}, x)))), h('tbody', {}, rows)));
+    v.replaceChildren(h('p', { class: 'muted' }, t('anHint')));
+    if (!d.equipment.length) v.append(h('div', { class: 'empty' }, t('anNoLinks')));
+    else v.append(table([t('anEq'), t('anRun'), t('anHours'), t('anReady')], d.equipment.map(e => h('tr', {}, h('td', {}, `${e.code} ${e.names[A.code()] || e.names.zh || ''}`), h('td', {}, h('span', { class: 'pill ' + (e.has_run ? 'good' : 'bad') }, t(e.has_run ? 'anHasRun' : 'anNoRun'))), h('td', { class: 'num' }, String(e.hours)), h('td', { class: 'num' }, `${e.ready} / ${e.points}`)))));
+    if (!d.items.length) { v.append(h('div', { class: 'empty' }, t('anNone'))); return; }
+    const mark = (r, k) => h('button', { type: 'button', 'aria-pressed': String(r.verdict === k), class: r.verdict === k ? 'primary' : '', onclick: async () => { try { const next = r.verdict === k ? '' : k; await A.call('/anomalies/' + r.id, { method: 'POST', body: { verdict: next } }); r.verdict = next; row(r); } catch (e) { A.fail(e); } } }, t('an_' + k));
+    const cells = new Map(), row = r => cells.get(r.id)?.replaceChildren(...(A.meta.can_edit ? [mark(r, 'real'), mark(r, 'false')] : [r.verdict ? t('an_' + r.verdict) : '']));
+    v.append(h('div', { class: 'row gap' }), table([t('time'), t('anEq'), t('name'), t('event'), t('value'), t('anRange'), t('lasted'), ''], d.items.map(r => { const p = A.byId.get(r.point_id), cell = h('td', { class: 'nw' }); cells.set(r.id, cell); return h('tr', {}, h('td', { class: 'nw' }, A.time(r.start)), h('td', {}, r.code || ''), h('td', {}, p ? A.pname(p) : ''), h('td', {}, h('span', { class: 'pill bad' }, t('an_' + r.kind))), h('td', { class: 'num' }, r.value == null ? '' : A.fmt(r.value, p)), h('td', { class: 'num nw' }, r.lo == null ? '' : `${A.fmt(r.lo, p)} ~ ${A.fmt(r.hi, p)}`), h('td', { class: 'num' }, t('nHours', { x: Math.round((r.end - r.start) / 3600000) })), cell); })));
+    d.items.forEach(row);
   }
 
   // ---- 报表 ----

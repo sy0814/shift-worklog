@@ -22,13 +22,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from .. import audit, secretbox
 from ..db import SessionLocal
 from ..models import WinccEvent, WinccPoint, WinccPointTable, WinccSource
-from . import faults, protocol, reports
+from . import anomalies, faults, protocol, reports
 from .store import DAY, expected, history, minute_of, period_mask, settings
 
 log = logging.getLogger("wincc")
 FIREWALL_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-firewall")
 # 报表可能要等 AI 几分钟，不能和报警排同一个队
 REPORT_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-reports")
+# 异常预警单独一个线程：算得慢也不挡定时报表
+ANOMALY_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-anomalies")
 
 
 def millis():
@@ -671,7 +673,7 @@ def _status(value):
 def run(stop):
     receiver = Receiver()
     rules = Firewall()
-    sock = bound = job = None
+    sock = bound = job = watch = None
     reload_at = publish_at = maintenance_at = 0
     try:
         while not stop.is_set():
@@ -707,6 +709,8 @@ def run(stop):
                 _status("disk" if receiver.low else "running")
                 if not job or job.done():
                     job = REPORT_POOL.submit(reports.run_due)
+                if not watch or watch.done():
+                    watch = ANOMALY_POOL.submit(anomalies.run_due)
                 maintenance_at = now + 60000
             try:
                 raw, address = sock.recvfrom(65535)
