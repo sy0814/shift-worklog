@@ -1,0 +1,125 @@
+"""每小时报表：时间段和文字格式。数据都是虚构的。"""
+from datetime import datetime
+from types import SimpleNamespace
+
+from app.db import SessionLocal
+from app.wincc import reports
+
+
+def _report(**kw):
+    return SimpleNamespace(kind="hourly", lang="en", time="07:30", name="Belts", point_ids=[1], **kw)
+
+
+def test_hourly_period_follows_the_shift(client):
+    with SessionLocal() as db:
+        start, end, label = reports.period(db, _report(), datetime(2026, 7, 6, 13, 5, 30), True)
+        assert end - start == 6 * 3600 and label == "2026-07-06 Day shift"
+        # 交班后第一个小时内：发整个上一班
+        start, end, label = reports.period(db, _report(), datetime(2026, 7, 6, 15, 5, 30), True)
+        assert end - start == 8 * 3600 and label == "2026-07-06 Day shift"
+
+
+def _panel(names="前一日3号皮带每小时重量"):
+    items = []
+    for row, hour in enumerate((7, 8, 9), 1):
+        items.append({"id": f"t{row}", "type": "text", "g": "f", "row": row, "col": 0, "label_zh": f"{hour}-{hour + 1}时重量"})
+        for col, pid in ((1, hour * 10), (2, hour * 10 + 1)):
+            items.append({"id": f"v{row}{col}", "type": "value", "g": "f", "row": row, "col": col, "bind": {"value": pid}})
+    return SimpleNamespace(id=1, name_zh=names, name_sr="", name_en="", data={"panel": "belt3", "items": items})
+
+
+def test_hourly_text_uses_the_values_already_collected(monkeypatch):
+    screen = _panel()
+    slots = reports.belts([screen])[0][1]
+    assert slots == {7: (70, 71), 8: (80, 81), 9: (90, 91)}
+    monkeypatch.setattr(reports, "_chosen", lambda db, report, screens=None: [(screen, slots)])
+    start = reports._epoch(datetime(2026, 7, 6, 7, 0))
+    # 7-8 已刷新；8-9 刷新了、重量是 0；9-10 还是昨天的数 = 没写进来
+    old = {70: 100, 71: 400, 80: 111, 81: 700, 90: 222, 91: 800}
+    new = {70: 259, 71: 500, 80: 0, 81: 900, 90: 222, 91: 800}
+    monkeypatch.setattr(reports, "_latest", lambda ids, at: _minutes(old if (at - start) % 3600 == 3480 else new))
+    lines = reports._hourly(None, _report(), start, start + 3 * 3600)
+    assert lines == ["Capacity: 3# Belt", "07-08h: 259 t/h", "08-09h: 0 t/h", "09-10h: —", " ", "Average: 130 t/h"]
+    assert reports.pending(None, _report(), (start, start + 3 * 3600, ""))
+    assert not reports.pending(None, _report(), (start, start + 2 * 3600, ""))
+
+
+def _minutes(values, before=None):
+    return {p: (v, (before or values)[p]) for p, v in values.items()}
+
+
+def test_value_must_settle(monkeypatch):
+    # 刚变的那一分钟（两个读数可能还没写齐）先不认
+    end = reports._epoch(datetime(2026, 7, 6, 8, 0))
+    old, new = {70: 100, 71: 400}, {70: 100, 71: 500}
+    read = lambda ids, at: _minutes(old) if at < end else _minutes(new, old)
+    monkeypatch.setattr(reports, "_latest", read)
+    assert reports._slot_value([70, 71], (70, 71), end) is None
+    monkeypatch.setattr(reports, "_latest", lambda ids, at: _minutes(old if at < end else new))
+    assert reports._slot_value([70, 71], (70, 71), end) == 100
+
+
+def test_total_updated_before_weight(monkeypatch):
+    # 累计先变、重量还是昨天的：先等；到最晚时刻还没变，才认为和昨天一样
+    end = reports._epoch(datetime(2026, 7, 6, 8, 0))
+    monkeypatch.setattr(reports, "_latest", lambda ids, at: _minutes({70: 100, 71: 400 if at < end else 500}))
+    monkeypatch.setattr(reports, "_read_at", lambda end: end + 120)
+    assert reports._slot_value([70, 71], (70, 71), end) is None
+    monkeypatch.setattr(reports, "_read_at", lambda end: end + reports.GIVE_UP - 1)
+    assert reports._slot_value([70, 71], (70, 71), end) is None
+    monkeypatch.setattr(reports, "_read_at", lambda end: end + reports.GIVE_UP)
+    assert reports._slot_value([70, 71], (70, 71), end) == 100
+
+
+def test_minutes_must_be_adjacent_and_complete(monkeypatch):
+    def row(t, value):
+        return SimpleNamespace(pid=1, n=1, last=value, _mapping={"t": t})
+
+    rows = [row(600, 5), row(720, 5), row(780, 9)]
+    monkeypatch.setattr(reports, "history", lambda: SimpleNamespace(rows=lambda *a: rows))
+    assert reports._latest([1], 780) == {1: (5, None)}  # 中间缺一分钟；780 还没走完
+    assert reports._latest([1], 840) == {1: (9, 5)}
+    assert reports._latest([1], 900) == {}  # 刚结束的那一分钟缺了
+
+
+def test_only_fully_selected_panels():
+    a, b = _panel(), _panel("另一块面板")
+    b.id, b.data["items"][1]["bind"] = 2, {"value": 999}  # 和 a 只共用一部分点
+    db = SimpleNamespace(scalars=lambda query: [a, b])
+    report = SimpleNamespace(point_ids=[70, 80, 90])
+    assert [s.id for s, _ in reports._chosen(db, report)] == [1]
+
+
+def test_old_shift_is_not_read_from_current_values():
+    end = reports._epoch(datetime(2026, 7, 6, 15, 0))
+    assert reports._read_at(end) == end + reports.GIVE_UP
+
+
+def test_belts_endpoint(client, admin_h):
+    assert client.get("/api/wincc/reports/belts", headers=admin_h).json() == []
+
+
+def test_clock_going_back_does_not_skip_an_hour(client):
+    """2026-10-25 03:00 回拨到 02:00：两个“2 点”要各发一次。"""
+    with SessionLocal() as db:
+        first = reports.period(db, _report(), datetime(2026, 10, 25, 2, 5, 30, fold=0), True)
+        second = reports.period(db, _report(), datetime(2026, 10, 25, 2, 5, 30, fold=1), True)
+        assert second[1] - first[1] == 3600
+
+
+def test_missed_end_of_shift_is_caught_up(client):
+    with SessionLocal() as db:
+        window = reports.period(db, _report(), datetime(2026, 7, 6, 17, 5, 30), True)  # 中班 15-17
+        day_start = reports._epoch(datetime(2026, 7, 6, 7, 0))
+        missed = reports._missed_shift(db, "hourly", (day_start + 3 * 3600) * 1000, window, "en")  # 只发到 10 点
+        assert missed[:2] == (day_start, day_start + 8 * 3600)
+        assert reports._missed_shift(db, "hourly", window[0] * 1000, window, "en") is None  # 上一班发全了
+        assert reports._missed_shift(db, "hourly", (day_start - 86400) * 1000, window, "en") is None  # 太久的不补
+
+
+def test_waits_for_the_last_minute_at_shift_change(client):
+    """交班后 15 秒内最后一分钟还没入库：这时只发到上一个满小时，不提前发整班。"""
+    with SessionLocal() as db:
+        early = reports.period(db, _report(), datetime(2026, 7, 6, 15, 0, 5), True)
+        later = reports.period(db, _report(), datetime(2026, 7, 6, 15, 0, 20), True)
+        assert early[1] - early[0] == 7 * 3600 and later[1] - later[0] == 8 * 3600

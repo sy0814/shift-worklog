@@ -127,7 +127,7 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 | `GET /views`、`PUT /views`（`wincc.edit`） | 全部显示设置 `{rev, shops:[…], items:{"default":{…}, "车间 id":{…}}}`，整份替换；`rev` 不是最新 → 409 `wincc view settings were changed`。键见 `routers/wincc_view.py` 的 `Settings`。没有 `wincc.edit` 的人，`/screens`、`/screens/{id}/html`、`/screens/checks`、`/texts` 按 `screens` 过滤 |
 | `/out/clients`、`/out/pushes`（管理员） | 数据输出的密钥和推送目标，见 [WINCC_OUTPUT_API.md](WINCC_OUTPUT_API.md) |
 | `GET /events?limit=200` | `[{id, kind:"offline"|"online"|"hi"|"lo"|"normal", source, point_id, value, limit, at, duration_s}]`，`duration_s` = 报警前持续了几秒 |
-| `GET /reports`、`PUT /reports` | 报表 `[{id, name, kind:"shift"|"daily"|"weekly"|"monthly", time:"HH:MM", lang, point_ids, feishu, enabled, ai}]`，外面包一层 `{rev, items}`，整份替换；`rev` 不是最新 → 409 `wincc reports were changed by someone else` |
+| `GET /reports`、`PUT /reports` | 报表 `[{id, name, kind:"hourly"|"shift"|"daily"|"weekly"|"monthly", time:"HH:MM", lang, point_ids, feishu, enabled, ai}]`，外面包一层 `{rev, items}`，整份替换；`rev` 不是最新 → 409 `wincc reports were changed by someone else` |
 | `GET /reports/{id}/preview` | 最近一期 `{title, start, end, rows:[{point_id, name, unit, kind, avg, min, max, last, run_hours, starts, completeness, arrival_rate, valid_rate, expected_count, received_count, valid_count, bad_count, missing_count, quality_status, analysis_allowed}]}` |
 | `POST /reports/{id}/send` | 立即发飞书 → `{ok:true}`；没有收 WinCC 报表的机器人 → 400 `feishu is not configured`；部分群失败 → 502 `feishu: some bots failed: 名字` |
 | `POST /reports/{id}/ai` | 试写 AI 总结，返回 `{summary, items:[…], sent, skipped}`（`sent` = 实际发给模型的内容，全部跳过时为 null，skipped 为本期跳过数）。要 `wincc.edit`，最长等 4 分钟；报表的 `ai` = 发飞书时附上 |
@@ -147,7 +147,7 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 - 不指定 target_id 或传 null 就按请求顺序追加。指定时整张覆盖，保留 id 和 sort，版本加一，底图省略或传 null、空串都清空。目标重复 422，base_version 不符 409，整批回滚。预览只检查，不写库。实际导入和其他画面操作均留痕，图形和底图只记数量、大小。
 - `wincc_screen_checks` 以画面和图形编号为联合主键。摘要包含上述四路信号、位索引、判断值、反向、系数和上下限。按来源和位号识别同一信号，自动接上、移动、改名不影响核对。保存和覆盖清除消失图形的记录，删画面级联删除。
 
-报表按班次口径：夜班归属下班那天（23:00～07:00），见 `RULES.md`「排班」；`shift` 报表在每班结束后发。飞书用现有的群机器人（`feishu.py`）。
+报表按班次口径：夜班归属下班那天（23:00～07:00），见 `RULES.md`「排班」；`shift` 报表在每班结束后发；`hourly` 报表在整点后 MES 写进小时重量即发本班逐小时重量（`Capacity: 7# Belt / 07-08h: 658 t/h / Average`），取数据面板里的小时重量点（`GET /reports/belts` 列出可选面板，`point_ids` 记这些点），预览返回 `rows:[]` 和 `lines`。飞书用现有的群机器人（`feishu.py`）。
 
 | 中文 | Srpski | English |
 |---|---|---|
