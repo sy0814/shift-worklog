@@ -190,25 +190,33 @@ def _read_at(end):
 
 
 def _latest(ids, at):
-    """各点在 at 时刻最后两分钟的值（新的在前）；断线、坏质量 = None。"""
+    """各点在 at 时刻之前最后一个整分钟的值和它前一分钟的值；断线、坏质量、缺这一分钟 = None。"""
     values = {}
     if ids:
-        for r in sorted(history().rows("minute", ids, at - 180, at + 60), key=lambda r: r._mapping["t"]):
-            values[r.pid] = (r.last if r.n else None, values.get(r.pid, (None,))[0])
-    return values
+        for r in sorted(history().rows("minute", ids, at - 180, at), key=lambda r: r._mapping["t"]):
+            t = r._mapping["t"]
+            if t + 60 > at:  # 还没走完的一分钟不看
+                continue
+            value, _, last = values.get(r.pid, (None, None, None))
+            values[r.pid] = (r.last if r.n else None, value if last == t - 60 else None, t)
+    return {pid: v[:2] for pid, v in values.items()}
 
 
 def _slot_value(ids, pair, end):
-    """end 结束的那一小时的重量。面板上的数保留一天，所以要和这一小时结束前比：
-    变过了（且连续两分钟没再变、累计不是 0）才算 MES 已经写进来，否则 None。"""
+    """end 结束的那一小时的重量。面板上的数保留一天，所以要和这一小时结束前比，
+    连续两分钟稳定、累计不是 0、重量变过了才算 MES 已经写进来，否则 None。
+    只有累计变了、重量没变（可能重量还没写到，也可能和昨天一样）：等到最晚时刻才认。"""
     weight, total = pair or (None, None)
     if weight is None:
         return None
-    before, now = _latest(ids, end - 120), _latest(ids, _read_at(end))
+    at = _read_at(end)
+    before, now = _latest(ids, end - 120), _latest(ids, at)
     keys = [p for p in pair if p is not None]
     old = [before.get(p, (None,))[0] for p in keys]
     new, prior = ([now.get(p, (None, None))[i] for p in keys] for i in (0, 1))
     if None in old or None in new or new != prior or new == old or (total is not None and not new[-1]):
+        return None
+    if new[0] == old[0] and at < end + GIVE_UP:
         return None
     return new[0]
 

@@ -59,6 +59,26 @@ def test_value_must_settle(monkeypatch):
     assert reports._slot_value([70, 71], (70, 71), end) == 100
 
 
+def test_total_updated_before_weight(monkeypatch):
+    # 累计先变、重量还是昨天的：先等；到最晚时刻还没变，才认为和昨天一样
+    end = reports._epoch(datetime(2026, 7, 6, 8, 0))
+    monkeypatch.setattr(reports, "_latest", lambda ids, at: _minutes({70: 100, 71: 400 if at < end else 500}))
+    monkeypatch.setattr(reports, "_read_at", lambda end: end + 120)
+    assert reports._slot_value([70, 71], (70, 71), end) is None
+    monkeypatch.setattr(reports, "_read_at", lambda end: end + reports.GIVE_UP)
+    assert reports._slot_value([70, 71], (70, 71), end) == 100
+
+
+def test_minutes_must_be_adjacent_and_complete(monkeypatch):
+    def row(t, value):
+        return SimpleNamespace(pid=1, n=1, last=value, _mapping={"t": t})
+
+    rows = [row(600, 5), row(720, 5), row(780, 9)]
+    monkeypatch.setattr(reports, "history", lambda: SimpleNamespace(rows=lambda *a: rows))
+    assert reports._latest([1], 780) == {1: (5, None)}  # 中间缺一分钟；780 还没走完
+    assert reports._latest([1], 840) == {1: (9, 5)}
+
+
 def test_only_fully_selected_panels():
     a, b = _panel(), _panel("另一块面板")
     b.id, b.data["items"][1]["bind"] = 2, {"value": 999}  # 和 a 只共用一部分点
