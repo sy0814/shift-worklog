@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- 不许联网：文件只在这个网页里读 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>WinCC 高低限转换</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1080px;padding:20px;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;color:#1f2d38;background:#f3f6f8}
+h1{font-size:21px;margin:0 0 4px}h2{font-size:16px;margin:0 0 6px}section{background:#fff;border:1px solid #d8e0e6;border-radius:10px;padding:14px 16px;margin-top:14px}
+p{margin:4px 0}.muted{color:#5a6b78}.bad{color:#b3261e}.ok{color:#15713a}.row{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;align-items:end}
+button,select,input[type=number]{font:inherit;padding:7px 12px;border:1px solid #b9c6cf;border-radius:7px;background:#fff}button{cursor:pointer;padding:8px 16px}button.main{background:#1c5fa8;border-color:#1c5fa8;color:#fff}button:disabled,select:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #8dbcf0}
+label.f{display:flex;flex-direction:column;font-size:13px;color:#5a6b78}label.f select{min-width:180px;max-width:260px;color:#1f2d38}label.f input{width:120px;color:#1f2d38}
+#state,#sum,#done{min-height:26px;margin-top:8px}.scroll{max-height:420px;overflow:auto;border:1px solid #d8e0e6;border-radius:7px;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:5px 10px;border-bottom:1px solid #e6ecf0;overflow-wrap:anywhere}th{position:sticky;top:0;background:#eef3f6}
+textarea{width:100%;height:170px;font:13px/1.5 Consolas,ui-monospace,monospace;padding:8px;border:1px solid #c5d0d8;border-radius:7px;white-space:pre}
+</style></head><body>
+<h1>WinCC 高低限转换</h1>
+<p class="muted">把 WinCC 导出的限值清单变成系统「导入变量」能用的表。文件只在这台电脑上读，这个网页不能联网。</p>
+<section>
+  <h2>1. 选 WinCC 导出的文件</h2>
+  <p>可以是 .xlsx、.txt 或 .csv。旧的 .xls 请先用 Excel 另存成 .xlsx。</p>
+  <div class="row"><button class="main" id="pick">选文件</button><label class="f">工作表<select id="sheet" disabled></select></label><label class="f">表头在第几行<select id="head" disabled></select></label><label class="f">文字编码（乱码时换）<select id="enc"><option value="">自动</option><option value="gb18030">中文 GBK</option><option value="windows-1250">塞语 Windows-1250</option><option value="windows-1252">西欧 Windows-1252</option></select></label></div>
+  <input type="file" id="file" accept=".xlsx,.txt,.csv" hidden>
+  <p id="state" role="status">还没有选文件</p>
+</section>
+<section>
+  <h2>2. 核对每一列</h2>
+  <p>已经自动认过一遍，不对的自己选。用「限值 + 类型」或者「高限、低限」都可以，用不到的留「没有」。</p>
+  <div class="row" id="cols"></div>
+  <div class="row">
+    <label class="f">来源（必选）<select id="src"><option value="">选来源</option><option>A</option><option>B</option><option>C</option><option>D</option></select></label>
+    <label class="f">同一边有几级时<select id="level"><option value="first">用先到的（高、低）</option><option value="last">用后到的（高高、低低）</option></select></label>
+    <label class="f">延迟没写单位时算<select id="unit"><option value="s">秒</option><option value="ms">毫秒</option><option value="min">分钟</option></select></label>
+    <label class="f">没有延迟时填几秒<input id="delay" type="number" min="0" max="3600" step="1" value="5"></label>
+  </div>
+  <div class="row"><label><input type="checkbox" id="alarm" checked> 导入后就报警</label><label><input type="checkbox" id="down"> 变量名空着时，用上面一行的</label></div>
+</section>
+<section>
+  <h2>3. 核对结果，保存</h2>
+  <p id="sum" role="status"></p>
+  <div class="scroll"><table><thead><tr><th>变量</th><th>低限</th><th>高限</th><th>低限延迟</th><th>高限延迟</th><th>说明</th></tr></thead><tbody id="body"></tbody></table></div>
+  <div class="row"><button class="main" id="save" disabled>保存导入表</button></div>
+  <p id="done" class="ok" role="status"></p>
+  <p class="muted">然后在系统里打开「列表 → 导入变量」，选这张表，看过再点导入。空着的格子表示不改系统里原来的值。</p>
+</section>
+<section>
+  <h2>认不出来？</h2>
+  <p>点下面的按钮，得到一份格式样本：变量名和文字换成代号，数字照留。<b>表头原样保留，发出去之前请看一遍</b>，里面不该有真实名称。</p>
+  <div class="row"><button id="sample" disabled>生成格式样本</button><button id="copy" disabled>复制</button></div>
+  <textarea id="out" readonly aria-label="格式样本" style="margin-top:8px"></textarea>
+</section>
+<script>
+'use strict';
+const L = (() => {
+  // ---- 读文件 ----
+  const ent = s => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (_, x, d, n) => n ? { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[n.toLowerCase()] : String.fromCodePoint(x ? parseInt(x, 16) : +d));
+  const BIG = 60e6;
+  async function unzip(buf) {
+    const b = new Uint8Array(buf), v = new DataView(b.buffer, b.byteOffset, b.length), out = new Map(); let e = b.length - 22;
+    while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw Error('这不是能读的 .xlsx 文件');
+    let p = v.getUint32(e + 16, true);
+    for (let n = v.getUint16(e + 10, true); n--;) {
+      if (v.getUint32(p, true) !== 0x02014b50) throw Error('这个 .xlsx 文件坏了');
+      const how = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true), name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl));
+      out.set(name.replace(/^\//, ''), async () => {
+        const s = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), raw = b.subarray(s, s + size);
+        if (how === 0) return new TextDecoder().decode(raw);
+        if (how !== 8) throw Error('这个 .xlsx 的压缩方式读不了，请用 Excel 另存一次');
+        const r = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), part = []; let sum = 0;
+        for (let x; !(x = await r.read()).done;) { sum += x.value.length; if (sum > BIG) { r.cancel(); throw Error('文件太大'); } part.push(x.value); }
+        return new Blob(part).text();
+      });
+      p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    }
+    return out;
+  }
+  const attr = (s, k) => { const m = new RegExp('(?:^|\\s)(?:\\w+:)?' + k + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')').exec(s); return m ? ent(m[1] ?? m[2]) : ''; };
+  const each = (xml, tag) => [...xml.matchAll(new RegExp(`<(?:\\w+:)?${tag}(\\s[^>]*?)?(?:/>|>([\\s\\S]*?)</(?:\\w+:)?${tag}>)`, 'g'))].map(m => [m[1] || '', m[2] || '']);
+  const words = xml => each(xml.replace(/<(?:\w+:)?rPh[\s>][\s\S]*?<\/(?:\w+:)?rPh>/g, ''), 't').map(x => ent(x[1])).join('');
+  async function xlsx(buf) {
+    const z = await unzip(buf), get = async n => z.has(n) ? await z.get(n)() : '';
+    const rel = new Map(each(await get('xl/_rels/workbook.xml.rels'), 'Relationship').map(([a]) => [attr(a, 'Id'), attr(a, 'Target')]));
+    const shared = each(await get('xl/sharedStrings.xml'), 'si').map(x => words(x[1])), out = [];
+    for (const [a] of each(await get('xl/workbook.xml'), 'sheet')) {
+      const id = /\s\w+:id\s*=\s*["']([^"']+)/.exec(a)?.[1], to = rel.get(id); if (!to) continue;
+      const rows = []; let next = 0;
+      for (const [ra, body] of each(await get(to.startsWith('/') ? to.slice(1) : 'xl/' + to), 'row')) {
+        next = +attr(ra, 'r') || next + 1; const row = []; let c = -1;
+        for (const [ca, inner] of each(body, 'c')) {
+          const ref = /^[A-Z]+/.exec(attr(ca, 'r'))?.[0]; c = ref ? [...ref].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1 : c + 1; if (c > 500) continue;
+          const t = attr(ca, 't'), val = ent(each(inner, 'v')[0]?.[1] || '');
+          row[c] = t === 's' ? shared[+val] ?? '' : t === 'inlineStr' ? words(inner) : t === 'e' ? '' : val;
+        }
+        rows.push(Array.from(row, x => (x ?? '').trim()));
+      }
+      out.push({ name: attr(a, 'name'), rows: rows.filter(r => r.some(Boolean)), raw: true });
+    }
+    if (!out.length) throw Error('这个 .xlsx 里没有读到表格');
+    return out;
+  }
+  function decode(buf, enc) {
+    const b = new Uint8Array(buf), bom = b[0] === 255 && b[1] === 254 ? 'utf-16le' : b[0] === 254 && b[1] === 255 ? 'utf-16be' : b[0] === 239 && b[1] === 187 && b[2] === 191 ? 'utf-8' : '';
+    if (bom || enc) return new TextDecoder(bom || enc).decode(b);
+    if (b.length > 3 && !b[1] && !b[3]) return new TextDecoder('utf-16le').decode(b);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('gb18030').decode(b); }
+  }
+  function split(text, sep) {
+    const rows = []; let row = [], cell = '', q = false; const end = () => { row.push(cell.trim().replace(/^'(?=[=+\-@])/, '')); cell = ''; };
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c !== '"') cell += c; else if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else if (c === '"' && !cell) q = true; else if (c === sep) end(); else if (c === '\n' || c === '\r') { end(); rows.push(row); row = []; } else cell += c;
+    }
+    end(); rows.push(row); return rows.filter(r => r.some(Boolean));
+  }
+  const table = text => { const all = ['\t', ';', ','].map(s => { const rows = split(text.replace(/^\ufeff/, ''), s); return { rows, n: guess(rows).score, w: Math.max(0, ...rows.slice(0, 50).map(r => r.length)) }; }); return all.sort((a, b) => b.n - a.n || b.w - a.w)[0].rows; };
+  async function read(buf, enc) {
+    const b = new Uint8Array(buf);
+    if (b[0] === 0xd0 && b[1] === 0xcf) throw Error('这是旧的 .xls，请用 Excel 另存成 .xlsx 再选');
+    if (b[0] === 0x50 && b[1] === 0x4b) return xlsx(buf);
+    return [{ name: '', rows: table(decode(buf, enc)) }];
+  }
+
+  // ---- 认列 ----
+  const fold = s => s.toLowerCase().replace(/[\s_\-()（）:：/.*]/g, '');
+  const COLS = { tag: '变量名', value: '限值', type: '类型（上限 / 下限）', lo: '低限', hi: '高限', other: '限值来自变量', delay: '延迟', unit: '延迟单位' };
+  const HEAD = {
+    tag: 'itemid tag tagname monitoredtag tagtobemonitored tagtomonitor variable variablename varname überwachtevariable 变量 变量名 变量名称 监视变量 监视的变量 要监视的变量 被监视变量 被监视的变量 位号',
+    value: 'comparisonvalue limitvalue limit threshold vergleichswert grenzwert 比较值 限制值 限值 极限值',
+    type: 'limittype limitvaluetype typeoflimit comparison comparisontype comparisonmode mode condition vergleich 限值类型 限制值类型 限制类型 比较 比较类型 比较模式 模式 条件 类型',
+    lo: 'low lo lowlimit lowerlimit limitvaluelower lowerlimitvalue lowlimitvalue unteregrenze untererGrenzwert 下限 下限值 低限 低限值 限制值下限 限值下限',
+    hi: 'high hi highlimit upperlimit limitvalueupper upperlimitvalue highlimitvalue oberegrenze obererGrenzwert 上限 上限值 高限 高限值 限制值上限 限值上限',
+    other: 'comparisonvaluetag tagforcomparisonvalue comparisontag limitvaluetag limittag indirect vergleichswertvariable 比较值变量 限值变量 限制值变量 间接',
+    delay: 'delay delaytime timedelay verzögerung verzögerungszeit 延迟 延迟时间 时间延迟 延时',
+    unit: 'delayunit timeunit unitoftime delaytimeunit 延迟单位 时间单位 延迟时间单位',
+  };
+  for (const k in HEAD) HEAD[k] = HEAD[k].split(' ').map(fold);
+  /** 往下找 30 行，哪一行认得的列最多就是表头 */
+  function columns(row) { const c = (row || []).map(fold), out = {}; for (const k in HEAD) { let n = -1; for (const w of HEAD[k]) if ((n = c.indexOf(w)) >= 0) break; out[k] = n; } return out; }
+  const score = c => (c.tag >= 0 ? 10 : 0) + (c.hi >= 0 || c.lo >= 0 || c.value >= 0 ? 10 : 0) + Object.values(c).filter(n => n >= 0).length;
+  function guess(rows) { let best = { head: 0, cols: columns(rows[0]), score: 0 }; rows.slice(0, 30).forEach((r, i) => { const cols = columns(r), s = score(cols); if (s > best.score) best = { head: i, cols, score: s }; }); return best; }
+
+  // ---- 转换 ----
+  const HI = /upper|high|above|greater|ober|gornj|visok|上限|高|大于|超过|^>=?$/i, LO = /lower|low|below|less|unter|donj|nizak|niz|下限|低|小于|^<=?$/i;
+  const side = s => { const a = HI.test(s), b = LO.test(s); return a === b ? '' : a ? 'hi' : 'lo'; };
+  /** 数字。表格文件里是原始数；文本文件里「1,234」分不清是千位还是小数，不猜 */
+  function num(s, raw) {
+    if (!/^[+-]?(\d+([.,]\d*)?|[.,]\d+)(e[+-]?\d+)?$/i.test(s) || (!raw && /^[+-]?[1-9]\d{0,2},\d{3}$/.test(s))) return NaN;
+    const n = Number(s.replace(',', '.')); return Number.isFinite(n) && !String(n).includes('e') ? n : NaN;
+  }
+  const UNIT = [[/^(ms|msec|millisec.*|毫秒)$/i, .001], [/^(s|sec|secs|seconds?|sek.*|秒)$/i, 1], [/^(m|min|mins|minutes?|minut.*|分|分钟)$/i, 60], [/^(h|hours?|stunde.*|小时)$/i, 3600]];
+  const per = u => UNIT.find(x => x[0].test(u))?.[1];
+  const NO = /^(|0|no|false|nein|ne|否|-|—)$/i;
+  function convert({ rows, raw }, head, cols, o) {
+    const got = new Map(), bad = []; let last = '';
+    const cell = (r, k) => cols[k] >= 0 ? (r[cols[k]] || '').trim() : '';
+    for (const r of rows.slice(head + 1)) {
+      let tag = cell(r, 'tag'); const v = cell(r, 'value'), indirect = cell(r, 'other'), ends = [], miss = m => bad.push({ tag, why: m });
+      if (tag) last = tag;
+      if (!v && !cell(r, 'lo') && !cell(r, 'hi') && NO.test(indirect)) continue; // 没有限值的行：标题、消息
+      if (!tag) { if (o.down && last) tag = last; else { miss('这一行没有变量名'); continue; } }
+      if (!NO.test(indirect)) { miss('限值来自另一个变量，不是固定数字'); continue; }
+      if (v) { const s = side(cell(r, 'type')); if (s) ends.push([s, v]); else miss(cols.type < 0 ? '分不清是高限还是低限，请选「类型」列' : '类型不是高限或低限：' + (cell(r, 'type') || '空')); }
+      for (const k of ['lo', 'hi']) if (cell(r, k)) ends.push([k, cell(r, k)]);
+      let wait = o.delay; const dt = cell(r, 'delay');
+      if (dt) { const m = /^([\d.,]+)\s*(\D*)$/.exec(dt), n = m ? num(m[1], raw) : NaN, u = m && (m[2].trim() || cell(r, 'unit') || o.unit), f = u && per(u); if (!Number.isFinite(n) || !f) { miss('延迟看不懂：' + dt); continue; } wait = Math.ceil(+(n * f).toFixed(6)); if (wait > 3600) { miss('延迟超过 3600 秒'); continue; } }
+      for (const [k, s] of ends) { const n = num(s, raw); if (Number.isNaN(n)) { miss((k === 'hi' ? '高限' : '低限') + '不是能确定的数字：' + s); continue; } const x = got.get(tag) || { tag, lo: [], hi: [] }; x[k].push([n, wait]); got.set(tag, x); }
+    }
+    const list = [];
+    for (const x of got.values()) {
+      const pick = (a, up) => a.length ? a.reduce((p, q) => (q[0] < p[0]) === up ? q : p) : ['', ''], first = o.level !== 'last', many = [...new Set(x.lo.map(p => p[0]))].length > 1 || [...new Set(x.hi.map(p => p[0]))].length > 1;
+      const lo = pick(x.lo, !first), hi = pick(x.hi, first);
+      if (lo[0] !== '' && hi[0] !== '' && lo[0] >= hi[0]) { bad.push({ tag: x.tag, why: `低限 ${lo[0]} 不小于高限 ${hi[0]}` }); continue; }
+      list.push({ tag: x.tag, lo: lo[0], hi: hi[0], lod: lo[1], hid: hi[1], note: many ? `有几级：低 ${[...new Set(x.lo.map(p => p[0]))].join('、') || '—'}；高 ${[...new Set(x.hi.map(p => p[0]))].join('、') || '—'}` : '' });
+    }
+    return { list, bad };
+  }
+  const csv = (list, src, alarm) => { const c = x => { x = String(x); if (typeof x === 'string' && /^[=+\-@\t']/.test(x) && Number.isNaN(Number(x))) x = "'" + x; return /[",;\t\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; }; return '\ufeff' + [['ItemID', 'Source', 'Low', 'High', 'LowDelay', 'HighDelay', 'Alarm'], ...list.map(x => [x.tag, src, x.lo, x.hi, x.lod, x.hid, alarm ? 1 : ''])].map(r => r.map(c).join(',')).join('\r\n') + '\r\n'; };
+  /** 格式样本：表头照留，下面只留数字、固定的几个词，别的都换成代号 */
+  function sample({ rows }, head) {
+    const ids = new Map(), safe = s => !s || /^[+-]?[\d.,]{1,12}$/.test(s) || per(s) || /^(true|false|yes|no|da|ne|是|否|upper limit|lower limit|上限|下限|高限|低限)$/i.test(s) ? s : (ids.has(s) || ids.set(s, 'X' + (ids.size + 1)), ids.get(s));
+    return [`表头在第 ${head + 1} 行`, rows[head].join('\t'), ...rows.slice(head + 1, head + 9).map(r => r.map(safe).join('\t'))].join('\n');
+  }
+  return { read, guess, columns, convert, csv, sample, num, side, COLS };
+})();
+if (typeof document !== 'undefined') {
+  const $ = id => document.getElementById(id), opt = (v, l, on) => { const o = document.createElement('option'); o.value = v; o.textContent = l; o.selected = !!on; return o; }, td = (s, c) => { const x = document.createElement('td'); x.textContent = s; if (c) x.className = c; return x; };
+  let buf = null, sheets = [], at = 0, head = 0, cols = {}, res = { list: [], bad: [] };
+  const box = {}; for (const [k, l] of Object.entries(L.COLS)) { const w = document.createElement('label'); w.className = 'f'; w.textContent = l; box[k] = document.createElement('select'); box[k].disabled = true; box[k].onchange = () => { cols[k] = +box[k].value; draw(); }; w.append(box[k]); $('cols').append(w); }
+  const heads = () => { const r = sheets[at].rows; $('head').disabled = false; $('head').replaceChildren(...r.slice(0, 30).map((x, i) => opt(i, `${i + 1} · ${x.filter(Boolean).slice(0, 4).join(' | ').slice(0, 50)}`, i === head))); const w = Math.max(...r.slice(0, 200).map(x => x.length)); for (const k in box) { box[k].disabled = false; box[k].replaceChildren(opt(-1, '没有'), ...Array.from({ length: w }, (_, i) => opt(i, `${i + 1} · ${r[head]?.[i] || '—'}`, i === cols[k]))); } };
+  const choose = i => { at = i; const g = L.guess(sheets[i].rows); head = g.head; cols = g.cols; heads(); draw(); return g.score >= 20; };
+  async function load() {
+    try {
+      const all = (await L.read(buf, $('enc').value)).filter(s => s.rows.length); if (!all.length) throw Error('文件是空的');
+      sheets = all; let best = 0, top = -1; sheets.forEach((s, i) => { const n = L.guess(s.rows).score; if (n > top) { top = n; best = i; } });
+      $('sheet').disabled = sheets.length < 2; $('sheet').replaceChildren(...sheets.map((s, i) => opt(i, s.name || '（只有一张）', i === best)));
+      $('state').className = choose(best) ? '' : 'bad'; $('state').textContent = `读到 ${sheets[at].rows.length} 行。` + ($('state').className ? '有的列没认出来，请在下面自己选。' : '');
+    } catch (e) { sheets = []; res = { list: [], bad: [] }; $('state').className = 'bad'; $('state').textContent = '读不了：' + e.message; for (const k in box) box[k].disabled = true; $('sheet').disabled = $('head').disabled = true; draw(); }
+    $('sample').disabled = !sheets.length; $('copy').disabled = true; $('out').value = '';
+  }
+  function draw() {
+    const d = Math.min(3600, Math.max(0, Math.round(+$('delay').value || 0)));
+    res = sheets.length ? L.convert(sheets[at], head, cols, { level: $('level').value, unit: $('unit').value, delay: d, down: $('down').checked }) : { list: [], bad: [] };
+    const line = (a, c) => { const r = document.createElement('tr'); r.append(...a.map((x, i) => td(String(x), i === 5 ? c : ''))); return r; };
+    $('body').replaceChildren(...res.bad.slice(0, 500).map(x => line([x.tag || '—', '', '', '', '', '没有转：' + x.why], 'bad')), ...res.list.slice(0, 1000).map(x => line([x.tag, x.lo, x.hi, x.lod, x.hid, x.note], 'muted')));
+    $('sum').textContent = sheets.length ? `能导入 ${res.list.length} 个变量，${res.bad.length} 处没有转。${res.list.length > 1000 || res.bad.length > 500 ? '表格只显示前面一部分，保存的是全部。' : ''}${res.list.length > 5000 ? '系统一次最多导入 5000 个，请分开。' : ''}${$('src').value ? '' : '请先选来源。'}` : '';
+    $('save').disabled = !res.list.length || !$('src').value; $('done').textContent = '';
+  }
+  $('pick').onclick = () => $('file').click();
+  $('file').onchange = async () => { const f = $('file').files[0]; $('file').value = ''; if (f) { buf = await f.arrayBuffer(); load(); } };
+  $('enc').onchange = () => buf && load(); $('sheet').onchange = e => choose(+e.target.value); $('head').onchange = e => { head = +e.target.value; cols = L.columns(sheets[at].rows[head]); heads(); draw(); };
+  for (const k of ['src', 'level', 'unit', 'delay', 'alarm', 'down']) $(k).onchange = draw;
+  $('save').onclick = () => { const a = document.createElement('a'), d = new Date(); a.href = URL.createObjectURL(new Blob([L.csv(res.list, $('src').value, $('alarm').checked)], { type: 'text/csv' })); a.download = `wincc-limits-${$('src').value}-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); $('done').textContent = `已保存 ${a.download}，${res.list.length} 个变量。`; };
+  $('sample').onclick = () => { $('out').value = L.sample(sheets[at], head); $('copy').disabled = false; };
+  $('copy').onclick = async () => { $('out').select(); try { await navigator.clipboard.writeText($('out').value); } catch { document.execCommand('copy'); } };
+}
+</script></body></html>
