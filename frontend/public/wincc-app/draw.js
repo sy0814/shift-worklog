@@ -59,7 +59,8 @@ const DRAW = (() => {
     thickener: [240, 110, (w, h) => { const t = h * .28, b = h * .86, d = `M0 ${t}H${w}V${h * .52}L${w * .55} ${b}H${w * .45}L0 ${h * .52}Z`; return P(d, 'inside') + liquid(d, w, h, t + 3, b) + P(d, 'shell') + R(0, h * .16, w, h * .04, 'steel') + motor(w * .44, h * .01, w * .12, h * .14) + R(w * .49, h * .16, w * .02, h * .6, 'steel') + spin(w * .5, h * .56, P(`M${-w * .4} ${-h * .1}L0 ${h * .14}L${w * .4} ${-h * .1}`, 'rake'), 'flip') + R(w * .47, b, w * .06, h * .14, 'steel'); }, 'run level'],
     tank: [90, 120, (w, h) => { const d = `M0 ${h * .12}Q${w / 2} ${-h * .08} ${w} ${h * .12}V${h * .92}Q${w / 2} ${h * 1.06} 0 ${h * .92}Z`; return P(d, 'inside') + liquid(d, w, h, h * .08, h * .98) + P(d, 'shell') + P(`M${w * .16} ${h * .18}V${h * .86}`, 'shine'); }, 'level'],
     sump: [100, 80, (w, h) => { const d = `M0 0H${w}L${w * .8} ${h}H${w * .2}Z`; return P(d, 'inside') + liquid(d, w, h, 4, h) + P(d, 'shell'); }, 'level'],
-    bin: [100, 130, (w, h) => { const d = `M0 0H${w}V${h * .6}L${w * .6} ${h}H${w * .4}L0 ${h * .6}Z`, id = 'g' + (++uid); return `<pattern id="${id}" width="14" height="12" patternUnits="userSpaceOnUse"><path d="M1 8l4-6 5 2 3 6-6 2z" class="rock"/></pattern>` + P(d, 'inside') + liquid(d, w, h, 4, h).replace('class="liq"', `class="liq solid" style="fill:url(#${id})"`) + P(d, 'shell'); }, 'level'],
+    // 料仓：矿石和矿仓（料堆）同一套石块。只有一个料位，料面画平的，不画堆尖
+    bin: [100, 130, (w, h) => { const d = `M0 0H${w}V${h * .6}L${w * .6} ${h}H${w * .4}L0 ${h * .6}Z`; return P(d, 'inside') + oreFill(d, w, h, 4, h) + P(d, 'shell'); }, 'level'],
     // 矿仓（料堆）：一排物料计各量一处高度，连起来就是料堆的坡面。会变的部分（料堆、读数）由 heap 画
     orebin: [360, 260, (w, h) => pile(w, h, 25) + heap(w, h, { high: 1, slope: 2, drop: 25, probes: [.6, .5, .24, .1].map((f, i) => ({ u: (i + .5) / 4, f })) }), 'run'],
     fan: [90, 90, (w, h) => { const r = Math.min(w, h) * .4; return R(w * .5, h * .04, w * .5, h * .24, 'body') + C(w * .46, h * .48, r) + C(w * .46, h * .48, r * .78, 'dark') + spin(w * .46, h * .48, blades(r * .74, 7)) + R(w * .14, h * .9, w * .64, h * .1, 'steel', 2); }, 'run'],
@@ -178,6 +179,13 @@ const DRAW = (() => {
     }
     return R(0, 0, w, h, 'beltBed') + d.map((p, i) => P(p, TONES[i])).join('');
   })();
+  const oreDefs = (id, y1, y2) => `<pattern id="${id}" width="${ORE[0]}" height="${ORE[1]}" patternUnits="userSpaceOnUse">${oreTile}</pattern><linearGradient id="${id}s" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y1}" y2="${y2}"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#1c140a" stop-opacity=".38"/></linearGradient>`;
+  /** 料仓里的矿石：高度和液体一样由 apply 按 0～1 改，料面上散落的石块（oreTop）跟着料面走 */
+  function oreFill(path, w, h, top, bottom) {
+    const id = 'o' + (++uid), loose = ['', '', ''], bar = fill => `<rect class="liq solid" style="fill:url(#${fill})" x="0" y="${bottom}" width="${w}" height="0" data-top="${top}" data-bottom="${bottom}"/>`;
+    for (let i = 0; i * 6 < w; i++) { const rnd = dice(i * 7919 + 13), r = 1.8 + rnd() * 2.2; loose[Math.floor(rnd() * 3)] += stone((i + rnd() * .7) * 6, r * .35, r, rnd); }
+    return oreDefs(id, top, bottom) + `<clipPath id="${id}c"><path d="${path}"/></clipPath><g clip-path="url(#${id}c)">` + bar(id) + bar(id + 's') + `<g class="oreTop" style="transform:translateY(${bottom}px)" display="none">${P(`M0 0H${w}`, 'pileTop')}${loose.map((p, i) => p && P(p, TONES[i])).join('')}</g></g>`;
+  }
   const wide = s => [...String(s)].reduce((n, c) => n + (c > '\u2e80' ? 1 : .6), 0);
   /** 会变的部分。d = {high 满仓高度, slope 坡度, drop 落料口 %, unit, size 字号, empty 没有物料计时写的字, probes:[{u, f: 0～1 或 null（没有数）, name, text, cls}]} */
   function heap(w, h, d) {
@@ -194,7 +202,7 @@ const DRAW = (() => {
       // 表面散落的石块；料很薄的地方不放，空仓要看着是空的
       for (let i = Math.ceil(run.from * W / (6 * z)); i < run.to * W / (6 * z); i++) { const rnd = dice(i * 7919 + 13), r = (1.8 + rnd() * 2.2) * z, u = (i + rnd() * .7) * 6 * z / W, y = (bottom - full) * run.at(Math.min(u, run.to)); if (u - r / W > run.from && u + r / W < run.to && y > 3 * r) loose[Math.floor(rnd() * 3)] += stone(l + W * u, bottom - y + r * .35, r, rnd); }
     }
-    out += `<pattern id="${id}" width="${ORE[0]}" height="${ORE[1]}" patternUnits="userSpaceOnUse">${oreTile}</pattern><linearGradient id="${id}s" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${full}" y2="${bottom}"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#1c140a" stop-opacity=".38"/></linearGradient><pattern id="${id}n" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V8" class="pileNone"/></pattern>`
+    out += oreDefs(id, full, bottom) + `<pattern id="${id}n" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V8" class="pileNone"/></pattern>`
       + none + (area && `<path d="${area}" fill="url(#${id})"/><path d="${area}" fill="url(#${id}s)"/><path d="${line}" class="pileTop"/>` + loose.map((p, i) => p && P(p, TONES[i])).join(''));
     for (const f of [0, 1 / 3, 2 / 3, 1]) out += P(`M${r} ${Y(f)}h${-(f === 1 ? W : 7)}`, f === 1 ? 'pileTick full' : 'pileTick') + (d.unit == null ? '' : `<text class="pileScale" x="${r - 10}" y="${Y(f) - (f === 1 ? 6 : f ? 0 : 6)}" text-anchor="end" dominant-baseline="central">${esc(+(d.high * f).toFixed(d.high < 3 ? 2 : 1))}${f === 1 && d.unit ? ' ' + esc(d.unit) : ''}</text>`);
     const col = W / Math.max(1, n), bw = Math.min(col - Math.min(8, col * .15), size * 6.4), bh = fx(h * .095), by = fx(h * .895), q = Math.min(6, W / Math.max(4, n) * .16);
@@ -259,10 +267,10 @@ const DRAW = (() => {
   function apply(g, st) {
     for (const s of ['run', 'stop', 'fault', 'na', 'free']) g.classList.toggle(s, st.state === s);
     g.classList.toggle('alarm', !!st.alarm); g.classList.toggle('noValue', !!st.noValue); g.classList.toggle('noLevel', !!st.noLevel);
-    const liq = g.querySelector('.liq');
-    if (liq) {
-      const top = +liq.dataset.top, bottom = +liq.dataset.bottom, f = st.level == null ? 0 : Math.min(1, Math.max(0, st.level));
-      liq.setAttribute('y', bottom - (bottom - top) * f); liq.setAttribute('height', (bottom - top) * f);
+    for (const liq of g.querySelectorAll('.liq')) { // 料仓有两层：石块和明暗
+      const top = +liq.dataset.top, bottom = +liq.dataset.bottom, f = st.level == null ? 0 : Math.min(1, Math.max(0, st.level)), y = bottom - (bottom - top) * f;
+      liq.setAttribute('y', y); liq.setAttribute('height', (bottom - top) * f);
+      const face = liq.parentNode.querySelector('.oreTop'); if (face) { face.style.transform = `translateY(${y}px)`; face.setAttribute('display', f > 0 ? 'inline' : 'none'); }
     }
     const top_ = st.heap && g.querySelector('.heap'); // 矿仓：读数变了才重画料堆
     if (top_) { const where = chuteAt(st.heap.w, st.heap.h, st.heap.drop), chute = g.querySelector('.chute'); if (chute.getAttribute('transform') !== where) chute.setAttribute('transform', where); const key = JSON.stringify(st.heap); if (top_.dataset.key !== key) { top_.innerHTML = heap(st.heap.w, st.heap.h, st.heap); top_.dataset.key = key; } return flagOf(g, st); }
