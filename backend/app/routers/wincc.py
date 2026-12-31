@@ -1290,6 +1290,14 @@ def put_reports(body: ReportList, db: DB, uid: Edit):
     return dict(rev=body.rev + 1, items=result)
 
 
+@router.get("/reports/belts")
+def report_belts(db: DB, w: View):
+    """每小时报表能选的皮带面板（行名是“7-8时…”的数据面板）。"""
+    query = views.visible(db, w, select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id), WinccScreen.id)
+    return [dict(id=s.id, names={x: getattr(s, "name_" + x) for x in ("zh", "sr", "en")},
+                 point_ids=[weight for weight, _ in slots.values()]) for s, slots in reports.belts(db.scalars(query))]
+
+
 @router.get("/reports/{id}/preview")
 def preview(id: int, db: DB, w: View):
     return reports.preview(db, _get(db, WinccReport, id))

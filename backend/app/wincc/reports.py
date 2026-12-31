@@ -1,7 +1,9 @@
 """按工厂班次日期统计，飞书调用放在接收循环之外。"""
 
 import logging
+import re
 import threading
+import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -12,7 +14,7 @@ from sqlalchemy import select, update
 from .. import audit, feishu, report_schedule, schedule_service
 from ..config import get_settings
 from ..db import SessionLocal
-from ..models import WinccPoint, WinccReport, WinccSource
+from ..models import WinccPoint, WinccReport, WinccScreen, WinccSource
 from ..shifts import NIGHT
 from . import ai
 from .store import Summary, expected, history, periods
@@ -45,7 +47,6 @@ LABELS = {
         "Nedovoljno podataka, procena je odložena",
         "Insufficient data, assessment deferred",
     ),
-    "partial": ("数据不全", "nepotpuni podaci", "incomplete data"),
     "skipped": (
         "AI 总结因数据不足跳过 {n} 个测点",
         "AI rezime — broj preskočenih tačaka zbog nedovoljno podataka: {n}",
@@ -62,9 +63,9 @@ def period(db, report, now, scheduled=False):
     sched = schedule_service.load_schedule(db)
     if report.kind == "hourly":
         # 本班开始到最近一个满的小时；刚交班、本班还没满一小时就是整个上一班
-        # 定时发送看 15 秒前（等最后一分钟入库），班次也按这个时刻定。
+        # 定时发送看 5 分钟前（等 MES 把上一小时写进来），班次也按这个时刻定。
         # 在时间戳上减：本地时间做减法会丢掉夏令时回拨的“第二个 2 点”
-        at = _epoch(now) - (15 if scheduled else 0)
+        at = _epoch(now) - (WRITE_WAIT if scheduled else 0)
         day, kind = sched.shift_at(datetime.fromtimestamp(at, get_settings().tz).replace(tzinfo=None))
         start = _epoch(sched.shift_start(day, kind))
         full = (at - start) // 3600
@@ -123,42 +124,111 @@ def _quality(total, good, bad):
 
 def preview(db, report, window=None):
     window = window or period(db, report, schedule_service.local_now())
-    body = _stats(db, report, window)
-    if getattr(report, "kind", None) == "hourly":
-        body["lines"] = _hourly(db, report, window[0], window[1], body["rows"])
-    return body
+    if getattr(report, "kind", None) != "hourly":
+        return _stats(db, report, window)
+    start, end, label = window
+    lines = _hourly(db, report, start, end)
+    return dict(title=f"{report.name} · {label}", start=start * 1000, end=end * 1000, rows=[], lines=lines)
 
 
-def _hourly(db, report, start, end, points):
-    """每个数值点一段：逐小时的平均值（t/h 的点就是这一小时的矿量），最后是各小时的平均。"""
-    tz, i = get_settings().tz, LANGS.index(report.lang)
-    buckets = []
-    for a in range(start, end, 3600):
-        b = min(a + 3600, end)
-        rows = {r["point_id"]: r for r in _stats(db, report, (a, b, ""))["rows"]}
-        first, last = (datetime.fromtimestamp(t, tz) for t in (a, b))
-        fmt = "%H" if not (first.minute or last.minute) else "%H:%M"
-        buckets.append((f"{first:{fmt}}-{last:{fmt}}h", rows))
-    digits = dict(db.execute(select(WinccPoint.id, WinccPoint.decimals).where(WinccPoint.id.in_(report.point_ids))).all())
-    lines = []
-    for p in points:
-        if p["kind"] == "bool":
+# 每小时报表直接用 MES 已经采集的小时累计量（用户 2026-12-31）：数据面板里行名是“7-8时…”的表，
+# 左边第一个读数 = 这一小时的重量，第二个 = 累计读数。
+SLOT = re.compile(r"^\s*(\d{1,2})\s*[-–—~]\s*(\d{1,2})")
+BELT = re.compile(r"(\d+)\s*(?:号|#)\s*(?:皮带|belt|traka)", re.I)
+WRITE_WAIT = 300  # 整点后等这么久才发
+GIVE_UP = 3300  # 最后一小时一直没写进来：到下一个整点前 5 分钟照发，缺的写“—”
+
+
+def belts(screens):
+    """[(画面, {几点开始: (重量点, 累计点或 None)})]，只要有这种行的数据面板。"""
+    found = []
+    for screen in screens:
+        items = (screen.data or {}).get("items") or []
+        if not (screen.data or {}).get("panel"):
             continue
-        unit = (p["unit"] or "").strip()
-        places = 0 if "t/h" in unit else digits[p["point_id"]]
-        show = lambda v: _number(v, places, report.lang) + (unit if unit in ("", "%") else " " + unit)  # noqa: E731
-        lines += [" "] if lines else []
-        lines.append(f"Capacity: {p['name']}")
-        values = []
-        for hour, rows in buckets:
-            row = rows[p["point_id"]]
-            if row["avg"] is None:
-                lines.append(f"{hour}: —")
+        slots = {}
+        for head in items:
+            if head.get("type") != "text" or head.get("col") != 0:
                 continue
-            values.append(row["avg"])
-            note = "" if row["analysis_allowed"] else f" ({LABELS['partial'][i]})"
-            lines.append(f"{hour}: {show(row['avg'])}{note}")
-        lines += [" ", f"Average: {show(sum(values) / len(values)) if values else '—'}"]
+            match = next(filter(None, (SLOT.match(str(head.get("label_" + x) or "")) for x in LANGS)), None)
+            if not match or int(match[1]) > 23:
+                continue
+            values = sorted(
+                (i for i in items if i.get("type") == "value" and i.get("g") == head.get("g")
+                 and i.get("row") == head.get("row") and isinstance((i.get("bind") or {}).get("value"), int)),
+                key=lambda i: i.get("col") or 0,
+            )
+            if values:
+                ids = [i["bind"]["value"] for i in values]
+                slots[int(match[1])] = (ids[0], ids[1] if len(ids) > 1 else None)
+        if slots:
+            found.append((screen, slots))
+    return found
+
+
+def _chosen(db, report):
+    """报表里选的皮带面板，按选的先后。"""
+    order = {pid: n for n, pid in enumerate(report.point_ids)}
+    picked = []
+    for screen, slots in belts(db.scalars(select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id))):
+        hit = [order[weight] for weight, _ in slots.values() if weight in order]
+        if hit:
+            picked.append((min(hit), screen, slots))
+    return [(screen, slots) for _, screen, slots in sorted(picked, key=lambda x: x[0])]
+
+
+def belt_name(screen, lang):
+    names = [getattr(screen, "name_" + x) or "" for x in (lang, *LANGS)]
+    number = next(filter(None, map(BELT.search, names)), None)
+    return f"{number[1]}# Belt" if number else next(filter(None, names), f"#{screen.id}")
+
+
+def _latest(ids):
+    """各点此刻的值（最近三分钟里最后一个好值）；断线、坏质量 = 没有。"""
+    now, values = int(time.time()), {}
+    if ids:
+        for r in sorted(history().rows("minute", ids, now - 180, now + 60), key=lambda r: r._mapping["t"]):
+            values[r.pid] = r.last if r.n else None
+    return values
+
+
+def _slot_value(values, pair):
+    """这一小时的重量；累计读数还是 0 = MES 还没写进来。"""
+    weight, total = pair or (None, None)
+    if total is not None and not values.get(total):
+        return None
+    return values.get(weight)
+
+
+def _hours(start, end):
+    tz = get_settings().tz
+    return [datetime.fromtimestamp(a, tz).hour for a in range(start, end, 3600)]
+
+
+def pending(db, report, window):
+    """最后一个小时还有皮带没写进来。"""
+    chosen = _chosen(db, report)
+    values = _latest([p for _, slots in chosen for pair in slots.values() for p in pair if p is not None])
+    last = _hours(window[0], window[1])[-1]
+    return any(last in slots and _slot_value(values, slots[last]) is None for _, slots in chosen)
+
+
+def _hourly(db, report, start, end):
+    chosen = _chosen(db, report)
+    values = _latest([p for _, slots in chosen for pair in slots.values() for p in pair if p is not None])
+    lines = []
+    for screen, slots in chosen:
+        lines += [" "] if lines else []
+        lines.append(f"Capacity: {belt_name(screen, report.lang)}")
+        got = []
+        for hour in _hours(start, end):
+            value = _slot_value(values, slots.get(hour))
+            if value is not None:
+                got.append(value)
+            text = "—" if value is None else f"{_number(value, 0, report.lang)} t/h"
+            lines.append(f"{hour:02d}-{hour + 1:02d}h: {text}")
+        average = f"{_number(sum(got) / len(got), 0, report.lang)} t/h" if got else "—"
+        lines += [" ", f"Average: {average}"]
     return lines
 
 
@@ -329,6 +399,8 @@ def run_due(now=None):
                 window = period(db, r, now - timedelta(seconds=15) if r.kind == "shift" else now, True)
                 end = window[1] * 1000
                 if r.last_period is not None and r.last_period >= end:
+                    continue
+                if r.kind == "hourly" and _epoch(now) - window[1] < GIVE_UP and pending(db, r, window):
                     continue
                 # 发送之前先提交占位。网络超时也可能已经送达，失败后由用户决定是否手动重发。
                 last = r.last_period
