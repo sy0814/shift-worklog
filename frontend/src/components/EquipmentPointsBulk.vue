@@ -68,19 +68,27 @@ const problem = computed(() => {
   return overfull.value ? t('eptb.overfull', { c: devices.value.get(overfull.value)?.code, n: PER_DEVICE }) : ''
 })
 
+// 外厂设备后端不让关联，公司共用的除外
+const fits = (d, g) => !!d && (d.company_shared || d.plant_id === g.plant_id)
 // 重新读取后，把没保存的改动放回去（saved = 刚存好的组，不用留）
 function restore(old, saved) {
   for (const g of rows.value) {
     const was = old.get(g.key)
     if (!was || saved.has(g.key)) continue
-    if (!was.touched) { g.on = was.on && g.device === was.device; continue }
-    g.touched = true
-    g.device = devices.value.has(was.device) ? was.device : null
-    g.on = was.on && !!g.device
+    if (!was.touched && !was.on) continue
+    if (was.touched) {
+      g.touched = true
+      g.device = fits(devices.value.get(was.device), g) ? was.device : null
+    }
+    g.on = was.on && !!g.device && g.device === was.device
     const pts = new Map(was.points.map((p) => [p.id, p]))
     for (const p of g.points) {
       const x = pts.get(p.id)
-      if (x && !p.linked.includes(g.device)) { p.on = x.on; p.role = x.role }
+      if (!x) p.on = false // 刚冒出来的点没人核对过，不能跟着整组存进去
+      else if (!p.linked.includes(g.device)) {
+        p.on = x.on
+        if (p.kind === x.kind) p.role = x.role // 开关量变成数值量，旧用途不能用了
+      }
     }
   }
 }
@@ -99,7 +107,12 @@ async function load(saved = new Set()) {
     })).sort((a, b) => b.points.length - a.points.length || a.prefix.localeCompare(b.prefix))
     restore(old, saved)
     page.value = Math.max(1, Math.min(page.value, Math.ceil(found.value.length / PAGE)))
-  } catch { if (mine === request) open.value = false } finally {
+  } catch {
+    if (mine !== request) return
+    // 第一次就读不到才关窗；重新读取失败时留着没保存的选择，只去掉刚存好的
+    if (!old.size) open.value = false
+    else for (const g of rows.value) if (saved.has(g.key)) g.on = false
+  } finally {
     if (mine === request) loading.value = false
   }
 }
@@ -116,14 +129,13 @@ watch(open, (v) => {
 const pickKey = ref('')
 const pickQ = ref('')
 function optionsFor(g) {
-  const fits = (d) => d && (d.company_shared || d.plant_id === g.plant_id) // 外厂设备后端不让关联
   const ids = new Set(g.candidates.map((c) => c.equipment_id))
   if (g.device) ids.add(g.device)
   const words = pickKey.value === g.key ? pickQ.value.toLowerCase().split(/\s+/).filter(Boolean) : []
   if (!words.length) return [...ids]
   const hit = []
   for (const d of devices.value.values()) {
-    if (fits(d) && words.every((w) => d.text.includes(w))) hit.push(d.id)
+    if (fits(d, g) && words.every((w) => d.text.includes(w))) hit.push(d.id)
     if (hit.length >= 50) break
   }
   return hit
