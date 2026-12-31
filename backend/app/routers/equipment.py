@@ -108,6 +108,11 @@ def _require(db: Session, user: User, dept_id: int | None) -> None:
     permissions.require(_can(db, user, dept_id), "no permission to manage equipment")
 
 
+def _require_visible(who, equipment):
+    if who.plant_view and equipment.department_id is not None:
+        permissions.require(who.dept_ok("task.view", equipment.department_id), "not your department")
+
+
 def _in_dept(query, dept: int | None, all_departments: bool = False):
     """当前车间的设备 + 全厂共用的。"""
     if all_departments:
@@ -161,9 +166,11 @@ def list_equipment(q: str | None = Query(default=None, max_length=100), include_
         like = f"%{q.strip()}%"
         query = query.where(or_(Equipment.code.ilike(like), Equipment.model.ilike(like),
                                 *[getattr(Equipment, f"{f}_{l}").ilike(like) for f in ("name", "area") for l in LANGS]))
+    who = permissions.who(db, user)
+    if who.plant_view:
+        query = query.where(Equipment.department_id.in_(who.plant_depts) | Equipment.department_id.is_(None))
     rows = db.scalars(query.order_by(Equipment.code)).all()
     stats = _stats(db)
-    who = permissions.who(db, user)
     return [_out(e, stats, who) for e in rows]
 
 
@@ -172,7 +179,9 @@ def get_equipment(eid: int, db: Session = Depends(get_db), user: User = Depends(
     e = db.get(Equipment, eid)
     if e is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    return _out(e, _stats(db, [eid]), permissions.who(db, user))
+    who = permissions.who(db, user)
+    _require_visible(who, e)
+    return _out(e, _stats(db, [eid]), who)
 
 
 @router.post("", response_model=EquipmentOut, status_code=201)
@@ -308,12 +317,13 @@ def _parts(db, eid):
     return list(db.scalars(equipment_parts.parts_query().where(EquipmentPart.equipment_id == eid)))
 
 
-def _part_owner(db, eid, user=None, perm="equipment.manage"):
+def _part_owner(db, eid, user=None, perm="equipment.manage", *, who=None):
     equipment = db.get(Equipment, eid, with_for_update=True) if user else db.get(Equipment, eid)
     if equipment is None:
         raise HTTPException(404, "equipment not found")
     if user:
-        permissions.require(permissions.who(db, user).dept_ok(perm, equipment.department_id), "no permission to manage equipment")
+        who = who or permissions.who(db, user)
+        permissions.require(who.dept_ok(perm, equipment.department_id), "no permission to manage equipment")
     return equipment
 
 
@@ -349,8 +359,11 @@ def _parts_out(db, eid, user=None):
     used = task_equipment.used_parts(db, eid) | set(db.scalars(
         select(EquipmentPoint.part_id).where(EquipmentPoint.equipment_id == eid)))
     parts = _parts(db, eid)
-    matches = part_match.spares_by_part(db, parts, db.get(Equipment, eid))
+    equipment = db.get(Equipment, eid)
     who = permissions.who(db, user) if user else None
+    if who:
+        _require_visible(who, equipment)
+    matches = part_match.spares_by_part(db, parts, equipment)
     out = []
     for p in parts:
         spares = matches.get(p.id, [])
@@ -386,8 +399,9 @@ def add_part(eid: int, body: PartIn, db: Session = Depends(get_db), user: User =
 
 @router.post("/{eid}/parts/copy", response_model=list[PartOut])
 def copy_parts(eid: int, body: PartsCopy, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    _part_owner(db, eid, user)
-    _part_owner(db, body.equipment_id)
+    who = permissions.who(db, user)
+    _part_owner(db, eid, user, who=who)
+    _require_visible(who, _part_owner(db, body.equipment_id))
     if eid == body.equipment_id:
         raise HTTPException(400, "choose another equipment")
     existing = _parts(db, eid)

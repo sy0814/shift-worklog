@@ -96,7 +96,7 @@ class ChainOut(BaseModel):
 
 def _check(db: Session, user: User, eid: int | None = None) -> permissions.Who:
     w = permissions.who(db, user)
-    ok = w.is_admin or w.scope("task.view") in ("dept", "all") or w.has("equipment.manage")
+    ok = w.is_admin or w.scope("task.view") in ("dept", "plant", "all") or w.has("equipment.manage")
     permissions.require(ok, "no permission to view equipment statistics")
     if eid is not None:
         equipment = db.get(Equipment, eid)

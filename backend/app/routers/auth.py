@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from .. import app_settings, areas, audit, departments, permissions
 from ..db import get_db
-from ..models import Department, Role, Team, User, Worker, utcnow
+from ..models import Department, Plant, Role, Team, User, Worker, utcnow
 from ..schemas import MeOut, MeUpdate, PasswordChange, RoleBrief, TokenOut
 from ..security import avatar_url, create_token, get_current_user, hash_password, verify_password
 
@@ -38,12 +38,16 @@ def me_out(db: Session, user: User) -> MeOut:
     if user.role != "admin":
         r = permissions.role_of(db, db.get(Worker, user.worker_id) if user.worker_id else None)
         role = RoleBrief.model_validate(r, from_attributes=True) if r else None
-    perms = {k: "all" for k in permissions.PERMS} if w.is_admin else w.perms
+    perms = {k: w.scope(k) for k in permissions.PERMS}
+    managed = areas.departments_of(db, user)
     return MeOut(**MeOut.model_validate(user, from_attributes=True).model_dump(
         exclude={"role_info", "perms", "group_team_ids", "department_id", "can_switch_dept",
-                 "manage_plants", "manage_workshops", "home_department", "area_departments"}),
+                 "manage_plants", "manage_workshops", "home_department", "area_departments",
+                 "plant_departments", "switch_departments", "home_plant"}),
                  home_department=departments.dept_of_user(db, user),
-                 area_departments=sorted(areas.departments_of(db, user)),
+                 area_departments=sorted(managed), plant_departments=sorted(w.plant_depts),
+                 switch_departments=sorted(departments.switchable(db, user, who=w, managed=managed)),
+                 home_plant=db.get(Plant, w.home_plant).code if w.home_plant else None,
                  role_info=role, perms=perms, group_team_ids=sorted(w.group or []), department_id=w.dept_id,
                  can_switch_dept=departments.can_switch(db, user),
                  manage_plants=sorted(scope.plants), manage_workshops=sorted(scope.workshops))

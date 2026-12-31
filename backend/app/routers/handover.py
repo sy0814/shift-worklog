@@ -76,7 +76,9 @@ def handover(body: HandoverRequest, db: Session = Depends(get_db),
             raise HTTPException(status.HTTP_409_CONFLICT, f"task {t.id} is {t.status}")
         if not can_transfer(t):
             raise HTTPException(status.HTTP_409_CONFLICT, "this task cannot be handed over")
-        require(db, t, user, "handover")
+        w = require(db, t, user, "handover")
+        if body.to_team_id is not None and w.scope("task.handover") == "plant":
+            permissions.require(w.team_ok("task.handover", body.to_team_id), "not your team")
 
     created = perform_handover(db, tasks, body.to_team_id, note, lang, user.id, end_at=body.end_at)
     db.commit()

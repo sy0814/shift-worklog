@@ -106,6 +106,8 @@ def usages(status: str | None = None, task_id: int | None = None, equipment_id: 
     if task_id is not None:
         chain_ids = _task_ids(db, user, dept, task_id)
         query = select(SpareUsage).where(SpareUsage.task_id.in_(chain_ids))
+        if who.scope("spare.view") == "plant":
+            query = query.where(SpareUsage.department_id.in_(who.plant_depts))
     else:
         query = select(SpareUsage).where(SpareUsage.department_id == dept)
     if status:

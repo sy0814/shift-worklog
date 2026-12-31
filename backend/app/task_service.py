@@ -9,7 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
-from . import app_settings, permissions, planning_service, project_service, roster
+from . import app_settings, departments, permissions, planning_service, project_service, roster
 from .config import get_settings
 from .db import begin_sqlite_write
 from .models import Attachment, InspectionTemplate, Task, TaskHandover, User, Worker, utcnow
@@ -135,7 +135,7 @@ def segment_end(sched, task: Task, now: datetime) -> datetime:
 
 
 def continuation_teams(w: "permissions.Who | None", sched: Schedule) -> list[int]:
-    if w is None or w.scope("task.create") not in ("dept", "all"):
+    if w is None or w.scope("task.create") not in ("dept", "plant", "all"):
         return []
     return [team.id for team in sched.teams if w.team_ok("task.create", team.id)]
 
@@ -602,18 +602,39 @@ def require(db: Session, task: Task, user: User, key: str = "edit") -> "permissi
     return w
 
 
+def visible_query(db: Session, w: permissions.Who, query, dept: int | None, *, all_departments=False):
+    """任务列表和问答共用。指定班组或跨单位查询时仍按本人权限筛选。"""
+    if not all_departments and w.scope("task.view") in ("plant", "all"):
+        return query.where(Task.team_id.in_(departments.list_teams(db, w, dept)))
+    vis = w.visible_team_ids()
+    if vis is None:
+        return query
+    allowed = Task.team_id.in_(vis)
+    if w.worker_id:
+        allowed = or_(allowed, Task.workers.any(Worker.id == w.worker_id))
+    return query.where(allowed)
+
+
 def visible(w: "permissions.Who", task: Task) -> bool:
     vis = w.visible_team_ids()
     return vis is None or task.team_id in vis or w.task_ok("task.view", task) or (
         w.worker_id is not None and (task.lead_worker_id == w.worker_id or any(x.id == w.worker_id for x in task.workers)))
 
 
-def assignable_ids(db: Session, sched, team_id: int, d, k: str) -> set[int]:
+def assignable_ids(db: Session, sched, team_id: int, d, k: str, w: permissions.Who | None = None) -> set[int]:
     """班次 (d, k) 里可以分配的人 = 本车间这个班次所有在岗的人，不分班组（统一规则，见 app/roster.py）。
     team_id 只用来定车间（任务所属班组的车间）。"""
     team = sched.team(team_id)
     dept = team.dept if team else sched.depts()[0]
-    return set(roster.on_duty(db, sched, d, k, dept))
+    here = roster.on_duty(db, sched, d, k, dept)
+    if w:
+        scopes = {w.scope("task.edit"), w.scope("task.create")}
+        if "plant" in scopes:
+            # 本厂可以跨班派工，外厂只认已经来这个班组顶班的人。
+            home = select(Worker.id).where(Worker.department_id.in_(w.plant_depts), Worker.is_active.is_(True))
+            allowed = set(db.scalars(home)) | {i for i, p in here.items() if p.team_id == team_id}
+            return allowed if scopes <= {"dept", "plant", "all"} else allowed.intersection(here)
+    return set(here)
 
 
 def unrestricted(w: "permissions.Who") -> bool:
@@ -625,7 +646,9 @@ def check_assignable(db: Session, w: permissions.Who, sched: Schedule, team_id: 
     """班长只能把任务分给同一班次在岗的人（管理员 / 车间管理员不限）。"""
     if not new_ids or unrestricted(w):
         return
-    bad = new_ids - assignable_ids(db, sched, team_id, *slot)
+    bad = new_ids - assignable_ids(db, sched, team_id, *slot, w)
     if bad:
+        if "plant" in (w.scope("task.create"), w.scope("task.edit")):
+            raise HTTPException(403, "not your team's worker")
         names = ", ".join(n for (n,) in db.execute(select(Worker.name).where(Worker.id.in_(bad))).all())
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{names} is not on duty in this shift")

@@ -66,6 +66,8 @@ def _require_ask(db: Session, user: User) -> permissions.Who:
 def ask(body: AskIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
         dept: int | None = Depends(get_dept)):
     w = _require_ask(db, user)
+    if w.scope("ai.ask") == "plant":
+        permissions.require(w.dept_ok("ai.ask", dept), "no permission to use AI assistant")
     # 问答会把工单、人员、设备、网络资料交给模型：默认只给本地模型（用户 2026-12-31）
     if not (outbound.is_local(llm_config.current().base_url) or outbound.external_qa_allowed(db)):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "AI assistant is closed for external AI services")

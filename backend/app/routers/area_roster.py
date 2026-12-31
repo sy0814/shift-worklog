@@ -94,7 +94,11 @@ def area_roster(plant: str | None = None, workshop: int | None = None,
     member = next((r for r in roles if r.code == "member"), None)
     users = {u.worker_id: u for u in db.scalars(select(User).where(User.worker_id.is_not(None)))}
 
-    guarded = areas.protected_ids(db)
+    manages = {}
+    if who.is_admin:
+        for wid, code in db.execute(select(areas.managed_plants())):
+            manages.setdefault(wid, []).append(code)
+    guarded = set() if who.is_admin else areas.protected_ids(db)
     out = []
     for w in db.scalars(select(Worker).order_by(Worker.name, Worker.id)):
         key = (f"d{w.department_id}" if w.department_id else f"w{w.workshop_id}" if w.workshop_id
@@ -106,7 +110,9 @@ def area_roster(plant: str | None = None, workshop: int | None = None,
                                     and not (w.id != user.worker_id and w.id in guarded))
         account = _can_manage_account(db, user, w, who, scope, guarded)
         u = users.get(w.id)
-        out.append(Person(**RosterWorkerOut.model_validate(w).model_dump(), unit=key, editable=editable,
+        person = RosterWorkerOut.model_validate(w)
+        person.manages = sorted(manages.get(w.id, []))
+        out.append(Person(**person.model_dump(), unit=key, editable=editable,
                           account=account,
                           username=u.username if u and account and permissions.account_mode(db, w) == "password" else None))
     return AreaRoster(units=units, roles=choices, workers=out)

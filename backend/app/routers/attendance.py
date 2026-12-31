@@ -20,7 +20,7 @@ from ..shifts import check_hours, parse_hours
 from ..models import Attendance, Overtime, Task, Team, User, Worker, utcnow
 from ..schemas import TaskOut, WorkerOut
 from ..security import get_current_user, require_admin
-from ..departments import get_dept
+from ..departments import get_dept, get_view_dept
 
 router = APIRouter(prefix="/api", tags=["attendance"])
 
@@ -107,7 +107,7 @@ def _workers(db: Session, team_id: int | None, include_inactive: bool = False, d
 
 @router.get("/attendance", response_model=AttendanceGrid)
 def grid(start: date, end: date, team_id: int | None = None, db: Session = Depends(get_db),
-         user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
+         user: User = Depends(get_current_user), dept: int | None = Depends(get_view_dept)):
     if end < start or (end - start).days >= MAX_DAYS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"range must be 1..{MAX_DAYS} days")
     if team_id:
@@ -182,7 +182,10 @@ def set_attendance(body: AttendanceSet, db: Session = Depends(get_db), user: Use
     w = db.get(Worker, body.worker_id)
     if w is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    if not permissions.who(db, user).team_ok("attendance.edit", w.team_id):
+    who = permissions.who(db, user)
+    if who.scope("attendance.edit") == "plant" and body.team_id is not None:
+        permissions.require(who.team_ok("attendance.edit", body.team_id), "not your team")
+    if not who.team_ok("attendance.edit", w.team_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's worker")
     _validate(db, body.status, body.shift_kind, body.team_id)
     _custom_hours(db, body)
@@ -284,6 +287,9 @@ def set_batch(body: AttendanceBatch, db: Session = Depends(get_db), user: User =
     who = permissions.who(db, user)
     # 本班组的人可以改；别的班组的人只能安排来「本班组」上班（顶班 / 支援）
     helping_me = body.status == "present" and body.team_id is not None and who.team_ok("attendance.edit", body.team_id)
+    if who.scope("attendance.edit") == "plant":
+        permissions.require(body.team_id is None or who.team_ok("attendance.edit", body.team_id), "not your team")
+        helping_me = False
     if not all(who.team_ok("attendance.edit", w.team_id) or helping_me for w in workers):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's worker")
     if body.status == "default":
@@ -398,7 +404,7 @@ async def import_attendance(file: UploadFile = File(...), month: str | None = Fo
     先全部校验，有任何一处出错就一条都不导入，返回错误清单。"""
     who = permissions.who(db, admin)
     scope = who.scope("attendance.edit")
-    permissions.require(scope in ("dept", "all"))
+    permissions.require(scope in ("dept", "plant", "all"))
     data = await file.read(10 * 1024 * 1024)
     try:
         ws = load_workbook(io.BytesIO(data), data_only=True).worksheets[0]
@@ -408,6 +414,8 @@ async def import_attendance(file: UploadFile = File(...), month: str | None = Fo
     wq = select(Worker)
     if scope == "dept":
         wq = wq.where(Worker.department_id == who.dept_id)
+    elif scope == "plant":
+        wq = wq.where(Worker.department_id.in_(who.plant_depts))
     workers = list(db.scalars(wq))
     by_no = {w.employee_no.strip(): w for w in workers if w.employee_no}
     by_name: dict[str, list[Worker]] = {}

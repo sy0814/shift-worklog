@@ -150,6 +150,8 @@ def _entry_slot(db: Session, sched, w: permissions.Who, local: datetime, team_id
                 chosen: bool, shift_date: date | None, shift_kind: str | None, *, creating: bool):
     """预览和创建共用班组权限、默认班次和候选。过期选择在预览时回到默认，保存时提示冲突。"""
     user = w.user
+    if team_id is not None and w.scope("task.create") == "plant":
+        permissions.require(w.team_ok("task.create", team_id), "cannot assign to that team")
     if team_id is None or not w.team_ok("task.create", team_id):
         team_id, chosen = None if w.is_admin else w.my_team, False
     team = sched.team(team_id)
@@ -171,6 +173,8 @@ def _entry_slot(db: Session, sched, w: permissions.Who, local: datetime, team_id
         slot = (shift_date, shift_kind)
     elif creating and shift_date is not None:
         raise HTTPException(409, "shift no longer available")
+    if w.scope("task.create") == "plant":
+        permissions.require(w.team_ok("task.create", team_id), "cannot assign to that team")
     return team_id, *slot, options
 
 
@@ -220,9 +224,12 @@ def assignment_options(db: Session, w: permissions.Who, team_id: int | None, tas
         team_id, d, k, found = _entry_slot(db, sched, w, local_now(), team_id, team_chosen,
                                            shift_date, shift_kind, creating=False)
         options = [SlotOption(key=key, shift_date=x, shift_kind=y) for key, (x, y) in found.items()]
+    if w.plant_view:
+        allowed = task_service.visible(w, task) if task_id and at is None else w.team_ok("task.view", team_id)
+        permissions.require(allowed, "not your team")
     restricted = not task_service.unrestricted(w)
     return AssignableOut(team_id=team_id, shift_date=d, shift_kind=k, restricted=restricted, options=options,
-                         worker_ids=sorted(task_service.assignable_ids(db, sched, team_id, d, k)))
+                         worker_ids=sorted(task_service.assignable_ids(db, sched, team_id, d, k, w)))
 
 
 # ---------------- 任务 ----------------
@@ -243,14 +250,8 @@ def list_tasks(
     user: User = Depends(get_current_user),
     dept: int | None = Depends(get_dept),
 ):
-    query = select(Task)
     w = permissions.who(db, user)
-    vis = w.visible_team_ids()
-    if vis is not None:  # 只能看本班组（和合并班组）/ 本车间的任务，外加自己参与的
-        mine = Task.workers.any(Worker.id == w.worker_id) if w.worker_id else False
-        query = query.where(or_(Task.team_id.in_(vis), mine) if w.worker_id else Task.team_id.in_(vis))
-    elif not team_id and not all_departments:  # 能看全厂的人：默认只列当前车间
-        query = query.where(Task.team_id.in_(departments.team_ids(db, dept)))
+    query = task_service.visible_query(db, w, select(Task), dept, all_departments=bool(team_id) or all_departments)
     if team_id:
         query = query.where(Task.team_id == team_id)
     if status_:
@@ -288,7 +289,7 @@ def _check_plan_permission(w: permissions.Who, team_id: int | None, dept: int | 
         # 「到时在班的主班组」：能给全车间新建任务的人，以及班长、在班能新建任务的人（新建范围是本班组）
         # 都能用，只能预订自己车间的（用户 2026-11-30 要求）
         sc = w.scope("task.create")
-        ok = (sc in ("dept", "all") and w.dept_ok("task.create", dept)) or (
+        ok = w.dept_ok("task.create", dept) or (
             sc == "team" and (dept is None or w.dept_id is None or dept == w.dept_id))
         permissions.require(ok, "automatic booking requires task creation permission")
     else:
@@ -516,7 +517,7 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
                                   set(member_ids) | ({lead_id} if lead_id else set()))
     task.workers = _load_workers(db, member_ids + ([lead_id] if lead_id else []))
     task.lead_worker_id = lead_id
-    selected = task_equipment.selection(db, body, [])
+    selected = task_equipment.selection(db, body, [], w.plant_depts if w.scope("task.create") == "plant" else None)
     task.equipment_id = selected[0] if selected else None
     if not selected and _classification_given(body):
         raise HTTPException(400, "classification requires equipment")
@@ -602,7 +603,8 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
     before = task_equipment.snapshot(previous_rows)
     selected = previous
     if {"equipment_id", "equipment_ids", "devices"} & data.keys():
-        selected = task_equipment.selection(db, body, previous)
+        selected = task_equipment.selection(db, body, previous,
+                                            w.plant_depts if w.scope("task.edit") == "plant" else None)
     if not selected and _classification_given(body):
         raise HTTPException(400, "classification requires equipment")
     rows = task_equipment.save(db, task, selected) if selected != previous else previous_rows
@@ -922,6 +924,8 @@ def continue_task(task_id: int, body: TaskContinue, db: Session = Depends(get_db
         raise HTTPException(400, "no continuation team; select a team")
     if db.scalar(select(TaskHandover.id).where(TaskHandover.from_task_id == task.id)) is not None:
         raise HTTPException(409, "task already has a following segment")
+    if w.scope("task.create") == "plant":
+        permissions.require(w.team_ok("task.create", target), "not your team")
     created, = perform_handover(db, [task], target, None, user.lang, user.id, end_at=body.end_at,
                                 now_local=now, kind="continue", receiving_slot=(d, k), now=utcnow())
     db.commit()

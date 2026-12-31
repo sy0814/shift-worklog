@@ -17,7 +17,7 @@ from ..models import InspectionRun, InspectionTemplate, Team, User, Worker, utcn
 from ..schedule_service import load_schedule
 from ..schemas import UTCDateTime
 from ..security import get_current_user
-from ..departments import get_dept
+from ..departments import get_dept, get_view_dept
 
 router = APIRouter(prefix="/api/inspections", tags=["inspections"])
 
@@ -142,7 +142,7 @@ def _validate(db: Session, b: InspectionIn, dept_id: int | None) -> dict:
     return d
 
 
-def _may_manage(user: User, assign: str, team_id: int | None, dept_id: int | None) -> bool:
+def _may_manage(user: User, assign: str, team_id: int | None, dept_id: int | None, workers=()) -> bool:
     """管理员：全部；车间管理员（范围本车间）：本车间的；班长：只能管固定派给本班组的巡查项。"""
     from ..db import SessionLocal
 
@@ -150,13 +150,17 @@ def _may_manage(user: User, assign: str, team_id: int | None, dept_id: int | Non
         return True
     with SessionLocal() as db:
         who = permissions.who(db, user)
+        if workers and who.scope("inspection.manage") == "plant":
+            home = select(Worker.id).where(Worker.id.in_(workers), Worker.department_id.in_(who.plant_depts))
+            if set(db.scalars(home)) != set(workers):
+                return False
         if who.dept_ok("inspection.manage", dept_id):
             return True
         return assign == "fixed" and who.team_ok("inspection.manage", team_id)
 
 
-def _require_manage(user: User, assign: str, team_id: int | None, dept_id: int | None) -> None:
-    if not _may_manage(user, assign, team_id, dept_id):
+def _require_manage(user: User, assign: str, team_id: int | None, dept_id: int | None, workers=()) -> None:
+    if not _may_manage(user, assign, team_id, dept_id, workers):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "leaders can only manage inspections fixed to their own team")
 
 
@@ -198,7 +202,7 @@ def _get(db: Session, iid: int) -> InspectionTemplate:
 
 @router.get("", response_model=list[InspectionOut])
 def list_inspections(db: Session = Depends(get_db), user: User = Depends(get_current_user),
-                     dept: int | None = Depends(get_dept)):
+                     dept: int | None = Depends(get_view_dept)):
     """当前车间的巡查项。"""
     return [_out(db, t, user) for t in db.scalars(select(InspectionTemplate)
                                                  .where(InspectionTemplate.department_id == dept)
@@ -227,7 +231,7 @@ def preview(body: InspectionIn, count: int = Query(default=5, le=20), iid: int |
 def create(body: InspectionIn, db: Session = Depends(get_db), admin: User = Depends(get_current_user),
            dept: int | None = Depends(get_dept)):
     d = _validate(db, body, dept)
-    _require_manage(admin, d["assign"], d["team_id"], d["department_id"])
+    _require_manage(admin, d["assign"], d["team_id"], d["department_id"], d["worker_ids"])
     departments.require_active(db, d["department_id"])
     _check_sub_targets(db, admin, d["sub_items"])
     t = InspectionTemplate(**d, created_by=admin.id, updated_by=admin.id, created_at=utcnow(), updated_at=utcnow())
@@ -245,7 +249,7 @@ def update(iid: int, body: InspectionIn, db: Session = Depends(get_db), admin: U
     t = _get(db, iid)
     _require_manage(admin, t.assign, t.team_id, t.department_id)
     d = _validate(db, body, t.department_id)
-    _require_manage(admin, d["assign"], d["team_id"], d["department_id"])
+    _require_manage(admin, d["assign"], d["team_id"], d["department_id"], d["worker_ids"])
     if d["department_id"] != t.department_id:
         departments.require_active(db, d["department_id"])
     _check_sub_targets(db, admin, d["sub_items"], check_active=d["enabled"] and d["sub_items"] != t.sub_items)
@@ -271,7 +275,7 @@ def delete(iid: int, db: Session = Depends(get_db), admin: User = Depends(get_cu
 def run_now(iid: int, db: Session = Depends(get_db), admin: User = Depends(get_current_user)):
     """立即派发一次（不影响正常周期）。"""
     t = _get(db, iid)
-    _require_manage(admin, t.assign, t.team_id, t.department_id)
+    _require_manage(admin, t.assign, t.team_id, t.department_id, t.worker_ids)
     departments.require_active(db, t.department_id)
     # 手动派发用精确到微秒的时间，连点两次也不会和「同一次不能派两遍」的规则冲突
     run = inspection_service.create_task(db, t, inspection_service.to_local(utcnow()),

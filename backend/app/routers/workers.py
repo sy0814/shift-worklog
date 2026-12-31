@@ -70,11 +70,12 @@ def _edit_ok(db: Session, user: User, who: "permissions.Who", w, perm: str) -> s
 def _check_edit(db: Session, user: User, who: "permissions.Who", w: Worker, *perms: str) -> str:
     """能不能改名册里已有的这个人：网页上改、删除、Excel 导入都走这里。返回最后一项的 _edit_ok。"""
     _guard_protected(db, user, w)
-    wide = _wide(db, w)
+    role = permissions.role_of(db, w)
+    limit = permissions.wide_rank(role.permissions) if role else 0
     how = "own"
     for perm in perms:
         how = _edit_ok(db, user, who, w, perm)
-        if how == "own" and wide and who.scope(perm) != "all":
+        if how == "own" and permissions.RANK[who.scope(perm)] < limit:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "cannot edit a factory-wide account")
     return how
 
@@ -119,17 +120,14 @@ def _role_ok(db: Session, who: "permissions.Who", role_id: int | None, dept: int
     if who.scope("worker.assign_role") == "all":
         return
     # 能改拓扑图的角色也只有他们能设（看是人人都有的）；已经是这个角色的人，车间管理员照样能管
-    if permissions.factory_wide(r.permissions, {"topology.view", "camera.view", "wincc.view"}):
+    ignore = {"topology.view", "camera.view"}
+    if who.scope("worker.assign_role") != "plant":
+        ignore.add("wincc.view")
+    if permissions.factory_wide(r.permissions, ignore):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "cannot assign a factory-wide role")
     # 下级管理员不能分出超过自己的权限
     if not permissions.within(who, r.permissions):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "cannot grant more than your own permissions")
-
-
-def _wide(db: Session, w: Worker) -> bool:
-    """这个人的角色有没有「全厂」范围的权限（这种人只有全厂范围的管理者能管账号）。"""
-    r = permissions.role_of(db, w)
-    return r is not None and permissions.factory_wide(r.permissions)
 
 
 def _clean_extra(db: Session, extra: dict[str, str], current: dict | None = None) -> dict:
@@ -235,12 +233,24 @@ def delete_field(fid: int, db: Session = Depends(get_db), admin: User = Depends(
 def list_workers(include_inactive: bool = False, db: Session = Depends(get_db),
                  user: User = Depends(get_current_user)):
     who = permissions.who(db, user)
-    full = any(who.scope(p) == "all" for p in ("worker.manage", "worker.assign_role", "worker.account", "worker.schedule"))
+    scopes = {who.scope(p) for p in ("worker.manage", "worker.assign_role", "worker.account", "worker.schedule")}
     q = select(Worker).order_by(Worker.team_id, Worker.name)
     if not include_inactive:
         q = q.where(Worker.is_active.is_(True))
+    if who.is_admin:
+        managed = areas.managed_plants()
+        rows = db.execute(q.add_columns(managed.c.code).outerjoin(managed, managed.c.worker_id == Worker.id)
+                          .order_by(Worker.id, managed.c.code))
+        out = {}
+        for worker, code in rows:
+            if worker.id not in out:
+                out[worker.id] = RosterWorkerOut.model_validate(worker)
+            if code:
+                out[worker.id].manages.append(code)
+        return list(out.values())
     scope = areas.of(db, user)
-    return [w if full or departments.sees(who, w.department_id)
+    return [w if "all" in scopes or ("plant" in scopes and w.department_id in who.plant_depts)
+            or departments.sees(who, w.department_id)
             or areas.covers(db, scope, w.department_id, w.workshop_id, w.plant_id) else WorkerOut.model_validate(w).model_dump()
             for w in db.scalars(q)]
 
@@ -338,16 +348,25 @@ def delete_worker(worker_id: int, db: Session = Depends(get_db), admin: User = D
 def update_worker(worker_id: int, body: WorkerUpdate, db: Session = Depends(get_db),
                   admin: User = Depends(get_current_user)):
     begin_sqlite_write(db)
-    w = db.get(Worker, worker_id, with_for_update=True)
+    changes = body.model_dump(exclude_unset=True)
+    member = None
+    if "role_id" in changes and body.role_id is None and admin.role != "admin":
+        # 清空角色实际是分配成员，一起查权限。
+        perms = select(Role.permissions).where(Role.code == "member").with_for_update(read=True)
+        w, member = db.execute(select(Worker, perms.scalar_subquery()).where(Worker.id == worker_id)
+                               .with_for_update()).one_or_none() or (None, None)
+    else:
+        w = db.get(Worker, worker_id, with_for_update=True)
     if w is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    changes = body.model_dump(exclude_unset=True)
     role_changed = "role_id" in changes and changes["role_id"] != w.role_id
     who = permissions.who(db, admin)
     required = []
     if not role_changed or changes.keys() - {"role_id"}:
         required.append("worker.manage")
     if role_changed:
+        if "plant" in (member or {}).values():
+            permissions.require(who.scope("worker.assign_role") == "all", "cannot assign a factory-wide role")
         required.append("worker.assign_role")
     how = _check_edit(db, admin, who, w, *required)
     direct = changes.pop("direct", False)
@@ -477,8 +496,15 @@ def _can_manage_account(db: Session, user: User, w: Worker, who=None, scope=None
         return True
     if user.worker_id != w.id and not permissions.controls(db, who, role):
         return False
-    if who.dept_ok("worker.account", w.department_id) and (who.scope("worker.account") == "all" or not _wide(db, w)):
+    perms = role.permissions if role else {}
+    if "plant" in perms.values() and w.department_id not in who.plant_depts:
+        if any(who.scope(k) != "all" for k, v in perms.items() if v == "plant"):
+            return False
+    if who.dept_ok("worker.account", w.department_id) \
+            and permissions.RANK[who.scope("worker.account")] >= permissions.wide_rank(perms):
         return True
+    if "plant" in perms.values() and who.scope("worker.pin") not in ("plant", "all"):
+        return False
     return (role is not None and permissions.account_mode(db, w) == "pin" and who.team_ok("worker.pin", w.team_id))
 
 

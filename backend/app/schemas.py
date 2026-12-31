@@ -85,6 +85,9 @@ class MeOut(UserOut):
     manage_plants: list[str] = []  # 是哪些厂部的管理员（系统管理员为空：本来就都能管）
     manage_workshops: list[int] = []  # 能管哪些车间（含所管厂部下面的）
     home_department: int | None = None  # 自己名册所在的班组单位（department_id 是这次请求里当作「自己的」那个）
+    plant_departments: list[int] = []
+    switch_departments: list[int] = []
+    home_plant: str | None = None
     area_departments: list[int] = []  # 以厂部 / 车间管理员身份能进的班组单位
 
 
@@ -202,6 +205,7 @@ class WorkerOut(ORM):
 
 
 class RosterWorkerOut(WorkerOut):
+    manages: list[str] = []
     employee_no: str | None = None
     extra: dict[str, str] = {}  # 自定义列 {列 id: 值}
 

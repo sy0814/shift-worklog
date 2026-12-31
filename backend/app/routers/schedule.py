@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import audit, departments, permissions, translation_service
-from ..departments import get_dept
+from ..departments import get_dept, get_view_dept
 from ..db import get_db
 from ..db import Base
 from ..models import Department, Holiday, ShiftConfig, Team, TeamShiftOverride, User, Worker, utcnow
@@ -45,7 +45,7 @@ def shifts_now(db: Session = Depends(get_db), _: User = Depends(get_current_user
 
 @router.get("/shifts/calendar", response_model=list[CalendarDay])
 def shifts_calendar(start: date, end: date, db: Session = Depends(get_db),
-                    _: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
+                    _: User = Depends(get_current_user), dept: int | None = Depends(get_view_dept)):
     """当前车间的排班日历。"""
     if end < start or (end - start).days > 92:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "range must be 0..92 days")
@@ -150,7 +150,7 @@ def _range(start: date, end: date) -> list[date]:
 
 @router.get("/team-shifts", response_model=list[TeamShiftOut])
 def list_team_shifts(start: date, end: date, db: Session = Depends(get_db), _: User = Depends(get_current_user),
-                     dept: int | None = Depends(get_dept)):
+                     dept: int | None = Depends(get_view_dept)):
     """当前车间各班组的整体调班。"""
     sched = load_schedule(db)
     ids = departments.team_ids(db, dept)
