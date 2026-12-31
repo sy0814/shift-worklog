@@ -100,7 +100,7 @@ onMounted(async () => {
 
     <el-card shadow="never">
       <template #header><b>{{ t('overdue.settings') }}</b></template>
-      <SharedNote />
+      <SharedNote plant />
       <el-form label-width="auto" label-position="left" style="max-width: 520px">
         <el-form-item :label="t('overdue.hoursLabel')"><el-input-number v-model="alertCfg.overdue_hours" :min="1" :max="1440" /></el-form-item>
         <el-form-item :label="t('overdue.handoversLabel')"><el-input-number v-model="alertCfg.overdue_handovers" :min="1" :max="100" /></el-form-item>

@@ -918,7 +918,8 @@ The built-in "Workshop manager" role has all permissions set to "own workshop". 
   - Equipment documents and people lists show your own division only. To let someone see equipment of all divisions, the system administrator sets "View equipment and documents" to "whole company" in the role. To let all divisions see one item, tick "Shared company-wide" when editing it (requires managing equipment for the whole company); other divisions can only view it.
   - Handovers, loans and assignments between divisions need the other division's approval. This is not available yet, so they cannot be made directly. Moving someone permanently to another division still works.
 - Each browser tab remembers its own workshop, so tabs do not affect each other.
-- Shift times, holidays, the default password, alert settings, the glossary and custom roster columns are shared: a change applies to every workshop, and those pages say so.
+- The default password, the glossary and custom roster columns are shared by the whole company: a change applies to every workshop. Shift times, holidays and overdue alerts are set separately for each division: you change those of the division the current workshop belongs to, and other divisions stay the same. The pages say which applies.
+- Equipment codes must be unique within a division. The code of equipment "Shared company-wide" must not be used in any division.
 
 ## 13. When there is no network
 

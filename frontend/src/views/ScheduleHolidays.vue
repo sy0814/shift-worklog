@@ -1,5 +1,5 @@
 <script setup>
-// 排班 → 设置 → 节假日（系统管理员，全厂共用）
+// 排班 → 设置 → 节假日（系统管理员，每个厂各一份，按当前单位所在的厂）
 import { onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElButton, ElDatePicker, ElInput, ElInputNumber, ElOption, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
@@ -38,7 +38,7 @@ onMounted(loadHolidays)
 <template>
   <div class="page">
     <ScheduleBack :title="t('schedule.holidays')" />
-    <SharedNote />
+    <SharedNote plant />
     <div class="toolbar">
       <el-input-number v-model="year" :min="2020" :max="2100" controls-position="right" />
       <el-date-picker v-model="newHoliday.day" value-format="YYYY-MM-DD" :placeholder="t('schedule.date')" />

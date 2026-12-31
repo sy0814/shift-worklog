@@ -918,7 +918,8 @@ Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje 
   - Dokumentacija opreme i spisak ljudi prikazuju samo svoju celinu. Da neko vidi opremu svih celina, administrator sistema u ulozi podesi „Pregled opreme i dokumentacije" na „celo preduzeće". Da jednu opremu vide sve celine, pri izmeni označite „Za celo preduzeće" (potrebno je pravo upravljanja opremom za celo preduzeće); druge celine mogu samo da je gledaju.
   - Predaja, pozajmica i dodela između celina traže potvrdu druge celine. Ta mogućnost još nije uključena, pa se ne mogu uraditi direktno. Trajni premeštaj osobe u drugu celinu i dalje radi.
 - Svaka kartica pregledača pamti svoj pogon, pa ne utiču jedna na drugu.
-- Vreme smena, praznici, podrazumevana lozinka, upozorenja, rečnik i dodatne kolone u spisku radnika su zajednički: izmena važi za sve pogone, što piše i na tim stranama.
+- Podrazumevana lozinka, rečnik i dodatne kolone u spisku radnika zajednički su za celo preduzeće: izmena važi za sve pogone. Vreme smena, praznici i upozorenja podešavaju se posebno za svaku celinu: menjate podešavanja celine kojoj pripada trenutni pogon, a druge celine ostaju iste. Na stranama piše šta važi.
+- Šifra opreme mora biti jedinstvena u okviru celine. Šifra opreme označene „Za celo preduzeće" ne sme da se koristi ni u jednoj celini.
 
 ## 13. Kada nema mreže
 
