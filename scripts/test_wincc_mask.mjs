@@ -104,9 +104,19 @@ const pw = plain(MASK.restore({ wincc_screen: 1, book: 'pppppppp11', rev: 'revpa
 assert.equal(pw.screen.data.items.length, 2); assert.deepEqual(pw.screen.data.items.map(i => [i.bind, i.wait]), [[{}, undefined], [{}, undefined]]); assert.equal(pw.rows.length, 0); assert.equal(pw.problems.length, 2);
 
 // 图形类型：系统的 draw.js、这个工具、给 AI 的指令三处一致（漏了的，系统导入时会悄悄丢掉）
+const parts = JSON.parse(read('./wincc-parts/selection.wincc-part.json')).parts;
 const DRAW = vm.runInNewContext(read('../frontend/public/wincc-app/draw.js') + ';DRAW', {}), prompt = read('./wincc-ai-prompt.md');
-assert.deepEqual([...MASK.ICONS.map(i => i[0]).filter(k => k && !['pipe', 'background', 'other'].includes(k)), 'value', 'text', 'frame', 'button'].sort(), [...DRAW.TYPES].sort());
+assert.deepEqual([...MASK.ICONS.map(i => i[0]).filter(k => k && !['pipe', 'background', 'other'].includes(k)), 'value', 'text', 'frame', 'button'].sort(), [...DRAW.TYPES, ...parts.map(p => 'part_' + p.uid)].sort());
 for (const k of DRAW.TYPES) { const [w, h] = DRAW.size(k); if (k !== 'frame' && k !== 'button' /* 参数按钮在系统里加，不让 AI 画 */) assert.ok(new RegExp(`${k} [^(]+\\(${w}×${h}\\)`).test(prompt), `指令里的 ${k} 应是 ${w}×${h}`); }
+
+// 部件库的设备：名称、尺寸、能绑的信号和部件文件一致；按名称猜得出来，不和皮带、压滤机混
+assert.deepEqual(plain(MASK.PARTS), parts.map(p => ['part_' + p.uid, p.name_zh]));
+for (const { uid, name_zh, def } of parts) { assert.ok(prompt.includes(`part_${uid} ${name_zh}(${def.w}×${def.h})`), '指令里没有或尺寸不对：' + name_zh); assert.ok(def.can.includes('run')); assert.equal(prompt.split('\n').find(l => l.includes('能绑 `level`')).split('只有 subpump')[1].includes('part_' + uid), def.can.includes('level')); }
+const names = { '螺旋输送机.png': 'screwconvey1', 'Screw_Conveyor2.png': 'screwconvey1', '皮带秤.png': 'beltscale001', '冷却水塔.bmp': 'coolingtower', 'cooling tower.png': 'coolingtower', '加药机.png': 'dosingcab001', 'dust_filter.png': 'dustfilter01', 'belt conveyor.png': '', '加药泵.png': '', 'filter press.png': '' }, plainIcon = { 'belt conveyor.png': 'conveyor', '加药泵.png': 'pump', 'filter press.png': 'filterpress' };
+const nm = MASK.mask([{ name: 'n', data: { schema: 'pdl-static-1', picture: { Name: 'n' }, objects: Object.keys(names).map((n, i) => box('HMIGraphicObject', i * 200, 0, 50, 50, { ObjectName: 'q' + i, PictureName: n })), images: Object.fromEntries(Object.keys(names).map(n => [n, { data: img }])) } }], MASK.newBook('nnnnnnnn11'));
+const guessed = MASK.guess(nm.masked, nm.pics.map(p => [p.code])); for (const [i, p] of nm.pics.entries()) assert.equal(guessed[i], plainIcon[p.name] || 'part_' + names[p.name], '猜错了：' + p.name);
+const lib = plain(MASK.restore({ wincc_screen: 1, book: 'pppppppp11', rev: 'revpanel1', name_zh: 'a', data: { w: 500, h: 400, pipes: [], items: [{ id: 'a', type: 'part_coolingcell1', x: 0, y: 0, w: 96, h: 160, bind: { run: 'V0001' } }, { id: 'b', type: 'part_nosuchpart1', x: 0, y: 0, w: 50, h: 50 }] } }, plain(pbk.json()), 'A'));
+assert.equal(lib.screen.data.items.length, 1); assert.equal(lib.rows.length, 1); assert.ok(lib.problems.some(x => x.includes('部件库') && x.includes('单格'))); assert.ok(lib.problems.some(x => x.includes('part_nosuchpart1')));
 
 // 两个工具的词表要一致；不许联网
 const chk = read('./wincc-json-check.html'), list = (h, k) => new RegExp(`const ${k} = words\\(([^)]*)\\)`).exec(h)[1]; for (const k of ['TYPES', 'PROPS', 'KINDS']) assert.equal(list(html, k), list(chk, k));
