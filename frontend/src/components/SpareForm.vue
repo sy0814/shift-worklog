@@ -1,7 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElButton, ElCheckbox, ElAlert, ElDialog, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElOption, ElSelect } from 'element-plus'
+import { ElButton, ElCheckbox, ElAlert, ElDialog, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElOption, ElSelect, ElTag } from 'element-plus'
 import api from '../api'
 import ChangesDialog from './ChangesDialog.vue'
 import FixHint from './FixHint.vue'
@@ -9,7 +9,7 @@ import { localText } from '../i18n'
 import { offerUndo, photoSaved, raiseUndo } from '../undo'
 import { confirmLeave } from '../unsaved'
 import { isBlank, norm, partMatches } from '../spareMatch'
-import { noteWithMetadata, requireStockOnline, spareEquipmentLabel, spareName, visibleSpareNote } from '../spareUi'
+import { linkedEquipmentName, linkedEquipmentState, noteWithMetadata, requireStockOnline, spareEquipmentLabel, spareName, visibleSpareNote } from '../spareUi'
 const visible = defineModel({ type: Boolean })
 // fixes：从异常提醒打开时要改的几栏 [{ field, reason, value?, need?, options? }]，标红并滚动过去；preset：新增备件时预填的名称、型号、厂家
 const props = defineProps({ part: { type: Object, default: null }, fixes: { type: Array, default: () => [] }, preset: { type: Object, default: null } })
@@ -39,11 +39,13 @@ async function scrollToField(field) {
   await nextTick()
   editor.value?.$el.querySelector(`[data-field="${field}"]`)?.scrollIntoView({ block: 'center' })
 }
-// 适用设备里已经停用、别的车间、全厂共用或不存在的：后端不接受，要人工点「去掉」，不悄悄删
+// 适用设备里已经停用、别的车间、全厂共用或不存在的：写明是哪台、什么情况；可以留着，也可以去掉，但不能新加（用户 2026-12-31）
 const links = ref([]), linksLoaded = ref(false), dropped = ref(false)
 const invalidLinks = computed(() => links.value.filter(e => !e.usable && (e.states.includes('missing') ? !dropped.value : form.equipment_ids?.includes(e.id))))
-const linkText = e => (e.code ? spareEquipmentLabel(e) : t('spare.alert.explain.unknownEquipment')) + '（' + e.states.map(s => t('spare.alert.explain.states.' + s)).join('、') + '）'
-const equipmentOptions = computed(() => [...equipment.value, ...links.value.filter(e => e.code && !equipment.value.some(x => x.id === e.id))])
+const linkText = e => linkedEquipmentName(e, t) + (linkedEquipmentState(e, t) ? `（${linkedEquipmentState(e, t)}）` : '')
+// 已选的不一定在下拉列表里（列表只有在用的设备）：名称先用备件自带的，查到关联情况后带上状态
+const known = computed(() => new Map([...((savedPart.value || props.part)?.equipment || []), ...equipment.value, ...links.value].map(e => [e.id, e])))
+const removeEquipment = id => { form.equipment_ids = form.equipment_ids.filter(x => x !== id) }
 function dropInvalid() {
   const ids = new Set(invalidLinks.value.map(e => e.id))
   form.equipment_ids = form.equipment_ids.filter(id => !ids.has(id))
@@ -89,9 +91,9 @@ function changes(p) {
   add('unit', p.unit, form.unit)
   add('minimum_qty', Number(p.minimum_qty || 0), form.minimum_qty)
   const before = p.equipment_ids || [], now = form.equipment_ids
-  const machine = id => equipmentOptions.value.find(e => e.id === id) || null
+  const machine = id => known.value.get(id) || null
   const removed = before.filter(id => !now.includes(id)).map(machine), added = now.filter(id => !before.includes(id)).map(machine)
-  if (dropped.value) removed.push(...links.value.filter(e => !e.code && !before.includes(e.id)).map(() => null))
+  if (dropped.value) removed.push(...links.value.filter(e => !e.code && !before.includes(e.id)))
   if (removed.length || added.length || dropped.value) out.push({ field: 'equipment', removed, added })
   if (form.note !== initial.note) out.push({ field: 'note', old: initial.note, new: form.note })
   add('is_active', p.is_active, form.is_active)
@@ -134,11 +136,6 @@ const createBody = () => ({
 let asking = false
 async function save() {
   if (!valid.value || saving.value || asking || !requireStockOnline(t)) return
-  if (invalidLinks.value.some(e => e.code)) {
-    ElMessage.warning({ message: t('spare.alert.explain.dropFirst'), duration: 6000 })
-    scrollToField('equipment')
-    return
-  }
   const p = savedPart.value || props.part
   const list = p ? changes(p) : [], withPhoto = photoChanged(p)
   if (props.part) {
@@ -203,7 +200,12 @@ async function save() {
         <el-form-item :label="t('spare.minimum')"><el-input-number v-model="form.minimum_qty" :min="0" :precision="3" /></el-form-item>
       </div>
       <el-form-item data-field="equipment" :class="{ 'is-error': fixClass('equipment')['is-error'] || invalidLinks.length }" :label="t('spare.equipment')">
-        <el-select v-model="form.equipment_ids" multiple filterable style="width:100%"><el-option v-for="e in equipmentOptions" :key="e.id" :value="e.id" :label="spareEquipmentLabel(e)" /></el-select>
+        <el-select v-model="form.equipment_ids" multiple filterable style="width:100%">
+          <template #tag="{ data }">
+            <el-tag v-for="item in data" :key="item.value" type="info" size="small" closable disable-transitions class="spf-machine" :class="{ 'is-off': known.get(item.value)?.usable === false }" @close="removeEquipment(item.value)">{{ known.get(item.value) ? linkText(known.get(item.value)) : item.currentLabel }}</el-tag>
+          </template>
+          <el-option v-for="e in equipment" :key="e.id" :value="e.id" :label="spareEquipmentLabel(e)" />
+        </el-select>
         <FixHint :fix="fixOf('equipment')" :ok="fixDone('equipment')" />
         <div v-if="invalidLinks.length" class="spf-invalid">
           <p>{{ t('spare.alert.explain.invalidTitle') }}</p>
@@ -230,6 +232,9 @@ async function save() {
 </template>
 <style scoped>
 .spf-conflict { margin-bottom: 14px }
+.spf-machine { max-width: 100%; height: auto; min-height: 24px; white-space: normal }
+.spf-machine :deep(.el-tag__content) { overflow-wrap: anywhere; line-height: 1.5 }
+.spf-machine.is-off { border-style: dashed; border-color: var(--el-color-danger-light-5); color: var(--el-text-color-secondary) }
 .spf-invalid { width: 100%; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--el-color-danger-light-5); border-radius: 4px; line-height: 1.6; font-size: 13px }
 .spf-invalid p { margin: 0 }
 .spf-invalid ul { margin: 4px 0 8px; padding-left: 18px; overflow-wrap: anywhere }

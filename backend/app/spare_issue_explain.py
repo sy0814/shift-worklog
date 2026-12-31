@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from . import equipment_parts, part_match, spare_duplicates, spare_issue_service as issues
 from . import spare_service, task_service
-from .models import (Equipment, EquipmentPart, Project, Role, SpareBalance, SpareEquipment, SpareMerge,
+from .models import (Equipment, EquipmentPart, Project, Role, SpareBalance, SpareMerge,
                      SpareMovement, SparePart, SpareUsage, Task, Team, User, Worker)
 
 SIMILAR = 0.8  # difflib 相似度不低于它才算相近
@@ -105,22 +105,7 @@ def _item(item, machine, who):
 
 
 def equipment_links(db, part):
-    """备件的适用设备，逐台写明现在的情况。usable = 保存备件时后端接受（本车间在用）。"""
-    ids = list(db.scalars(select(SpareEquipment.equipment_id).where(SpareEquipment.spare_id == part.id)))
-    machines = {e.id: e for e in db.scalars(select(Equipment).where(Equipment.id.in_(ids)))}
-    out = []
-    for eid in ids:
-        machine = machines.get(eid)
-        if machine is None:
-            out.append({"id": eid, "code": None, "name": None, "source_lang": None, "states": ["missing"], "usable": False})
-            continue
-        states = [] if machine.is_active else ["inactive"]
-        if machine.department_id is None:
-            states.append("shared")
-        elif machine.department_id != part.department_id:
-            states.append("other_department")
-        out.append({**_machine(machine), "states": states or ["active"], "usable": not states})
-    return sorted(out, key=lambda e: (e["usable"], e["code"] or ""))
+    return spare_service.equipment_links(db, [part])[part.id]
 
 
 def _own_part(db, row, spare_id):
