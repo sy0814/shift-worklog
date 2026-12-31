@@ -44,6 +44,7 @@ def test_low_high_stop_and_catch_up(client, monkeypatch):
     data[run][T], data[value][T] = 1.0, 20.0  # 偏低
     data[run][T + HOUR], data[value][T + HOUR] = 1.0, 10.0  # 还偏低：并成一条
     data[run][T + 2 * HOUR] = 0.0  # 停机
+    assert anomalies.FULL > 54 / 60  # 运行 54 分钟不算整小时
     data[run][T + 3 * HOUR] = 0.0  # 接着停
     data[run][T + 4 * HOUR], data[value][T + 4 * HOUR] = 1.0, 500.0  # 偏高
     monkeypatch.setattr(anomalies, "Hours", lambda points, start, end: Fake(data))
@@ -56,6 +57,23 @@ def test_low_high_stop_and_catch_up(client, monkeypatch):
         assert got == [("low", value, 0, 2, 10.0), ("stop", None, 2, 4, None), ("high", value, 4, 5, 500.0)]
         assert db.get(AppSetting, anomalies.MARK).value == T + 4 * HOUR
         assert rows[0].equipment_id == eid
+
+
+def test_marked_record_is_not_extended(client):
+    with SessionLocal() as db:
+        eid, _, value = _setup(db, "X")
+        anomalies._record(db, eid, value, "low", T, 5.0, (8, 9))
+        db.flush()
+        anomalies._record(db, eid, value, "low", T + HOUR, 4.0, (8, 9))
+        db.flush()
+        first = db.query(WinccAnomaly).filter_by(equipment_id=eid).one()
+        assert first.end == T + 2 * HOUR
+        first.verdict = "false"
+        db.flush()
+        anomalies._record(db, eid, value, "low", T + 2 * HOUR, 3.0, (8, 9))
+        db.flush()
+        assert db.query(WinccAnomaly).filter_by(equipment_id=eid).count() == 2 and first.end == T + 2 * HOUR
+        assert anomalies.learning(db, departments=set()) == []
 
 
 def test_list_and_verdict(client, admin_h):

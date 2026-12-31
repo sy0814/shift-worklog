@@ -1231,13 +1231,18 @@ def events(db: DB, w: View, limit: int = Query(200, ge=1, le=10000)):
 @router.get("/anomalies")
 def anomaly_list(db: DB, w: View):
     """异常预警（试运行）：最近的记录和每台设备学到哪了。"""
-    rows = db.scalars(select(WinccAnomaly).order_by(WinccAnomaly.start.desc(), WinccAnomaly.id.desc()).limit(200)).all()
+    query = select(WinccAnomaly).order_by(WinccAnomaly.start.desc(), WinccAnomaly.id.desc())
+    # 按本厂看任务的人（例如厂长）只看本厂设备的
+    depts = w.plant_depts if w.plant_view else None
+    if depts is not None:
+        query = query.join(Equipment, Equipment.id == WinccAnomaly.equipment_id).where(Equipment.department_id.in_(depts))
+    rows = db.scalars(query.limit(200)).all()
     names = dict(db.execute(select(Equipment.id, Equipment.code)
                             .where(Equipment.id.in_({r.equipment_id for r in rows}))).all())
     items = [dict(id=r.id, equipment_id=r.equipment_id, code=names.get(r.equipment_id), point_id=r.point_id,
                   kind=r.kind, start=r.start * 1000, end=r.end * 1000, value=r.value, lo=r.lo, hi=r.hi,
                   verdict=r.verdict) for r in rows]
-    return dict(items=items, equipment=anomalies.learning(db))
+    return dict(items=items, equipment=anomalies.learning(db, departments=depts))
 
 
 class Verdict(BaseModel):
@@ -1245,9 +1250,11 @@ class Verdict(BaseModel):
 
 
 @router.post("/anomalies/{id}")
-def anomaly_verdict(id: int, body: Verdict, db: DB, uid: Edit):
+def anomaly_verdict(id: int, body: Verdict, db: DB, w: View, uid: Edit):
     """人标「确实异常 / 误报」，以后据此调整判断。"""
     row = _get(db, WinccAnomaly, id, lock=True)
+    if w.plant_view and db.get(Equipment, row.equipment_id).department_id not in w.plant_depts:
+        raise HTTPException(404)
     if row.verdict != body.verdict:
         audit.log(db, user_id=uid, entity="wincc_anomaly", entity_id=row.id, action="update",
                   field="verdict", old=row.verdict, new=body.verdict)

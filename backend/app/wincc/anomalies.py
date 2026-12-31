@@ -22,6 +22,7 @@ HOUR, DAY = 3600, 86400
 DAYS = 30
 MIN_HOURS = 48
 MIN_DAYS = 7  # 同一钟点至少看过这么多天才谈得上「平时在运行」
+FULL = 0.98  # 一小时里运行信号至少这么大比例才算整小时运行（反过来才算整小时停）
 WAIT = 300  # 整点后 5 分钟，等这一小时入库
 CATCH_UP = 24  # 停过机最多补看这么多小时
 MARK = "wincc_anomaly_hour"
@@ -62,9 +63,9 @@ class Hours:
         seen = [self.data[p.id].get(t) for p in runs]
         if not seen or None in seen:
             return None
-        if max(seen) >= 0.9:
+        if max(seen) >= FULL:
             return "run"
-        return "stop" if max(seen) <= 0.1 else None
+        return "stop" if max(seen) <= 1 - FULL else None
 
 
 def normal_range(values):
@@ -78,10 +79,10 @@ def normal_range(values):
 
 
 def _record(db, eid, pid, kind, hour, value=None, limits=(None, None)):
-    """连续的小时并成一条。"""
+    """连续的小时并成一条；人已经标过的那条不再加长，免得结论套到新数据上。"""
     row = db.scalar(select(WinccAnomaly).where(
         WinccAnomaly.equipment_id == eid, WinccAnomaly.point_id.is_(None) if pid is None
-        else WinccAnomaly.point_id == pid, WinccAnomaly.kind == kind, WinccAnomaly.end == hour))
+        else WinccAnomaly.point_id == pid, WinccAnomaly.kind == kind, WinccAnomaly.end == hour, WinccAnomaly.verdict == ""))
     if row is None:
         db.add(WinccAnomaly(equipment_id=eid, point_id=pid, kind=kind, start=hour, end=hour + HOUR,
                             value=value, lo=limits[0], hi=limits[1]))
@@ -97,7 +98,9 @@ def _check(db, devices, hours, t):
         state = hours.state(runs, t)
         if state == "stop":
             usual = [s for k in range(1, DAYS + 1) if (s := hours.state(runs, t - k * DAY))]
-            fresh = (hours.state(runs, t - HOUR) == "run" and len(usual) >= MIN_DAYS
+            # 停下来的那一小时常常一半开一半停（说不清），再往前看一小时
+            before = hours.state(runs, t - HOUR) or hours.state(runs, t - 2 * HOUR)
+            fresh = (before == "run" and len(usual) >= MIN_DAYS
                      and usual.count("run") >= 0.9 * len(usual))
             going = db.scalar(select(WinccAnomaly.id).where(
                 WinccAnomaly.equipment_id == eid, WinccAnomaly.kind == "stop", WinccAnomaly.end == t))
@@ -136,13 +139,17 @@ def run_due(now=None):
         log.error("WinCC 异常预警计算失败", exc_info=True)
 
 
-def learning(db, now=None):
-    """每台关联了测点的设备学到哪了。"""
+def learning(db, now=None, departments=None):
+    """每台关联了测点的设备学到哪了。departments 不为空时只列这些单位的设备。"""
     end = int(now or time.time()) // HOUR * HOUR
     devices = _devices(db)
+    query = select(Equipment).where(Equipment.id.in_(devices))
+    if departments is not None:
+        query = query.where(Equipment.department_id.in_(departments))
+    names = {e.id: e for e in db.scalars(query)}
+    devices = {eid: v for eid, v in devices.items() if eid in names}
     points = [p for runs, values in devices.values() for p in runs + values]
     hours = Hours(points, end - DAYS * DAY, end) if points else None
-    names = {e.id: e for e in db.scalars(select(Equipment).where(Equipment.id.in_(devices)))}
     out = []
     for eid, (runs, values) in devices.items():
         running = [h for h in range(end - DAYS * DAY, end, HOUR) if hours and hours.state(runs, h) == "run"]
