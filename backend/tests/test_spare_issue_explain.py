@@ -228,10 +228,9 @@ def test_equipment_mapping_states_and_removing_invalid_equipment(client, spare_w
                       stopped["id"]: (["inactive"], False), foreign["id"]: (["other_department"], False)}
     links = client.get(f"{BASE}/{part['id']}/equipment-links", headers=w["h"]).json()
     assert {e["id"] for e in links if not e["usable"]} == {shared["id"], stopped["id"], foreign["id"]}
-    # 已经关联着的可以留着（用户 2026-12-31），问题还在；去掉以后重查关闭
-    kept = client.patch(f"{BASE}/{part['id']}", headers=w["h"], json={"equipment_ids": list(states)})
-    assert kept.status_code == 200 and set(kept.json()["equipment_ids"]) == set(states)
-    assert recheck(client, w, row)["present"] is True
+    # 没去掉就保存：后端照旧拒绝；去掉以后能保存，重查关闭
+    refused = client.patch(f"{BASE}/{part['id']}", headers=w["h"], json={"equipment_ids": list(states)})
+    assert refused.status_code == 400
     saved = client.patch(f"{BASE}/{part['id']}", headers=w["h"],
                          json={"equipment_ids": [machine], "drop_missing_equipment": True})
     assert saved.status_code == 200 and saved.json()["equipment_ids"] == [machine]
@@ -374,14 +373,13 @@ def test_model_similarity_rules():
     assert spare_issue_service.SINGLE_CHECKS
 
 
-def test_stopped_equipment_is_named_in_the_list_and_may_stay_linked(client, spare_workshop, admin_h):  # noqa: F811
-    """用户 2026-12-31：停用的设备只显示内部编号，看不出是哪台；可以留着，也可以去掉，但不能新加。"""
+def test_stopped_equipment_is_named_in_the_list(client, spare_workshop, admin_h):  # noqa: F811
+    """用户 2026-12-31：停用的设备只显示内部编号，看不出是哪台。不去掉照旧不能保存。"""
     w = spare_workshop
-    stopped, moved, gone, never = (add_equipment(client, w["h"], name={"zh": n}) for n in ("停用机", "搬走机", "删除机", "无关机"))
-    part = api_part(client, w, equipment_ids=[w["equipment"]["id"], stopped["id"], moved["id"], gone["id"]])
+    stopped, moved = (add_equipment(client, w["h"], name={"zh": n}) for n in ("停用机", "搬走机"))
+    part = api_part(client, w, equipment_ids=[w["equipment"]["id"], stopped["id"], moved["id"]])
     other = client.post("/api/departments", headers=admin_h, json={"name_en": "Other " + uuid4().hex[:8]}).json()["id"]
-    for machine in (stopped, never):
-        assert client.patch(f"/api/equipment/{machine['id']}", headers=w["h"], json={"is_active": False}).status_code == 200
+    assert client.patch(f"/api/equipment/{stopped['id']}", headers=w["h"], json={"is_active": False}).status_code == 200
     with SessionLocal() as db:
         db.get(Equipment, moved["id"]).department_id = other
         db.commit()
@@ -399,8 +397,6 @@ def test_stopped_equipment_is_named_in_the_list_and_may_stay_linked(client, spar
     def save(ids):
         return client.patch(f"/api/spares/{part['id']}", headers=w["h"], json={"equipment_ids": ids})
 
-    assert save([stopped["id"], moved["id"], gone["id"], never["id"]]).status_code == 400  # 没关联过的停用设备不能加
-    assert save([stopped["id"], moved["id"], gone["id"]]).status_code == 200  # 去掉在用的，留下停用的
-    assert save([stopped["id"], gone["id"]]).status_code == 200
-    assert save([stopped["id"], moved["id"]]).status_code == 400  # 去掉以后就不能再加回来
-    assert listed() == {stopped["id"]: (stopped["code"], "停用机", ["inactive"])}
+    assert save([w["equipment"]["id"], stopped["id"]]).status_code == 400
+    assert save([w["equipment"]["id"]]).status_code == 200
+    assert listed() == {}

@@ -39,7 +39,7 @@ async function scrollToField(field) {
   await nextTick()
   editor.value?.$el.querySelector(`[data-field="${field}"]`)?.scrollIntoView({ block: 'center' })
 }
-// 适用设备里已经停用、别的车间、全厂共用或不存在的：写明是哪台、什么情况；可以留着，也可以去掉，但不能新加（用户 2026-12-31）
+// 适用设备里已经停用、别的车间、全厂共用或不存在的：写明是哪台、什么情况；后端不接受，要人工点「去掉」，不悄悄删（用户 2026-12-31）
 const links = ref([]), linksLoaded = ref(false), dropped = ref(false)
 const invalidLinks = computed(() => links.value.filter(e => !e.usable && (e.states.includes('missing') ? !dropped.value : form.equipment_ids?.includes(e.id))))
 const linkText = e => linkedEquipmentName(e, t) + (linkedEquipmentState(e, t) ? `（${linkedEquipmentState(e, t)}）` : '')
@@ -136,6 +136,11 @@ const createBody = () => ({
 let asking = false
 async function save() {
   if (!valid.value || saving.value || asking || !requireStockOnline(t)) return
+  if (invalidLinks.value.some(e => e.code)) {
+    ElMessage.warning({ message: t('spare.alert.explain.dropFirst'), duration: 6000 })
+    scrollToField('equipment')
+    return
+  }
   const p = savedPart.value || props.part
   const list = p ? changes(p) : [], withPhoto = photoChanged(p)
   if (props.part) {

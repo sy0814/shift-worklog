@@ -238,10 +238,7 @@ def save_part(db, user, dept, data, part=None, change=None):
                 setattr(part, field + "_" + l, values[l] or None)
     if "equipment_ids" in data:
         ids = set(data["equipment_ids"] or [])
-        # 已经关联着的停用 / 别的车间的设备可以留着（用户 2026-12-31），新加的只能是本车间在用的
-        kept = {e.id for e in part.equipment}
-        machines = list(db.scalars(select(Equipment).where(Equipment.id.in_(ids), or_(
-            Equipment.id.in_(kept), (Equipment.department_id == dept) & Equipment.is_active.is_(True)))))
+        machines = list(db.scalars(select(Equipment).where(Equipment.id.in_(ids), Equipment.department_id == dept, Equipment.is_active.is_(True))))
         if len(machines) != len(ids):
             raise HTTPException(400, "spare equipment invalid")
         part.equipment = machines
@@ -260,7 +257,7 @@ def save_part(db, user, dept, data, part=None, change=None):
 
 
 def equipment_links(db, parts):
-    """备件的适用设备，逐台写明现在的情况：{备件 id: [设备]}。usable = 本车间在用；停用的只能留着或去掉，不能新加。"""
+    """备件的适用设备，逐台写明现在的情况：{备件 id: [设备]}。usable = 保存备件时后端接受（本车间在用）。"""
     linked = db.execute(select(SpareEquipment.spare_id, SpareEquipment.equipment_id)
                         .where(SpareEquipment.spare_id.in_([p.id for p in parts]))).all()
     machines = {e.id: e for e in db.scalars(select(Equipment).where(Equipment.id.in_({eid for _, eid in linked})))}
