@@ -76,6 +76,12 @@ function toggle(p, on) {
 }
 const full = computed(() => links.value.size >= LIMIT)
 const addable = computed(() => Math.min(suggestions.value.length, LIMIT - links.value.size))
+// 搜到的里面还没选的；超过上限的部分不选
+const unpicked = computed(() => (q.value.trim() ? found.value.filter((p) => !links.value.has(p.id)) : []))
+const takable = computed(() => Math.min(unpicked.value.length, LIMIT - links.value.size))
+function addFound() {
+  for (const p of unpicked.value.slice(0, takable.value)) toggle(p, true)
+}
 function addAll() {
   for (const p of suggestions.value.slice(0, addable.value)) toggle(p, true)
 }
@@ -127,6 +133,7 @@ const cancel = () => beforeClose(() => { open.value = false })
     <div class="epts-line">
       <template v-if="view === 'pick'">
         <el-button size="small" :disabled="!suggestions.length || full || saving" @click="addAll">{{ t('epts.addAll', { n: addable }) }}</el-button>
+        <el-button size="small" :disabled="!takable || saving" @click="addFound">{{ t('epts.addFound', { n: takable }) }}</el-button>
         <span v-if="full" class="epts-muted epts-full">{{ t('epts.full', { n: LIMIT }) }}</span>
       </template>
       <span v-else class="epts-muted">{{ t('epts.roleHint') }}</span>
