@@ -1,10 +1,12 @@
 """按工厂班次日期统计，飞书调用放在接收循环之外。"""
 
 import logging
+import re
 import threading
+import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from sqlalchemy import select, update
@@ -12,7 +14,7 @@ from sqlalchemy import select, update
 from .. import audit, feishu, report_schedule, schedule_service
 from ..config import get_settings
 from ..db import SessionLocal
-from ..models import WinccPoint, WinccReport, WinccSource
+from ..models import WinccPoint, WinccReport, WinccScreen, WinccSource
 from ..shifts import NIGHT
 from . import ai
 from .store import Summary, expected, history, periods
@@ -53,8 +55,26 @@ LABELS = {
 }
 
 
+def _epoch(local):
+    return int(local.replace(tzinfo=get_settings().tz).timestamp())
+
+
 def period(db, report, now, scheduled=False):
     sched = schedule_service.load_schedule(db)
+    if report.kind == "hourly":
+        # 本班开始到最近一个满的小时；刚交班、本班还没满一小时就是整个上一班
+        # 定时发送看 5 分钟前（等 MES 把上一小时写进来），班次也按这个时刻定。
+        # 在时间戳上减：本地时间做减法会丢掉夏令时回拨的“第二个 2 点”
+        at = _epoch(now) - (WRITE_WAIT if scheduled else 0)
+        day, kind = sched.shift_at(datetime.fromtimestamp(at, get_settings().tz).replace(tzinfo=None))
+        start = _epoch(sched.shift_start(day, kind))
+        full = (at - start) // 3600
+        if full >= 1:
+            end = start + full * 3600
+        else:
+            day, kind = sched.prev_shift(day, kind)
+            start, end = map(_epoch, sched.shift_window(day, kind))
+        return start, end, f"{day} {LABELS[kind][LANGS.index(report.lang)]}"
     if report.kind == "shift":
         day, kind = sched.prev_shift(*sched.shift_at(now))
         start, end = sched.shift_window(day, kind)
@@ -102,8 +122,140 @@ def _quality(total, good, bad):
     )
 
 
-def preview(db, report, window=None):
-    start, end, label = window or period(db, report, schedule_service.local_now())
+def preview(db, report, window=None, screens=None):
+    window = window or period(db, report, schedule_service.local_now())
+    if getattr(report, "kind", None) != "hourly":
+        return _stats(db, report, window)
+    start, end, label = window
+    lines = _hourly(db, report, start, end, screens)
+    return dict(title=f"{report.name} · {label}", start=start * 1000, end=end * 1000, rows=[], lines=lines)
+
+
+# 每小时报表直接用 MES 已经采集的小时累计量（用户 2026-12-31）：数据面板里行名是“7-8时…”的表，
+# 左边第一个读数 = 这一小时的重量，第二个 = 累计读数。
+SLOT = re.compile(r"^\s*(\d{1,2})\s*[-–—~]\s*(\d{1,2})")
+BELT = re.compile(r"(\d+)\s*(?:号|#)\s*(?:皮带|belt|traka)", re.I)
+WRITE_WAIT = 15  # 整点后等最后一分钟入库；之后每分钟看一次，MES 一写进来就发
+GIVE_UP = 3300  # 最后一小时一直没写进来：到下一个整点前 5 分钟照发，缺的写“—”
+
+
+def belts(screens):
+    """[(画面, {几点开始: (重量点, 累计点或 None)})]，只要有这种行的数据面板。"""
+    found = []
+    for screen in screens:
+        items = (screen.data or {}).get("items") or []
+        if not (screen.data or {}).get("panel"):
+            continue
+        slots = {}
+        for head in items:
+            if head.get("type") != "text" or head.get("col") != 0:
+                continue
+            match = next(filter(None, (SLOT.match(str(head.get("label_" + x) or "")) for x in LANGS)), None)
+            if not match or int(match[1]) > 23:
+                continue
+            values = sorted(
+                (i for i in items if i.get("type") == "value" and i.get("g") == head.get("g")
+                 and i.get("row") == head.get("row") and isinstance((i.get("bind") or {}).get("value"), int)),
+                key=lambda i: i.get("col") or 0,
+            )
+            if values:
+                ids = [i["bind"]["value"] for i in values]
+                slots[int(match[1])] = (ids[0], ids[1] if len(ids) > 1 else None)
+        if slots:
+            found.append((screen, slots))
+    return found
+
+
+def _chosen(db, report, screens=None):
+    """报表里选的皮带面板，按选的先后。面板的重量点全部在报表里才算选了它；同样的一组点只出一次。"""
+    order = {pid: n for n, pid in enumerate(report.point_ids)}
+    query = select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id) if screens is None else screens
+    picked = {}
+    for screen, slots in belts(db.scalars(query)):
+        weights = frozenset(weight for weight, _ in slots.values())
+        if weights <= order.keys():
+            picked.setdefault(weights, (min(order[w] for w in weights), screen, slots))
+    return [(screen, slots) for _, screen, slots in sorted(picked.values(), key=lambda x: x[0])]
+
+
+def belt_name(screen, lang):
+    names = [getattr(screen, "name_" + x) or "" for x in (lang, *LANGS)]
+    number = next(filter(None, map(BELT.search, names)), None)
+    return f"{number[1]}# Belt" if number else next(filter(None, names), f"#{screen.id}")
+
+
+def _read_at(end):
+    """读哪个时刻的值：最晚到这一小时结束后 55 分钟。"""
+    return min(int(time.time()) - WRITE_WAIT, end + GIVE_UP)  # 减 15 秒：上一分钟已入库
+
+
+def _latest(ids, at):
+    """各点在 at 时刻之前最后一个整分钟的值和它前一分钟的值；断线、坏质量、缺这一分钟 = None。"""
+    values = {}
+    if ids:
+        for r in sorted(history().rows("minute", ids, at - 180, at), key=lambda r: r._mapping["t"]):
+            t = r._mapping["t"]
+            if t + 60 > at:  # 还没走完的一分钟不看
+                continue
+            value, _, last = values.get(r.pid, (None, None, None))
+            values[r.pid] = (r.last if r.n else None, value if last == t - 60 else None, t)
+    newest = at // 60 * 60 - 60  # 必须是刚走完的那一分钟，缺了就不拿更早的顶替
+    return {pid: v[:2] for pid, v in values.items() if v[2] == newest}
+
+
+def _slot_value(ids, pair, end):
+    """end 结束的那一小时的重量。面板上的数保留一天，所以要和这一小时结束前比，
+    连续两分钟稳定、累计不是 0、重量变过了才算 MES 已经写进来，否则 None。
+    只有累计变了、重量没变（可能重量还没写到，也可能和昨天一样）：等到最晚时刻才认。"""
+    weight, total = pair or (None, None)
+    if weight is None:
+        return None
+    at = _read_at(end)
+    before, now = _latest(ids, end - 120), _latest(ids, at)
+    keys = [p for p in pair if p is not None]
+    old = [before.get(p, (None,))[0] for p in keys]
+    new, prior = ([now.get(p, (None, None))[i] for p in keys] for i in (0, 1))
+    if None in old or None in new or new != prior or new == old or (total is not None and not new[-1]):
+        return None
+    if new[0] == old[0] and at < end + GIVE_UP:
+        return None
+    return new[0]
+
+
+def _hours(start, end):
+    tz = get_settings().tz
+    return [datetime.fromtimestamp(a, tz).hour for a in range(start, end, 3600)]
+
+
+def pending(db, report, window):
+    """最后一个小时还有皮带没写进来。"""
+    chosen = _chosen(db, report)
+    ids = [p for _, slots in chosen for pair in slots.values() for p in pair if p is not None]
+    last = _hours(window[0], window[1])[-1]
+    return any(last in slots and _slot_value(ids, slots[last], window[1]) is None for _, slots in chosen)
+
+
+def _hourly(db, report, start, end, screens=None):
+    chosen = _chosen(db, report, screens)
+    ids = [p for _, slots in chosen for pair in slots.values() for p in pair if p is not None]
+    lines = []
+    for screen, slots in chosen:
+        lines += [" "] if lines else []
+        lines.append(f"Capacity: {belt_name(screen, report.lang)}")
+        got = []
+        for a, hour in zip(range(start, end, 3600), _hours(start, end)):
+            value = _slot_value(ids, slots.get(hour), a + 3600)
+            if value is not None:
+                got.append(value)
+            text = "—" if value is None else f"{_number(value, 0, report.lang)} t/h"
+            lines.append(f"{hour:02d}-{hour + 1:02d}h: {text}")
+        average = f"{_number(sum(got) / len(got), 0, report.lang)} t/h" if got else "—"
+        lines += [" ", f"Average: {average}"]
+    return lines
+
+
+def _stats(db, report, window):
+    start, end, label = window
     query = select(WinccPoint).where(WinccPoint.active, WinccPoint.id.in_(report.point_ids))
     points = {p.id: p for p in db.scalars(query)}
     # 保留上一段末秒，统计恰好在交班时启动的设备。
@@ -213,8 +365,10 @@ def send(db, report, user_id, window=None, *, failed_names=None):
         digits = dict(
             db.execute(select(WinccPoint.id, WinccPoint.decimals).where(WinccPoint.id.in_(report.point_ids))).all()
         )
-        texts = [_line(row, digits[row["point_id"]], report.lang) for row in body["rows"]]
-        if report.ai and texts and any(bot.config for bot in bots):
+        texts = body.get("lines")
+        if texts is None:
+            texts = [_line(row, digits[row["point_id"]], report.lang) for row in body["rows"]]
+        if report.ai and report.kind != "hourly" and texts and any(bot.config for bot in bots):
             content, names = ai_input(db, report, body)
             lang = report.lang
             db.commit()  # 等 AI 时不占着数据库连接
@@ -243,6 +397,20 @@ def send(db, report, user_id, window=None, *, failed_names=None):
     return result
 
 
+def _missed_shift(db, kind, last, window, lang):
+    """每小时报表：停机跨过了交班，上一班的最后一份（整班）没发出去 → 补这一份。
+    更早的不补；本班内漏的几个小时下一份本来就带着。"""
+    if kind != "hourly" or last is None:
+        return None
+    sched = schedule_service.load_schedule(db)
+    day, shift = sched.shift_at(datetime.fromtimestamp(window[0], get_settings().tz).replace(tzinfo=None))
+    day, shift = sched.prev_shift(day, shift)
+    start, end = map(_epoch, sched.shift_window(day, shift))
+    if not (start * 1000 <= last < end * 1000 and end <= window[0]):
+        return None
+    return start, end, f"{day} {LABELS[shift][LANGS.index(lang)]}"
+
+
 def run_due(now=None):
     now = now or schedule_service.local_now()
     with SessionLocal() as db:
@@ -254,14 +422,20 @@ def run_due(now=None):
                 end = window[1] * 1000
                 if r.last_period is not None and r.last_period >= end:
                     continue
+                if r.kind == "hourly" and _epoch(now) - window[1] < GIVE_UP + WRITE_WAIT and pending(db, r, window):
+                    continue
                 # 发送之前先提交占位。网络超时也可能已经送达，失败后由用户决定是否手动重发。
+                last = r.last_period
                 claimed = db.execute(
                     update(WinccReport)
                     .where(WinccReport.id == r.id, *enabled, WinccReport.last_period == r.last_period)
                     .values(last_period=end)
                 ).rowcount
                 if claimed:
+                    missed = _missed_shift(db, r.kind, last, window, r.lang)
                     db.commit()
+                    if missed:
+                        send(db, r, None, missed)
                     send(db, r, None, window)
             except Exception:
                 db.rollback()

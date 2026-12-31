@@ -686,7 +686,7 @@ Ako je izabrana pogrešna datoteka (knjiga šifara, izvoz iz WinCC-a, datoteka s
 
 **Alarmi u više Feishu grupa** (administrator): „Podešavanja → Dodatni Feishu botovi → Dodaj bota”, unesite adresu prilagođenog bota iz Feishu grupe, izaberite šta prima (van granica, prekid veze, disk skoro pun) i izvore, pa kliknite „Pošalji probu”.
 
-**Izveštaji u Feishu**: „Izveštaji → Novi izveštaj”, izaberite svaku smenu / dnevno / nedeljno / mesečno, vreme, jezik i tačke. „Pregled” prikazuje poslednji period, „Pošalji sada” šalje odmah. Feishu bot jednom podešava administrator.
+**Izveštaji u Feishu**: „Izveštaji → Novi izveštaj”, izaberite svakog sata / svaku smenu / dnevno / nedeljno / mesečno, vreme, jezik i tačke. „Pregled” prikazuje poslednji period, „Pošalji sada” šalje odmah. „Svakog sata” služi za tonažu traka: umesto tačaka birate panele traka (redovi nazvani npr. „7-8”, prva vrednost je težina za taj sat), a brojevi su satne težine koje MES već prikuplja. Čim MES upiše vrednost posle svakog sata, šalju se sati od početka smene i njihov prosek; poslednja poruka obuhvata celu smenu, računaju se samo vrednosti osvežene posle tog sata (panel ih čuva jedan dan), inače „—” (najkasnije pet minuta pre sledećeg sata poruka se ipak šalje), bez AI rezimea. Feishu bot jednom podešava administrator.
 
 Pregled i Feishu prikazuju procenat primljenih uzoraka i procenat važećih uzoraka za svaku tačku. Oba se računaju u odnosu na očekivani broj uzoraka. Uzorci lošeg kvaliteta računaju se samo kao primljeni. Važeće nule ulaze u statistiku. Ako je procenat važećih uzoraka ispod privremenog praga od 80% ili nema očekivanih uzoraka, prikazuje se „Nedovoljno podataka, procena je odložena”. Nedostatak uzoraka ne znači kvar opreme. Ostale tačke se procenjuju kao i obično.
 

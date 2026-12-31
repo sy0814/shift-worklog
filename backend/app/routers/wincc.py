@@ -1229,7 +1229,7 @@ def events(db: DB, w: View, limit: int = Query(200, ge=1, le=10000)):
 class Report(BaseModel):
     id: int | None = None
     name: str = Field(min_length=1, max_length=256)
-    kind: Literal["shift", "daily", "weekly", "monthly"]
+    kind: Literal["hourly", "shift", "daily", "weekly", "monthly"]
     time: str = Field("07:30", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     lang: Language = "zh"
     point_ids: list[int] = Field(min_length=1)
@@ -1261,6 +1261,8 @@ def put_reports(body: ReportList, db: DB, uid: Edit):
         if not set(item.point_ids) <= points:
             raise HTTPException(422)
         fields = item.model_dump(exclude={"id"})
+        if item.kind == "hourly":
+            fields["ai"] = False  # 一天要发 24 次，不附 AI 总结
         if item.id:
             row = remaining.pop(item.id, None)
             if row is None:
@@ -1288,9 +1290,18 @@ def put_reports(body: ReportList, db: DB, uid: Edit):
     return dict(rev=body.rev + 1, items=result)
 
 
+@router.get("/reports/belts")
+def report_belts(db: DB, w: View):
+    """每小时报表能选的皮带面板（行名是“7-8时…”的数据面板）。"""
+    query = views.visible(db, w, select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id), WinccScreen.id)
+    return [dict(id=s.id, names={x: getattr(s, "name_" + x) for x in ("zh", "sr", "en")},
+                 point_ids=[weight for weight, _ in slots.values()]) for s, slots in reports.belts(db.scalars(query))]
+
+
 @router.get("/reports/{id}/preview")
 def preview(id: int, db: DB, w: View):
-    return reports.preview(db, _get(db, WinccReport, id))
+    query = select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id)
+    return reports.preview(db, _get(db, WinccReport, id), screens=views.visible(db, w, query, WinccScreen.id))
 
 
 @router.post("/reports/{id}/ai")
