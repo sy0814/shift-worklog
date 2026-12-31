@@ -50,23 +50,39 @@
   const UNITS = ['A', 'V', 'kW', 'Hz', 'rpm', '°C', 'MPa', 'kPa', 'm', 'M', '%', 't', 'T', 't/h', 'T/h', 'm³/h'], UNIT_KEY = 'wincc_units';
   const myUnits = () => { try { const a = JSON.parse(localStorage.getItem(UNIT_KEY)); return Array.isArray(a) ? a.filter(x => typeof x === 'string' && x.length <= 20) : []; } catch { return []; } };
   const keepUnit = u => { if (!u) return; try { localStorage.setItem(UNIT_KEY, JSON.stringify([u, ...myUnits().filter(x => x !== u)].slice(0, 12))); } catch { /* 存不了就只用常见的 */ } };
-  /** 单位框的下拉：常用单位直接点；也可以自己输入。用过的排在前面 */
-  function unitMenu(input, used) {
-    let pop = null, at = -1;
-    const close = () => { pop?.remove(); pop = null; at = -1; };
-    const choose = u => { input.value = u; input.onchange({ target: input }); close(); };
-    const open = () => { if (pop) return; const list = [...new Set([...myUnits(), ...used(), ...UNITS])].slice(0, 20);
-      pop = h('div', { class: 'unitPop' }, list.map(u => h('button', { type: 'button', tabIndex: -1, onmousedown: e => { e.preventDefault(); choose(u); } }, u)));
-      input.closest('dialog').append(pop); const r = input.getBoundingClientRect(), below = innerHeight - r.bottom - 8, up = below < 200 && r.top > below;
-      Object.assign(pop.style, { left: r.left + 'px', minWidth: r.width + 'px', maxHeight: Math.min(260, up ? r.top - 8 : below) + 'px', ...(up ? { bottom: innerHeight - r.top + 2 + 'px' } : { top: r.bottom + 2 + 'px' }) }); };
-    input.onfocus = input.onclick = open; input.onblur = close;
+  /** 输入框下面的下拉列表。list(输过字没有) 返回 { items: [{ label, sub, value }], note }；鼠标点，或上下键加回车选 */
+  function dropMenu(input, list, choose, cls) {
+    let pop = null, at = -1, typed = false, table = null;
+    const items = () => [...pop.querySelectorAll('button')];
+    const mark = () => items().forEach((x, i) => { x.classList.toggle('on', i === at); if (i === at) x.scrollIntoView({ block: 'nearest' }); });
+    const place = () => { const r = input.getBoundingClientRect(), below = innerHeight - r.bottom - 8, up = below < 200 && r.top > below;
+      Object.assign(pop.style, { left: Math.max(4, Math.min(r.left, innerWidth - pop.offsetWidth - 4)) + 'px', minWidth: r.width + 'px', maxHeight: Math.min(260, up ? r.top - 8 : below) + 'px', top: up ? '' : r.bottom + 2 + 'px', bottom: up ? innerHeight - r.top + 2 + 'px' : '' }); };
+    const close = () => { pop?.remove(); pop = null; at = -1; typed = false; table?.removeEventListener('scroll', place); };
+    const take = v => { close(); choose(v); };
+    const fill = () => { const got = list(typed); at = typed && got.items.length ? 0 : -1;
+      pop.replaceChildren(...got.items.map(x => h('button', { type: 'button', tabIndex: -1, onmousedown: e => { e.preventDefault(); take(x.value); } }, h('span', {}, x.label), x.sub && h('small', {}, x.sub))), ...(got.note ? [h('p', { class: 'muted' }, got.note)] : [])); place(); mark(); };
+    const open = () => { if (pop) return; pop = h('div', { class: 'unitPop ' + (cls || ''), onmousedown: e => e.preventDefault() }); input.closest('dialog').append(pop); table = input.closest('.varTable'); table?.addEventListener('scroll', place); fill(); };
+    const before = input.oninput;
+    input.oninput = e => { before?.call(input, e); if (document.activeElement !== input) return; typed = true; if (pop) fill(); else open(); };
+    input.onfocus = () => { input.select(); open(); }; input.onclick = open; input.onblur = close;
     input.onkeydown = e => {
       if (e.key === 'Escape' && pop) { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); open(); const b = pop.children; at = (at + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length; [...b].forEach((x, i) => x.classList.toggle('on', i === at)); b[at].scrollIntoView({ block: 'nearest' }); }
-      else if (e.key === 'Enter' && pop && at >= 0) { e.preventDefault(); e.stopPropagation(); choose(pop.children[at].textContent); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); open(); const n = items().length; if (!n) return; at = (at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + n) % n; mark(); }
+      else if (e.key === 'Enter' && pop && at >= 0) { e.preventDefault(); e.stopPropagation(); items()[at].dispatchEvent(new MouseEvent('mousedown', { cancelable: true })); }
       else if (e.key === 'Tab') close();
     };
-    return close;
+  }
+  /** 单位框：常用单位直接点；也可以自己输入。用过的排在前面 */
+  const unitMenu = (input, used) => dropMenu(input, () => ({ items: [...new Set([...myUnits(), ...used(), ...UNITS])].slice(0, 20).map(u => ({ label: u, value: u })) }), u => { input.value = u; input.onchange({ target: input }); });
+  const MAX_FOUND = 50;
+  /** 点位框：按名称、位号搜，空格隔开的几个词都要对上；列出当前数值好认 */
+  function pointMenu(input) {
+    input.removeAttribute('list');
+    dropMenu(input, typed => {
+      const words = typed ? input.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
+      const found = A.points.filter(p => { if (!A.usable(p)) return false; const hay = [A.pkey(p), p.name_zh, p.name_sr, p.name_en, p.alias].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); });
+      return { items: found.slice(0, MAX_FOUND).map(p => { const n = A.now(p.id); return { label: A.pkey(p), sub: n.fresh ? A.fmt(n.v, n.p) : '—', value: A.pkey(p) }; }), note: !found.length ? t('noPoints') : found.length > MAX_FOUND ? t('morePoints', { x: found.length - MAX_FOUND }) : '' };
+    }, key => { input.value = key; input.onchange(); }, 'points');
   }
   let ruler;
   /** 按实际字体量出文字有多宽 */
@@ -712,20 +728,25 @@
     function editVars(o) {
       const list_ = structuredClone(o.vars || []), box = h('div', { class: 'varTable' }), code = A.code();
       const rename = (v, x) => { for (const k of ['zh', 'sr', 'en']) delete v['label_' + k]; if (x) v['label_' + code] = x; }; // 改了名，另外两种语言让服务器重新翻
-      const row = v => { const name = h('input', { value: A.texts.pick(v, 'label_'), maxLength: 80, placeholder: t('varName'), 'aria-label': t('varName'), onchange: e => rename(v, e.target.value.trim()) });
-        const point = A.picker(v.point ?? null, id => { if (id == null) delete v.point; else { v.point = id; delete v.wait; if (!name.value) { name.value = A.name(A.byId.get(id)).slice(0, 80); rename(v, name.value); } } unit.placeholder = A.byId.get(v.point)?.unit || ''; }, { label: t('varPoint') });
-        point.onmouseover = e => { if (e.target.matches('input')) e.target.title = e.target.value; };
+      /** 上下调顺序：画面小面板、仓里的物料计都按这个顺序排 */
+      const mover = (by, v) => h('button', { type: 'button', class: by < 0 ? 'move up' : 'move down', title: t(by < 0 ? 'moveUp' : 'moveDown'), 'aria-label': t(by < 0 ? 'moveUp' : 'moveDown'), onclick: e => { const i = list_.indexOf(v), j = i + by, rows = [...box.children].slice(1); if (j < 0 || j >= list_.length) return; [list_[i], list_[j]] = [list_[j], list_[i]]; const line = rows[i]; box.insertBefore(line, by < 0 ? rows[j] : rows[j].nextSibling); ends(); const b = line.querySelector(by < 0 ? '.move.up' : '.move.down'); (b.disabled ? line.querySelector('.move:not(:disabled)') : b).focus(); line.scrollIntoView({ block: 'nearest' }); } }, by < 0 ? '↑' : '↓');
+      const ends = () => { const rows = [...box.children].slice(1); rows.forEach((r, i) => { r.querySelector('.move.up').disabled = i === 0; r.querySelector('.move.down').disabled = i === rows.length - 1; }); };
+      const row = v => { const narrow = matchMedia('(max-width:900px)').matches, hint_ = k => narrow ? t(k) : ''; /* 窄屏没有表头，框里要写明是什么 */
+        const name = h('input', { value: A.texts.pick(v, 'label_'), maxLength: 80, placeholder: t('varName'), 'aria-label': t('varName'), onchange: e => rename(v, e.target.value.trim()) });
+        const point = A.picker(v.point ?? null, id => { if (id == null) delete v.point; else { v.point = id; delete v.wait; if (!name.value) { name.value = A.name(A.byId.get(id)).slice(0, 80); rename(v, name.value); } } unit.placeholder = A.byId.get(v.point)?.unit || hint_('unit'); }, { label: t('varPoint') });
+        pointMenu(point);
+        point.onmouseover = () => { point.title = point.value; };
         if (v.wait) point.placeholder = t('waiting') + ' ' + v.wait.join(':');
-        const unit = h('input', { class: 'unit', value: v.unit || '', maxLength: 20, placeholder: A.byId.get(v.point)?.unit || '', 'aria-label': t('unit'), onchange: e => { const x = e.target.value.trim(); if (x) v.unit = x; else delete v.unit; keepUnit(x); } });
+        const unit = h('input', { class: 'unit', value: v.unit || '', maxLength: 20, placeholder: A.byId.get(v.point)?.unit || hint_('unit'), 'aria-label': t('unit'), onchange: e => { const x = e.target.value.trim(); if (x) v.unit = x; else delete v.unit; keepUnit(x); } });
         unitMenu(unit, () => data.items.flatMap(i => [i.unit, ...(i.vars || []).map(x => x.unit)]).filter(Boolean));
-        const dec = A.number(v.dec, x => { if (x == null) delete v.dec; else v.dec = x; }, { min: 0, max: 6, int: true, 'aria-label': t('decimals') });
+        const dec = A.number(v.dec, x => { if (x == null) delete v.dec; else v.dec = x; }, { min: 0, max: 6, int: true, placeholder: hint_('decimals'), 'aria-label': t('decimals') });
         const pos = isPile(o) && A.number(v.pos, x => { if (x == null) delete v.pos; else v.pos = x; }, { min: 0, max: 100, placeholder: t('pilePos'), 'aria-label': t('pilePos'), title: t('pilePos') });
-        const line = h('div', { class: pos ? 'varLine withPos' : 'varLine' }, name, point, unit, dec, pos, h('label', { class: 'check' }, h('input', { type: 'checkbox', 'aria-label': t(isPile(o) ? 'pileShow' : 'varShow'), checked: !!v.show, onchange: e => { if (e.target.checked) v.show = true; else delete v.show; } }), h('span', {}, t(isPile(o) ? 'pileShow' : 'varShow'))), h('label', { class: 'check' }, h('input', { type: 'checkbox', 'aria-label': t('twoLines'), checked: !!v.two, onchange: e => { if (e.target.checked) v.two = true; else delete v.two; } }), h('span', {}, t('twoLines'))), h('div', { class: 'rowBtns' }, h('button', { type: 'button', onclick: () => pickVar(d, b => { picked(v, b); const next = row(v); line.replaceWith(next); next.querySelector('input').focus(); }) }, t('pickVar')), h('button', { class: 'danger', onclick: () => { list_.splice(list_.indexOf(v), 1); line.remove(); } }, t('del')))); return line; };
+        const line = h('div', { class: pos ? 'varLine withPos' : 'varLine' }, name, point, unit, dec, pos, h('label', { class: 'check' }, h('input', { type: 'checkbox', 'aria-label': t(isPile(o) ? 'pileShow' : 'varShow'), checked: !!v.show, onchange: e => { if (e.target.checked) v.show = true; else delete v.show; } }), h('span', {}, t(isPile(o) ? 'pileShow' : 'varShow'))), h('label', { class: 'check' }, h('input', { type: 'checkbox', 'aria-label': t('twoLines'), checked: !!v.two, onchange: e => { if (e.target.checked) v.two = true; else delete v.two; } }), h('span', {}, t('twoLines'))), h('div', { class: 'rowBtns' }, mover(-1, v), mover(1, v), h('button', { type: 'button', onclick: () => pickVar(d, b => { picked(v, b); const next = row(v); line.replaceWith(next); ends(); next.querySelector('input').focus(); }) }, t('pickVar')), h('button', { class: 'danger', onclick: () => { list_.splice(list_.indexOf(v), 1); line.remove(); ends(); } }, t('del')))); return line; };
       const head = h('div', { class: isPile(o) ? 'varLine withPos varHead' : 'varLine varHead' }, [t('varName'), t('varPoint'), t('unit'), t('decimals'), ...(isPile(o) ? [t('pilePos')] : []), t(isPile(o) ? 'pileShow' : 'varShow'), t('twoLines'), ''].map(x => h('span', {}, x)));
       let twoAlign = o.twoAlign || '';
       const format = h('label', { class: 'twoFormat' }, t('twoFormat'), h('select', { onchange: e => { twoAlign = e.target.value; } }, [['', t('twoSplit')], ['start', t('alignLeft')], ['middle', t('alignCenter')], ['end', t('alignRight')]].map(([k, l]) => h('option', { value: k, selected: k === twoAlign }, l))));
-      box.append(head, ...list_.map(row));
-      const add_ = h('button', { onclick: () => { if (list_.length >= MAX_VARS) return; const v = { id: newId(), ...(isPile(o) ? { show: true } : {}) }; list_.push(v); box.append(row(v)); box.lastChild.querySelector('input').focus(); } }, t('addVar'));
+      box.append(head, ...list_.map(row)); ends();
+      const add_ = h('button', { onclick: () => { if (list_.length >= MAX_VARS) return; const v = { id: newId(), ...(isPile(o) ? { show: true } : {}) }; list_.push(v); box.append(row(v)); ends(); box.lastChild.querySelector('input').focus(); } }, t('addVar'));
       const d = A.dialog(t('vars') + ' · ' + title({ data }, o), h('div', {}, h('p', { class: 'muted' }, t(isPile(o) ? 'pileHint' : 'varsHint')), box, h('div', { class: 'varFoot' }, add_, format)), [[t('cancel'), '', null], [t('ok'), 'primary kb-ctrl', () => { if (box.querySelector(':invalid')) return false; const keep = list_.filter(v => v.point != null || v.wait || ['zh', 'sr', 'en'].some(k => v['label_' + k])); if (isPile(o) && keep.filter(v => v.show).length > MAX_PROBES) { A.toast(t('pileMax', { x: MAX_PROBES }), 5000); return false; } if (isPile(o)) { const at = keep.filter(v => v.show).map((v, i, a) => where(v, i, a.length)).sort((a, b) => a - b); if (at.some((x, i) => i && x - at[i - 1] < 1)) { A.toast(t('pilePosSame'), 5000); return false; } } if (twoAlign) o.twoAlign = twoAlign; else delete o.twoAlign; if (keep.length) o.vars = keep; else delete o.vars; changed(); props(); }]]); d.classList.add('wide');
     }
     /** 旧画面上单独的数值框：按距离给出归到哪台设备、叫什么名字，人工确认后才改 */
