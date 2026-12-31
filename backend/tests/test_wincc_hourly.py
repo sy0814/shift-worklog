@@ -32,14 +32,27 @@ def test_hourly_text_uses_the_values_already_collected(monkeypatch):
     screen = _panel()
     slots = reports.belts([screen])[0][1]
     assert slots == {7: (70, 71), 8: (80, 81), 9: (90, 91)}
-    monkeypatch.setattr(reports, "_chosen", lambda db, report: [(screen, slots)])
+    monkeypatch.setattr(reports, "_chosen", lambda db, report, screens=None: [(screen, slots)])
     # 9 点那一小时累计还是 0 = 还没写进来
-    monkeypatch.setattr(reports, "_latest", lambda ids: {70: 259, 71: 500, 80: 0, 81: 500, 90: 0, 91: 0})
+    monkeypatch.setattr(reports, "_latest", lambda ids, at: {70: 259, 71: 500, 80: 0, 81: 500, 90: 0, 91: 0})
     start = reports._epoch(datetime(2026, 7, 6, 7, 0))
     lines = reports._hourly(None, _report(), start, start + 3 * 3600)
     assert lines == ["Capacity: 3# Belt", "07-08h: 259 t/h", "08-09h: 0 t/h", "09-10h: —", " ", "Average: 130 t/h"]
     assert reports.pending(None, _report(), (start, start + 3 * 3600, ""))
     assert not reports.pending(None, _report(), (start, start + 2 * 3600, ""))
+
+
+def test_only_fully_selected_panels():
+    a, b = _panel(), _panel("另一块面板")
+    b.id, b.data["items"][1]["bind"] = 2, {"value": 999}  # 和 a 只共用一部分点
+    db = SimpleNamespace(scalars=lambda query: [a, b])
+    report = SimpleNamespace(point_ids=[70, 80, 90])
+    assert [s.id for s, _ in reports._chosen(db, report)] == [1]
+
+
+def test_old_shift_is_not_read_from_current_values():
+    end = reports._epoch(datetime(2026, 7, 6, 15, 0))
+    assert reports._read_at(end) == end + reports.GIVE_UP
 
 
 def test_belts_endpoint(client, admin_h):

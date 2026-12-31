@@ -1300,7 +1300,8 @@ def report_belts(db: DB, w: View):
 
 @router.get("/reports/{id}/preview")
 def preview(id: int, db: DB, w: View):
-    return reports.preview(db, _get(db, WinccReport, id))
+    query = select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id)
+    return reports.preview(db, _get(db, WinccReport, id), screens=views.visible(db, w, query, WinccScreen.id))
 
 
 @router.post("/reports/{id}/ai")

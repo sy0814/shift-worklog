@@ -122,12 +122,12 @@ def _quality(total, good, bad):
     )
 
 
-def preview(db, report, window=None):
+def preview(db, report, window=None, screens=None):
     window = window or period(db, report, schedule_service.local_now())
     if getattr(report, "kind", None) != "hourly":
         return _stats(db, report, window)
     start, end, label = window
-    lines = _hourly(db, report, start, end)
+    lines = _hourly(db, report, start, end, screens)
     return dict(title=f"{report.name} · {label}", start=start * 1000, end=end * 1000, rows=[], lines=lines)
 
 
@@ -166,15 +166,16 @@ def belts(screens):
     return found
 
 
-def _chosen(db, report):
-    """报表里选的皮带面板，按选的先后。"""
+def _chosen(db, report, screens=None):
+    """报表里选的皮带面板，按选的先后。面板的重量点全部在报表里才算选了它；同样的一组点只出一次。"""
     order = {pid: n for n, pid in enumerate(report.point_ids)}
-    picked = []
-    for screen, slots in belts(db.scalars(select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id))):
-        hit = [order[weight] for weight, _ in slots.values() if weight in order]
-        if hit:
-            picked.append((min(hit), screen, slots))
-    return [(screen, slots) for _, screen, slots in sorted(picked, key=lambda x: x[0])]
+    query = select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id) if screens is None else screens
+    picked = {}
+    for screen, slots in belts(db.scalars(query)):
+        weights = frozenset(weight for weight, _ in slots.values())
+        if weights <= order.keys():
+            picked.setdefault(weights, (min(order[w] for w in weights), screen, slots))
+    return [(screen, slots) for _, screen, slots in sorted(picked.values(), key=lambda x: x[0])]
 
 
 def belt_name(screen, lang):
@@ -183,11 +184,16 @@ def belt_name(screen, lang):
     return f"{number[1]}# Belt" if number else next(filter(None, names), f"#{screen.id}")
 
 
-def _latest(ids):
-    """各点此刻的值（最近三分钟里最后一个好值）；断线、坏质量 = 没有。"""
-    now, values = int(time.time()), {}
+def _read_at(end):
+    """读哪个时刻的值：最晚到本段结束后 55 分钟，补发旧班次不会读到后来改写的数。"""
+    return min(int(time.time()), end + GIVE_UP)
+
+
+def _latest(ids, at):
+    """各点在 at 时刻的值（之前三分钟里最后一个）；断线、坏质量 = 没有。"""
+    values = {}
     if ids:
-        for r in sorted(history().rows("minute", ids, now - 180, now + 60), key=lambda r: r._mapping["t"]):
+        for r in sorted(history().rows("minute", ids, at - 180, at + 60), key=lambda r: r._mapping["t"]):
             values[r.pid] = r.last if r.n else None
     return values
 
@@ -208,14 +214,15 @@ def _hours(start, end):
 def pending(db, report, window):
     """最后一个小时还有皮带没写进来。"""
     chosen = _chosen(db, report)
-    values = _latest([p for _, slots in chosen for pair in slots.values() for p in pair if p is not None])
+    values = _latest([p for _, slots in chosen for pair in slots.values() for p in pair if p is not None], _read_at(window[1]))
     last = _hours(window[0], window[1])[-1]
     return any(last in slots and _slot_value(values, slots[last]) is None for _, slots in chosen)
 
 
-def _hourly(db, report, start, end):
-    chosen = _chosen(db, report)
-    values = _latest([p for _, slots in chosen for pair in slots.values() for p in pair if p is not None])
+def _hourly(db, report, start, end, screens=None):
+    chosen = _chosen(db, report, screens)
+    ids = [p for _, slots in chosen for pair in slots.values() for p in pair if p is not None]
+    values = _latest(ids, _read_at(end))
     lines = []
     for screen, slots in chosen:
         lines += [" "] if lines else []
