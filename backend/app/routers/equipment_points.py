@@ -110,11 +110,12 @@ def _lock_targets(db, eid, before, after):
     ids = before.keys() | after.keys()
     query = select(WinccPoint).where(WinccPoint.id.in_(ids)).order_by(WinccPoint.id)
     points = {p.id: p for p in db.scalars(query.with_for_update())}
+    available = {}
     if added:
         codes = {points[pid].source for pid in added if pid in points}
         sources = (select(WinccSource).where(WinccSource.code.in_(codes))
                    .order_by(WinccSource.code).with_for_update(read=True))
-        available = {s.code for s in db.scalars(sources) if not s.deleted}
+        available = {s.code: s.plant_id for s in db.scalars(sources) if not s.deleted}
         for pid in added:
             point = points.get(pid)
             if point is None or not point.active or point.source not in available:
@@ -126,11 +127,12 @@ def _lock_targets(db, eid, before, after):
         query = (select(EquipmentPart).where(EquipmentPart.equipment_id == eid, EquipmentPart.id.in_(part_ids))
                  .order_by(EquipmentPart.id).with_for_update())
         parts = {p.id: p for p in db.scalars(query)}
-    return points, parts
+    return points, parts, available
 
 
-def _apply_changes(db, user, eid, before, after):
-    points, parts = _lock_targets(db, eid, before, after)
+def _apply_changes(db, user, eid, before, after, *, targets=None):
+    # 批量新增时已统一按点、来源顺序加锁，不能逐台重新开始锁点。
+    points, parts, _ = targets or _lock_targets(db, eid, before, after)
     for pid, item in after.items():
         old = before.get(pid)
         if item.role != "other" and (not old or old.role != item.role) and points[pid].kind != "bool":
