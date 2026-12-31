@@ -2,7 +2,7 @@
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
@@ -11,9 +11,10 @@ import pytest
 from openpyxl import load_workbook
 from sqlalchemy import event, select
 
-from app import areas, departments, permissions as p
+from app import areas, assistant, departments, permissions as p
 from app.db import SessionLocal
 from app.models import AiReport, AreaAdmin, AuditLog, Department, Role, User, Worker, Workshop
+from app.routers.equipment_docs import _can_download
 from app.routers.roles import presets
 from app.schedule_service import local_now
 from app.security import create_token
@@ -164,6 +165,91 @@ def test_business(client, factory, monkeypatch):
                     assert load_workbook(BytesIO(r.content)).worksheets
 
 
+def test_current_unit(client, factory):
+    a, b, c, manager, _ = factory
+    for unit in (a, b, c):
+        person(unit.team)
+        unit.task = ok(client.post("/api/tasks", headers=unit.h, json=task(unit.team)))["id"]
+        unit.project = ok(client.post("/api/projects", headers=unit.h,
+            json=dict(name="检修", lang="zh", team_id=unit.team)))["id"]
+        unit.code = f"S{unit.team}"
+        ok(client.post("/api/spares", headers=unit.h, json=dict(code=unit.code, name={"zh": "轴承"},
+            unit="piece", lang="zh")))
+
+    def ids(items):
+        return {x["id"] for x in items}
+
+    for unit, h in [(a, manager.h), (b, at(manager.h, b)), (a, at(manager.h, c))]:
+        assert ids(ok(client.get("/api/tasks", headers=h))["items"]) == {unit.task}
+        assert ids(ok(client.get("/api/projects", headers=h))) == {unit.project}
+        board = ok(client.get("/api/board", headers=h))
+        assert board["team_id"] == unit.team and ids(board["todo"]) == {unit.task}
+        assert ids(ok(client.get("/api/tasks?all_departments=true", headers=h))["items"]) == {a.task, b.task}
+        with SessionLocal() as db:
+            user = db.get(User, manager.uid)
+            dept = departments.current(db, user, h.get("X-Department"))
+            ctx = assistant.Ctx(db, user, p.who(db, user), dept, "zh")
+            assert ids(assistant.tool_search_tasks(ctx)["items"]) == {unit.task}
+            assert {w.department_id for w in assistant._workers(ctx, "")} == {unit.dept}
+            assert [x["code"] for x in assistant.tool_search_spares(ctx, "")["items"]] == [unit.code]
+            ctx.dept = c.dept
+            assert not assistant.tool_search_tasks(ctx)["items"]
+            assert not assistant._workers(ctx, "")
+            assert not assistant.tool_search_spares(ctx, "")["items"]
+    assert ids(ok(client.get(f"/api/tasks?team_id={b.team}", headers=manager.h))["items"]) == {b.task}
+    denied(client.get(f"/api/board?team_id={c.team}", headers=manager.h))
+
+
+def test_borrowed_and_participating(client, admin_h, factory, monkeypatch):
+    a, b, c, manager, role = factory
+    monkeypatch.setattr("app.schedule_service.local_now", lambda: datetime.fromisoformat(DAY + "T10:00"))
+    company = person(role=role)
+    h = manager.h
+
+    def create(unit, **kw):
+        return ok(client.post("/api/tasks", headers=unit.h, json=task(unit.team, **kw)))["id"]
+
+    home, other, borrowed = create(a), create(b), create(c)
+    lead = create(c, lead_worker_id=manager.id)
+    member = create(c, worker_ids=[manager.id, company.id])
+    assert [x["id"] for x in ok(client.get("/api/tasks", headers=company.h))["items"]] == [member]
+    ok(client.get(f"/api/tasks/{member}", headers=company.h))
+    with SessionLocal() as db:
+        user = db.get(User, company.uid)
+        ctx = assistant.Ctx(db, user, p.who(db, user), departments.current(db, user, None), "zh")
+        assert [x["id"] for x in assistant.tool_search_tasks(ctx)["items"]] == [member]
+    denied(client.patch(f"/api/tasks/{member}", headers=company.h, json=dict(content="改", lang="zh")))
+
+    def check(scope, expected):
+        with SessionLocal.begin() as db:
+            r = db.get(Role, role)
+            r.permissions = {k: scope if v in ("dept", "plant") and "plant" in p.PERMS[k] else v
+                             for k, v in r.permissions.items()}
+            db.flush()
+            who = p.who(db, db.get(User, manager.uid))
+            assert _can_download(who, SimpleNamespace(department_id=None))
+        rows = ok(client.get("/api/tasks?all_departments=true", headers=h))["items"]
+        assert {x["id"] for x in rows} == expected
+        for tid in expected:
+            ok(client.get(f"/api/tasks/{tid}", headers=h))
+            ok(client.patch(f"/api/tasks/{tid}", headers=h, json=dict(content=scope, lang="zh")))
+
+    check("dept", {home, lead, member})
+    check("plant", {home, other, lead, member})
+    ok(client.get(f"/api/assignable?task_id={member}", headers=h))
+    denied(client.get(f"/api/assignable?task_id={borrowed}", headers=h))
+    denied(client.get(f"/api/tasks/{borrowed}", headers=h))
+    ok(client.put("/api/attendance", headers=admin_h, json=dict(day=DAY, worker_id=manager.id,
+        team_id=c.team, status="present", shift_kind="day")))
+    check("dept", {home, borrowed, lead, member})
+    check("plant", {home, other, borrowed, lead, member})
+    ok(client.get(f"/api/board?team_id={c.team}", headers=h))
+    overtime = ok(client.post("/api/overtime", headers=h, json=dict(team_id=c.team, day=DAY, until="16:00")))[0]
+    ok(client.put("/api/attendance", headers=admin_h, json=dict(day=DAY, worker_id=manager.id, status="default")))
+    denied(client.get(f"/api/tasks/{borrowed}", headers=h))
+    ok(client.delete(f"/api/overtime/{overtime['id']}", headers=h))
+
+
 def test_dispatch(client, factory):
     a, b, c, manager, _ = factory
     h = at(manager.h, b)
@@ -190,10 +276,12 @@ def test_home_and_acting(client, admin_h, factory):
     for staff in (director, shop):
         info = ok(client.get("/api/auth/me", headers=at(staff.h, c)))
         assert info["home_plant"] == "mining" and not info["can_switch_dept"]
+        assert info["plant_view"]
         assert info["plant_departments"] == info["switch_departments"] == [a.dept, b.dept]
         ok(client.get(f"/api/tasks/{t}", headers=staff.h))
         denied(client.patch(f"/api/tasks/{t}", headers=staff.h, json=dict(content="改", lang="zh")))
         denied(client.post("/api/tasks", headers=staff.h, json=task(b.team)))
+    assert not ok(client.get("/api/auth/me", headers=company.h))["plant_view"]
     denied(client.get(f"/api/tasks/{t}", headers=company.h))
     assert not ok(client.get("/api/tasks", headers=company.h))["items"]
     for path in ("attendance", "overtime", "team-shifts"):
@@ -219,6 +307,10 @@ def test_home_and_acting(client, admin_h, factory):
         assert here.scope("task.create") == here.scope("task.edit") == "plant"
         assert here.teams_in("task.edit") == {a.team, b.team}
         assert not here.dept_ok("task.edit", None)
+        mine = SimpleNamespace(team_id=c.team, lead_worker_id=manager.id)
+        assert here.task_ok("task.edit", mine)
+        here.own_perms["task.edit"] = "none"
+        assert not here.task_ok("task.edit", mine)
         u.acting_header = str(c.dept)
         away = p.who(db, u)
         assert away.teams_in("worker.schedule") is None
@@ -228,6 +320,7 @@ def test_home_and_acting(client, admin_h, factory):
     assert info["plant_departments"] == [a.dept, b.dept]
     assert info["switch_departments"] == [a.dept, b.dept, c.dept]
     assert info["area_departments"] == [b.dept, c.dept]
+    assert info["plant_view"]  # 正在代管别的厂，也按本人角色算
 
 
 def test_role_limits(client, admin_h, factory):

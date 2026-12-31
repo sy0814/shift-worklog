@@ -88,6 +88,7 @@ class MeOut(UserOut):
     plant_departments: list[int] = []
     switch_departments: list[int] = []
     home_plant: str | None = None
+    plant_view: bool = False  # 本人角色「看任务」是本厂（不受代管影响）
     area_departments: list[int] = []  # 以厂部 / 车间管理员身份能进的班组单位
 
 

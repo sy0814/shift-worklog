@@ -43,11 +43,12 @@ def me_out(db: Session, user: User) -> MeOut:
     return MeOut(**MeOut.model_validate(user, from_attributes=True).model_dump(
         exclude={"role_info", "perms", "group_team_ids", "department_id", "can_switch_dept",
                  "manage_plants", "manage_workshops", "home_department", "area_departments",
-                 "plant_departments", "switch_departments", "home_plant"}),
+                 "plant_departments", "switch_departments", "home_plant", "plant_view"}),
                  home_department=departments.dept_of_user(db, user),
                  area_departments=sorted(managed), plant_departments=sorted(w.plant_depts),
                  switch_departments=sorted(departments.switchable(db, user, who=w, managed=managed)),
                  home_plant=db.get(Plant, w.home_plant).code if w.home_plant else None,
+                 plant_view=bool(w.home_plant) and (w.own_perms or w.perms).get("task.view") == "plant",
                  role_info=role, perms=perms, group_team_ids=sorted(w.group or []), department_id=w.dept_id,
                  can_switch_dept=departments.can_switch(db, user),
                  manage_plants=sorted(scope.plants), manage_workshops=sorted(scope.workshops))

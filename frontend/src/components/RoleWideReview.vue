@@ -19,7 +19,16 @@ const busy = ref(null)
 const pending = computed(() => rows.value.filter((r) => !r.reviewed).length)
 const permName = (key) => t('rp.perms.' + key.replace('.', '_'))
 
-async function load() { rows.value = (await api.get('/roles/wide-review', { silent: true })).data }
+// 读不到就清空并关掉：不能拿旧清单去确认，也不能显示成「没有」
+async function load() {
+  try {
+    rows.value = (await api.get('/roles/wide-review', { silent: true })).data
+    return true
+  } catch {
+    rows.value = []
+    return false
+  }
+}
 defineExpose({ load, pending })
 
 async function run(r, fn) {
@@ -30,7 +39,7 @@ async function run(r, fn) {
     ElMessage.success(t('common.saved'))
   } finally {
     busy.value = null
-    await load().catch(() => {})
+    if (!(await load())) { open.value = false; ElMessage.error(t('common.requestFailed')) }
   }
 }
 const keep = (r) => run(r, () => api.post(`/roles/${r.role_id}/wide-review`, { revision: r.revision }))

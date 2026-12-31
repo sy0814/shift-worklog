@@ -35,13 +35,13 @@ export const useAuth = defineStore('auth', {
     isHere: (s) => (w) => !(w.department_id === null && 'plant_id' in w) && (s.departments.length === 1 || !s.dept || w.department_id === s.dept),
     deptName: (s) => (id) => localName(s.departments.find((d) => d.id === id)),
     currentDept: (s) => s.departments.find((d) => d.id === s.dept) || null,
-    // 看任务范围是「本厂」的人（例如厂长）：能在本厂的单位之间切换；switch_departments 还含代管的单位
-    seesPlant: (s) => s.user?.role !== 'admin' && !!s.user?.switch_departments?.some((id) => !s.user.area_departments?.includes(id) && id !== s.user.home_department),
+    // 本人角色「看任务」是本厂的人（例如厂长）：能在本厂的单位之间切换（不受正在代管哪个单位影响）
+    seesPlant: (s) => !!s.user?.plant_view,
     // 有地方可回 MICA 首页的人：能看全公司或本厂的，或者能看 MPP MES 的（它在选矿厂页面上）
     hasHome() { return this.isWide || this.isDirect || (!!this.user && (this.can('wincc.view') || this.can('wincc.edit') || this.isAreaAdmin)) },
     // 厂部管理员、车间管理员（系统管理员指定的）：管得了哪些厂部、车间
     allowedDept: (s) => (id) => !!s.user && (s.user.can_switch_dept || s.user.home_department === id || !!s.user.switch_departments?.includes(id)),
-    canPickDept: (s) => !!s.user && (s.user.can_switch_dept || !!s.user.switch_departments?.some((id) => id !== s.user.home_department)),
+    canPickDept: (s) => !!s.user && (s.user.can_switch_dept || !!s.user.plant_view || !!s.user.area_departments?.length),
     isDirect() { return !!this.user && this.user.role !== 'admin' && !this.canSwitchDept && !this.seesPlant && this.user.home_department == null },
     isAreaAdmin: (s) => !!(s.user?.manage_plants?.length || s.user?.manage_workshops?.length),
     canPlant: (s) => (code) => s.user?.role === 'admin' || !!s.user?.manage_plants?.includes(code),
@@ -181,7 +181,8 @@ export const useAuth = defineStore('auth', {
         // 看本厂的人、厂部 / 车间管理员：记住的单位在自己能进的范围里就留着，否则回自己的
         if (!this.allowedDept(d)) {
           const can = this.user.switch_departments || []
-          d = this.user.home_department ?? (this.departments.find((x) => x.is_active && can.includes(x.id))?.id ?? can[0]) ?? null
+          const first = this.user.plant_view && this.departments.find((x) => x.is_active && can.includes(x.id))?.id
+          d = this.user.home_department ?? (first || this.user.area_departments?.[0]) ?? null
         }
       }
       else if (this.user && !active(d)) d = active(this.user.department_id) ? this.user.department_id : null

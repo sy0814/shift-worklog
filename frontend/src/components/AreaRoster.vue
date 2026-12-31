@@ -73,7 +73,7 @@ async function save() {
   const name = form.name.trim()
   if (!name || saving.value) return
   const from = editing.value && plantOf(editing.value.unit), to = plantOf(form.unit)
-  if (from && to && from !== to && editing.value.manages?.includes(from)) { // 调到别的厂：原来厂的管理任命会自动撤掉
+  if (form.is_active && from && to && from !== to && editing.value.manages?.includes(from)) { // 调到别的厂：原来厂的管理任命会自动撤掉
     try {
       await confirmBox(t('roster.revoke', { n: name, p: localName(auth.plants.find((p) => p.code === from)) }), t('roster.unit'), { type: 'warning' })
     } catch { return }

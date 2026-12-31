@@ -41,7 +41,8 @@ const lists = computed(() => {
 })
 // 班组管理员（role.manage）：只能改本班组专用的自定义角色（不含自己的），给出的权限不超过自己的。和后端 routers/roles.py 一致
 const RANK = ['none', 'self', 'team', 'dept', 'plant', 'all']
-const within = (key, s) => auth.isAdmin || RANK.indexOf(s) <= RANK.indexOf(auth.scope(key))
+// 「本厂」只有系统管理员能给，自己有也不能转授
+const within = (key, s) => auth.isAdmin || (s !== 'plant' && RANK.indexOf(s) <= RANK.indexOf(auth.scope(key)))
 const withinAll = (perms) => Object.entries(perms).every(([k, s]) => s === 'none' || (['topology.view', 'camera.view'].includes(k) && s === 'all') || within(k, s)) // 前两项人人都有
 const editable = computed(() => auth.isAdmin || (!!base.value && !base.value.is_builtin
   && base.value.department_id === auth.user?.department_id && base.value.id !== auth.user?.role_info?.id && withinAll(base.value.permissions)))
@@ -59,12 +60,12 @@ async function loadRoles(id) {
 // 全公司权限清单（只有系统管理员）：改角色后数字跟着变
 const wideOpen = ref(false)
 const wide = ref(null)
-const loadWide = () => (auth.isAdmin ? wide.value?.load().catch(() => {}) : null)
+const loadWide = () => (auth.isAdmin ? wide.value?.load() : null)
 async function openWide() {
   if (!(await mayLeave())) return
   pick(base.value)
-  await loadWide()
-  wideOpen.value = true
+  if (await loadWide()) wideOpen.value = true
+  else ElMessage.error(t('common.requestFailed'))
 }
 function pick(r) { draft.value = r ? JSON.parse(JSON.stringify(r)) : null }
 onMounted(async () => {

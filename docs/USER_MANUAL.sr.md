@@ -739,7 +739,7 @@ Obimi:
   - **„svoj pogon"**: sve ekipe u pogonu osobe.
   - **„svoja celina"**: svi pogoni celine kojoj osoba pripada. Osoba sa pravom „Pregled zadataka" u tom obimu, na primer direktor fabrike, može da bira te pogone u gornjoj traci.
   - **„celo preduzeće"** (ranije „cela fabrika"): svi pogoni svih celina. Osoba sa pravom „Pregled zadataka" u tom obimu može da izabere bilo koji pogon.
-  - Administrator sistema dugmetom „Prava za celo preduzeće" gore desno vidi koje uloge imaju prava u tom obimu i za svaku bira „Zadrži" ili „Samo svoja celina". Ništa se ne menja automatski.
+  - Administrator sistema dugmetom „Prava za celo preduzeće" gore desno vidi koje uloge imaju prava u tom obimu i za svaku bira „Zadrži" ili „Samo svoja celina". Topologije, MPP MES i pregled poslovanja postoje samo jednom za celo preduzeće, pa se uloga koja ima samo ta prava može samo zadržati. Ništa se ne menja automatski.
 
 - Koristite „Pretraga prava" ili označite „Samo dozvoljeno" da skratite spisak.
 - **„Naziv i podešavanja"**: naziv uloge, način prijave („Nalog za rukovodstvo (korisničko ime + lozinka)" / „Lični nalog (slika + lična lozinka)") i „Posebno na početnoj", za prikaz uloge odvojeno na vrhu pregleda radnika u smeni. Uloge koje ste sami napravili ovde se i brišu.
