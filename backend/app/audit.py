@@ -116,13 +116,18 @@ def _device_ids(row: AuditLog) -> tuple[set[int], set[int]]:
 class DeviceNames:
     """按当前台账批量查设备编号、部件名，操作记录用整页，任务历史按条取。"""
 
-    def __init__(self, db: Session, rows: list[AuditLog], lang: str):
+    def __init__(self, db: Session, rows: list[AuditLog], lang: str, who=None):
+        from . import equipment_access as access
         self.ids = {r.id: _device_ids(r) for r in rows}
         equipment = {i for ids, _ in self.ids.values() for i in ids}
         parts = {i for _, ids in self.ids.values() for i in ids}
-        self.codes = dict(db.execute(select(Equipment.id, Equipment.code)
-                                     .where(Equipment.id.in_(equipment))).all()) if equipment else {}
-        found = db.scalars(select(EquipmentPart).where(EquipmentPart.id.in_(parts))) if parts else []
+        codes = select(Equipment.id, Equipment.code).where(Equipment.id.in_(equipment))
+        names = select(EquipmentPart).where(EquipmentPart.id.in_(parts))
+        if who:
+            codes = codes.where(access.visible(who))
+            names = names.where(EquipmentPart.equipment_id.in_(access.ids(who)))
+        self.codes = dict(db.execute(codes).all()) if equipment else {}
+        found = db.scalars(names) if parts else []
         self.parts = {p.id: getattr(p, f"name_{lang}") or p.name_zh or p.name_sr or p.name_en or f"#{p.id}"
                       for p in found}
 

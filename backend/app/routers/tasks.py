@@ -20,6 +20,7 @@ from ..departments import get_dept
 from ..experience import reopen
 from ..task_plan_service import PlanSlot, plan_slot
 from ..config import get_settings
+from .. import equipment_access as access
 from ..db import get_db
 from ..images import InvalidImage, parse_exif_datetime, process_upload
 from ..models import Attachment, AuditLog, Task, TaskHandover, User, Worker, utcnow
@@ -44,6 +45,7 @@ from ..schemas import (
     TaskUpdate,
     WorkPeriodIO,
 )
+from .. import plant_scope
 from ..security import get_current_user, verify_file_token
 
 router = APIRouter(prefix="/api", tags=["tasks"])
@@ -79,11 +81,17 @@ def _set_workers(db: Session, task: Task, user: User, w: "permissions.Who", new_
     old_members = [x.id for x in task.workers if x.id != old_lead]
     new_members = [i for i in dict.fromkeys(new_members) if i != new_lead]
     new_workers = _load_workers(db, new_members + ([new_lead] if new_lead else []))
-    added = {x.id for x in new_workers}
-    if not check_all:
-        added -= {x.id for x in task.workers}
-    if added and not task_service.unrestricted(w):
+    members = {x.id for x in new_workers}
+    added = members - {x.id for x in task.workers}
+    changed_lead = {new_lead} if new_lead is not None and new_lead != old_lead else set()
+    if added or changed_lead:
+        plant_scope.require_same(db, teams=[task.team_id], workers=added | changed_lead)
+    if (added or check_all) and not task_service.unrestricted(w):
         sched = w.sched or load_schedule(db)
+        if check_all:
+            # 改预订时间要重查当班资格，但不撤销原有跨厂参与。
+            local = plant_scope.local_workers(sched.team(task.team_id).dept)
+            added |= members.intersection(db.scalars(local))
         slot = task_service.assignment_slot(task, sched, utcnow())
         task_service.check_assignable(db, w, sched, task.team_id, slot, added)
     names = dict(db.execute(select(Worker.id, Worker.name)).all())
@@ -196,19 +204,22 @@ class AssignableOut(BaseModel):
 @router.get("/assignable", response_model=AssignableOut)
 def assignable(team_id: int | None = None, task_id: int | None = None, at: datetime | None = None,
                team_chosen: bool = False, shift_date: date | None = None, shift_kind: str | None = None,
-               db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+               db: Session = Depends(get_db), user: User = Depends(get_current_user),
+               dept: int | None = Depends(get_dept)):
     """新建 / 编辑任务时可以分配的人：同一班次在岗的人（本班组 + 合并显示的班组 + 来支援的人）；
     新建时也说明任务会归哪个班组、哪个班（表单「归属班次」）。"""
-    return assignment_options(db, permissions.who(db, user), team_id, task_id, at=at,
+    return assignment_options(db, permissions.who(db, user), team_id, task_id, at=at, dept=dept,
                               team_chosen=team_chosen, shift_date=shift_date, shift_kind=shift_kind)
 
 
 def assignment_options(db: Session, w: permissions.Who, team_id: int | None, task_id: int | None, *,
                        team_chosen: bool, shift_date: date | None, shift_kind: str | None,
-                       at: datetime | None = None) -> AssignableOut:
+                       at: datetime | None = None, dept: int | None = None, recommend=False) -> AssignableOut:
     user = w.user
     sched = w.sched or load_schedule(db)
     options: list[SlotOption] = []
+    if not task_id or at is not None:
+        plant_scope.require_same(db, dept=dept, teams=[team_id])
     if at is not None:
         team_id = team_id if team_id is not None else w.my_team
         if team_id is None:
@@ -224,12 +235,19 @@ def assignment_options(db: Session, w: permissions.Who, team_id: int | None, tas
         team_id, d, k, found = _entry_slot(db, sched, w, local_now(), team_id, team_chosen,
                                            shift_date, shift_kind, creating=False)
         options = [SlotOption(key=key, shift_date=x, shift_kind=y) for key, (x, y) in found.items()]
-    if w.plant_view:
-        allowed = task_service.visible(w, task) if task_id and at is None else w.team_ok("task.view", team_id)
+    editing = task_id and at is None
+    if w.plant_view or (editing and team_id not in w.plant_teams and not plant_scope.company_people(w)):
+        allowed = task_service.visible(w, task) if editing else w.team_ok("task.view", team_id)
         permissions.require(allowed, "not your team")
     restricted = not task_service.unrestricted(w)
-    return AssignableOut(team_id=team_id, shift_date=d, shift_kind=k, restricted=restricted, options=options,
-                         worker_ids=sorted(task_service.assignable_ids(db, sched, team_id, d, k, w)))
+    include_off_duty = False
+    if not restricted and not recommend:
+        # 单厂照旧返回当班推荐。多厂时前端须按白名单选，但本厂仍可派给未当班的人。
+        include_off_duty = db.scalar(select(plant_scope.multiple_plants()))
+        restricted = include_off_duty
+    ids = task_service.assignable_ids(db, sched, team_id, d, k, w, include_off_duty=include_off_duty)
+    return AssignableOut(team_id=team_id, shift_date=d, shift_kind=k, restricted=restricted,
+                         options=options, worker_ids=sorted(ids))
 
 
 # ---------------- 任务 ----------------
@@ -263,6 +281,7 @@ def list_tasks(
     if worker_id:
         query = query.where(Task.workers.any(Worker.id == worker_id))
     if equipment_id:
+        access.require_visible(db, w, equipment_id)
         query = query.where(task_equipment.matches([equipment_id]))
     if overdue:
         query = query.where(task_service.overdue_clause(db, utcnow()))
@@ -315,6 +334,7 @@ def _check_booking_times(status_: str, start_at, end_at) -> None:
 def plan_preview(at: datetime, team_id: int | None = None, db: Session = Depends(get_db),
                  user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     w = permissions.who(db, user)
+    plant_scope.require_same(db, dept=dept, teams=[team_id])
     _check_plan_permission(w, team_id, dept)
     return plan_slot(load_schedule(db), task_service.to_utc(at), team_id, dept if dept is not None or team_id is not None else w.dept_id,
                      db, _worker(db, user))
@@ -472,6 +492,8 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
         recorded = now
     sched = w.sched or load_schedule(db)
     plan_auto = planned is not None and body.plan_auto
+    if body.team_id is not None:
+        plant_scope.require_same(db, dept=dept, teams=[body.team_id])
     if planned is not None:
         _check_plan_time(planned, now)
         _check_booking_times(body.status, body.start_at, body.end_at)
@@ -487,6 +509,8 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
         team_id, shift_date, shift_kind, _ = _entry_slot(
             db, sched, w, local, body.team_id, body.team_chosen, body.shift_date, body.shift_kind, creating=True)
 
+    if team_id != body.team_id:
+        plant_scope.require_same(db, dept=dept, teams=[team_id])
     departments.require_active(db, sched.team(team_id).dept)
     _check_times(body.start_at, body.end_at)
     start_at, end_at = task_service.to_utc(body.start_at), _end_not_future(body.end_at, now)
@@ -513,11 +537,13 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
         task.leftover_source_lang = body.lang
     lead_id = body.lead_worker_id
     member_ids = [i for i in body.worker_ids if i != lead_id]
-    task_service.check_assignable(db, w, sched, team_id, (shift_date, shift_kind),
-                                  set(member_ids) | ({lead_id} if lead_id else set()))
+    people = set(member_ids) | ({lead_id} if lead_id else set())
+    if people:
+        plant_scope.require_same(db, teams=[team_id], workers=people)
+    task_service.check_assignable(db, w, sched, team_id, (shift_date, shift_kind), people)
     task.workers = _load_workers(db, member_ids + ([lead_id] if lead_id else []))
     task.lead_worker_id = lead_id
-    selected = task_equipment.selection(db, body, [], w.plant_depts if w.scope("task.create") == "plant" else None)
+    selected = task_equipment.selection(db, body, [], w)
     task.equipment_id = selected[0] if selected else None
     if not selected and _classification_given(body):
         raise HTTPException(400, "classification requires equipment")
@@ -601,10 +627,11 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
     previous_rows = task_equipment.rows(db, [task])[task.id]
     previous = [r.equipment_id for r in previous_rows]
     before = task_equipment.snapshot(previous_rows)
-    selected = previous
+    hidden = access.hidden_ids(db, w, previous)
+    editable = [eid for eid in previous if eid not in hidden]
     if {"equipment_id", "equipment_ids", "devices"} & data.keys():
-        selected = task_equipment.selection(db, body, previous,
-                                            w.plant_depts if w.scope("task.edit") == "plant" else None)
+        editable = task_equipment.selection(db, body, editable, w)
+    selected = task_equipment.keep_hidden(previous, editable, hidden)
     if not selected and _classification_given(body):
         raise HTTPException(400, "classification requires equipment")
     rows = task_equipment.save(db, task, selected) if selected != previous else previous_rows
@@ -614,7 +641,7 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
         audit.log(db, user_id=user.id, action="update", entity="task", entity_id=task.id,
                   field="equipment_ids", old=previous, new=selected)
     # 内容或类型变了：模型猜的部件 / 故障类别作废，后台重新判断（人改过的不动）
-    task_equipment.apply(db, rows, kind, _device_inputs(body, selected),
+    task_equipment.apply(db, [r for r in rows if r.equipment_id not in hidden], kind, _device_inputs(body, editable),
                          reset_ai=kind != task.kind or any(text_changed.values()))
     after = task_equipment.snapshot(rows)
     devices_changed = before != after and [d["equipment_id"] for d in before] == [d["equipment_id"] for d in after]
@@ -642,6 +669,7 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
                 _check_plan_time(planned, utcnow())
             plan_auto = data.get("plan_auto", task.plan_auto)
             slot = _booking_slot(db, sched, w, planned, None if plan_auto else task.team_id, dept)
+            plant_scope.require_same(db, teams=[task.team_id, slot.team_id])
             lead = data.get("lead_minutes", (previous_plan - task_service.aware(task.visible_from)) // timedelta(minutes=1)
                             if previous_plan else body.lead_minutes)
             changes.update(visible_from=planned - timedelta(minutes=lead), chain_started_at=planned,
@@ -737,9 +765,12 @@ def set_devices(task_id: int, body: TaskDevicesIn, db: Session = Depends(get_db)
                 user: User = Depends(get_current_user)):
     """在任务详情里填每台设备的检查结果 / 部件 / 故障类别（不增删设备）。能开始 / 完成或修改这条任务的人能填。"""
     task = task_service.get_task_or_404(db, task_id, lock=True)
-    perms = task_service.task_perms(permissions.who(db, user), task)
+    who = permissions.who(db, user)
+    perms = task_service.task_perms(who, task)
     permissions.require(perms["edit"] or perms["status"])
     rows = task_equipment.rows(db, [task])[task.id]
+    hidden = access.hidden_ids(db, who, (r.equipment_id for r in rows))
+    rows = [r for r in rows if r.equipment_id not in hidden]
     linked = {r.equipment_id for r in rows}
     if any(d.equipment_id not in linked for d in body.devices):
         raise HTTPException(400, "unknown equipment")
@@ -916,9 +947,12 @@ def continue_task(task_id: int, body: TaskContinue, db: Session = Depends(get_db
     if body.team_id is not None:
         if sched.team(body.team_id) is None:
             raise HTTPException(400, "team not found")
+        plant_scope.require_same(db, teams=[task.team_id, body.team_id])
         permissions.require(body.team_id in task_service.continuation_teams(w, sched))
         target = body.team_id
         d, k = sched.receiving_slot(sched.team(target), now)
+    elif target is not None:
+        plant_scope.require_same(db, teams=[task.team_id, target])
     permissions.require(task_service.can_continue(w, task, target, on_duty), "not your team's task")
     if target is None:
         raise HTTPException(400, "no continuation team; select a team")
@@ -938,11 +972,12 @@ def continue_task(task_id: int, body: TaskContinue, db: Session = Depends(get_db
 def task_history(task_id: int, lang: str = Query(default="zh", pattern="^(zh|sr|en)$"),
                  db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     task = task_service.get_task_or_404(db, task_id)
-    task_service.require_detail(db, task, permissions.who(db, user), utcnow())
+    who = permissions.who(db, user)
+    task_service.require_detail(db, task, who, utcnow())
     names = task_service.names(db)
     rows = db.scalars(select(AuditLog).where(AuditLog.entity == "task", AuditLog.entity_id == str(task_id))
                       .order_by(AuditLog.id)).all()
-    devices = audit.DeviceNames(db, rows, lang)
+    devices = audit.DeviceNames(db, rows, lang, who)
     return [HistoryOut(**AuditOut.model_validate(r).model_dump(), user_name=names.get(r.user_id),
                        **devices.for_row(r))
             for r in rows]

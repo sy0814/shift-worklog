@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import audit, departments, translation_service
+from . import audit, departments, plant_scope, translation_service
 from .config import get_settings
 from .db import SessionLocal
 from .inspection_schedule import Rule, assignment, next_occurrence
@@ -97,6 +97,11 @@ def _work_plan(db: Session, t: InspectionTemplate, occ_utc: datetime, user_id: i
                                       allow_past_anchor=True)
 
 
+def check_targets(db, dept, team, workers, items):
+    plant_scope.require_same(db, dept=dept, teams=[team, *(i.get("team_id") for i in items or [])],
+                             workers=[*(workers or []), *(i.get("worker_id") for i in items or [])])
+
+
 def create_task(db: Session, t: InspectionTemplate, occ_local: datetime, run_status: str = "created",
                 user_id: int | None = None) -> InspectionRun:
     """为一次触发生成任务并记录。调用方负责 commit；返回本次记录（status=failed 时没有任务）。"""
@@ -109,6 +114,7 @@ def create_task(db: Session, t: InspectionTemplate, occ_local: datetime, run_sta
         run.status, run.note = "failed", "no team on duty / team not found"
         db.add(run)
         return run
+    check_targets(db, t.department_id, team.id, t.worker_ids, t.sub_items)
     departments.require_active(db, team.dept)
     if t.open_items:  # 生成属于这个班的项目，复制固定小项目后，当班可继续添加
         _create_project(db, t, run, team, (shift_date, shift_kind), occ_utc, occ_local, user_id, open_items=True)
@@ -232,7 +238,7 @@ def run_due() -> int:
             except Exception as exc:  # 一个巡查项出错不影响其他的
                 db.rollback()
                 # 同一次已经派过，或跨车间小项目的接收车间停用：整次回滚，只推进下次派发时间
-                if isinstance(exc, IntegrityError) or (isinstance(exc, HTTPException) and exc.detail == "department inactive"):
+                if isinstance(exc, IntegrityError) or (isinstance(exc, HTTPException) and (exc.detail == "department inactive" or str(exc.detail).startswith("cross-plant"))):
                     t = db.scalar(due.where(InspectionTemplate.id == tid))
                     if t:
                         schedule_next(db, t, to_local(now_utc + timedelta(minutes=lead_of(t))))

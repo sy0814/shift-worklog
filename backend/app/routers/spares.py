@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
-from .. import audit, change_undo, permissions, spare_service as svc, task_service, translation_service
+from .. import audit, change_undo, equipment_access, permissions, spare_service as svc, task_service, translation_service
 from ..config import get_settings
 from ..db import get_db
 from ..departments import get_dept
@@ -79,12 +79,13 @@ def catalog(q: str = "", equipment_id: int | None = None, stock_status: Literal[
              SparePart.technical_parameters.ilike(text), SparePart.manufacturer.ilike(text), SparePart.order_number.ilike(text),
              SparePart.name_zh.ilike(text), SparePart.name_sr.ilike(text), SparePart.name_en.ilike(text)))
     if equipment_id is not None:
-        svc.check_equipment(db, equipment_id, dept)
+        svc.check_equipment(db, equipment_id, dept, who)
         query = query.where(SparePart.equipment.any(id=equipment_id))
     query = svc.incomplete_filter(query, incomplete)
     rows, total = _page(db, query.order_by(SparePart.code, SparePart.id), page, page_size)
-    where = svc.used_in(db, rows)
-    return {"items": [svc.part_out(db, row, who, parts=where.get(row.id, [])) for row in rows], "total": total}
+    where = svc.used_in(db, rows, who)
+    visible = svc.visible_machines(db, rows, who)
+    return {"items": [svc.part_out(db, row, who, where.get(row.id, []), visible) for row in rows], "total": total}
 
 
 @router.post("", status_code=201)
@@ -92,7 +93,7 @@ def create_part(body: SpareIn, db: Session = Depends(get_db), user: User = Depen
                 dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.manage", dept)
-    part = svc.save_part(db, user, dept, body.model_dump())
+    part = svc.save_part(db, user, dept, body.model_dump(), who=who)
     commit(db)
     translation_service.enqueue_spare(part.id)
     return svc.part_out(db, part, who)
@@ -114,7 +115,7 @@ def usages(status: str | None = None, task_id: int | None = None, equipment_id: 
     if status:
         query = query.where(SpareUsage.status == status)
     if equipment_id is not None:
-        svc.check_equipment(db, equipment_id, dept)
+        svc.check_equipment(db, equipment_id, dept, who)
         query = query.where(SpareUsage.equipment_id == equipment_id)
     if spare_id is not None:
         query = query.where(SpareUsage.spare_id == spare_id)
@@ -221,8 +222,10 @@ def edit(spare_id: int, body: SpareUpdate, response: Response, db: Session = Dep
     change_undo.lock(db, part)
     before = svc.snapshot(part)
     if expected:
-        change_undo.check_expected(db, change_undo.SPARE, part, expected, before)
-    svc.save_part(db, user, dept, data, part=part, change=change)
+        hidden = equipment_access.hidden_ids(db, who, before["equipment_ids"])  # 窗口里没显示的设备不算别人改过
+        shown = before | {"equipment_ids": [i for i in before["equipment_ids"] if i not in hidden]}
+        change_undo.check_expected(db, change_undo.SPARE, part, expected, shown)
+    svc.save_part(db, user, dept, data, part=part, change=change, who=who)
     changed = change_undo.changed_fields(before, svc.snapshot(part))
     commit(db)
     if changed:

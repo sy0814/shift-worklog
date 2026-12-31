@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit, equipment_parts, permissions
+from .. import equipment_access as access
 from ..db import begin_sqlite_write, get_db
 from ..equipment_point_match import code_pattern, guess_role
 from ..models import Equipment, EquipmentPart, EquipmentPoint, User, WinccPoint, WinccSource
@@ -37,15 +38,15 @@ class LinksIn(BaseModel):
     items: list[Link] = Field(max_length=200)
 
 
-def _equipment(db: Session, user: User, eid: int, lock=False) -> Equipment:
-    who = permissions.who(db, user)
+def _equipment(db: Session, who: permissions.Who, eid: int, lock=False) -> Equipment:
     permissions.require(who.has("wincc.link"))
     if lock:
         begin_sqlite_write(db)
     e = db.get(Equipment, eid, with_for_update=lock)
     if e is None:
         raise HTTPException(404, "equipment not found")
-    permissions.require(who.dept_ok("equipment.manage", e.department_id), "no permission to manage equipment")
+    access.require_visible(db, who, eid)
+    permissions.require(access.allowed(who, "equipment.manage", e), "no permission to manage equipment")
     return e
 
 
@@ -58,11 +59,11 @@ def _rev(links: dict[int, EquipmentPoint]) -> str:
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:16]
 
 
-def _out(db: Session, e: Equipment) -> dict:
+def _out(db: Session, e: Equipment, who: permissions.Who) -> dict:
     links = _links(db, e.id)
     others: dict[int, list[str]] = {}
     for pid, code in db.execute(select(EquipmentPoint.point_id, Equipment.code).join(
-            Equipment, Equipment.id == EquipmentPoint.equipment_id).where(EquipmentPoint.equipment_id != e.id)
+            Equipment, Equipment.id == EquipmentPoint.equipment_id).where(EquipmentPoint.equipment_id != e.id, access.visible(who))
             .order_by(Equipment.code)):
         others.setdefault(pid, []).append(code)
     pattern = code_pattern(e.code)
@@ -91,7 +92,8 @@ def _out(db: Session, e: Equipment) -> dict:
 
 @router.get("/{eid}/wincc-points")
 def get_points(eid: int, db: DB, user: Current):
-    return _out(db, _equipment(db, user, eid))
+    who = permissions.who(db, user)
+    return _out(db, _equipment(db, who, eid), who)
 
 
 def _lock_targets(db, eid, before, after):
@@ -156,7 +158,8 @@ def _apply_changes(db, user, eid, before, after):
 @router.put("/{eid}/wincc-points")
 def put_points(eid: int, body: LinksIn, db: DB, user: Current):
     """整份替换。未改的关联跳过校验，点、来源或部件停用后仍可原样保存。"""
-    e = _equipment(db, user, eid, lock=True)
+    who = permissions.who(db, user)
+    e = _equipment(db, who, eid, lock=True)
     old = _links(db, eid)
     if body.rev != _rev(old):
         raise HTTPException(409, "equipment points were changed by someone else")
@@ -171,4 +174,4 @@ def put_points(eid: int, body: LinksIn, db: DB, user: Current):
     if before or after:
         _apply_changes(db, user, eid, before, after)
     db.commit()
-    return _out(db, e)
+    return _out(db, e, who)

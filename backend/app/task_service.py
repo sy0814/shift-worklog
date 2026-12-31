@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
+from . import plant_scope
 from . import app_settings, departments, permissions, planning_service, project_service, roster
 from .config import get_settings
 from .db import begin_sqlite_write
@@ -200,7 +201,7 @@ class OutCtx:
     sched: Schedule | None
     takeovers: dict[int, project_service.HandoverTarget]
     continue_slot: tuple[int | None, bool]
-    continue_targets: list[int]
+    continue_targets: dict[int, list[int]]
     current_shifts: dict[int, TaskShift]  # 任务 id → 不可移交的任务现在显示的班次
     log_counts: dict = None  # 任务 id → 整条移交链上的班次日志条数
     taken_over: set = None  # 移交过来、前面的段已经开始干过的「未开始」段（显示为进行中）
@@ -224,14 +225,15 @@ def project_briefs(db: Session, tasks: list[Task]) -> dict:
             for p in projects.values()}
 
 
-def equipment_briefs(db: Session, ids: set[int]) -> dict:
+def equipment_briefs(db: Session, ids: set[int], who) -> dict:
+    from . import equipment_access
     from .models import Equipment
 
     if not ids:
         return {}
     return {e.id: EquipmentBrief(id=e.id, code=e.code, name=Trilingual(zh=e.name_zh, sr=e.name_sr, en=e.name_en),
                                  source_lang=e.source_lang)
-            for e in db.scalars(select(Equipment).where(Equipment.id.in_(ids)))}
+            for e in db.scalars(select(Equipment).where(Equipment.id.in_(ids), equipment_access.visible(who) if who else True))}
 
 
 def log_counts(db: Session, tasks: list[Task]) -> dict[int, int]:
@@ -403,6 +405,12 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
     from . import task_equipment
 
     devices = task_equipment.rows(db, tasks)
+    targets = {}
+    if active:
+        allowed = continuation_teams(who, sched)
+        owners = plant_scope.team_plants(db, allowed)
+        for tid in allowed:
+            targets.setdefault(owners[tid], []).append(tid)
     return OutCtx(
         devices=devices,
         rounds=round_numbers(incoming, outgoing, ids),
@@ -410,12 +418,12 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         takeovers=takeovers,
         current_shifts={tid: TaskShift(shift_date=d, shift_kind=k) for tid, (d, k) in current.items()},
         continue_slot=(slot[0], on_duty),
-        continue_targets=continuation_teams(who, sched) if sched else [],
+        continue_targets=targets,
         inspections=inspections,
         who=who,
         projects=projects,
         parts=briefs(db, {r.equipment_part_id for rs in devices.values() for r in rs if r.equipment_part_id}),
-        equipment=equipment_briefs(db, {r.equipment_id for rs in devices.values() for r in rs}),
+        equipment=equipment_briefs(db, {r.equipment_id for rs in devices.values() for r in rs}, who),
         log_counts=log_counts(db, tasks),
         taken_over=taken_over_ids(db, tasks, {h.to_task_id: h for h in hos}),
         names=names(db),
@@ -509,7 +517,7 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
     age = (ctx.now - aware(task.chain_started_at)).total_seconds() / 3600
     late_start = (task.work_plan is None or task.work_plan.mode == "normal") and task.status == "not_started" and task.visible_from is not None and age >= 0
     overdue = planning_service.is_overdue(task, ctx.now, ctx.overdue_hours, ctx.overdue_handovers)
-    rows = ctx.devices.get(task.id, [])
+    rows = [r for r in ctx.devices.get(task.id, []) if r.equipment_id in ctx.equipment]
     first = rows[0] if rows else None
     return TaskOut(
         work_plan=planning_service.out(task.work_plan, ctx.now),
@@ -522,7 +530,7 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
         round_no=ctx.rounds.get(task.id),
         can_continue=can_continue(ctx.who, task, *ctx.continue_slot)
         and not (target and (target.phase == "ready" or not (perms["status"] or perms["edit"]))),
-        continuation_teams=ctx.continue_targets if task.status == "in_progress" else [],
+        continuation_teams=ctx.continue_targets.get(task.plant_id, []) if task.status == "in_progress" else [],
         can_assign_round=can_assign_round(ctx.who, task, ctx.ho_to.get(task.id)),
         continue_end_default=segment_end(ctx.sched, task, ctx.now) if task.status == "in_progress" else None,
         shift_over=bool(task.status == "in_progress" and ctx.sched is not None
@@ -554,10 +562,10 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
         **_first_device(first, ctx),
         devices=[TaskDeviceOut(equipment=ctx.equipment[r.equipment_id], result=r.result, part_id=r.equipment_part_id,
                                part=ctx.parts.get(r.equipment_part_id), fault_category=r.fault_category,
-                               classify_source=r.classify_source) for r in rows if r.equipment_id in ctx.equipment],
+                               classify_source=r.classify_source) for r in rows],
         equipment_ids=[r.equipment_id for r in rows],
-        equipments=[ctx.equipment[r.equipment_id] for r in rows if r.equipment_id in ctx.equipment],
-        equipment=ctx.equipment.get(task.equipment_id), transferable=can_transfer(task), kind=task.kind or "other",
+        equipments=[ctx.equipment[r.equipment_id] for r in rows],
+        equipment=ctx.equipment[first.equipment_id] if first else None, transferable=can_transfer(task), kind=task.kind or "other",
         log_count=(ctx.log_counts or {}).get(task.id, 0),
         chain_started_at=task.chain_started_at, visible_from=task.visible_from, handover_count=task.handover_count,
         age_hours=round(age, 1), overdue=overdue, late_start=late_start, plan_auto=task.plan_auto,
@@ -621,20 +629,24 @@ def visible(w: "permissions.Who", task: Task) -> bool:
         w.worker_id is not None and (task.lead_worker_id == w.worker_id or any(x.id == w.worker_id for x in task.workers)))
 
 
-def assignable_ids(db: Session, sched, team_id: int, d, k: str, w: permissions.Who | None = None) -> set[int]:
+def assignable_ids(db: Session, sched, team_id: int, d, k: str, w: permissions.Who | None = None,
+                   *, include_off_duty: bool = False) -> set[int]:
     """班次 (d, k) 里可以分配的人 = 本车间这个班次所有在岗的人，不分班组（统一规则，见 app/roster.py）。
     team_id 只用来定车间（任务所属班组的车间）。"""
     team = sched.team(team_id)
     dept = team.dept if team else sched.depts()[0]
     here = roster.on_duty(db, sched, d, k, dept)
-    if w:
-        scopes = {w.scope("task.edit"), w.scope("task.create")}
-        if "plant" in scopes:
-            # 本厂可以跨班派工，外厂只认已经来这个班组顶班的人。
-            home = select(Worker.id).where(Worker.department_id.in_(w.plant_depts), Worker.is_active.is_(True))
-            allowed = set(db.scalars(home)) | {i for i, p in here.items() if p.team_id == team_id}
-            return allowed if scopes <= {"dept", "plant", "all"} else allowed.intersection(here)
-    return set(here)
+    if not w:
+        return set(here)
+    # 推荐和派工都按任务所在厂筛。已借调的历史人员仍在出勤和原任务里显示。
+    if not plant_scope.company_people(w) and dept not in w.plant_depts and w.dept_id != dept:
+        return set()
+    local = set(db.scalars(select(Worker.id).where(
+        Worker.is_active.is_(True), Worker.id.in_(plant_scope.local_workers(dept)))))
+    scopes = {w.scope("task.edit"), w.scope("task.create")}
+    if include_off_duty or ("plant" in scopes and scopes <= {"dept", "plant", "all"}):
+        return local
+    return local.intersection(here)
 
 
 def unrestricted(w: "permissions.Who") -> bool:
@@ -644,7 +656,9 @@ def unrestricted(w: "permissions.Who") -> bool:
 
 def check_assignable(db: Session, w: permissions.Who, sched: Schedule, team_id: int, slot: Slot, new_ids: set[int]) -> None:
     """班长只能把任务分给同一班次在岗的人（管理员 / 车间管理员不限）。"""
-    if not new_ids or unrestricted(w):
+    if not new_ids:
+        return
+    if unrestricted(w):
         return
     bad = new_ids - assignable_ids(db, sched, team_id, *slot, w)
     if bad:

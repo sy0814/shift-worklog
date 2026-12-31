@@ -13,6 +13,7 @@ from ..departments import get_dept
 from ..models import AiQuestion, User, Worker, utcnow
 from ..schedule_service import load_schedule, local_now
 from ..schemas import Lang, UTCDateTime
+from .. import equipment_access
 from ..security import get_current_user
 
 router = APIRouter(prefix="/api", tags=["assistant"])
@@ -171,7 +172,8 @@ class RecPage(BaseModel):
 def recommend(task_id: int | None = None, team_id: int | None = None, equipment_id: int | None = None,
               part_id: int | None = None, kind: str | None = None, text: str = Query(default="", max_length=2000),
               team_chosen: bool = False, shift_date: date | None = None, shift_kind: str | None = None,
-              db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+              db: Session = Depends(get_db), user: User = Depends(get_current_user),
+              dept: int | None = Depends(get_dept)):
     """新建 / 编辑任务时「推荐人员」：只在这条任务那个班次能分配的人里排（同 GET /api/assignable）。"""
     from .tasks import assignment_options
 
@@ -190,8 +192,15 @@ def recommend(task_id: int | None = None, team_id: int | None = None, equipment_
             part_id = first.equipment_part_id if first and first.equipment_id == equipment_id else None
         kind = kind or task.kind
         text = text or (getattr(task, f"content_{task.source_lang}") or "")
+    if equipment_id is not None:
+        equipment_access.require_visible(db, who, equipment_id)
+    if part_id is not None:
+        from ..models import EquipmentPart
+        part = db.get(EquipmentPart, part_id)
+        if part:
+            equipment_access.require_visible(db, who, part.equipment_id)
     slot = assignment_options(db, who, team_id, task_id, team_chosen=team_chosen,
-                              shift_date=shift_date, shift_kind=shift_kind)
+                              shift_date=shift_date, shift_kind=shift_kind, dept=dept, recommend=True)
     now = local_now()
     items = dispatch.recommend(db, set(slot.worker_ids), today=now.date(), sched=sched, now=task_service.to_utc(now),
                                equipment_id=equipment_id, part_id=part_id, kind=kind, text=text, exclude_task_id=exclude)

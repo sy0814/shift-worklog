@@ -5,7 +5,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select, update, or_
 from sqlalchemy.orm import Session
-from . import audit, permissions, task_service
+from . import audit, equipment_access, permissions, task_service
 from .models import (Equipment, SpareEquipment, SpareMerge, SparePart, SpareBalance, SpareUsage, SpareMovement, Task, User, Worker, utcnow)
 from .schemas import Trilingual
 
@@ -197,7 +197,7 @@ def check_unit(db, part):
         raise HTTPException(409, "spare unit already used")
 
 
-def save_part(db, user, dept, data, part=None, change=None):
+def save_part(db, user, dept, data, part=None, change=None, *, who=None):
     """change：这次保存的编号，记进操作记录，之后按它撤销（app/change_undo.py）。"""
     data = dict(data)
     creating = part is None
@@ -237,11 +237,15 @@ def save_part(db, user, dept, data, part=None, change=None):
             for l in LANGS:
                 setattr(part, field + "_" + l, values[l] or None)
     if "equipment_ids" in data:
-        ids = set(data["equipment_ids"] or [])
-        machines = list(db.scalars(select(Equipment).where(Equipment.id.in_(ids), Equipment.department_id == dept, Equipment.is_active.is_(True))))
+        who = who or permissions.who(db, user)
+        hidden = equipment_access.hidden_ids(db, who, old.get("equipment_ids", []))
+        ids = set(data["equipment_ids"] or []) - hidden
+        machines = list(db.scalars(select(Equipment).where(
+            Equipment.id.in_(ids), Equipment.department_id == dept, Equipment.is_active.is_(True),
+            equipment_access.visible(who))))
         if len(machines) != len(ids):
             raise HTTPException(400, "spare equipment invalid")
-        part.equipment = machines
+        part.equipment = [e for e in part.equipment if e.id in hidden] + machines
         if data.get("drop_missing_equipment") and not creating:
             gone = (SpareEquipment.spare_id == part.id, ~SpareEquipment.equipment_id.in_(select(Equipment.id)))
             dropped = list(db.scalars(select(SpareEquipment.equipment_id).where(*gone)))
@@ -312,12 +316,13 @@ def unlink(db, user, part, note):
     return removed
 
 
-def check_equipment(db, equipment_id, dept):
+def check_equipment(db, equipment_id, dept, who):
     if equipment_id is None:
         return None
     equipment = db.get(Equipment, equipment_id)
     if equipment is None or equipment.department_id != dept or not equipment.is_active:
         raise HTTPException(400, "spare equipment invalid")
+    equipment_access.require_visible(db, who, equipment_id)
     return equipment
 
 
@@ -363,7 +368,7 @@ def request_usage(db, user, dept, body):
     else:
         balance = owned_balance(db, part, body.balance_id)
     equipment_id = body.equipment_id or (task.equipment_id if task else None)
-    check_equipment(db, equipment_id, dept)
+    check_equipment(db, equipment_id, dept, who)
     worker_id = body.worker_id or who.worker_id
     if worker_id is not None:
         worker = db.get(Worker, worker_id)
@@ -516,13 +521,13 @@ def incomplete_filter(query, incomplete):
     return query
 
 
-def used_in(db, spares):
+def used_in(db, spares, who):
     """备件用在哪些设备部件上（型号 + 厂家一样，app/part_match.py）：{spare_id: [...]}。"""
     from . import part_match
     spares = list(spares)
     if not spares:
         return {}
-    pairs = part_match.active_parts(db, spares[0].department_id)
+    pairs = part_match.active_parts(db, spares[0].department_id, who)
     found = part_match.parts_by_spare(spares, pairs)
     return {sid: [{"equipment_id": e.id, "equipment_code": e.code, "equipment_name": tri(e, "name"),
                    "part_id": p.id, "part_name": tri(p, "name"),
@@ -530,8 +535,16 @@ def used_in(db, spares):
             for sid, rows in found.items()}
 
 
-def part_out(db, part, who, parts=None):
+def visible_machines(db, rows, who):
+    ids = {e.id for part in rows for e in part.equipment}
+    return set(db.scalars(equipment_access.ids(who).where(Equipment.id.in_(ids)))) if ids else set()
+
+
+def part_out(db, part, who, parts=None, visible=None):
     """parts = used_in() 算好的这个备件的结果；None 时现查（列表页一次算好传进来）。"""
+    if visible is None:
+        visible = visible_machines(db, [part], who)
+    machines = [e for e in part.equipment if e.id in visible]
     db.refresh(part, attribute_names=["balances"])
     balances = [{"id": b.id, "location": b.location, "quantity": b.quantity, "reserved_qty": b.reserved_qty,
                  "available_qty": D(str(b.quantity)) - D(str(b.reserved_qty)), "version": b.version,
@@ -540,7 +553,7 @@ def part_out(db, part, who, parts=None):
     reserved = sum((D(str(b["reserved_qty"])) for b in balances), D(0))
     from .security import part_photo_url, spare_photo_url
     if parts is None:
-        parts = used_in(db, [part]).get(part.id, [])
+        parts = used_in(db, [part], who).get(part.id, [])
     photo_url, photo_from_part = (spare_photo_url(part.id, part.photo_path) if part.photo_path else None), False
     if photo_url is None:
         # 型号 + 厂家一样的设备部件有图片：直接用（用户 2026-12-15）
@@ -551,9 +564,9 @@ def part_out(db, part, who, parts=None):
         "source_lang": part.source_lang, "model": part.model, "unit": part.unit, "minimum_qty": part.minimum_qty,
         "technical_parameters": part.technical_parameters, "manufacturer": part.manufacturer, "order_number": part.order_number,
         "quantity": qty, "reserved_qty": reserved, "available_qty": qty-reserved,
-        "low_stock": qty-reserved < D(str(part.minimum_qty)), "equipment_ids": [e.id for e in part.equipment],
+        "low_stock": qty-reserved < D(str(part.minimum_qty)), "equipment_ids": [e.id for e in machines],
         "equipment": [{"id": e.id, "code": e.code, "name": tri(e, "name"), "area": tri(e, "area"),
-                       "department_id": e.department_id, "source_lang": e.source_lang} for e in part.equipment],
+                       "department_id": e.department_id, "source_lang": e.source_lang} for e in machines],
         "note": tri(part, "note"), "photo_url": photo_url, "photo_from_part": photo_from_part,
         "used_in": [{k: v for k, v in p.items() if k != "photo_path"} for p in parts],
         "no_part_note": part.no_part_note,

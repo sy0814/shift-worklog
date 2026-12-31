@@ -334,6 +334,7 @@ class Equipment(Base):
     任务可以关联到设备（tasks.equipment_id），设备页能看到它的所有任务。"""
 
     __tablename__ = "equipment"
+    company_shared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     id: Mapped[int] = mapped_column(primary_key=True)

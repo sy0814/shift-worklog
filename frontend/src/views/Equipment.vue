@@ -224,10 +224,10 @@ const fileInput = ref(null)
       <p v-if="!list.length" class="muted">{{ t('eq.none') }}</p>
       <article v-for="row in list" :key="row.id" class="eq-card">
         <div class="eq-ct">
-          <b>{{ row.code }}</b> <el-tag v-if="!row.is_active" size="small" type="info">{{ t('eq.inactive') }}</el-tag> <el-tag v-if="row.company_shared" size="small">{{ t('eq.shared') }}</el-tag>
+          <b>{{ row.code }}</b> <el-tag v-if="!row.is_active" size="small" type="info">{{ t('eq.inactive') }}</el-tag>
           <el-button link type="primary" class="eq-cn" @click="openTasks(row)">{{ t('eq.tasks') }}&nbsp;<span v-if="row.tasks_open" class="open">{{ row.tasks_open }}</span><span v-if="row.tasks_open"> / </span>{{ row.tasks_total }}</el-button>
         </div>
-        <div>{{ tx(row, 'name').text }}</div>
+        <div>{{ tx(row, 'name').text }} <el-tag v-if="row.company_shared" size="small">{{ t('eq.shared') }}</el-tag></div>
         <div v-for="o in others(row, 'name')" :key="o" class="muted small">{{ o }}</div>
         <span v-if="row.translation_status === 'pending'" class="muted small"><el-icon class="is-loading"><Loading /></el-icon> {{ t('tr.translating') }}</span>
         <div class="muted small">{{ [tx(row, 'area').text, row.model, row.last_task_date && `${t('eq.last')} ${row.last_task_date.slice(5)}`].filter(Boolean).join(' · ') }}</div>

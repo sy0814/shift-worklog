@@ -1,6 +1,6 @@
 """设备台账：设备编号、名称、区域、型号、备注；任务可以关联设备。
 
-- 看：所有登录的人（任务表单里选设备也要用）
+- 看：equipment.view、共享或任务关联（任务表单里选设备也要用）
 - 新增 / 修改 / 停用 / 删除 / 导入：有 equipment.manage 权限的人（默认管理员、班长、副班长）
 - 名称 / 区域 / 备注三语：只填一种也行，后台用 DeepSeek 补齐空着的语言；改了原文（录入语言）会重新翻译，
   只改某个译文 = 人工校对，保留
@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from .. import equipment_access as access
 from .. import audit, change_undo, equipment_parts, part_match, permissions, translation_service, usage
 from ..db import begin_sqlite_write, get_db
 from ..models import Equipment, EquipmentPart, EquipmentPoint, Task, User, utcnow
@@ -36,6 +37,7 @@ OPEN = ("not_started", "in_progress")
 
 
 class EquipmentIn(BaseModel):
+    company_shared: bool | None = None
     code: str | None = Field(default=None, max_length=60)
     name: Trilingual | None = None
     area: Trilingual | None = None
@@ -59,6 +61,9 @@ class EquipmentOut(BaseModel):
     tasks_open: int = 0
     last_task_date: str | None = None
     updated_at: UTCDateTime
+    plant_id: int
+    company_shared: bool
+    can_share: bool
     can_manage: bool = False
     can_retire: bool = False
     department_id: int | None = None  # 空 = 全厂共用
@@ -69,14 +74,15 @@ def _tri(e: Equipment, f: str) -> Trilingual:
 
 
 def _out(e: Equipment, stats: dict, who: permissions.Who) -> EquipmentOut:
-    retire = who.dept_ok("equipment.retire", e.department_id)
-    can = who.dept_ok("equipment.manage", e.department_id)
+    retire = access.allowed(who, "equipment.retire", e)
+    can = access.allowed(who, "equipment.manage", e)
     total, open_, last = stats.get(e.id, (0, 0, None))
     return EquipmentOut(id=e.id, code=e.code, name=_tri(e, "name"), area=_tri(e, "area"), note=_tri(e, "note"),
                         model=e.model or "", source_lang=e.source_lang, translation_status=e.translation_status,
                         is_active=e.is_active, tasks_total=total, tasks_open=open_,
                         last_task_date=str(last) if last else None, updated_at=e.updated_at, can_manage=can, can_retire=retire,
-                        department_id=e.department_id)
+                        department_id=e.department_id, plant_id=e.plant_id, company_shared=e.company_shared,
+                        can_share=who.scope("equipment.manage") == "all")
 
 
 def _stats(db: Session, ids: list[int] | None = None) -> dict:
@@ -100,25 +106,18 @@ def _stats(db: Session, ids: list[int] | None = None) -> dict:
     return {k: tuple(v) for k, v in out.items()}
 
 
-def _can(db: Session, user: User, dept_id: int | None) -> bool:
-    """能不能管这个车间的设备（全厂共用的设备 = 只有全厂范围的人能管）。"""
-    return permissions.who(db, user).dept_ok("equipment.manage", dept_id)
-
-
-def _require(db: Session, user: User, dept_id: int | None) -> None:
-    permissions.require(_can(db, user, dept_id), "no permission to manage equipment")
-
-
-def _require_visible(who, equipment):
-    if who.plant_view and equipment.department_id is not None:
-        permissions.require(who.dept_ok("task.view", equipment.department_id), "not your department")
+def _require_create(db: Session, who: permissions.Who, dept: int | None) -> None:
+    plants = access.view_plants(who)
+    permissions.require(who.dept_ok("equipment.manage", dept) and
+                        (plants is None or permissions.plant_of(db, dept, None, None) in plants),
+                        "no permission to manage equipment")
 
 
 def _in_dept(query, dept: int | None, all_departments: bool = False):
     """当前车间的设备 + 全厂共用的。"""
     if all_departments:
         return query
-    return query.where(or_(Equipment.department_id == dept, Equipment.department_id.is_(None)))
+    return query.where(or_(Equipment.department_id == dept, Equipment.department_id.is_(None), Equipment.company_shared.is_(True)))
 
 
 def _clean_code(code: str | None) -> str:
@@ -168,10 +167,9 @@ def list_equipment(q: str | None = Query(default=None, max_length=100), include_
         query = query.where(or_(Equipment.code.ilike(like), Equipment.model.ilike(like),
                                 *[getattr(Equipment, f"{f}_{l}").ilike(like) for f in ("name", "area") for l in LANGS]))
     who = permissions.who(db, user)
-    if who.plant_view:
-        query = query.where(Equipment.department_id.in_(who.plant_depts) | Equipment.department_id.is_(None))
+    query = query.where(access.visible(who))
     rows = db.scalars(query.order_by(Equipment.code)).all()
-    stats = _stats(db)
+    stats = _stats(db, [e.id for e in rows])
     return [_out(e, stats, who) for e in rows]
 
 
@@ -181,7 +179,7 @@ def get_equipment(eid: int, db: Session = Depends(get_db), user: User = Depends(
     if e is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     who = permissions.who(db, user)
-    _require_visible(who, e)
+    access.require_visible(db, who, eid)
     return _out(e, _stats(db, [eid]), who)
 
 
@@ -189,17 +187,20 @@ def get_equipment(eid: int, db: Session = Depends(get_db), user: User = Depends(
 def create_equipment(body: EquipmentIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                      dept: int | None = Depends(get_dept)):
     """新设备属于当前车间。"""
-    _require(db, user, dept)
+    who = permissions.who(db, user)
+    _require_create(db, who, dept)
     code = _clean_code(body.code)
     if db.scalar(select(Equipment.id).where(Equipment.code == code)):
         raise HTTPException(status.HTTP_409_CONFLICT, "equipment code already exists")
     if body.name is None or not any((getattr(body.name, l) or "").strip() for l in LANGS):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "equipment name required")
+    if body.company_shared:
+        permissions.require(who.scope("equipment.manage") == "all")
     e = _create(db, user, code, body, dept)
     db.commit()
     translation_service.enqueue_equipment(e.id)
     db.refresh(e)
-    return _out(e, {}, permissions.who(db, user))
+    return _out(e, {}, who)
 
 
 def _create(db: Session, user: User, code: str, body: EquipmentIn, dept: int | None) -> Equipment:
@@ -211,6 +212,8 @@ def _create(db: Session, user: User, code: str, body: EquipmentIn, dept: int | N
                   is_active=True if body.is_active is None else body.is_active, department_id=dept,
                   created_by=user.id, updated_by=user.id, created_at=now, updated_at=now)
     changes, need = _apply(e, body, creating=True)
+    if body.company_shared:
+        changes["company_shared"] = True
     for k, v in changes.items():
         setattr(e, k, v)
     e.translation_status = "pending" if need else "done"
@@ -227,10 +230,14 @@ def update_equipment(eid: int, body: EquipmentIn, db: Session = Depends(get_db),
     if e is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     who = permissions.who(db, user)
-    manage = who.dept_ok("equipment.manage", e.department_id)
-    retire = who.dept_ok("equipment.retire", e.department_id)
+    access.require_visible(db, who, eid)
+    manage = access.allowed(who, "equipment.manage", e)
+    retire = access.allowed(who, "equipment.retire", e)
     permissions.require(manage or retire)
     changes = _update(db, e, body)
+    if body.company_shared is not None and body.company_shared != e.company_shared:
+        permissions.require(who.scope("equipment.manage") == "all")
+        changes["company_shared"] = body.company_shared
     for field, value in changes.items():
         if getattr(e, field) != value:
             permissions.require(retire if field == "is_active" else manage)
@@ -334,7 +341,8 @@ def _part_owner(db, eid, user=None, perm="equipment.manage", *, who=None):
         raise HTTPException(404, "equipment not found")
     if user:
         who = who or permissions.who(db, user)
-        permissions.require(who.dept_ok(perm, equipment.department_id), "no permission to manage equipment")
+        access.require_visible(db, who, eid)
+        permissions.require(access.allowed(who, perm, equipment), "no permission to manage equipment")
     return equipment
 
 
@@ -364,16 +372,15 @@ def _spare_brief(spare):
             "model": spare.model, "manufacturer": spare.manufacturer, "unit": spare.unit, "available_qty": available}
 
 
-def _parts_out(db, eid, user=None):
+def _parts_out(db, eid, user):
     from .. import task_equipment
 
+    who = permissions.who(db, user)
+    access.require_visible(db, who, eid)
     used = task_equipment.used_parts(db, eid) | set(db.scalars(
         select(EquipmentPoint.part_id).where(EquipmentPoint.equipment_id == eid)))
     parts = _parts(db, eid)
     equipment = db.get(Equipment, eid)
-    who = permissions.who(db, user) if user else None
-    if who:
-        _require_visible(who, equipment)
     matches = part_match.spares_by_part(db, parts, equipment)
     out = []
     for p in parts:
@@ -384,7 +391,7 @@ def _parts_out(db, eid, user=None):
             spare = next((s for s in spares if s.photo_path), None)
             if spare is not None:
                 photo, from_spare = spare_photo_url(spare.id, spare.photo_path), True
-        visible = [_spare_brief(s) for s in spares if who and who.dept_ok("spare.view", s.department_id)]
+        visible = [_spare_brief(s) for s in spares if who.dept_ok("spare.view", s.department_id)]
         out.append(PartOut(id=p.id, quantity=p.quantity, name=equipment_parts.brief(p), sort_order=p.sort_order,
                            is_active=p.is_active, used=p.id in used, model=p.model, manufacturer=p.manufacturer,
                            no_spare=bool(p.no_spare), photo_url=photo, photo_from_spare=from_spare, spares=visible))
@@ -412,7 +419,7 @@ def add_part(eid: int, body: PartIn, db: Session = Depends(get_db), user: User =
 def copy_parts(eid: int, body: PartsCopy, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     who = permissions.who(db, user)
     _part_owner(db, eid, user, who=who)
-    _require_visible(who, _part_owner(db, body.equipment_id))
+    access.require_visible(db, who, _part_owner(db, body.equipment_id).id)
     if eid == body.equipment_id:
         raise HTTPException(400, "choose another equipment")
     existing = _parts(db, eid)
@@ -589,7 +596,8 @@ def _header_key(h: str) -> tuple[str, str | None] | None:
 def export_equipment(lang: Lang = "zh", db: Session = Depends(get_db), user: User = Depends(get_current_user),
                      dept: int | None = Depends(get_dept)):
     """导出当前车间的设备和全厂共用的设备。"""
-    permissions.require(permissions.who(db, user).dept_ok("equipment.export", dept))
+    who = permissions.who(db, user)
+    permissions.require(who.dept_ok("equipment.export", dept))
     i = LANGS.index(lang)
     wb = Workbook()
     ws = wb.active
@@ -597,7 +605,7 @@ def export_equipment(lang: Lang = "zh", db: Session = Depends(get_db), user: Use
     cols = [("code", None)] + [(f, l) for f in ("name", "area") for l in LANGS] + [("model", None)] + \
         [("note", l) for l in LANGS] + [("active", None), ("parts", None)]
     ws.append([HEAD[k][i] + (f" {l}" if l else "") for k, l in cols])
-    equipment = db.scalars(_in_dept(select(Equipment), dept).order_by(Equipment.code)).all()
+    equipment = db.scalars(_in_dept(select(Equipment), dept).where(access.visible(who)).order_by(Equipment.code)).all()
     by_equipment = {}
     for part in db.scalars(equipment_parts.parts_query().where(
             EquipmentPart.equipment_id.in_([e.id for e in equipment]), EquipmentPart.is_active.is_(True))):
@@ -647,8 +655,8 @@ async def import_equipment(file: UploadFile = File(...), lang: Lang = Form("zh")
                            dept: int | None = Depends(get_dept)):
     """按设备编号合并：编号已有 → 更新填了的格子；没有 → 新增到当前车间。有一行错就全不导入。dry_run = 只检查。
     编号是别的车间（或全厂共用）、自己管不了的设备 → 这一行报错。"""
-    _require(db, user, dept)
     who = permissions.who(db, user)
+    _require_create(db, who, dept)
     permissions.require(who.dept_ok("equipment.import", dept))
     data = await file.read()
     if not data:
@@ -665,7 +673,8 @@ async def import_equipment(file: UploadFile = File(...), lang: Lang = Form("zh")
     cols = [_header_key(str(h) if h is not None else "") for h in rows[0]]
     if not any(c and c[0] == "code" for c in cols):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "missing column: equipment code")
-    existing = {e.code: e for e in db.scalars(select(Equipment)).all()}
+    existing = {e.code: e for e in db.scalars(select(Equipment).where(access.visible(who)))}
+    taken = set(db.scalars(select(Equipment.code)))
     errors: list[ImportRowError] = []
     plan: list[tuple[str, Equipment | None, EquipmentIn, list[tuple[str, str]]]] = []
     seen: set[str] = set()
@@ -710,11 +719,14 @@ async def import_equipment(file: UploadFile = File(...), lang: Lang = Form("zh")
             continue
         seen.add(code)
         e = existing.get(code)
-        if e is not None and not who.dept_ok("equipment.manage", e.department_id):
+        if e is None and code in taken:
+            errors.append(ImportRowError(row=n, error="equipment code already exists"))
+            continue
+        if e is not None and not access.allowed(who, "equipment.manage", e):
             errors.append(ImportRowError(row=n, error=f"{code} belongs to another department"))
             continue
-        if e is not None and (not who.dept_ok("equipment.import", e.department_id) or
-                (active is not None and active != e.is_active and not who.dept_ok("equipment.retire", e.department_id))):
+        if e is not None and (not access.allowed(who, "equipment.import", e) or
+                (active is not None and active != e.is_active and not access.allowed(who, "equipment.retire", e))):
             errors.append(ImportRowError(row=n, error="no permission to manage equipment"))
             continue
         if e is None and not vals["name"]:

@@ -150,7 +150,10 @@ def test_cad_original(client, admin_h, equip, monkeypatch):
         assert (part.text, part.page, part.lang) == (original, None, None)
         log, = db.query(AuditLog).filter_by(entity="equipment_doc", entity_id=str(did), field="cad_text").all()
         assert log.extra["texts"] == 3 and log.user_id != db.get(EquipmentDoc, did).created_by
-        ctx = assistant.Ctx(db, None, None, equip["department_id"], "zh")
+        from app import permissions
+        from app.models import User
+        admin = db.get(User, 1)
+        ctx = assistant.Ctx(db, admin, permissions.who(db, admin), equip["department_id"], "zh")
         hits = assistant.tool_search_documents(ctx, "QF-123", equip["code"])["results"]
         assert hits[0]["text"] == original and ctx.sources["doc", did, None]["page"] is None
 

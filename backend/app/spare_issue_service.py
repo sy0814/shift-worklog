@@ -13,7 +13,7 @@ import re
 
 from sqlalchemy import or_, select
 
-from . import alerts, audit, migrate, part_match, permissions, spare_service, spare_duplicates
+from . import alerts, audit, equipment_access, migrate, part_match, permissions, spare_service, spare_duplicates
 from .models import (Department, Equipment, Project, Role, SpareBalance, SpareEquipment, SpareIssue,
                      SpareMovement, SparePart, SpareUsage, Task, Team, User, Worker, utcnow)
 from .schedule_service import local_now
@@ -125,7 +125,7 @@ def outputs(db, rows, user):
     parts = {part.id: part for part in db.scalars(select(SparePart).where(
         SparePart.id.in_({r.spare_id for r in rows if r.spare_id is not None})))}
     equipment = {item.id: item for item in db.scalars(select(Equipment).where(
-        Equipment.id.in_({r.equipment_id for r in rows if r.equipment_id is not None})))}
+        equipment_access.visible(who), Equipment.id.in_({r.equipment_id for r in rows if r.equipment_id is not None})))}
     people = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(
         {ident for r in rows for ident in (r.created_by, r.updated_by, r.resolved_by) if ident is not None}))).all())
     # 「适用设备包含停用……」：列表里直接写明现在是哪几台、什么情况（用户 2026-12-31）
@@ -134,7 +134,7 @@ def outputs(db, rows, user):
     result = []
     for row in rows:
         part, machine = parts.get(row.spare_id), equipment.get(row.equipment_id)
-        result.append({**snapshot(row), "id": row.id,
+        result.append({**snapshot(row), "id": row.id, "equipment_id": machine.id if machine else None,
             "spare": {"id": part.id, "code": part.code, "name": spare_service.tri(part, "name"),
                       "source_lang": part.source_lang, "model": part.model,
                       "technical_parameters": part.technical_parameters, "manufacturer": part.manufacturer} if part else None,

@@ -26,6 +26,7 @@ from ..schemas import (
     SettingsIO,
     TaskOut,
 )
+from .. import plant_scope
 from ..security import get_current_user, require_admin
 from ..shifts import ORDER, Schedule, TeamInfo
 from .. import permissions, project_service, task_service
@@ -46,16 +47,22 @@ _segment_end = task_service.segment_end
 
 @router.get("/handover/default", response_model=HandoverDefault)
 def handover_default(team_id: int, task_ids: list[int] = Query(default=[], max_length=200),
-                     db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+                     db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                     dept: int | None = Depends(get_dept)):
     sched = load_schedule(db)
     now = utcnow()
     tgt = sched.default_handover_target(_team_info(sched, team_id), local_now())
+    teams = [team_id, tgt.id if tgt else None]
     ends = []
     for tid in dict.fromkeys(task_ids):
         task = get_task_or_404(db, tid)
         require(db, task, user, "handover")
+        teams.append(task.team_id)
         if task.status == "in_progress":
             ends.append(_segment_end(sched, task, now))
+    plant_scope.require_same(db, dept=None if task_ids else dept, teams=teams)
+    if not task_ids:
+        departments.require_team_visible(db, user, team_id)
     return HandoverDefault(team_id=team_id, to_team_id=tgt.id if tgt else None,
                            segment_end_default=max(ends, default=None))
 
@@ -77,7 +84,9 @@ def handover(body: HandoverRequest, db: Session = Depends(get_db),
         if not can_transfer(t):
             raise HTTPException(status.HTTP_409_CONFLICT, "this task cannot be handed over")
         w = require(db, t, user, "handover")
-        if body.to_team_id is not None and w.scope("task.handover") == "plant":
+    if tasks and body.to_team_id is not None:
+        plant_scope.require_same(db, teams=[body.to_team_id, *(t.team_id for t in tasks)])
+        if w.scope("task.handover") == "plant":
             permissions.require(w.team_ok("task.handover", body.to_team_id), "not your team")
 
     created = perform_handover(db, tasks, body.to_team_id, note, lang, user.id, end_at=body.end_at)
@@ -104,11 +113,15 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
     created: list[Task] = []
     from .. import task_equipment
 
+    if to_team_id is not None:
+        plant_scope.require_same(db, teams=[to_team_id, *(t.team_id for t in tasks)])
     for src in tasks:
         default = sched.default_handover_target(_team_info(sched, src.team_id), now_local) if kind == "handover" else None
         target = to_team_id or (default.id if default else None)
         if target is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "no target team")
+        if to_team_id is None:
+            plant_scope.require_same(db, teams=[src.team_id, target])
         team = _team_info(sched, target)
         if not auto:
             departments.require_active(db, team.dept)
