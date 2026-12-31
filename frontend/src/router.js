@@ -127,6 +127,13 @@ router.beforeEach(async (to, from) => {
   if (auth.user?.must_change_password && to.name !== 'change-password') return { name: 'change-password', query: { next: to.fullPath } }
   if (to.name === 'change-password' && !auth.user?.must_change_password) return { name: 'home' }
   // 公司 / 厂部 / 车间直属人员没有自己的班组页面
+  // 直属厂部 / 车间的管理员刚登录：直接到自己管的厂 / 车间页面，点班组卡片就能进去（用户 2027-01-01）
+  if (auth.isDirect && auth.isAreaAdmin && !auth.can('overview.view') && toMica(auth, to, from)) {
+    const [plant] = auth.user.manage_plants || []
+    if (plant) return { name: 'plant', params: { plant } }
+    const shop = auth.workshops.find((w) => w.id === auth.user.manage_workshops[0])
+    return { name: 'plant', params: { plant: shop?.plant || 'concentrator' }, query: { w: auth.user.manage_workshops[0] } }
+  }
   if (toMica(auth, to, from) || (to.name === 'home' && auth.isDirect && !auth.canPickDept)) return { name: 'mica' }
   if (to.name === 'mica') return auth.can('overview.view') ? { name: 'overview' } : { name: 'plant', params: { plant: (auth.seesPlant && auth.user.home_plant) || 'concentrator' } }
   const back = { name: to.meta.back || 'home' }

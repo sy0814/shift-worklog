@@ -55,7 +55,7 @@ Kliknite na bilo koji zapis da ga otvorite. Zadatak otvara detalje zadatka. Sve 
 
 ## 3. Prijava
 
-**Ako fabrika ima više pogona**, adresa odmah otvara stranu za prijavu prvog pogona (Pogon EMM); naziv pogona je iznad prijave. Ekipni nalozi drugih pogona biraju „Promeni pogon” i svoj pogon u „Pogoni fabrike”; telefon to pamti. Ko se prijavljuje korisničkim imenom ili brojem ne bira ništa i posle prijave ulazi u svoj pogon.
+**Ako fabrika ima više pogona**, adresa odmah otvara stranu za prijavu prvog pogona (Pogon EMM); naziv pogona piše na kartici za lični nalog. Ko iz drugog pogona ulazi preko svoje slike bira „Promeni pogon” i svoj pogon u „Pogoni fabrike”; telefon to pamti. Ko se prijavljuje korisničkim imenom ili brojem i lozinkom ne bira pogon: ulazi prema svom nalogu; administratori raspoređeni direktno u pogon ili celinu dolaze pravo na stranicu svog pogona ili celine i karticom ulaze u ekipu.
 
 Postoje dva načina prijave.
 
@@ -882,7 +882,7 @@ Administrator sistema u „Sistemska podešavanja” dodaje, preimenuje i briše
 
 ### 12.1 Upravljanje pogonima (administratori sistema)
 Otvorite „Podešavanja" → „Pogoni". Dodajte pogon (unesite naziv na jednom jeziku i sistem će ga prevesti), preimenujte ga, isključite ili obrišite.
-- Ako ima samo jedan pogon, nazivi i komande za pogone se ne prikazuju, kao ranije. Kad dodate drugi pogon, iznad prijave se pojavljuju naziv pogona i „Promeni pogon”.
+- Ako ima samo jedan pogon, nazivi i komande za pogone se ne prikazuju, kao ranije. Kad dodate drugi pogon, na kartici za lični nalog pojavljuju se naziv pogona i „Promeni pogon”.
 - Postojeće ekipe, radnici i oprema ostaju u prvobitnom pogonu. Posle nadogradnje zove se „Podrazumevani pogon". Preimenujte ga u stvarni naziv.
 - Isključeni pogoni se ne vide u pregledu. Možete obrisati samo prazan pogon (bez ekipa, radnika, opreme i slično), a bar jedan mora ostati aktivan. Za isključen pogon se redovni obilasci više ne pokreću i njegovim ekipama ne mogu da se dodele ni predaju zadaci; započeti zadaci mogu da se završe.
 - **„Podrazumevana kategorija kvara"** (neobavezno): kategorija koja se unapred bira kad ljudi iz ovog pogona popunjavaju rezultat provere, na primer „Električni" za elektro pogon, „Mehanički" za mašinsku radionicu. Samo je predizbor i može se promeniti; prazno = bez predizbora.

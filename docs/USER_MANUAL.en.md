@@ -53,7 +53,7 @@
 
 ## 3. Sign in
 
-**If the factory has more than one workshop**, the address opens the sign-in page of the first workshop (EMM workshop) directly; the workshop name is shown above the form. Team accounts of other workshops tap “Switch workshop” and pick theirs in “Plant overview”; the phone remembers it. People who sign in with a username or worker number choose nothing and land in their own workshop.
+**If the factory has more than one workshop**, the address opens the sign-in page of the first workshop (EMM workshop) directly; the workshop name is shown on the personal-account tab. People of other workshops who sign in by picture tap “Switch workshop” and pick theirs in “Plant overview”; the phone remembers it. People who sign in with a username or worker number and password choose no workshop: the account decides. Plant and workshop administrators who belong directly to the plant or workshop land on the page of their plant or workshop and open a group from its card.
 
 There are two ways to sign in.
 
@@ -882,7 +882,7 @@ The system administrator can add, rename and delete divisions and workshops unde
 
 ### 12.1 Workshops (system administrators)
 Open "Settings" → "Workshops". Add a workshop (enter its name in one language and the system translates it), rename, disable or delete it.
-- With one workshop, workshop names and controls stay hidden, just as before. After you add a second workshop, the sign-in page shows the workshop name and “Switch workshop”.
+- With one workshop, workshop names and controls stay hidden, just as before. After you add a second workshop, the personal-account tab of the sign-in page shows the workshop name and “Switch workshop”.
 - Existing teams, workers and equipment stay in the original workshop. After an upgrade it is called "Default workshop". Rename it to its actual name.
 - Disabled workshops are hidden from the overview. Only empty workshops can be deleted (no teams, workers, equipment and so on), and at least one must stay active. For a disabled workshop, regular inspections are no longer created and tasks cannot be created for or handed over to its teams; unfinished tasks can still be completed.
 - **"Default fault category"** (optional): the category preselected when people in this workshop fill in check results, for example "Electrical" for the electrical workshop, "Mechanical" for the mechanical workshop. It is only a preselection and can be changed; empty = no preselection.
