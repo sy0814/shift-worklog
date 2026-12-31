@@ -62,10 +62,12 @@ def period(db, report, now, scheduled=False):
     sched = schedule_service.load_schedule(db)
     if report.kind == "hourly":
         # 本班开始到最近一个满的小时；刚交班、本班还没满一小时就是整个上一班
-        day, kind = sched.shift_at(now)
+        # 定时发送看 15 秒前（等最后一分钟入库），班次也按这个时刻定。
+        # 在时间戳上减：本地时间做减法会丢掉夏令时回拨的“第二个 2 点”
+        at = _epoch(now) - (15 if scheduled else 0)
+        day, kind = sched.shift_at(datetime.fromtimestamp(at, get_settings().tz).replace(tzinfo=None))
         start = _epoch(sched.shift_start(day, kind))
-        # 在时间戳上减这 15 秒（等最后一分钟入库）：本地时间做减法会丢掉夏令时回拨的“第二个 2 点”
-        full = (_epoch(now) - (15 if scheduled else 0) - start) // 3600
+        full = (at - start) // 3600
         if full >= 1:
             end = start + full * 3600
         else:

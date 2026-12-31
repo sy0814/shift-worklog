@@ -52,3 +52,11 @@ def test_missed_end_of_shift_is_caught_up(client):
         assert missed[:2] == (day_start, day_start + 8 * 3600)
         assert reports._missed_shift(db, "hourly", window[0] * 1000, window, "en") is None  # 上一班发全了
         assert reports._missed_shift(db, "hourly", (day_start - 86400) * 1000, window, "en") is None  # 太久的不补
+
+
+def test_waits_for_the_last_minute_at_shift_change(client):
+    """交班后 15 秒内最后一分钟还没入库：这时只发到上一个满小时，不提前发整班。"""
+    with SessionLocal() as db:
+        early = reports.period(db, _report(), datetime(2026, 7, 6, 15, 0, 5), True)
+        later = reports.period(db, _report(), datetime(2026, 7, 6, 15, 0, 20), True)
+        assert early[1] - early[0] == 7 * 3600 and later[1] - later[0] == 8 * 3600
