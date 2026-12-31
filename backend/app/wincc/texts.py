@@ -31,12 +31,19 @@ def source(zh, sr, en, *, point=False) -> str | None:
     return text if any(text[i:i + 3].isalpha() for i in range(len(text) - 2)) else None
 
 
+def label_sources(zh, sr, en) -> set[str | None]:
+    """画面文字可以分几行（用户 2027-01-01），一行一行地查译文。"""
+    values = [v if isinstance(v, str) else "" for v in (zh, sr, en)]
+    lines = [v.split("\n") for v in values]
+    return {source(*(x[i] if i < len(x) else "" for x in lines)) for i in range(max(map(len, lines)))}
+
+
 def collect(screen: WinccScreen) -> set[str]:
     result = {source(screen.name_zh, screen.name_sr, screen.name_en)}
     for item in shapes(screen.data):
         for var in item.get("vars") or []:
-            result.add(source(var.get("label_zh"), var.get("label_sr"), var.get("label_en")))
-        result.add(source(item.get("label_zh"), item.get("label_sr"), item.get("label_en")))
+            result.update(label_sources(var.get("label_zh"), var.get("label_sr"), var.get("label_en")))
+        result.update(label_sources(item.get("label_zh"), item.get("label_sr"), item.get("label_en")))
     return result - {None}
 
 
