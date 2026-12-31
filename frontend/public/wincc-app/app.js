@@ -95,15 +95,91 @@ const APP = (() => {
   // ---- 选点：输入框 + 候选；onpick(点id 或 null) ----
   /** 能选来用的点：没停用、来源没删 */
   const usable = p => p.active && !p.source_deleted;
-  function picker(id, onpick, opt = {}) { // opt.all = 已删来源的点也能选（查历史曲线）
+  const TOUCH = matchMedia('(pointer: coarse)'); // 手机、平板：点选点框直接开整屏的选点窗口，不弹小下拉
+  const hay = p => [pkey(p), p.name_zh, p.name_sr, p.name_en, p.alias].join(' ').toLowerCase();
+  /** 空格隔开的几个词都要对上 */
+  const matching = (list, q) => { const words = q.toLowerCase().split(/\s+/).filter(Boolean); return words.length ? list.filter(p => { const s = hay(p); return words.every(w => s.includes(w)); }) : list; };
+  const reading = p => { const n = now(p.id); return n.fresh ? fmt(n.v, n.p) : '—'; };
+  /** 输入框下面的下拉列表。list(输过字没有) 返回 { items: [{ label, sub, value }], note }；鼠标点，或上下键加回车选 */
+  function dropMenu(input, list, choose, cls) {
+    let pop = null, at = -1, typed = false;
+    const items = () => [...pop.querySelectorAll('button')];
+    const mark = () => items().forEach((x, i) => { x.classList.toggle('on', i === at); if (i === at) x.scrollIntoView({ block: 'nearest' }); });
+    const place = () => { const r = input.getBoundingClientRect(), below = innerHeight - r.bottom - 8, up = below < 200 && r.top > below;
+      Object.assign(pop.style, { left: Math.max(4, Math.min(r.left, innerWidth - pop.offsetWidth - 4)) + 'px', minWidth: r.width + 'px', maxHeight: Math.min(260, up ? r.top - 8 : below) + 'px', top: up ? '' : r.bottom + 2 + 'px', bottom: up ? innerHeight - r.top + 2 + 'px' : '' }); };
+    const close = () => { pop?.remove(); pop = null; at = -1; typed = false; document.removeEventListener('scroll', place, true); };
+    const take = v => { close(); choose(v); };
+    const fill = () => { const got = list(typed); at = typed && got.items.length ? 0 : -1;
+      pop.replaceChildren(...got.items.map(x => h('button', { type: 'button', tabIndex: -1, onmousedown: e => { e.preventDefault(); take(x.value); } }, h('span', {}, x.label), x.sub && h('small', {}, x.sub))), ...(got.note ? [h('p', { class: 'muted' }, got.note)] : [])); place(); mark(); };
+    const open = () => { if (pop) return; pop = h('div', { class: 'unitPop ' + (cls || ''), onmousedown: e => e.preventDefault() }); (input.closest('dialog') || document.body).append(pop); document.addEventListener('scroll', place, true); fill(); };
+    const before = input.oninput;
+    input.oninput = e => { before?.call(input, e); if (!input.isConnected) { close(); return; } /* 选上以后这一片重画了 */ if (document.activeElement !== input) return; typed = true; if (pop) fill(); else open(); };
+    input.onfocus = () => { input.select(); open(); }; input.onclick = open; input.onblur = close;
+    input.onkeydown = e => {
+      if (e.key === 'Escape' && pop) { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); open(); const n = items().length; if (!n) return; at = (at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + n) % n; mark(); }
+      else if (e.key === 'Enter' && pop && at >= 0) { e.preventDefault(); e.stopPropagation(); items()[at].dispatchEvent(new MouseEvent('mousedown', { cancelable: true })); }
+      else if (e.key === 'Tab') close();
+    };
+  }
+  const MAX_FOUND = 50, MAX_ROWS = 200;
+  /** 选一个点的框。opt.all = 已删来源的点也能选（查历史曲线）；opt.many = 这个地方能连多个（见 choose），手机上点框就开多选 */
+  function picker(id, onpick, opt = {}) {
     const pool = () => opt.all ? A.points : A.points.filter(usable);
-    const box = h('input', { list: opt.all ? 'pointListAll' : 'pointList', value: id && A.byId.has(id) ? pkey(A.byId.get(id)) : '', placeholder: opt.placeholder || t('pickPoint'), 'aria-label': opt.label || t('pickPoint'), autocomplete: 'off' });
+    const box = h('input', { class: 'pick', value: id && A.byId.has(id) ? pkey(A.byId.get(id)) : '', placeholder: opt.placeholder || t('pickPoint'), 'aria-label': opt.label || t('pickPoint'), autocomplete: 'off' });
     let many = false; const find = s => { const k = s.trim().toLowerCase(); if (!k) return null; const only = f => { const m = pool().filter(f); if (m.length > 1) many = true; return m.length === 1 ? m[0] : undefined; }; many = false; return only(p => pkey(p).toLowerCase() === k) || only(p => [p.item_id, name(p), pname(p)].some(x => x.toLowerCase() === k)); };
     box.onchange = () => { const p = find(box.value); box.setCustomValidity(p === undefined ? t(many ? 'whichSource' : 'badPoint') : ''); if (p === undefined) { box.reportValidity(); return; } onpick(p ? p.id : null); if (opt.clear) box.value = ''; };
     box.oninput = () => { box.setCustomValidity(''); if (pool().some(p => pkey(p) === box.value)) box.onchange(); };
+    const take = v => { box.value = v; box.onchange(); };
+    if (TOUCH.matches) {
+      box.readOnly = true;
+      box.onclick = () => choose(opt.many ? { all: opt.all, ...opt.many } : { all: opt.all, single: true, clearable: !!box.value, add: ids => take(ids.length ? pkey(A.byId.get(ids[0])) : '') });
+      box.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); box.onclick(); } };
+    } else dropMenu(box, typed => {
+      const found = matching(pool(), typed ? box.value : '');
+      return { items: found.slice(0, MAX_FOUND).map(p => ({ label: pkey(p), sub: reading(p), value: pkey(p) })), note: !found.length ? t('noPoints') : found.length > MAX_FOUND ? t('morePoints', { x: found.length - MAX_FOUND }) : '' };
+    }, take, 'points');
     return box;
   }
-  function fillPoints() { A.byId = new Map(A.points.map(p => [p.id, p])); const opts = a => a.map(p => h('option', { value: pkey(p) })); $('#pointList').replaceChildren(...opts(A.points.filter(usable))); $('#pointListAll').replaceChildren(...opts(A.points)); }
+  /** 选点窗口：搜索、按来源筛选；多选时勾选、全选搜到的。
+      o = { add(ids), have(): 已经连上的点, room(): 还能加几个, max: 连同已有最多几个, all, single, clearable } */
+  function choose(o) {
+    const pool = o.all ? A.points : A.points.filter(usable), had = new Set(o.have?.() || []), picked = new Set();
+    const room = () => o.room ? o.room() : o.max ? o.max - had.size : Infinity, full = () => picked.size >= room();
+    const codes = [...new Set(pool.map(p => p.source))];
+    let found = pool, onlyPicked = false;
+    const search = h('input', { type: 'search', placeholder: t('search'), 'aria-label': t('search'), oninput: () => draw() });
+    const src = codes.length > 1 && h('select', { 'aria-label': t('sources'), onchange: () => draw() }, h('option', { value: '' }, t('allSrc')), codes.map(c => h('option', { value: c }, A.meta.sources.find(s => s.code === c)?.name || t('source', { x: c }))));
+    const all = h('input', { type: 'checkbox', onchange: e => { const on = e.target.checked; let left = false; for (const p of found) { if (had.has(p.id)) continue; if (!on) picked.delete(p.id); else if (!picked.has(p.id)) { if (full()) left = true; else picked.add(p.id); } } if (left) toast(t('chooseMax', { x: room() }), 4000); draw(); } }), allText = h('span'), count = h('b', { class: 'chCount' });
+    const list = h('div', { class: 'chList' }), note = h('p', { class: 'muted chNote' });
+    const mark = () => {
+      const open = found.filter(p => !had.has(p.id)), on = open.filter(p => picked.has(p.id)).length;
+      all.checked = on > 0 && on === open.length; all.indeterminate = on > 0 && on < open.length; all.disabled = !open.length;
+      allText.textContent = t('selectFound', { x: open.length }); count.textContent = t('pickedN', { x: picked.size });
+      const ok = !o.single && d?.querySelector('.foot .primary'); if (ok) { ok.disabled = !picked.size; ok.textContent = t('addN', { x: picked.size }); }
+    };
+    const rowFor = p => {
+      const text = [h('span', { class: 'chName' }, pkey(p)), h('small', {}, had.has(p.id) ? t('added') : reading(p))];
+      if (o.single) return h('button', { type: 'button', class: 'chRow', onclick: () => { d.close(); o.add([p.id]); } }, text);
+      return h('label', { class: 'chRow' }, h('input', { type: 'checkbox', checked: had.has(p.id) || picked.has(p.id), disabled: had.has(p.id), onchange: e => { if (!e.target.checked) picked.delete(p.id); else if (full()) { e.target.checked = false; toast(t('chooseMax', { x: room() }), 4000); } else picked.add(p.id); mark(); } }), text);
+    };
+    function draw() {
+      found = matching(onlyPicked ? pool.filter(p => picked.has(p.id)) : pool, search.value).filter(p => !src || !src.value || p.source === src.value);
+      list.replaceChildren(...found.slice(0, MAX_ROWS).map(rowFor)); list.scrollTop = 0;
+      note.textContent = !found.length ? t('noPoints') : found.length > MAX_ROWS ? t(o.single ? 'morePoints' : 'moreChoose', { x: found.length - MAX_ROWS }) : '';
+      mark();
+    }
+    const body = h('div', { class: 'chBody' }, h('div', { class: 'chBar' }, search, src),
+      !o.single && h('div', { class: 'chLine' }, h('label', { class: 'check' }, all, allText), h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: e => { onlyPicked = e.target.checked; draw(); } }), t('onlyPicked')), count),
+      list, note);
+    const d = dialog(t('pickPoint'), body, [[t('cancel'), '', null],
+      ...(o.single ? (o.clearable ? [[t('unbind'), 'danger', () => { o.add([]); }]] : []) : [[t('addN', { x: 0 }), 'primary kb-ctrl', () => { if (picked.size) o.add(pool.filter(p => picked.has(p.id)).map(p => p.id)); }]])]);
+    d.classList.add('chBox'); draw(); if (!TOUCH.matches) search.focus(); // 手机上不自动弹键盘
+    return d;
+  }
+  /** 能连多个点的地方放的按钮 */
+  const manyButton = (o, label = 'pickMany') => h('button', { type: 'button', class: 'multiPick', onclick: () => choose(o) }, t(label));
+  function fillPoints() { A.byId = new Map(A.points.map(p => [p.id, p])); }
 
   // ---- 顶栏 ----
   const TABS = () => A.offline ? ['flow', 'list'] : [...A.disp.tabs(), ...(A.meta.can_edit ? ['display'] : []), ...(A.meta.is_admin ? ['settings'] : [])];
@@ -163,6 +239,6 @@ const APP = (() => {
     drawSources(); if (A.only == null) { go(A.offline ? 'flow' : A.disp.tabs()[0]); return; }
     try { await A.panel.alone(v, A.only); } catch (e) { v.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: () => location.reload() }, t('retry'))))); }
   }
-  return Object.assign(A, { $, h, t, locale, code, call, fail, toast, name, pname, pshow, drawTabs, fmt, time, pct, now, dialog, ask, transfer, download, stamp, picker, usable, number, valid, pkey, go, loadPoints, fillPoints, setLang, start, dirty: () => !!A.isDirty?.() });
+  return Object.assign(A, { $, h, t, locale, code, call, fail, toast, name, pname, pshow, drawTabs, fmt, time, pct, now, dialog, ask, transfer, download, stamp, picker, choose, manyButton, dropMenu, usable, number, valid, pkey, go, loadPoints, fillPoints, setLang, start, dirty: () => !!A.isDirty?.() });
 })();
 window.winccApp = APP; // 外层页面（views/Wincc.vue）用：换语言、离开前检查
