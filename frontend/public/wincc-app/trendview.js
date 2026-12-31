@@ -9,7 +9,7 @@ Object.assign(TXT, {
   twCompare: ['对比', 'Poređenje', 'Compare'], twCompareTip: ['打开后，双击别的设备会加进来一起看', 'Kad je uključeno, dvoklik na drugi uređaj dodaje njegove krive', 'When on, double-clicking another device adds its curves'],
   twPage: ['在曲线页打开', 'Otvori na strani trendova', 'Open on Trends page'], twLive: ['回到实时', 'Uživo', 'Back to live'],
   twEarlier: ['往前看', 'Ranije', 'Earlier'], twLater: ['往后看', 'Kasnije', 'Later'], twIn: ['时间放大', 'Uvećaj vreme', 'Zoom in time'], twOut: ['时间缩小', 'Umanji vreme', 'Zoom out time'],
-  twTip: ['双击看曲线', 'Dvoklik za trend', 'Double-click for trend'], twRaw: ['图上显示的是 ×{x}', 'Na šemi je prikazano ×{x}', 'Shown ×{x} on the diagram'],
+  twTip: ['双击看曲线', 'Dvoklik za trend', 'Double-click for trend'], twRaw: ['原始值 ×{x}', 'Izvorna vrednost ×{x}', 'Raw value ×{x}'],
   twLiveNow: ['实时', 'uživo', 'live'], twNone: ['上面没有勾选信号', 'Nijedan signal nije izabran', 'No signal selected'], twMove: ['按住拖动窗口，也可以用方向键移动', 'Prevucite prozor ili koristite strelice', 'Drag to move the window, or use the arrow keys'],
 });
 (() => {
@@ -46,8 +46,14 @@ Object.assign(TXT, {
     return { t: T.slice(a, b), avg: avg.slice(a, b), min: min.slice(a, b), max: max.slice(a, b), live: live == null ? undefined : Math.max(0, live - a) };
   }
 
+  /** 和画面上的数一样乘系数。系数是负的，最低和最高要对调 */
+  function scaled(s, k) {
+    if (k === 1) return s; const by = a => a.map(v => v == null ? null : v * k), [min, max] = k < 0 ? [s.max, s.min] : [s.min, s.max];
+    return { ...s, avg: by(s.avg), min: by(min), max: by(max) };
+  }
+
   const MIN = 60e3, MAX = 366 * 86400e3;
-  /** opt = {ids, span, wheel: 直接滚轮就缩放, alter: id → {mul}, onRange, onLoad}。时间都是毫秒 */
+  /** opt = {ids, span, wheel: 直接滚轮就缩放, alter: id → {mul, unit, dec}（和画面上一样换算、用同样的单位和小数位；不给就画原值）, onRange, onLoad}。时间都是毫秒 */
   A.plot = (opt = {}) => {
     const el = h('div', { class: 'plot' }), view = { start: 0, end: 0, hover: null }, P = { el, ids: opt.ids || [], span: opt.span || 3600e3, end: null, follow: true, got: null };
     let lanes = [], data = null, seq = 0, lastAt = 0, timer = 0, dead = false, sticky = 0, frame = 0; watching++;
@@ -78,20 +84,22 @@ Object.assign(TXT, {
     P.zoom = (f, at) => { range(); const span = Math.min(MAX, Math.max(MIN, P.span * f)), x = at == null ? view.end : at, k = (view.end - x) / P.span; moved(P.follow && at == null ? now() : x + k * span, span); };
 
     function build() {
-      if (lanes.map(c => c.id).join() !== P.ids.join()) { lanes = P.ids.filter(i => A.byId.has(i)).map(lane); el.replaceChildren(...(lanes.length ? lanes.map(c => c.box) : [h('div', { class: 'empty' }, t(opt.empty || 'noTrend'))])); }
+      if (lanes.map(c => c.key).join() !== P.ids.map(laneKey).join()) { lanes = P.ids.filter(i => A.byId.has(i)).map(lane); el.replaceChildren(...(lanes.length ? lanes.map(c => c.box) : [h('div', { class: 'empty' }, t(opt.empty || 'noTrend'))])); }
       paint();
     }
+    const laneKey = id => { const o = opt.alter?.(id); return [id, o?.mul ?? 1, o?.unit || '', o?.dec ?? ''].join('|'); }; // 同一个点在别的设备上系数可能不同，变了要重做这一栏
     function lane(id) {
-      const p = A.byId.get(id), mul = opt.alter?.(id)?.mul, read = h('span', { class: 'read' }), canvas = h('canvas', { role: 'img', tabIndex: 0, 'aria-label': A.pname(p) });
-      const c = { id, p, read, canvas, bool: p.kind === 'bool', lo: p.lo, hi: p.hi, loName: t('lo'), hiName: t('hi'), empty: t('noData'), fmt: x => A.fmt(x, p, false) };
-      gestures(canvas); const more = [A.disp.get('show_unit') && p.unit, A.disp.get('show_source') && srcName(p.source), mul != null && mul !== 1 && t('twRaw', { x: mul.toLocaleString(A.locale()) })];
+      const p0 = A.byId.get(id), o = opt.alter?.(id), bool = p0.kind === 'bool', mul = bool ? 1 : o?.mul ?? 1, p = { ...p0, unit: o?.unit || p0.unit, decimals: o?.dec ?? p0.decimals };
+      const lim = [p0.lo, p0.hi].map(v => v == null ? v : v * mul), [lo, hi] = mul < 0 ? lim.reverse() : lim, read = h('span', { class: 'read' }), canvas = h('canvas', { role: 'img', tabIndex: 0, 'aria-label': A.pname(p) });
+      const c = { id, key: laneKey(id), p, mul, read, canvas, bool, lo, hi, loName: t('lo'), hiName: t('hi'), empty: t('noData'), fmt: x => A.fmt(x, p, false) };
+      gestures(canvas); const more = [A.disp.get('show_unit') && p.unit, A.disp.get('show_source') && srcName(p.source), mul !== 1 && t('twRaw', { x: mul.toLocaleString(A.locale(), { maximumFractionDigits: 9 }) })];
       c.box = h('div', { class: 'lane' }, h('div', { class: 'laneHead' }, h('b', {}, A.pshow(p)), h('span', { class: 'muted' }, more.filter(Boolean).join(' · ')), h('span', { class: 'grow' }), read), canvas); return c;
     }
     const NONE = { t: [], avg: [], min: [], max: [] };
     function paint() {
       if (dead) return; range();
       for (const c of lanes) {
-        const s = c.series = merge(data?.series.get(c.id) || NONE, tails.get(c.id), view.start, view.end, data?.step || 1); CHART.draw(c, view, A.locale());
+        const s = c.series = scaled(merge(data?.series.get(c.id) || NONE, tails.get(c.id), view.start, view.end, data?.step || 1), c.mul); CHART.draw(c, view, A.locale());
         let i = view.hover != null && s.t.length ? CHART.near(s.t, view.hover) : -1; if (i < 0) for (i = s.t.length - 1; i >= 0 && s.avg[i] == null; i--);
         if (view.hover == null && P.follow && !A.now(c.id).fresh) { c.read.textContent = '— ' + t('s_na'); continue; } // 断线、坏质量：不把最后一个旧值当成现在的
         const v = s.avg[i], raw = s.live != null && i >= s.live;
@@ -153,14 +161,14 @@ Object.assign(TXT, {
   /** 一台设备的信号和变量 → 候选。默认勾数值、液位和显示在图上的变量；都没有就勾全部变量，再没有就勾运行、故障。only = 只勾这一个点 */
   const pickOf = (it, title, only) => {
     const b = it.bind || {}, vars = (it.vars || []).filter(v => A.byId.has(v.point)), seen = new Set();
-    const all = [...['value', 'level'].map(k => ({ id: b[k], kind: k, main: 1, mul: k === 'value' ? b.mul : undefined })), ...vars.map(v => ({ id: v.point, kind: 'var', main: v.show ? 1 : 2, name: () => A.texts.pick(v, 'label_') || A.pshow(A.byId.get(v.point)), mul: v.mul })), ...['run', 'fault'].map(k => ({ id: b[k], kind: k, main: 3 }))].filter(g => A.byId.has(g.id) && !seen.has(g.id) && seen.add(g.id));
+    const all = [...['value', 'level'].map(k => ({ id: b[k], kind: k, main: 1, ...(k === 'value' && { mul: b.mul, unit: it.unit, dec: it.dec }) })), ...vars.map(v => ({ id: v.point, kind: 'var', main: v.show ? 1 : 2, name: () => A.texts.pick(v, 'label_') || A.pshow(A.byId.get(v.point)), mul: v.mul, unit: v.unit, dec: v.dec })), ...['run', 'fault'].map(k => ({ id: b[k], kind: k, main: 3 }))].filter(g => A.byId.has(g.id) && !seen.has(g.id) && seen.add(g.id));
     const best = Math.min(...all.map(g => g.main)); return all.map(g => ({ ...g, title, on: only != null ? g.id === only : g.main === best }));
   };
   /** 弹出一台设备的曲线。没有信号就什么都不做，返回 false */
   W.open = (it, title, only) => {
     const got = pickOf(it, title, only); if (A.offline || !got.length) return false;
     if (!win) create(); else if (!win.el.contains(document.activeElement)) win.back = document.activeElement; const add = compare && win.sig.length > 0, base = add ? win.sig : [];
-    for (const g of got) { const old = base.find(x => x.id === g.id); if (old) old.on ||= g.on; else base.push(g); }
+    for (const g of got) { const old = base.find(x => x.id === g.id); if (old) old.on ||= g.on; /* 同一个点只画一栏，系数按先加进来的 */ else base.push(g); }
     let n = 0, over = false; for (const s of base) if (s.on && ++n > 8) { s.on = false; over = true; } if (over) A.toast(t('max8'));
     win.sig = base; win.sync(); host(); if (A.kb.on) win.el.querySelector('.lane canvas')?.focus(); return true;
   };
