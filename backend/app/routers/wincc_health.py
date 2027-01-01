@@ -170,9 +170,14 @@ def detail(eid: int, db: DB, w: View, pid: Target):
             quality.append(dict(slot=key, point_id=i, issues=issues,
                                 coverage=None if spec["kind"] == "bool" else round(good / 24 * 100)))
     config = setup.config
+    history_list = config.get("history") or []
+    names = dict(db.execute(select(User.id, User.full_name)
+                            .where(User.id.in_({v["by"] for v in history_list if v["by"]}))).all())
+    versions = [dict(at=v["at"] and v["at"] * 1000, by=names.get(v["by"]), params=health.params(v))
+                for v in reversed(history_list)]
     out.update(
         setup=dict(enabled=setup.enabled, paused=setup.paused, rev=setup.rev, slots=config.get("slots") or {},
-                   params=health.params(config), baseline_until=config.get("baseline_until")),
+                   params=health.params(config), baseline_until=config.get("baseline_until"), versions=versions),
         state=state(hour), hour=hour * 1000, stable_day=len(recent),
         groups=_status(db, setup, data, stable, base, hour), now=now, quality=quality,
         baselines=[dict(until=b.until, version=b.version, hours=b.data["hours"], series=b.data["series"])
@@ -197,6 +202,28 @@ class SetupIn(BaseModel):
     baseline_until: int | None = None
 
 
+def _params(given):
+    """只存和默认不同的参数。"""
+    out = {}
+    for key, value in given.items():
+        spec = health.PARAMS.get(key)
+        if spec is None or not spec[1] <= value <= spec[2]:
+            raise HTTPException(422, "invalid health setup")
+        if value != spec[0]:
+            out[key] = int(value) if isinstance(spec[0], int) else value
+    return out
+
+
+def _versions(row, config, uid):
+    """参数的历史版本（最多 20 个），用来对比和回退。"""
+    out = list(row.config.get("history") or [])
+    if not out and row.rev:
+        out.append(dict(at=None, by=None, params=row.config.get("params") or {}, rule=health.RULE_VERSION))
+    if not out or out[-1]["params"] != config["params"]:
+        out.append(dict(at=int(time.time()), by=uid, params=config["params"], rule=health.RULE_VERSION))
+    return out[-20:]
+
+
 def _config(db, body, eid, pid):
     linked = {p.id: p for _, p in _linked(db, eid, pid)}
     used, slots = set(), {}
@@ -218,14 +245,7 @@ def _config(db, body, eid, pid):
                 raise HTTPException(422, "health point used twice")
             used.add((i, slot.bit))
         slots[key] = slot.model_dump(exclude_none=True)
-    params = {}
-    for key, value in body.params.items():
-        spec = health.PARAMS.get(key)
-        if spec is None or not spec[1] <= value <= spec[2]:
-            raise HTTPException(422, "invalid health setup")
-        if value != spec[0]:
-            params[key] = int(value) if isinstance(spec[0], int) else value
-    config = dict(slots=slots, params=params)
+    config = dict(slots=slots, params=_params(body.params))
     if body.baseline_until is not None:
         if not db.scalar(select(HealthBaseline.id).where(HealthBaseline.equipment_id == eid,
                                                          HealthBaseline.until == body.baseline_until)):
@@ -253,20 +273,41 @@ def save(eid: int, body: SetupIn, db: DB, w: View, uid: Edit, pid: Target):
         row = HealthSetup(equipment_id=eid, plant_id=pid, enabled=False, paused=False, config={}, rev=0)
         db.add(row)
     else:
-        old = dict(enabled=row.enabled, paused=row.paused, **row.config)
-    changed = {k: v for k, v in row.config.items() if k != "baseline_until"} != \
-              {k: v for k, v in config.items() if k != "baseline_until"}
+        old = dict(enabled=row.enabled, paused=row.paused,
+                   **{k: v for k, v in row.config.items() if k != "history"})
+    changed = any(row.config.get(k) != config.get(k) for k in ("slots", "params"))
     new = dict(enabled=body.enabled, paused=body.paused, **config)
     if old != new:
         audit.log(db, user_id=uid, entity="equipment", entity_id=eid, action="update", field="health_monitor",
                   old=old, new=new, extra={"plant_id": pid})
-        row.enabled, row.paused, row.config, row.rev = body.enabled, body.paused, config, row.rev + 1
+        row.config = config | {"history": _versions(row, config, uid)}
+        row.enabled, row.paused, row.rev = body.enabled, body.paused, row.rev + 1
         if changed:
             # 点位、倍率、参数改了，没复核过的卡按新口径重算
             row.mark = None
             _drop_unreviewed(db, eid, pid)
     db.commit()
     return {"rev": row.rev}
+
+
+class Backtest(BaseModel):
+    days: int = Field(30, ge=7, le=90)
+    params: dict[str, float] = Field(default_factory=dict)
+
+
+@router.post("/{eid}/backtest")
+def backtest(eid: int, body: Backtest, db: DB, w: View, uid: Edit, pid: Target):
+    """现在的参数和想试的参数在同一段历史上各跑一遍。不改任何记录。"""
+    _device(db, w, pid, eid)
+    setup = _setup(db, eid, pid)
+    if setup is None:
+        raise HTTPException(404)
+    trial = setup.config | {"params": _params(body.params)}
+    current, candidate = health.backtest(db, setup, [setup.config, trial], body.days, health.last_hour())
+    for version in (current, candidate):
+        for f in version["items"]:
+            f["start"], f["end"] = f["start"] * 1000, f["end"] * 1000
+    return dict(days=body.days, current=current, candidate=candidate)
 
 
 @router.post("/{eid}/recompute")

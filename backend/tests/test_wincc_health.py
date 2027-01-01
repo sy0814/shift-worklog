@@ -187,6 +187,35 @@ def test_off_by_default_and_needs_permission(client, mill):
     assert client.get("/api/wincc/health/999999", headers=mill.admin).status_code == 404
 
 
+def test_backtest_compares_parameters_without_writing(client, mill):
+    case, = run(mill, mill_demo.rising)
+    url = f"/api/wincc/health/{mill.eid}"
+    client.post(f"/api/wincc/health/cases/{case.id}", json=dict(verdict="real"), headers=mill.admin).raise_for_status()
+    with SessionLocal() as db:
+        before = (db.get(HealthSetup, mill.eid).rev, len(db.scalars(select(HealthCase)).all()))
+    r = client.post(url + "/backtest", json=dict(days=7, params=dict(temp_delta=20, diff_delta=20)),
+                    headers=mill.admin)
+    assert r.status_code == 200, r.text
+    now, trial = r.json()["current"], r.json()["candidate"]
+    assert (now["caught"], now["real"], now["total"]) == (1, 1, 1)
+    assert (trial["caught"], trial["real"], trial["total"]) == (0, 1, 0)
+    assert client.post(url + "/backtest", json=dict(params=dict(temp_delta=999)), headers=mill.admin).status_code == 422
+    with SessionLocal() as db:
+        assert (db.get(HealthSetup, mill.eid).rev, len(db.scalars(select(HealthCase)).all())) == before
+
+
+def test_parameter_versions_can_be_restored(client, mill):
+    url = f"/api/wincc/health/{mill.eid}"
+    setup = detail(client, mill)["setup"]
+    body = dict(rev=setup["rev"], enabled=True, slots=setup["slots"], params=dict(hold_hours=12))
+    client.put(url, json=body, headers=mill.admin).raise_for_status()
+    new = detail(client, mill)["setup"]
+    assert [v["params"]["hold_hours"] for v in new["versions"]] == [12, 6]
+    old = new["versions"][-1]["params"]
+    client.put(url, json=body | dict(rev=new["rev"], params=old), headers=mill.admin).raise_for_status()
+    assert [v["params"]["hold_hours"] for v in detail(client, mill)["setup"]["versions"]] == [6, 12, 6]
+
+
 def test_shared_equipment_cases_stay_in_their_plant(client, mill):
     case, = run(mill, mill_demo.rising)
     with SessionLocal() as db:

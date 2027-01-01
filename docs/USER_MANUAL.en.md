@@ -719,6 +719,8 @@ If you chose the wrong file (password book, raw WinCC export, a file that still 
 
 Thresholds are pilot values to be confirmed on site; they do not replace manufacturer or WinCC protection limits or inspection rounds.
 
+**Backtest and versions**: on the health page click “Backtest and versions”, change parameters and “Run backtest”. It shows, for the last 7 / 30 / 90 days, how many cards the current and trial parameters raise, how many confirmed faults they find and how many false alarms they repeat. The backtest changes nothing. “Use trial parameters” or “Restore” saves them; unreviewed cards are recalculated.
+
 **Analysis: process (grinding)**: “Analysis → Process analysis”.
 
 1. “New circuit”: choose the mill (its running signal), the feed belt (by default the hourly MES weights on the belt 7 panel), the process points you have (power, speed, water, density, cyclone pressure, sump level), the goal and the P80 limit.

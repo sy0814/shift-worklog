@@ -4,6 +4,10 @@
 (() => {
   const A = APP, { h, t } = A;
   Object.assign(TXT, {
+    btTitle: ['回测和版本', 'Provera unazad i verzije', 'Backtest and versions'], btNote: ['用过去的数据比较现在的参数和想试的参数，只计算，不改任何记录。', 'Poredi sadašnje i probne parametre na prošlim podacima; ništa se ne menja.', 'Compares current and trial parameters on past data; nothing is changed.'],
+    btSpan: ['回看范围', 'Period', 'Period'], btRun: ['回测', 'Proveri', 'Run backtest'], btNow: ['现在的参数', 'Sadašnji', 'Current'], btTry: ['试的参数', 'Probni', 'Trial'], btTotal: ['会提出几张卡', 'Broj kartica', 'Cards raised'], btSevere: ['其中明显异常', 'Od toga izraženih', 'Of which severe'], btCaught: ['已确认异常里查到', 'Pronađene potvrđene', 'Confirmed faults found'], btNoise: ['误报 / 正常变化里又报了', 'Ponovljene lažne uzbune', 'False alarms repeated'], btUnseen: ['没复核过的时段', 'Nepregledani periodi', 'Not yet reviewed'],
+    btNoData: ['这段时间没有可判断的稳定运行数据', 'Nema podataka o stabilnom radu u ovom periodu', 'No stable running data in this period'], btNoReview: ['还没有复核结论可对照：卡的多少不能说明哪组参数更好。', 'Još nema pregledanih kartica: broj kartica ne govori koji su parametri bolji.', 'No reviewed cards yet: the number of cards alone does not show which parameters are better.'], btList: ['试的参数会提出的时段', 'Periodi sa probnim parametrima', 'Periods raised by trial parameters'],
+    btVersions: ['参数版本', 'Verzije parametara', 'Parameter versions'], btUsing: ['在用', 'u upotrebi', 'in use'], btRestore: ['恢复这一版', 'Vrati ovu verziju', 'Restore'], btRestoreAsk: ['改用这组参数？没复核的卡会按它重新计算，复核过的不动。', 'Primeniti ove parametre? Nepregledane kartice se računaju ponovo.', 'Use these parameters? Unreviewed cards are recalculated; reviewed ones stay.'], btSave: ['改用试的参数', 'Primeni probne', 'Use trial parameters'], btFirst: ['最早的版本', 'Prva verzija', 'Earliest version'], btDefault: ['全部默认', 'sve podrazumevano', 'all defaults'],
     health: ['智能分析', 'Analiza', 'Analysis'], hlDevice: ['设备健康', 'Stanje opreme', 'Equipment health'], hlRecords: ['异常记录', 'Zapisi odstupanja', 'Anomaly records'],
     hlPick: ['设备', 'Oprema', 'Equipment'], hlAdd: ['添加试点设备…', 'Dodaj probnu opremu…', 'Add a pilot device…'], hlSet: ['设置', 'Podešavanja', 'Settings'], hlRecalc: ['重算最近 7 天', 'Preračunaj 7 dana', 'Recalculate 7 days'], hlRecalcDone: ['已重算', 'Preračunato', 'Recalculated'],
     hlNone: ['还没有试点设备。先在「设备台账 → 操作 → WinCC 测点」里给设备关联测点并标出运行信号。', 'Još nema probne opreme. Prvo u „Oprema → Radnje → WinCC tačke” povežite tačke i označite signal rada.', 'No pilot device yet. First link points to the equipment and mark the running signal under “Equipment → Actions → WinCC points”.'],
@@ -133,6 +137,35 @@
     }]]).classList.add('wide');
   }
 
+  /* ---- 回测和参数版本 ---- */
+  function openBacktest(d, done) {
+    const setup = d.setup, params = {}, result = h('div');
+    const span = h('select', { 'aria-label': t('btSpan') }, [7, 30, 90].map(n => h('option', { value: n, selected: n === 30 }, t('pcDays', { x: n }))));
+    const values = () => Object.fromEntries(Object.entries(params).map(([k, x]) => [k, x.value === '' ? M.params[k].default : +x.value]));
+    const save = async p => { await A.call('/health/' + d.equipment_id, { method: 'PUT', slow: true, body: { rev: setup.rev, enabled: setup.enabled, paused: setup.paused, slots: setup.slots, baseline_until: setup.baseline_until, params: p } }); A.toast(t('saved')); done(); };
+    const run = h('button', { type: 'button', class: 'primary', onclick: async () => {
+      run.disabled = true; result.replaceChildren(h('p', { class: 'muted' }, t('loading')));
+      try {
+        const got = await A.call(`/health/${d.equipment_id}/backtest`, { method: 'POST', slow: true, body: { days: +span.value, params: values() } });
+        const a = got.current, b = got.candidate, ratio = (x, n) => n ? `${x} / ${n}` : '—';
+        const rows = [['btTotal', a.total, b.total], ['btSevere', a.severe, b.severe], ['btCaught', ratio(a.caught, a.real), ratio(b.caught, b.real)], ['btNoise', ratio(a.noise, a.noise_cases), ratio(b.noise, b.noise_cases)], ['btUnseen', a.unseen, b.unseen]];
+        result.replaceChildren(...[h('div', { class: 'hlScroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, t('btNow')), h('th', {}, t('btTry')))), h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, t(r[0])), h('td', { class: 'num' }, r[1]), h('td', { class: 'num' }, r[2])))))),
+          !a.stable && h('p', { class: 'hlWarn' }, t('btNoData')), !a.real && !a.noise_cases && h('p', { class: 'muted' }, t('btNoReview')),
+          b.items.length > 0 && h('details', {}, h('summary', {}, t('btList')), b.items.map(x => h('p', {}, `${t('r_' + x.rule)} · ${t('lv' + x.level)} · ${when(x.start)} – ${when(x.end)}`)))].filter(Boolean));
+      } catch (e) { result.replaceChildren(); A.fail(e); } finally { run.disabled = false; }
+    } }, t('btRun'));
+    const grid = h('div', { class: 'hlParams' }, Object.entries(M.params).map(([k, v]) => { params[k] = h('input', { type: 'number', step: 'any', min: v.min, max: v.max, value: setup.params[k] }); return h('label', {}, h('span', {}, t('p_' + k)), params[k]); }));
+    const diff = v => { const list = Object.keys(M.params).filter(k => v.params[k] !== M.params[k].default).map(k => `${t('p_' + k)} ${v.params[k]}`); return list.join('; ') || t('btDefault'); };
+    const same = v => Object.keys(M.params).every(k => v.params[k] === setup.params[k]);
+    const versions = h('details', {}, h('summary', {}, t('btVersions') + paren(setup.versions.length)), setup.versions.map(v => h('div', { class: 'hlVersion' }, h('span', { class: 'grow' }, h('b', {}, v.at ? when(v.at) : t('btFirst')), v.by ? ` · ${v.by}` : '', h('small', {}, diff(v))),
+      same(v) ? h('span', { class: 'muted' }, t('btUsing')) : h('button', { type: 'button', onclick: async () => { if (!await A.ask(t('btRestoreAsk'), t('btRestore'))) return; try { await save(v.params); dlg.close(); } catch (e) { A.fail(e); } } }, t('btRestore')))));
+    const dlg = A.dialog(`${t('btTitle')} · ${d.code} ${say(d.names)}`, h('div', {}, h('p', { class: 'muted' }, t('btNote')), grid, h('div', { class: 'row gap' }, span, run), result, versions), [[t('cancel'), '', null], [t('btSave'), '', async () => {
+      if (!await A.ask(t('btRestoreAsk'), t('btSave'))) return false;
+      await save(values());
+    }]]);
+    dlg.classList.add('wide');
+  }
+
   /* ---- 设备健康页 ---- */
   async function device(box, here) {
     if (!current || !(M.items.some(x => x.equipment_id === current) || M.candidates.some(x => x.equipment_id === current))) current = (M.items.find(x => x.enabled) || M.items[0])?.equipment_id ?? null;
@@ -149,6 +182,7 @@
       const d = await A.call('/health/' + current, { slow: true }); if (!ok()) return;
       shown = d;
       bar(d.can_edit && d.setup && h('button', { onclick: () => openSettings(d, () => load().catch(A.fail)) }, t('hlSet')),
+        d.can_edit && d.setup && h('button', { onclick: () => openBacktest(d, () => load().catch(A.fail)) }, t('btTitle')),
         d.can_edit && d.setup?.enabled && !d.setup.paused && h('button', { onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await A.call(`/health/${current}/recompute`, { method: 'POST', slow: true }); A.toast(t('hlRecalcDone')); await load(); } catch (x) { A.fail(x); b.disabled = false; } } }, t('hlRecalc')));
       if (!d.setup) { main.replaceChildren(h('div', { class: 'empty' }, t('hlNone'))); return; }
       const bad = d.quality.filter(q => q.issues.some(x => x !== 'name'));

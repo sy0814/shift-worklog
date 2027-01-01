@@ -10,6 +10,7 @@ import re
 import statistics
 import time
 from datetime import timezone
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
@@ -276,10 +277,10 @@ def _episode(rule, group, episode, data):
 EXCLUDE = ("", "real", "unsure", "sensor")
 
 
-def excluded_hours(db, equipment_id, plant_id, start, end):
+def excluded_hours(db, equipment_id, plant_id, start, end, verdicts=EXCLUDE):
     out = set()
     for a, b in db.execute(select(HealthCase.start, HealthCase.last_seen).where(
-            HealthCase.equipment_id == equipment_id, HealthCase.plant_id == plant_id, HealthCase.verdict.in_(EXCLUDE),
+            HealthCase.equipment_id == equipment_id, HealthCase.plant_id == plant_id, HealthCase.verdict.in_(verdicts),
             HealthCase.last_seen > start, HealthCase.start < end)):
         out.update(range(a, b, HOUR))
     # 故障快照前后一天：检修和故障过程不当正常样本
@@ -357,6 +358,48 @@ def snapshot(db, setup, until):
         row = HealthBaseline(equipment_id=setup.equipment_id, until=until)
         db.add(row)
     row.version, row.data, row.created_at = RULE_VERSION, dict(hours=len(sample), series=stats), int(time.time())
+
+
+def backtest(db, setup, candidates, days, hour):
+    """同一段历史分别按几组参数重跑，和已复核的结论对照。只算不存。
+
+    基线只取判断时刻之前的样本（和线上一样）。复核过的结论事后才有，这里只用它排除
+    确认异常的时段和做对照；没复核的卡是现在参数的产物，不参与，免得偏向现在的参数。
+    """
+    first = hour - (days * 24 - 1) * HOUR
+    span = max(params(c)["window_days"] + params(c)["lag_days"] for c in candidates) * DAY
+    pinned = setup.config.get("baseline_until")
+    begin = min(first, pinned or first) - span
+    excluded = excluded_hours(db, setup.equipment_id, setup.plant_id, begin, hour + HOUR, ("real", "unsure", "sensor"))
+    cases = db.execute(select(HealthCase.rule, HealthCase.start, HealthCase.last_seen, HealthCase.verdict).where(
+        HealthCase.equipment_id == setup.equipment_id, HealthCase.plant_id == setup.plant_id, HealthCase.verdict != "",
+        HealthCase.last_seen > first,
+        HealthCase.start <= hour)).all()
+    out = []
+    for config in candidates:
+        p = params(config)
+        fake = SimpleNamespace(config=config, plant_id=setup.plant_id, equipment_id=setup.equipment_id)
+        data, stable, _ = load(db, fake, begin, hour + HOUR)
+        found = []
+        for f in sorted(detect(data, Baseline(data, stable, excluded, p, pinned), stable, first, hour),
+                        key=lambda x: (x["rule"], x["start"])):
+            last = found[-1] if found else None
+            if last and last["rule"] == f["rule"] and f["start"] <= last["end"] + p["gap_hours"] * HOUR:
+                last["end"], last["level"] = f["end"], max(last["level"], f["level"])
+            else:
+                found.append(dict(rule=f["rule"], start=f["start"], end=f["end"], level=f["level"]))
+
+        def over(f, c):
+            return f["rule"] == c.rule and f["start"] < c.last_seen and f["end"] > c.start
+        hit = {c: any(over(f, c) for f in found) for c in cases}
+        real, noise = [c for c in cases if c.verdict == "real"], [c for c in cases if c.verdict in ("false", "normal")]
+        out.append(dict(total=len(found), severe=sum(f["level"] == 2 for f in found),
+                        caught=sum(hit[c] for c in real), real=len(real),
+                        noise=sum(hit[c] for c in noise), noise_cases=len(noise),
+                        unseen=sum(not any(over(f, c) for c in cases) for f in found),
+                        stable=sum(t >= first for t in stable),
+                        items=sorted(found, key=lambda x: -x["start"])[:30]))
+    return out
 
 
 def last_hour(now=None):
