@@ -150,10 +150,12 @@ class Data:
                         continue
                     values.setdefault(t, []).append(v)
             self.series[key] = {t: max(v) for t, v in values.items()}
-            if key == "stator":
+            if key == "stator" and len(slot_ids) > 1:
                 self.series["stator_spread"] = {t: max(v) - min(v) for t, v in values.items() if len(v) > 1}
         for key, (a, b) in ((k, v) for k, v in DERIVED.items() if len(v) == 2):
-            x, y = self.series.get(a, {}), self.series.get(b, {})
+            if a not in self.series or b not in self.series:
+                continue  # 两头没配齐就没有这个派生量
+            x, y = self.series[a], self.series[b]
             self.series[key] = {t: x[t] - y[t] for t in x.keys() & y.keys()}
 
 
@@ -322,7 +324,11 @@ def load(db, setup, start, end):
     linked = select(EquipmentPoint.point_id).where(EquipmentPoint.equipment_id == setup.equipment_id)  # 取消关联就不再用
     points = db.scalars(select(WinccPoint).where(WinccPoint.id.in_(ids), WinccPoint.id.in_(linked), WinccPoint.active,
                                                  scope.source_in(db, setup.plant_id))).all()
-    data = Data(setup.config, points, start, end)
+    # 取消关联 / 停用的点当没配：留着空项会让工况比对把全部历史样本都拒掉
+    usable = {p.id for p in points}
+    slots = {k: v | dict(points=[i for i in v.get("points") or [] if i in usable])
+             for k, v in (setup.config.get("slots") or {}).items()}
+    data = Data(setup.config | dict(slots=slots), points, start, end)
     run_data = anomalies.Hours(runs, start - HOUR, end) if runs else None
 
     def state(t):

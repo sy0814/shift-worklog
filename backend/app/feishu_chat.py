@@ -22,7 +22,7 @@ import httpx
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from . import audit, llm_config, outbound, permissions, secretbox, translation_service
+from . import audit, equipment_access, llm_config, outbound, permissions, secretbox, translation_service
 from .db import SessionLocal, begin_sqlite_write
 from .models import AppSetting, User
 from . import feishu_ws
@@ -157,8 +157,10 @@ def grant(db, user: User) -> str:
     """回答时按什么权限查的数据；发送前不一样了就不发。"""
     w = permissions.who(db, user)
     return json.dumps([user.id, user.role, w.is_company_admin, sorted(w.perms.items()), w.worker_id, w.home_plant,
-                       w.dept_id, sorted(w.group or ()), sorted(w.plant_depts), binds(db) and next(
-                           (v.get("rid") for v in binds(db).values() if v["user_id"] == user.id), None)])
+                       w.dept_id, sorted(w.group or ()), sorted(w.plant_depts),
+                       # 有些设备是靠手上没做完的任务才看得到的：任务一结束就算权限变了
+                       sorted(db.scalars(equipment_access.ids(w))),
+                       next((v.get("rid") for v in binds(db).values() if v["user_id"] == user.id), None)])
 
 
 def new_code(user_id: int) -> str:

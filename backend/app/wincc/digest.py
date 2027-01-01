@@ -225,12 +225,21 @@ def _record(bot, plant_id, topic, period, error):
         db.commit()
 
 
+def _behind(db, plant_id, end):
+    marks = db.scalars(select(HealthSetup.mark).where(HealthSetup.plant_id == plant_id, HealthSetup.enabled,
+                                                      HealthSetup.paused.is_(False)))
+    return any((m or 0) < end - HOUR for m in marks)
+
+
 def _push(db, plant_id, now):
     shift, day = periods(now)
     for topic, key, period in (("analysis_shift", "shift", shift), ("analysis_daily", "daily", day)):
         for bot in feishu.targets(db, topic, plant_id):
             # 发过就不再算：这个函数每分钟跑一次
             if _state(db).get(f"{bot.id}:{plant_id}:{key}") == period[0]:
+                continue
+            # 健康计算还没算到时段末（停机后补算）就下一分钟再看；三小时还没算出来也照发
+            if now < period[2] + DELAY + 3 * HOUR and _behind(db, plant_id, period[2]):
                 continue
             lines = summary(db, plant_id, period[1], period[2], bot.lang, now)
             db.commit()  # 等飞书时不占业务库连接

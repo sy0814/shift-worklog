@@ -75,3 +75,35 @@ def test_nothing_is_sent_by_default_then_once_without_free_text(mill, monkeypatc
     with SessionLocal() as db:
         logged = db.scalars(select(AuditLog).where(AuditLog.field == "analysis_push")).all()
         assert len(logged) == 3 and all("sent" in x.new_value for x in logged)
+
+
+def test_unconfigured_and_unlinked_inputs_do_not_block_judgement(mill):  # noqa: F811
+    from app.models import EquipmentPoint, HealthSetup
+    from app.wincc import health
+    run(mill)
+    with SessionLocal() as db:
+        setup = db.get(HealthSetup, mill.eid)
+        data = health.load(db, setup, mill.hour - 2 * 3600, mill.hour + 3600)[0]
+        assert all(a in data.series and b in data.series
+                   for key, (a, b) in ((k, v) for k, v in health.DERIVED.items() if len(v) == 2) if key in data.series)
+        gone = setup.config["slots"]["power"]["points"]
+        db.query(EquipmentPoint).filter(EquipmentPoint.point_id.in_(gone)).delete()
+        db.commit()
+        data = health.load(db, setup, mill.hour - 2 * 3600, mill.hour + 3600)[0]
+        assert "power" not in data.slots and "feed_temp" in data.slots
+
+
+def test_summary_waits_for_health_to_catch_up(mill, monkeypatch):  # noqa: F811
+    from app.models import HealthSetup
+    case, = run(mill, mill_demo.rising)
+    sent = _capture(monkeypatch)
+    now = mill.now + digest.DELAY
+    with SessionLocal() as db:
+        _bot(db, db.get(HealthCase, case.id).plant_id, ["analysis_shift"])
+        db.get(HealthSetup, mill.eid).mark = 0
+        db.commit()
+    end = digest.periods(now)[0][2]
+    digest.run_due(end + digest.DELAY + 60)
+    assert sent == []
+    digest.run_due(end + digest.DELAY + 3 * 3600 + 60)
+    assert len(sent) == 1
