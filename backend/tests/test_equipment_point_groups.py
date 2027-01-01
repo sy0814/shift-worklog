@@ -441,3 +441,33 @@ def test_abbr_concurrent(client, admin_h):
         assert result.status_code == 409
         assert result.json()["detail"] == "wincc abbreviations were changed by someone else"
         assert client.get(url, headers=admin_h).json() == row.value
+
+
+def test_bits_reveal_status_word(client, admin_h, demo):
+    """名称看不出是状态字：画面设过位，或已经按位关联的，也当状态字。"""
+    pid, eid = demo["amps"], demo["pump"]
+    url = f"/api/equipment/{eid}/wincc-points"
+
+    def point():
+        item = next(p for p in client.get(url, headers=admin_h).json()["items"] if p["id"] == pid)
+        groups = client.get(URL + "/groups", headers=admin_h).json()["groups"]
+        grouped = next(p for g in groups for p in g["points"] if p["id"] == pid)
+        return item, grouped
+
+    for p in point():
+        assert p["quantity"] == "current" and p["bits"] is None
+    with SessionLocal.begin() as db:
+        db.add(EquipmentPoint(equipment_id=eid, point_id=pid, run_bit=4))
+    assert point()[0]["quantity"] == "status" and point()[0]["bits"] == dict(run=1, fault=2, source="default")
+    plant = client.get(URL + "/groups", headers=admin_h).json()["groups"][0]["plant_id"]
+    with SessionLocal.begin() as db:
+        db.delete(db.get(EquipmentPoint, (eid, pid)))
+        screen = WinccScreen(plant_id=plant, name_zh="DEMO", data=dict(items=[
+            dict(bind=dict(run=pid, runBit=7, fault=pid, faultBit=8))]))
+        db.add(screen)
+    for p in point():
+        assert p["quantity"] == "status" and p["bits"] == dict(run=7, fault=8, source="screen")
+    with SessionLocal.begin() as db:  # 只设了反相、没设位的，看不出是状态字
+        db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=dict(run=pid, inv=True))])
+    for p in point():
+        assert p["quantity"] == "current" and p["bits"] is None

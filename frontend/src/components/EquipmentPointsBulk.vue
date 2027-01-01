@@ -68,24 +68,27 @@ const perDevice = computed(() => {
 })
 const deviceCount = computed(() => perDevice.value.size)
 const overfull = computed(() => [...perDevice.value].find(([id, n]) => n + (devices.value.get(id)?.linked_count || 0) > PER_DEVICE)?.[0])
+// 状态字两个位都不选，存下来就成了普通数值点，异常预警会误报
+const noBits = computed(() => ready.value.find((g) => chosenPoints(g).some((p) => p.quantity === 'status' && p.kind !== 'bool' && p.run_bit == null && p.fault_bit == null)))
 const problem = computed(() => {
+  if (noBits.value) return `${noBits.value.prefix}：${t('ebit.need')}`
   if (deviceCount.value > MAX_DEVICES || total.value > MAX_POINTS) return t('eptb.tooMany', { d: MAX_DEVICES, p: MAX_POINTS })
   return overfull.value ? t('eptb.overfull', { c: devices.value.get(overfull.value)?.code, n: PER_DEVICE }) : ''
 })
 
 // 外厂设备后端不让关联，公司共用的除外
 const fits = (d, g) => !!d && (d.company_shared || d.plant_id === g.plant_id)
-// 重新读取后，把没保存的改动放回去（saved = 刚存好的组，不用留）
+// 重新读取后，把没保存的改动放回去（saved = 刚存好的组：没存的点也留着改动，只是整组不再勾）
 function restore(old, saved) {
   for (const g of rows.value) {
     const was = old.get(g.key)
-    if (!was || saved.has(g.key)) continue
+    if (!was) continue
     if (!was.touched && !was.on) continue
     if (was.touched) {
       g.touched = true
       g.device = fits(devices.value.get(was.device), g) ? was.device : null
     }
-    g.on = was.on && !!g.device && g.device === was.device
+    g.on = was.on && !saved.has(g.key) && !!g.device && g.device === was.device
     const pts = new Map(was.points.map((p) => [p.id, p]))
     for (const p of g.points) {
       const x = pts.get(p.id)
@@ -96,12 +99,13 @@ function restore(old, saved) {
         p.onSet = x.onSet
         p.on = !taken && (x.onSet ? x.on : p.on && x.on)
         if (x.roleSet && p.kind === x.kind) { p.role = x.role; p.roleSet = true }
-        if (x.bitsSet && p.kind === x.kind) { p.run_bit = x.run_bit; p.fault_bit = x.fault_bit; p.bitsSet = true } // 开关量变成数值量，旧用途不能用了
+        if (x.bitsSet && p.kind === x.kind && p.quantity === 'status') { p.run_bit = x.run_bit; p.fault_bit = x.fault_bit; p.bitsSet = true } // 开关量变成数值量，旧用途不能用了
       }
     }
   }
 }
-async function load(saved = new Set()) {
+// exact = 刚才提交的都是新增的；有跳过的说明别人先存了，用途和位以他的为准，不能拿本页的当结果
+async function load(saved = new Set(), exact = true) {
   const mine = ++request
   const old = new Map(rows.value.map((g) => [g.key, g]))
   loading.value = true
@@ -125,7 +129,10 @@ async function load(saved = new Set()) {
       // 已经存进去了，先在本页记上，免得再选同一台时算错上限
       const pts = chosenPoints(g)
       devices.value.get(g.device).linked_count += pts.length
-      for (const p of pts) { p.linked.push(g.device); p.linked_roles[g.device] = p.role; p.linked_bits[g.device] = { run: p.run_bit, fault: p.fault_bit } }
+      for (const p of pts) {
+        p.linked.push(g.device)
+        if (exact) { p.linked_roles[g.device] = p.role; p.linked_bits[g.device] = { run: p.run_bit, fault: p.fault_bit } }
+      }
       g.on = false
       g.view = kind(g)
     }
@@ -198,7 +205,7 @@ async function save() {
     const { data } = await api.post('/equipment-points/bulk',
       { items: [...items].map(([equipment_id, points]) => ({ equipment_id, points })) }, { params, silent: true })
     ElMessage.success(t('eptb.saved', { n: data.added }))
-    await load(saved)
+    await load(saved, !data.skipped)
   } catch (err) {
     ElMessage.error(translateError(err.response?.data?.detail || '', locale.value, t) || t('common.requestFailed'))
   } finally { saving.value = false }
@@ -315,14 +322,14 @@ async function closeAbbr(done) {
               <span v-if="pointName(p)" class="eptb-muted"> {{ pointName(p) }}</span>
               <span v-if="p.unit" class="eptb-muted"> [{{ p.unit }}]</span>
             </el-checkbox>
-            <el-tag v-if="p.linked.includes(g.device)" size="small" type="success">{{ p.kind === 'bool' ? t('epts.' + p.linked_roles[g.device]) : [t('eptb.q_' + p.quantity), bitText(p.linked_bits[g.device])].filter(Boolean).join(' · ') }}</el-tag>
+            <el-tag v-if="p.linked.includes(g.device)" size="small" type="success">{{ [p.kind === 'bool' && p.linked_roles[g.device] ? t('epts.' + p.linked_roles[g.device]) : t('eptb.q_' + p.quantity), bitText(p.linked_bits[g.device])].filter(Boolean).join(' · ') }}</el-tag>
             <el-select v-else-if="p.kind === 'bool'" v-model="p.role" size="small" :disabled="saving" :aria-label="t('epts.role')" class="eptb-role" @change="g.touched = p.roleSet = true">
               <el-option v-for="r in ROLES" :key="r" :value="r" :label="t('epts.' + r)" />
             </el-select>
             <el-tag v-else size="small" type="info">{{ t('eptb.q_' + p.quantity) }}</el-tag>
             <span v-if="p.linked.length || p.hidden_links" class="eptb-muted eptb-linked">{{ t('eptb.linked', { c: p.linked.map((id) => devices.get(id)?.code || '#' + id).join(', ') || p.hidden_links }) }}</span>
             <StatusBits v-if="p.quantity === 'status' && p.kind !== 'bool' && !p.linked.includes(g.device)" v-model:run="p.run_bit" v-model:fault="p.fault_bit" class="eptb-bits"
-                        :value="p.value" :source="p.bits?.source" :disabled="saving" @change="g.touched = p.bitsSet = true" />
+                        :value="p.value" :bits="p.bits" :disabled="saving" @change="g.touched = p.bitsSet = true" />
           </div>
         </div>
       </div>

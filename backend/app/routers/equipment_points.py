@@ -126,7 +126,7 @@ def _out(db: Session, e: Equipment, who: permissions.Who, plant_id: int) -> dict
     for item in items:
         item["quantity"] = point_quantity(item, *split(item["item_id"]))
     bits = {}
-    if any(i["quantity"] == "status" and i["kind"] != "bool" for i in items):
+    if any(i["kind"] != "bool" for i in items):
         _, bits = hints.screen_hints(db, who, plant_id)
     hints.add_status(db, who, plant_id, ((i["source"], i) for i in items), bits)
     return result

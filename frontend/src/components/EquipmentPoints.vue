@@ -50,7 +50,10 @@ const dirty = computed(() => state() !== saved)
 function fill(body) {
   data.value = body
   drafts = new Map()
-  links.value = new Map(body.items.filter((p) => p.linked).map((p) => [p.id, { part_id: p.part_id, role: p.role, run_bit: p.run_bit, fault_bit: p.fault_bit, word: p.run_bit != null || p.fault_bit != null }]))
+  links.value = new Map(body.items.filter((p) => p.linked).map((p) => {
+    const word = p.kind !== 'bool' && (p.run_bit != null || p.fault_bit != null) // 采集端把它改成开关量后，原来的位不能用了
+    return [p.id, { part_id: p.part_id, role: p.role, run_bit: word ? p.run_bit : null, fault_bit: word ? p.fault_bit : null, word }]
+  }))
   saved = state()
 }
 watch(open, async (v) => {
@@ -82,11 +85,15 @@ function toggle(p, on) {
 // 「状态字」只在页面上是一种用途：存的是 role = other 加第几位
 function setRole(p, v) {
   const l = links.value.get(p.id)
+  if (l.word) l.kept = { run: l.run_bit, fault: l.fault_bit } // 切走再切回来，填过的位还在
   l.word = v === 'word'
   l.role = l.word ? 'other' : v
-  l.run_bit = l.word ? (p.bits ? p.bits.run : 1) : null
-  l.fault_bit = l.word ? (p.bits ? p.bits.fault : 2) : null
+  const bits = l.kept || p.bits || { run: 1, fault: 2 }
+  l.run_bit = l.word ? bits.run : null
+  l.fault_bit = l.word ? bits.fault : null
 }
+// 两个位都不选，存下来就成了普通数值点，异常预警会误报
+const noBits = computed(() => [...links.value.values()].some((l) => l.word && l.run_bit == null && l.fault_bit == null))
 const full = computed(() => links.value.size >= LIMIT)
 const addable = computed(() => Math.min(suggestions.value.length, LIMIT - links.value.size))
 // 搜到的里面还没选的；超过上限的部分不选
@@ -109,7 +116,7 @@ function quickSave(e) {
 const partsFor = (id) => data.value.parts.filter((x) => x.is_active || x.id === links.value.get(id)?.part_id)
 
 async function save() {
-  if (!dirty.value || saving.value) return
+  if (!dirty.value || saving.value || noBits.value) return
   saving.value = true
   try {
     const body = { rev: data.value.rev, items: [...links.value].map(([point_id, l]) => ({ point_id, part_id: l.part_id || null, role: l.role, run_bit: l.run_bit, fault_bit: l.fault_bit })) }
@@ -172,7 +179,7 @@ const cancel = () => beforeClose(() => { open.value = false })
               <el-option v-for="x in partsFor(p.id)" :key="x.id" :value="x.id" :label="partName(x)" />
             </el-select>
             <el-button size="small" link type="danger" :disabled="saving" @click="toggle(p, false)">{{ t('epts.remove') }}</el-button>
-            <StatusBits v-if="links.get(p.id).word" v-model:run="links.get(p.id).run_bit" v-model:fault="links.get(p.id).fault_bit" class="epts-bits" :value="p.value" :source="p.bits?.source" :disabled="saving" />
+            <StatusBits v-if="links.get(p.id).word" v-model:run="links.get(p.id).run_bit" v-model:fault="links.get(p.id).fault_bit" class="epts-bits" :value="p.value" :bits="p.bits" :disabled="saving" />
           </div>
         </div>
         <p v-if="!shown.length" class="epts-muted">{{ t(q ? 'epts.empty' : view === 'chosen' ? 'epts.none' : 'epts.nopts') }}</p>
@@ -180,8 +187,9 @@ const cancel = () => beforeClose(() => { open.value = false })
       </template>
     </div>
     <template #footer>
+      <span class="epts-muted epts-sum">{{ noBits ? t('ebit.need') : '' }}</span>
       <el-button @click="cancel">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="saving" :disabled="!data || !dirty" @click="save">{{ t('common.save') }}</el-button>
+      <el-button type="primary" :loading="saving" :disabled="!data || !dirty || noBits" @click="save">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
 </template>
@@ -200,6 +208,7 @@ const cancel = () => beforeClose(() => { open.value = false })
 .epts-sub { overflow-wrap: anywhere; }
 .epts-set { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
 .epts-sel { width: 180px; }
+.epts-sum { margin-right: 12px; }
 .epts-bits { flex-basis: 100%; }
 @media (max-width: 767px) { .epts-line { min-height: 48px; } .epts-sel { width: 100%; } }
 </style>

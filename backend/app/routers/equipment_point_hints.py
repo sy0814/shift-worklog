@@ -61,8 +61,14 @@ def add_status(db, who, plant_id, points, hints):
     active = defaultdict(set)
     words = defaultdict(list)
     for code, p in points:
+        hint = hints.get(p["id"], {})
+        # 画面上设过位、或已经按位关联的就是状态字，不管名称像不像
+        known = any(b is not None for bits in hint.values() for b in bits) or any(
+            p.get(k) is not None for k in ("run_bit", "fault_bit"))
+        if p["kind"] != "bool" and known:
+            p["quantity"] = "status"
         status = p["kind"] != "bool" and p["quantity"] == "status"
-        p["bits"] = suggestion(hints.get(p["id"], {})) if status else None
+        p["bits"] = suggestion(hint) if status else None
         p["value"] = None
         if p.get("usable", True):
             active[code].add(str(p["id"]))
