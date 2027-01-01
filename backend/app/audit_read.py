@@ -131,8 +131,10 @@ def labels(db, rows, lang):
             want["worker"].add(wid)
 
     # 旧日志仍用原来的日期 / 设置键 / 1。新日志在 extra 标厂，不把厂拼进 entity_id。
-    scoped = {r.id: r.extra["plant_id"] for r in rows if r.entity in ("shift_config", "holiday", "setting")
-              and (r.extra or {}).get("plant_id")}
+    scoped = {r.id: r.extra["plant_id"] for r in rows if r.entity in (
+        "shift_config", "holiday", "setting", "topology", "camera_topology", "camera_photo",
+        "ai_report", "report_schedule", "feishu_webhook", "wincc_bot")
+        and (r.extra or {}).get("plant_id")}
     want["plant"].update(scoped.values())
     names = _lookup(db, want, lang)
     for entity, links in tasks.items():
@@ -160,7 +162,7 @@ def labels(db, rows, lang):
         if r.id in scoped:
             pid = scoped[r.id]
             plant = names["plant"].get(str(pid), f"#{pid}")
-            labels[r.id] = f"{plant} · {r.entity_id}" if r.entity == "holiday" else plant
+            labels[r.id] = plant if r.entity in ("shift_config", "setting", "report_schedule", "feishu_webhook") else f"{plant} · {labels[r.id] or r.entity_id}"
     return labels
 
 

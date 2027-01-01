@@ -65,7 +65,7 @@ def test_fields_use_system_names_and_round_trip(topo):
     assert topo["nodes"] == NODES and topo["device_max"] == 9
     assert ct.to_page(ct.to_db(NODES)) == NODES
     with SessionLocal() as db:
-        n = db.get(CameraTopology, 1).data["nodes"][0]
+        n = db.scalar(select(CameraTopology).where(CameraTopology.plant_id == topo["plant_id"])).data["nodes"][0]
     assert n["name_zh"] == "甲区机柜" and n["name_en"] == "Cabinet A" and n["name_sr"] == "Orman A" and n["area_sr"] == "Zona A"
     assert "name" not in n and "areaEn" not in n
 
@@ -126,7 +126,7 @@ def test_history_merges_quick_saves_but_keeps_first_and_restores(client, admin_h
     assert _save(client, admin_h, 5, nodes).json()["version"] == 6
     assert [v["version"] for v in client.get(f"{URL}/versions", headers=admin_h).json()] == [6, 5, 4, 1]
     with SessionLocal() as db:  # 过了 10 分钟就另起一条
-        db.get(CameraTopologyVersion, 6).started_at -= timedelta(minutes=11)
+        db.get(CameraTopologyVersion, (topo["plant_id"], 6)).started_at -= timedelta(minutes=11)
         db.commit()
     _save(client, admin_h, 6, NODES)
     assert [v["version"] for v in client.get(f"{URL}/versions", headers=admin_h).json()][:2] == [7, 6]

@@ -59,6 +59,7 @@ def tag(code: str) -> str:
 def _things(translating: bool) -> list[str]:
     """设备位号和网络设备名。问答和分析全部换；翻译时网络设备名只换像编号的（带字母或数字），
     “核心交换机”这类普通词换掉就译不出来了。一两位的纯数字不换（会弄乱数量）。"""
+    from . import topology
     from .db import SessionLocal
     from .models import Equipment, TopologyLedger
 
@@ -66,7 +67,8 @@ def _things(translating: bool) -> list[str]:
         codes = set(db.scalars(select(Equipment.code)))
         devices = set()
         for data in db.scalars(select(TopologyLedger.data)):
-            devices |= {str(d.get("设备名") or "") for d in (data or {}).get("devices") or [] if isinstance(d, dict)}
+            rows = topology.rows(data, "devices") if "sheets" in (data or {}) else (data or {}).get("devices", [])
+            devices.update(str(d.get("设备名") or "") for d in rows or [] if isinstance(d, dict))
     if translating:
         devices = {d for d in devices if re.search("[A-Za-z0-9]", d)}
     return [t for t in {x.strip() for x in codes | devices} if t]

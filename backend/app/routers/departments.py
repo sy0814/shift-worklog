@@ -12,7 +12,7 @@ from . import nav_fixed
 from .. import areas, audit, equipment_codes, inspection_service, permissions, translation_service
 from ..db import Base, begin_sqlite_write, get_db
 from ..departments import all_departments
-from ..models import Department, Plant, Team, User, Worker, Workshop
+from ..models import AppSetting, Department, Plant, PlantSetting, Team, User, WinccBot, Worker, Workshop
 from ..schedule_service import load_schedule, local_now
 from ..schemas import DepartmentOut, FaultCategory
 from ..security import get_current_user, require_admin
@@ -351,6 +351,13 @@ def delete_plant(plant_id: int, db: Session = Depends(get_db), admin: User = Dep
     if plant.code == "concentrator" or db.scalar(select(Workshop.id).where(Workshop.plant == plant.code).limit(1)) \
             or db.scalar(select(Worker.id).where(Worker.plant_id == plant_id).limit(1)):
         raise HTTPException(status.HTTP_409_CONFLICT, "division in use")
+    # 机器人另选的厂在 JSON 里，删除后 SQLite 可能复用这个编号。
+    common = db.get(AppSetting, "feishu_webhook")
+    settings = common.value if common else {}
+    if (plant_id == settings.get("plant_id") or plant_id in settings.get("plant_ids", [])
+            or any(plant_id in ids for ids in db.scalars(select(WinccBot.plant_ids)))
+            or db.get(PlantSetting, (plant_id, "report_schedule"))):
+        raise HTTPException(409, "division in use")
     audit.log(db, user_id=admin.id, action="delete", entity="plant", entity_id=plant.id,
               old={"name_zh": plant.name_zh, "code": plant.code})
     db.delete(plant)

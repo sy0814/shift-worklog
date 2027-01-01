@@ -6,18 +6,23 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import audit, topology
-from .models import TopologyLedger, TopologyVersion, utcnow
+from .db import begin_sqlite_write
+from .models import Plant, TopologyLedger, TopologyVersion, utcnow
 
 KEEP = 100  # 历史版本留多少个
 AUDIT_ROWS = 300  # 一次改得更多（例如整份导入）就只记一条汇总
 
 
-def locked(db: Session) -> TopologyLedger | None:
+def locked(db: Session, plant_id: int) -> TopologyLedger | None:
     """当前台账，锁住到事务结束（保存前用）。"""
-    return db.scalar(select(TopologyLedger).where(TopologyLedger.id == 1).with_for_update())
+    begin_sqlite_write(db)
+    # 空白图还没有行可锁，先锁所属厂。不同厂的第一版可以同时保存。
+    db.scalar(select(Plant.id).where(Plant.id == plant_id).with_for_update())
+    return db.scalar(select(TopologyLedger).where(TopologyLedger.plant_id == plant_id).with_for_update()
+                     .execution_options(populate_existing=True))
 
 
-def store(db: Session, uid: int, row: TopologyLedger | None, data: dict, template: str | None = None,
+def store(db: Session, uid: int, plant_id: int, row: TopologyLedger | None, data: dict, template: str | None = None,
           extra: dict | None = None) -> TopologyLedger:
     """存成新版本并提交。row = locked() 拿到的当前版；extra 记进操作记录（例如 AI 提问的编号）。"""
     for k in topology.LATER:  # 存上来的台账没有这张表（旧网页、旧文件）：保留现有的，不当成清空
@@ -28,14 +33,14 @@ def store(db: Session, uid: int, row: TopologyLedger | None, data: dict, templat
         summary |= extra
     now = utcnow()
     if row is None:
-        row = TopologyLedger(id=1, version=0)
+        row = TopologyLedger(plant_id=plant_id, version=0)
         db.add(row)
     row.version, row.data, row.saved_at, row.saved_by = row.version + 1, data, now, uid
     if template:
         row.template = template
-    db.add(TopologyVersion(version=row.version, data=data, summary=summary, saved_at=now, saved_by=uid))
-    db.execute(delete(TopologyVersion).where(TopologyVersion.version <= row.version - KEEP))
-    _audit(db, uid, row.version, changes, summary, bool(template), extra or {})
+    db.add(TopologyVersion(plant_id=plant_id, version=row.version, data=data, summary=summary, saved_at=now, saved_by=uid))
+    db.execute(delete(TopologyVersion).where(TopologyVersion.plant_id == plant_id, TopologyVersion.version <= row.version - KEEP))
+    _audit(db, uid, row.version, changes, summary, bool(template), {"plant_id": plant_id} | (extra or {}))
     try:
         db.commit()
     except IntegrityError:  # 两个人同时存第一版

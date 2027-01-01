@@ -5,13 +5,13 @@ from sqlalchemy.orm import Session
 
 from . import equipment_codes
 from .models import (
-    AiReport, CameraTopology, CameraTopologyVersion, Department, Equipment, Plant, Project,
+    AiReport, CameraTopology, CameraTopologyVersion, Department, Equipment, Plant, Project, Role,
     SpareMovement, Task, Team, TopologyLedger, TopologyVersion, WinccBot, WinccOutClient,
-    WinccOutPush, WinccReport, WinccScreen, WinccSource, Workshop,
+    WinccOutPush, WinccReport, WinccScreen, WinccSource, Worker, Workshop,
 )
 
-_SHARED = (TopologyLedger, TopologyVersion, CameraTopology, CameraTopologyVersion,
-           WinccSource, WinccScreen, WinccReport, WinccBot, WinccOutClient, WinccOutPush)
+_SCOPED = (TopologyLedger, TopologyVersion, CameraTopology, CameraTopologyVersion, WinccBot)
+_SHARED = (WinccSource, WinccScreen, WinccReport, WinccOutClient, WinccOutPush)
 
 
 def _key(obj):
@@ -67,6 +67,10 @@ def _sync_plant(session: Session, _ctx, _instances):
                 by_team[obj] = _ref(obj, "team")
             else:
                 by_dept[obj] = dept
+        elif new and isinstance(obj, _SCOPED) and obj.plant_id is None and not _changed(obj, "plant_id"):
+            # 旧入口未指定厂；机器人显式传空表示全公司。
+            from .departments import legacy_plant
+            obj.plant_id = legacy_plant(session)
         elif new and isinstance(obj, _SHARED) and obj.plant_id is None:
             shared.append(obj)
 
@@ -79,7 +83,7 @@ def _sync_plant(session: Session, _ctx, _instances):
         if moved:
             deps.update(session.scalars(select(Department).where(Department.workshop_id.in_(moved))))
 
-        owners = _sync_departments(session, shops, deps, shared, devices)
+        owners = _sync_departments(session, shops, moved, deps, shared, devices)
 
         # 普通任务批量只查一次；同次新建或调动的班组、单位优先取内存里的值。
         missing = set(by_team.values()) - teams.keys() - {None}
@@ -99,9 +103,9 @@ def _sync_plant(session: Session, _ctx, _instances):
         equipment_codes.validate(session, devices)
 
 
-def _sync_departments(session, shops, deps, shared, devices):
+def _sync_departments(session, shops, moved, deps, shared, devices):
     # 先按本次修改算单位，再批量同步设备。旧任务、项目、流水和报告不跟着改。
-    if not deps and not shared:
+    if not deps and not shared and not moved:
         return {}
     shop_ids = {d: _ref(d, "workshop") for d in deps}
     missing = set(shop_ids.values()) - shops.keys() - {None}
@@ -120,6 +124,15 @@ def _sync_departments(session, shops, deps, shared, devices):
             if device not in devices:  # 同时调出的按新单位走，脱离单位的保留原厂
                 device.plant_id = owners[device.department_id]
                 devices.add(device)
+    if changes or moved:
+        # 整个单位或车间调厂时人员外键没有变化，直属人员、停用人员也要收回原厂角色。
+        from .departments import reset_role
+        q = select(Worker, Role.plant_id).join(Role, Role.id == Worker.role_id).where(
+            Role.plant_id.is_not(None), Worker.department_id.in_(changes) | Worker.workshop_id.in_(moved))
+        for worker, plant in session.execute(q.with_for_update(of=Worker)):
+            after = owners.get(worker.department_id) or plants.get(shops.get(worker.workshop_id))
+            if plant != after and not _changed(worker, "role_id", "department_id", "workshop_id", "plant_id"):
+                reset_role(session, worker, "plant changed", plant, after)
     for obj in shared:
         obj.plant_id = plants["concentrator"]
     return owners

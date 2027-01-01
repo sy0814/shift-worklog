@@ -88,12 +88,12 @@ GROUPS = {
         "analysis": ("none", "dept", "plant", "all"),  # AI 工作量分析
     },
     "topology": {
-        "topology.view": ("none", "all"),  # 网络拓扑图：看（台账全厂一份，不分车间）
-        "topology.edit": ("none", "all"),  # 网络拓扑图：修改
-        "camera.view": ("none", "all"),  # 监控视频拓扑图：看（全厂一份）
-        "camera.edit": ("none", "all"),  # 监控视频拓扑图：修改
-        "topology.export": ("none", "all"),  # 网络、监控两张图共用
-        "topology.import": ("none", "all"),
+        "topology.view": ("none", "plant", "all"),  # 网络拓扑图：看
+        "topology.edit": ("none", "plant", "all"),  # 网络拓扑图：修改
+        "camera.view": ("none", "plant", "all"),  # 监控视频拓扑图：看
+        "camera.edit": ("none", "plant", "all"),  # 监控视频拓扑图：修改
+        "topology.export": ("none", "plant", "all"),  # 网络、监控两张图共用
+        "topology.import": ("none", "plant", "all"),
     },
     "overview": {"overview.view": ("none", "all")},  # 看运营总览（全公司的数字，只给领导和指定人员）
     "wincc": {  # WinCC 相关的权限都放这一组（用户 2026-12-27）
@@ -108,7 +108,7 @@ GROUPS = {
 }
 PERMS = {key: scopes for group in GROUPS.values() for key, scopes in group.items()}
 
-# 运营总览、拓扑图和 WinCC 全厂一份、和车间无关：有它不算「全厂范围的角色」，否则车间管理员管不了本车间的人
+# 运营总览、拓扑图和 WinCC 与车间无关：有它不算「全厂范围的角色」，否则车间管理员管不了本车间的人
 NO_DEPT = {*GROUPS["wincc"], *GROUPS["topology"], "overview.view"}
 
 TRANSFER_PERMS = {"equipment.export", "equipment.docs_download", "topology.export", "topology.import",
@@ -185,7 +185,7 @@ DEPT_ADMIN_PERMS["equipment.view"] = "plant"
 DEPT_ADMIN_PERMS.update(dict.fromkeys(TRANSFER_PERMS, "none"))  # 导入导出、资料下载须单独授权
 DEPT_ADMIN_PERMS["overview.view"] = "none"  # 看运营总览须单独授权
 DEPT_ADMIN_PERMS["ai.import"] = "none"  # 允许外部识别须单独授权
-DEPT_ADMIN_PERMS["topology.view"] = DEPT_ADMIN_PERMS["camera.view"] = "all"  # 修改拓扑图须单独授权（全厂一份）
+DEPT_ADMIN_PERMS["topology.view"] = DEPT_ADMIN_PERMS["camera.view"] = "all"  # 修改拓扑图须单独授权
 
 # 内置角色：班长、副班长、成员、车间管理员（「其他电工」0062 起是普通自定义角色，不再自动补）
 BUILTIN_ROLES = [
@@ -251,6 +251,11 @@ class Who:
     def has(self, perm: str) -> bool:
         return self.scope(perm) != "none"
 
+    def plant_ok(self, perm: str, plant_id: int | None) -> bool:
+        """按厂授权只看本人所属厂，不能因代管单位或借调而扩大。"""
+        scope = self.scope(perm)
+        return scope == "all" or (scope == "plant" and plant_id is not None and plant_id == self.home_plant)
+
     def teams_in(self, perm: str) -> set[int] | None:
         """这个权限能管哪些班组：None = 全部；空集 = 没有。"""
         s = self.scope(perm)
@@ -305,7 +310,8 @@ def role_of(db: Session, worker: Worker | None) -> Role | None:
         return None
     if worker.role_id:
         r = db.get(Role, worker.role_id)
-        if r is not None:
+        if r is not None and (r.plant_id is None or r.plant_id == plant_of(
+                db, worker.department_id, worker.workshop_id, worker.plant_id)):
             return r
     return db.scalar(select(Role).where(Role.code == "member"))
 

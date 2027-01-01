@@ -22,27 +22,31 @@ class Handler:
     apply: Callable[[Session, AiQuestion, int], int]  # 执行，返回新版本号
 
 
-def make(kind: str, ops: list, changes: list) -> dict:
+def make(kind: str, ops: list, changes: list, plant_id: int) -> dict:
     """存进 ai_questions.proposal、也发给网页的内容。"""
-    return {"kind": kind, "status": "pending", "ops": ops, "changes": changes, "day": local_now().date().isoformat()}
+    return {"kind": kind, "status": "pending", "ops": ops, "changes": changes,
+            "plant_id": plant_id, "day": local_now().date().isoformat()}
 
 
 def _apply_topology(db: Session, q: AiQuestion, uid: int) -> int:
-    row = topology_store.locked(db)
+    row = topology_store.locked(db, q.topology_plant_id)
     data, changes, errors = topology_edit.plan(row.data, q.proposal["ops"], q.proposal["day"]) if row else ({}, [], ["empty"])
     if errors or changes != q.proposal["changes"]:
         raise HTTPException(status.HTTP_409_CONFLICT, "data changed since the AI proposed this, ask again")
     q.proposal = q.proposal | {"status": "applied", "version": row.version + 1}
-    return topology_store.store(db, uid, row, data, extra={"ai_question": q.id}).version
+    return topology_store.store(db, uid, q.topology_plant_id, row, data, extra={"ai_question": q.id}).version
 
 
 HANDLERS = {"topology": Handler("topology.edit", _apply_topology)}
 
 
-def decide(db: Session, w: permissions.Who, q: AiQuestion, accept: bool) -> dict:
+def decide(db: Session, w: permissions.Who, q: AiQuestion, accept: bool, plant_id: int) -> dict:
     """确认或取消。q 要先锁住（防止连点两下执行两次）。"""
     if not q.proposal:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
+    if q.topology_plant_id != plant_id or q.proposal.get("plant_id") != plant_id:
+        raise HTTPException(409, "record changed by others")
+    permissions.require(w.plant_ok("topology.view", plant_id))
     if q.proposal["status"] != "pending":
         raise HTTPException(status.HTTP_409_CONFLICT, "this change was already confirmed or cancelled")
     if not accept:
@@ -50,6 +54,6 @@ def decide(db: Session, w: permissions.Who, q: AiQuestion, accept: bool) -> dict
         db.commit()
         return q.proposal
     handler = HANDLERS[q.proposal["kind"]]
-    permissions.require(w.has(handler.perm))
+    permissions.require(w.plant_ok(handler.perm, plant_id))
     handler.apply(db, q, w.user.id)
     return q.proposal

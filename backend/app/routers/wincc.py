@@ -19,11 +19,13 @@ from pydantic import (
 from sqlalchemy import func, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
-from .. import analysis, audit, equipment_access, feishu, llm_config, permissions, secretbox, translation_service, translations, translator
+from .. import analysis, audit, departments, equipment_access, feishu, llm_config, permissions, report_schedule, secretbox, translation_service, translations, translator
 from ..config import get_settings
 from ..db import begin_sqlite_write, get_db
 from ..models import (
     AppSetting,
+    Department,
+    Plant,
     User,
     WinccAlarm,
     WinccAlarmLog,
@@ -97,6 +99,10 @@ def _sources(db):
 
 @router.get("/meta")
 def meta(db: DB, w: View):
+    bot_plants = []
+    if w.is_admin and departments.single_plant(db) is None:
+        bot_plants = db.execute(select(Plant.id, Plant.name_zh, Plant.name_sr, Plant.name_en).where(
+            Plant.id.in_(select(Department.plant_id))).order_by(Plant.sort_order, Plant.id)).mappings().all()
     return dict(
         can_edit=w.has("wincc.edit"),
         can_export=transfers.can_export(w, "wincc"),
@@ -104,7 +110,8 @@ def meta(db: DB, w: View):
         is_admin=w.is_admin,
         now=millis(),
         sources=[dict(code=s.code, name=s.name) for s in _sources(db)],
-        feishu_ready=bool(feishu.targets(db, "wincc_report")),
+        bot_plants=bot_plants,
+        feishu_ready=any("wincc_report" in b.topics and (b.plant_id or b.plant_ids) for b in feishu.enabled_bots(db)),
         ai_ready=llm_config.current().configured,
     )
 
@@ -1437,6 +1444,8 @@ def put_settings(body: Settings, db: DB, admin: Admin):
     if "alarm_days" not in body.model_fields_set:
         new["alarm_days"] = old["alarm_days"]
     if any(new[k] != old[k] for k in ("alarm_feishu", "alarm_lang")):
+        # 原来的共用机器人只能在单厂时从这里改。多厂的报警选择和归属在同一处保存。
+        departments.legacy_plant(db)
         feishu.bump_revision(db)
     store.save_settings(db, admin.id, body.rev, old, new)
     remaining = {s.code: s for s in db.scalars(select(WinccSource).with_for_update())}
@@ -1511,6 +1520,7 @@ class Bot(BaseModel):
 
 class Bots(BaseModel):
     rev: int
+    plant_id: int | None = None
     items: list[Bot]
 
 
@@ -1530,19 +1540,27 @@ def _bot(row):
 
 
 @router.get("/bots")
-def bots(db: DB, admin: Admin):
+def bots(db: DB, admin: Admin, plant_id: int | None = None):
+    pid = departments.page_plant(db, permissions.who(db, admin), plant_id)
     rev = _revision(db, feishu.REV)
-    return dict(rev=rev, items=[_bot(r) for r in db.scalars(select(WinccBot).order_by(WinccBot.id))])
+    rows = db.scalars(select(WinccBot).where(WinccBot.plant_id == pid).order_by(WinccBot.id))
+    return dict(rev=rev, plant_id=pid, items=[_bot(r) for r in rows],
+                sources=list(db.scalars(select(WinccSource.code).where(WinccSource.plant_id == pid, ~WinccSource.deleted))))
 
 
 @router.put("/bots")
-def put_bots(body: Bots, db: DB, admin: Admin):
-    if len(body.items) > feishu.MAX_BOTS:
-        raise HTTPException(422, "too many wincc bots")
+def put_bots(body: Bots, db: DB, admin: Admin, plant_id: int | None = None):
+    if plant_id is not None and body.plant_id is not None and plant_id != body.plant_id:
+        raise HTTPException(409, "record changed by others")
+    pid = departments.page_plant(db, permissions.who(db, admin),
+                                 body.plant_id if body.plant_id is not None else plant_id, write=True)
     if feishu.bump_revision(db) != body.rev:
         raise HTTPException(409, "wincc bots were changed by someone else")
-    remaining = {r.id: r for r in db.scalars(select(WinccBot).with_for_update())}
-    sources = set(db.scalars(select(WinccSource.code)))
+    other = db.scalar(select(func.count()).select_from(WinccBot).where(WinccBot.plant_id.is_distinct_from(pid)))
+    if len(body.items) + other > feishu.MAX_BOTS:
+        raise HTTPException(422, "too many wincc bots")
+    remaining = {r.id: r for r in db.scalars(select(WinccBot).where(WinccBot.plant_id == pid).with_for_update())}
+    sources = set(db.scalars(select(WinccSource.code).where(WinccSource.plant_id == pid)))
     for item in body.items:
         if len(set(item.sources)) != len(item.sources) or not set(item.sources) <= sources:
             raise HTTPException(422, "invalid wincc bot sources")
@@ -1554,13 +1572,14 @@ def put_bots(body: Bots, db: DB, admin: Admin):
             raise HTTPException(422, "invalid wincc bot kinds")
         fields = item.model_dump(exclude={"id", "url", "secret"})
         if item.id is None:
-            row = WinccBot(**fields)
+            row = WinccBot(plant_id=pid, **fields)
             db.add(row)
         else:
             row = remaining.pop(item.id, None)
             if row is None:
                 raise HTTPException(404, "wincc bot not found")
-            audit.log_changes(db, row, fields, user_id=admin.id, entity="wincc_bot", entity_id=row.id)
+            audit.log_changes(db, row, fields, user_id=admin.id, entity="wincc_bot", entity_id=row.id,
+                              extra={"plant_id": pid})
         try:
             feishu.set_credentials(row, item.url, item.secret)
         except ValueError:
@@ -1574,19 +1593,22 @@ def put_bots(body: Bots, db: DB, admin: Admin):
                 entity_id=row.id,
                 action="create" if item.id is None else "update",
                 new=fields if item.id is None else None,
-                extra=dict(url_changed=item.url is not None, secret_changed=item.secret is not None),
+                extra=dict(plant_id=pid, url_changed=item.url is not None, secret_changed=item.secret is not None),
             )
     for row in remaining.values():
-        audit.log(db, user_id=admin.id, entity="wincc_bot", entity_id=row.id, action="delete", old=dict(name=row.name))
+        report_schedule.remove_bot(db, row.id)
+        audit.log(db, user_id=admin.id, entity="wincc_bot", entity_id=row.id, action="delete",
+                  old=dict(name=row.name), extra={"plant_id": pid})
         db.delete(row)
     db.commit()
-    return bots(db, admin)
+    return bots(db, admin, pid)
 
 
 @router.post("/bots/{id}/test")
-def test_bot(id: int, db: DB, admin: Admin):
+def test_bot(id: int, db: DB, admin: Admin, plant_id: int | None = None):
+    pid = departments.page_plant(db, permissions.who(db, admin), plant_id, write=True)
     row = db.get(WinccBot, id)
-    if row is None:
+    if row is None or row.plant_id != pid:
         raise HTTPException(404, "wincc bot not found")
     bot = feishu.bot(row)
     uid = admin.id
@@ -1595,7 +1617,7 @@ def test_bot(id: int, db: DB, admin: Admin):
     ok = feishu.deliver(
         id, bot.config, lambda config: feishu.post_message(*config, "MICA · WinCC", [[dict(tag="text", text=message)]])
     ) is None
-    audit.log(db, user_id=uid, entity="wincc_bot", entity_id=id, action="test", new=dict(ok=ok))
+    audit.log(db, user_id=uid, entity="wincc_bot", entity_id=id, action="test", new=dict(ok=ok), extra={"plant_id": pid})
     db.commit()
     if not ok:
         raise HTTPException(502, "feishu: delivery failed")

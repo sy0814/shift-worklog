@@ -40,7 +40,15 @@ export const useAuth = defineStore('auth', {
       return shop == null ? 'concentrator' : s.workshops.find((w) => w.id === shop)?.plant
     },
     // 不止一个厂有在用的单位：只有一个厂时不显示和「全公司共用」有关的东西
-    multiPlant() { return new Set(this.departments.filter((d) => d.is_active).map((d) => this.plantOfDept(d.id))).size > 1 },
+    activePlants() {
+      const codes = new Set(this.departments.filter((d) => d.is_active).map((d) => this.plantOfDept(d.id)))
+      return this.plants.filter((p) => codes.has(p.code))
+    },
+    multiPlant() { return this.activePlants.length > 1 },
+    currentPlant() {
+      const code = this.currentDept && this.allowedDept(this.dept) ? this.plantOfDept(this.dept) : this.user?.home_plant
+      return this.plants.find((p) => p.code === code)
+    },
     currentDept: (s) => s.departments.find((d) => d.id === s.dept) || null,
     // 本人角色「看任务」是本厂的人（例如厂长）：能在本厂的单位之间切换（不受正在代管哪个单位影响）
     seesPlant: (s) => !!s.user?.plant_view,

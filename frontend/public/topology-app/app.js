@@ -68,7 +68,7 @@ function updateSaveUI() {
 }
 
 /* drafts (this browser only) */
-const draftKey = () => 'ptopo-draft-v1' + (HOST ? '-server-' + HOST.userId : document.getElementById('embedded-data') ? '-file' : '');
+const draftKey = () => 'ptopo-draft-v1' + (HOST ? '-server-' + HOST.userId + HOST.draftSuffix : document.getElementById('embedded-data') ? '-file' : '');
 let draftT;
 function scheduleDraft() { clearTimeout(draftT); draftT = setTimeout(writeDraft, 800); }
 function writeDraft() { try { if (S.dirty) localStorage.setItem(draftKey(), JSON.stringify({ base: S.loadedSavedAt, at: new Date().toISOString(), state: S.state, tpl: S.templateDirty ? S.templateB64 : null })); } catch (_) {} }

@@ -83,7 +83,7 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 | "Projects" | "Projects" / "Scheduled inspections" / "Shutdown planning" | Everyone |
 | "Equipment" | Equipment list and tasks for each piece of equipment | Everyone |
 | "Spare parts" | Parts catalog, pending material, stock records, issues and Excel | Users with spare viewing permission, in the current workshop |
-| "Topology" (drop-down) | "Network topology": network devices, connections and fibre routes of the whole plant; "Camera topology": cameras, switches, IPs and photos | Everyone can view; editing needs a separate permission |
+| "Topology" (drop-down) | "Network topology": network devices, connections and fibre routes in the selected division; "Camera topology": cameras, switches, IPs and photos | Everyone can view; editing needs a separate permission |
 | "MPP MES" | Process diagrams, live values, trends and alarms (view only, see 10.5) | Users with MPP MES permission |
 | "Admin" (drop-down) | "Roles and permissions", "Training & exams", "Menu settings"…; at the bottom, "System (whole company)" links to "Settings", "Accounts & permissions", "Glossary", "Audit log" and "Feedback" | System administrators (a team group admin sees only what they may use, without "System") |
 
@@ -568,7 +568,11 @@ Repeated checks reuse an existing finding. A self-check finding resolves when a 
 Stock changes need online confirmation. Offline values may be cached; saved input is not a successful issue. Reconnect, refresh availability and confirm.
 
 ### 10.3 Network topology
-On a computer: hover over "Topology" and choose "Network topology". On a phone: "More" → "Network topology". There is one register for the whole plant. The language follows the system; remarks stay in the original language.
+On a computer, hover over “Topology” and choose “Network topology”. On a phone, open “More” and tap “Network topology”. The map follows your interface language. Remarks stay in their original language.
+
+Each division has its own network and camera maps. Both open in the division of the current workshop. If you have access to several divisions, choose one above the map. The selector stays hidden when only one division is in use. New maps start blank. Previous maps, versions and drafts stay with the concentrator.
+
+Save before switching, or follow the prompt to keep a draft. To resume, open the original division in the same browser and account. If you sign in again with the same account, you can continue saving. Reopen the page if you switch accounts. Undo applies to the open map. Check the division before importing or saving. If the workshop moved or someone saved a new version, back up your changes and reopen the map to compare.
 
 - **"Site map"**: fibre cables between areas and to other places. Click an area for details, double-click to open its diagram.
 - **"Area diagram"**: "Topology" shows where a line goes; "Cabinet panels" shows every port by cabinet. Click a device for its connections, click a port for the whole line.
@@ -592,7 +596,7 @@ On a computer: hover over "Topology" and choose "Network topology". On a phone: 
 Permissions are in "Roles & permissions": everyone has "Network topology: view"; "Network topology: edit" is for system administrators only by default. Exporting and importing files have their own permissions, "Both topologies: export" and "Both topologies: import files", also for system administrators only by default; importing needs the edit permission too.
 
 ### 10.4 Camera topology
-"Topology" → "Camera topology" (on a phone under "More"). There is one for the whole plant. The language follows the system; camera names stay as they are.
+"Topology" → "Camera topology" (on a phone under "More"). Each division has its own photos, translations and version history. See 10.3 to switch divisions. The language follows the system; camera names stay as they are. The browser can cache photos and thumbnails for the same account and division for 12 hours.
 
 - **Line colours**: blue is copper cable, gold is fiber, dashed red is to be verified. Until someone changes it, a link to a device in another area shows as fiber and a link within the same area as copper. To change it, click the device and choose under “Cable to uplink” on the right; it is saved automatically and can be undone. Moving a device to another uplink resets it to the rule. A stretch shared by several devices is shown as fiber if any of them uses fiber.
 - **Search**: every search box follows the same rules. Entries that start with your text come first and the matching letters are marked orange; matches inside a word come last (for “MI”, KeraMIcka is at the end). “MI-” with the dash lists only names starting with MI-. “D1” lists D01, then D10–D19; “D01” lists only D01. Several words separated by spaces must all match; Serbian letters can be typed without diacritics. In “Unassigned”, partial matches are listed under a note and “Select all” skips them.
@@ -612,8 +616,8 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 
 **Who can edit.** By default everyone can view and only system administrators can edit, export and import (export and import are separate permissions: "Both topologies: export" and "Both topologies: import files"). People without the permission do not see the edit buttons, and the server refuses their changes. To let others edit, a system administrator opens "Admin" → "Accounts & permissions" → "Roles & permissions":
 
-- **Managers**: choose "Team group manager", open "Topology", set "Camera topology: edit" to "whole company" and click "Review & save". There is one map for the plant, so every team group manager can then edit all of it.
-- **Selected people**: create a new role, set "Camera topology: edit" to "whole company", save it, then give that role to the person in the worker roster. Each person has one role only, so choose their present role under "Starting permissions" when you create the new one, then set the same sign-in method.
+- **Managers**. Choose “Team group manager”, open “Topology”, set “Camera topology: edit” to “own division” and click “Review & save”. Managers can then edit the entire map of their own division. Choose “whole company” only for people who maintain maps across divisions.
+- **Selected people**: create a new role, set "Camera topology: edit" to "own division", save it, then give that role to the person in the worker roster. Each person has one role only, so choose their present role under "Starting permissions" when you create the new one, then set the same sign-in method.
 
 **After deploying the system to a new server** the map is empty. Import the data once:
 
@@ -685,7 +689,7 @@ If you chose the wrong file (password book, raw WinCC export, a file that still 
 
 **Alarms**: in "List" click "Edit", enter the low and high limits, "for … s" for each, and tick "Alarm outside limits". For example, low limit 20 for 10 s means the alarm comes after the value has been below 20 for 10 seconds. If the value comes back, the count restarts; 0 = at once. Yellow in the list means the limit has just been passed, red means the alarm is confirmed.
 
-**Alarms to more Feishu groups** (administrator): "Settings → More Feishu bots → Add bot", enter the address of the group's custom bot, choose what it gets (limits, offline, disk nearly full) and the sources, then click "Send a test".
+**Alarms to more Feishu groups** (administrator): under “Settings → More Feishu bots”, check the division, click “Add bot”, enter the address of the group's custom bot, choose what it gets (limits, offline, disk nearly full) and the sources, then click "Send a test".
 
 **Anomalies (trial)**: open “Alarm log → Anomalies (trial)”. First link WinCC points to the equipment (Equipment → Actions → WinCC points) and mark the running signal. Once an hour the system records values that are high or low compared with normal running over the last 30 days, and unexpected stops. It only records and sends no notifications. Checking starts after 48 running hours; the page shows how far each equipment has got. Please mark each entry “Real” or “False alarm”.
 
@@ -719,6 +723,7 @@ Open "People & schedule" → "Workers".
 - "Open accounts for people without one" creates accounts for everyone in the roster who still needs one.
 - Use "Add column" to add custom columns, such as phone or certificate. You can rename or delete them.
 - "Import Excel" / "Export Excel". Rows are matched by employee number. Check then confirm. People missing from the sheet are kept. Unrecognized headers become new columns. Marking a person inactive also disables their account; if they return, enable the account separately.
+- Imports keep existing roles. New workers start as Team members. To change a role, assign it in the roster.
 - Buttons on each row:
   - "Photo": uploaded photos are cropped to a square automatically.
   - "Account": open an account, reset the password, disable or unlock it. Except for the system administrator, you do not see this button for people with more permissions than you.
@@ -751,12 +756,14 @@ Scopes:
   - **"own workshop"**: all teams in the person's workshop.
   - **"own division"**: all workshops of the person's own division. People with "View tasks" at this scope (for example, a plant manager) can switch between them in the top bar.
   - **"whole company"** (previously "whole plant"): all workshops of every division. People with "View tasks" at this scope can switch to any workshop.
-  - System administrators can click "Company-wide permissions" at the top right to see which roles have permissions at this scope, and choose "Keep company-wide" or "Own division only" for each. The topologies, MPP MES and the overview exist only once for the whole company, so a role with only these can only be kept. Nothing is changed automatically.
+  - System administrators can click "Company-wide permissions" at the top right to see which roles have permissions at this scope, and choose "Keep company-wide" or "Own division only" for each. You can limit viewing, editing, importing and exporting both maps to the person’s own division. MPP MES and the overview still cover the whole company. Nothing is changed automatically.
 
 - Use "Search permissions" or tick "Allowed only" to shorten the list.
 - **"Name & settings"**: the role name, the sign-in method ("Management account (username + password)" / "Personal account (photo + personal password)") and "Show on its own on home page", which lists the role separately at the top of the shift's people list. Roles you created are also deleted here.
-- **"Who can use it"** (only with several workshops, also under "Name & settings"): a "Built-in (whole company)" role can be chosen in every workshop, and permission changes apply company-wide; a role for one workshop is not in the other workshops' role list and cannot be chosen there (people on loan still show their own role name). Roles are listed in these two groups on the left. If people in other workshops still have the role, change their role first. "Team member" always stays company-wide.
-- **"New role"**: enter a name and choose the starting permissions (minimum, or a copy of an existing role). With several workshops, a new role is for the current workshop by default; you can also choose "Built-in (whole company)". Then give the role to people in "Workers".
+- **Who can use it**. Under “Name & settings”, system administrators can choose “Shared company-wide”, share a role within one division or limit it to one workshop. Change the roles of people outside the new scope first, including inactive workers. “Team member” always stays company-wide.
+  - A role shared within a division is available to its workshops and to staff who report directly to that division or one of its subdivisions. People keep it when moving within the division. When they leave, they revert to Team member. A workshop-only role ends when the person leaves the workshop.
+  - Check each permission too. For example, to let local staff edit only their own maps, share the role within the division and set the edit permission to “own division”.
+- **"New role"**: enter a name and choose the starting permissions (minimum, or a copy of an existing role). With several workshops, a new role is for the current workshop by default; you can change who can use it. Then give the role to people in "Workers".
 - On a computer, **"Compare roles"** shows all roles in one table; tick "Differences only" to see where they differ. The table is read-only.
 - If you are told that someone else just changed the role, the page already shows the latest version; make your changes again. If you are told that the page is outdated, refresh it.
 - System administrators are unrestricted. The built-in "Workshop manager" role can manage almost everything in its workshop, including the roster and teams. See [12.3](#123-workshop-administrators).
@@ -780,6 +787,8 @@ With several workshops, the accounts of the current workshop are shown first; us
 - **"System update".** Click "Check for updates" to see whether there is a new version and what changed. Then click "Update…", enter your administrator password and click "Start update"; you do not need to go to the server. The system keeps working during download and preparation, is then down for a few minutes, and the page reloads by itself at the end. A backup is made first, and if the update fails the previous version is put back. Avoid shift handover. The server needs internet access; Windows server only. "Update history" shows when each update was made, by whom and what changed (described in Chinese); records are kept permanently, including updates run by script on the server. If the list of changes was not downloaded, click "Try again". If the program repository is private, first click "Set token…" and enter a read-only GitHub token; a warning appears here when it is about to expire, so replace it in time. See deployment guide 9.3.
 - **"Feishu bots".** All Feishu group bots are managed here, up to 10 (the existing "Shared bot" is not counted).
   - Click "Add bot", enter a name and the address of the group's custom bot, tick the reports and alarms this group gets, save, then click "Send test". The same message can go to several groups.
+  - With several divisions, choose a “Scope”. A division bot only receives messages from its own division. For “Whole company”, tick the divisions and message types the bot may receive. Disk warnings apply to the entire server. When changing scope, select the messages again and check the recipient group.
+  - Leaving WinCC alarm sources blank selects all sources in the allowed divisions. A report and its points must belong to the same division. Check the recipient group because messages retain equipment tags, names and intranet links.
   - "Last sent" under each bot shows the time and result. To stop messages for a while, click "Disable"; the settings are kept.
   - "Sending is not on yet" means the report itself is not turned on; WinCC reports are turned on under "Reports".
 - **"Storage & backup".**

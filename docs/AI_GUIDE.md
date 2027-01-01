@@ -57,7 +57,7 @@ backend/
     translations.py       全系统一张译文表：lookup（先术语表）/ remember（只补空）/ register_wincc / sync_terms
     llm_config.py / secretbox.py  AI 接口设置（库里加密存 Key；每项功能的模型、思考）
     analysis.py           AI 工作量分析：程序算统计（含每日趋势、任务类型），模型只写 JSON 内容（app_settings `ai_mask_names` 打开时发出去前 mask_stats 把人名换成代号，默认用真名）
-    report_schedule.py    AI 定期报表（日报 / 周报 / 月报）：设置、到期哪一期、定时任务 run_due（每 5 分钟）、飞书消息内容
+    report_schedule.py    AI 定期报表（日报 / 周报 / 月报）：每厂 / 全公司计划、到期哪一期、定时任务 run_due（每 5 分钟）、飞书消息内容
     feishu.py             飞书群自定义机器人：Webhook 地址校验（只认 open.feishu.cn / open.larksuite.com）、加密存库、签名、发富文本
     audit_read.py         操作记录只读查询：对象名称、详情（隐去密码 / 地址）、能打开的对象
     ai_terms.py           AI 正文术语：提示词规则、把漏出的变量名换成文字
@@ -138,7 +138,7 @@ backend/app/wincc/screens.py  画面导入、等待接点、核对摘要。wincc
 frontend/public/wincc-app/    WinCC 监控页面：原生 JS，由 views/Wincc.vue 用 iframe 嵌入。app（框架、取数）、draw（设备图形）、screen（流程图和编辑）、backdrop（导入的 HTML / 图片底图：清洗、隔离、绑定）、chart（曲线）、vars（变量导入导出）、pages（列表、报表、设置）、i18n
                               trendview（曲线 A.plot 和曲线窗 A.twin，曲线页共用）、keys（键盘操作 A.kb）、display（按车间的显示设置 A.disp，设置项登记在 ITEMS）、out（数据输出管理）；这三个的文案写在各自文件里。下载的离线 HTML 要用到的脚本登记在 screen.js 的 saveHtml
 backend/app/wincc/views.py    按车间的显示设置和画面过滤；output.py 输出接口的点范围和 1 秒实时缓存；push.py 主动推送（每个启用的目标一个定时任务）
-frontend/public/camera-app/  监控视频拓扑图：原生 JS 静态程序，由 views/CameraTopology.vue 用 iframe 嵌入（地址 /camera-topology）
+frontend/public/camera-app/  监控视频拓扑图：原生 JS 静态程序，由 views/CameraTopology.vue 复用 Topology.vue 的选厂和 iframe（地址 /camera-topology）
   host.js                 和系统的连接（/api/camera-topology、照片、语言、冲突提示、历史、导入 JSON 或单机版 HTML）
   app.js、app.css         图、编辑、移动、搜索、Excel、CAD（由单机版拆出，之后直接改这里）
   不进 PWA 预缓存；main.py 给 no-cache，更新后马上用新版
@@ -161,10 +161,10 @@ deploy/Caddyfile, deploy/install/install.html
 ### 3.1a 车间（`departments`，`departments.py`）
 - 班组之上的一层：`teams.department_id` 必填；`workers.department_id`（有班组时 = 班组的车间，`before_flush` 自动同步；车间管理员这种没班组的人单独设）；`equipment.department_id`（空 = 全厂共用）；`inspection_templates.department_id`（「派给在班班组」在哪个车间找）；`ai_reports.department_id`。
 - **排班按车间分开**：`TeamInfo.dept`；`teams_on(d, k, dept)`、`main_team_on(d, k, dept)`、`coverage_problems(..., dept)` 的 `dept` 不给（`shifts.ALL`）= 不分车间（只给旧测试和单车间用）；`group_of`、`handover_target`、`default_handover_target` 自动用 team 自己的车间。**新代码里凡是「某班次哪个班组在班」都要带车间。**
-- **当前车间**：路由加参数 `dept: int | None = Depends(get_dept)`。只有能切换的人（系统管理员、角色的 `task.view` 为 `all`）认请求头 `X-Department`，其他人永远是自己的车间（`departments.current`）。列表类接口（首页、交接班、警示、在岗、日历、排班检查、调班列表、任务列表、项目、巡查、设备、出勤、加班、导出、AI 分析、名册导入导出）按当前车间筛。
+- **当前车间**：路由加参数 `dept: int | None = Depends(get_dept)`。请求头 `X-Department` 由 `departments.current` 按本人、全公司、本厂、代管范围核对。列表类接口（首页、交接班、警示、在岗、日历、排班检查、调班列表、任务列表、项目、巡查、设备、出勤、加班、导出、AI 分析、名册导入导出）按当前车间筛。
 - **默认故障类别** `departments.default_fault_category`（迁移 0046）：只给前端预选用（`auth.defaultFaultCategory(teamId)` → 班组的车间；`TaskDevices` 的 `defaultCategory`，`TaskForm.fillDefault`）。后端**不**拿它自动填任务的类别。
 - `GET /api/teams` 返回**所有车间**的班组（带 `department_id`），前端 `auth.teams` 再按当前车间筛；跨车间移交时用 `auth.allTeams`。
-- 跨车间：移交可以交给任何车间的班组（`perform_handover` 不限车间）；借调 = 出勤里顶别的车间的班组。
+- 跨车间：移交和借调先由 `plant_scope.require_same` 核对同厂；借调 = 出勤里顶别的车间的班组。
 - 只有一个车间时前端不显示车间（`auth.multiDept`），行为和加车间以前完全一样。
 
 读接口按班组 / 按人取数据时用 `departments.sees`，不要另写。`WorkerOut` 不含工号和自定义列，只有名册接口用 `RosterWorkerOut`。
@@ -172,9 +172,10 @@ deploy/Caddyfile, deploy/install/install.html
 ### 3.2 员工、账号、角色
 - **账号以名册为准**：`workers` 是人；`users.worker_id` 一对一关联；`users.role` 只有 `admin` 和 `staff`。
 - 员工属于哪个班组、跟班组排班还是个人循环，按**变更记录** `worker_schedules` 的生效日期算（`worker_history.Timelines`），所以换班组不影响历史出勤。
-- **角色** `roles`：权限表 `{权限: none/self/team/dept/all}`（dept = 本车间，all = 全厂）+ 登录方式（`password` 管理账号 / `pin` 个人账号点头像）+「首页单独显示」。`department_id` 空 = 全厂共用（页面叫「内置」），否则只属于那个车间；`GET /api/roles` 只给全厂共用的和当前车间的，`?all=true` 给全部（只为显示借调人员的角色名）。
+- **角色** `roles`。权限表 `{权限: none/self/team/dept/plant/all}`、登录方式（`password` 管理账号 / `pin` 个人账号点头像）、首页单独显示。0098 起 `department_id` 和 `plant_id` 最多填一个，分别为单位专用和厂内共用，都空为公司共用。`GET /api/roles` 返回当前单位能用的角色，`?all=true` 补同厂其他单位的角色名（系统管理员可看全部）。单厂时没有单位的公司直属人员仍按默认单位取角色。`/roles/wide-review` 按角色列出全公司权限、归属和可改成本厂的项，已有确认随所属厂变化失效。
+- 创建或改变厂内共用范围只给系统管理员，更新要带 `revision`。`workers._role_ok` 按目标人员调动后的单位或直属位置核对归属，再查分配权限。名册 Excel 导入不分配角色，未识别的表头仍按自定义列处理。`departments.reset_role` 记录自动退回成员，整单位、整车间调厂由 `plant_owner._sync_departments` 处理，包括直属和停用人员。
 - 新员工自动开账号、默认密码、第一次登录强制改密码（`must_change_password`，后端拦截）。
-- 内置角色：班长、副班长、成员、**车间管理员**（`dept_admin`，`DEPT_ADMIN_PERMS` = 每项都是 dept）。按车间的权限 `worker.manage`（名册资料）、`worker.assign_role`（分配角色）、`worker.account`（账号）、`worker.schedule`（个人长期排班）、`team.manage`（班组管理）、`menu.manage`（菜单设置）、`analysis`（AI 分析）用 `who.dept_ok(perm, dept_id)` 判断。范围不是 all 的人不能给别人设含 all 的角色、不能改含 all 角色的人（防止越权）。
+- 内置角色：班长、副班长、成员、**车间管理员**（`dept_admin`，默认值见 `DEPT_ADMIN_PERMS`）。按车间的权限 `worker.manage`（名册资料）、`worker.assign_role`（分配角色）、`worker.account`（账号）、`worker.schedule`（个人长期排班）、`team.manage`（班组管理）、`menu.manage`（菜单设置）、`analysis`（AI 分析）用 `who.dept_ok(perm, dept_id)` 判断。分配角色和管理账号按 `within`、`factory_wide`、`controls` 和区域管理员上限分别检查。
 
 ### 3.3 出勤（`attendance_service.effective`）
 - **默认不存库**，按当天有效的排班推算；`attendance` 表只存例外（请假 / 病假 / 缺勤 / 休息 / 调班 / 顶班）。
@@ -242,9 +243,17 @@ deploy/Caddyfile, deploy/install/install.html
 
 ## 4. 必须遵守的规则（不变量）
 
-1. **权限只走 `permissions.who(db, user)`**：`scope(perm)` / `has` / `team_ok` / `task_ok` / `dept_ok` / `teams_in` / `visible_team_ids`。范围有 dept（本车间）时不要再写 `scope == "all"` 这种判断，用 `team_ok` / `dept_ok`；「像管理员一样不受限」用 `scope in ("dept", "all")`。新功能要在 `GROUPS` 的对应组里加权限名和可选范围（`PERMS` 由它展开，页面也按它分组），在 `LEADER_PERMS` / `MEMBER_PERMS` 给默认值，**迁移里给已有角色补默认值**，看要不要进 `routers/roles.py` 的快捷档、依赖提示；前端 `roleMessages.js` 的 `perms` 里加三语名称（key 里的 `.` 换成 `_`；不用了的旧权限名留着，操作记录还要显示）。拆已有的权限时迁移要按旧值展开，映射写死在迁移里（例：0057），`normalize` 会把缺的键当成最小范围。前端用 `auth.can(perm)` / `auth.scope(perm)` / `auth.teamOk(perm, teamId)` / `auth.deptOk(perm)` / `auth.wide(perm)` 控制显示，但后端必须再校验。**只给系统管理员的功能**（系统设置、AI 定期报表、看所有人的 AI 问答记录、系统级异常、车间管理……）不是可分配的角色权限，用 `security.require_admin` 或 `who.is_admin`，不加进 `PERMS`（2026-12-04 以前就是这样，二十多处）。
+1. **权限只走 `permissions.who(db, user)`**：`scope(perm)` / `has` / `team_ok` / `task_ok` / `dept_ok` / `plant_ok` / `teams_in` / `visible_team_ids`。范围有 dept（本车间）时不要再写 `scope == "all"` 这种判断，用 `team_ok` / `dept_ok`；跨单位时按目标单位或厂检查。新功能要在 `GROUPS` 的对应组里加权限名和可选范围（`PERMS` 由它展开，页面也按它分组），在 `LEADER_PERMS` / `MEMBER_PERMS` 给默认值，**迁移里给已有角色补默认值**，看要不要进 `routers/roles.py` 的快捷档、依赖提示；前端 `roleMessages.js` 的 `perms` 里加三语名称（key 里的 `.` 换成 `_`；不用了的旧权限名留着，操作记录还要显示）。拆已有的权限时迁移要按旧值展开，映射写死在迁移里（例：0057），`normalize` 会把缺的键当成最小范围。前端用 `auth.can(perm)` / `auth.scope(perm)` / `auth.teamOk(perm, teamId)` / `auth.deptOk(perm)` / `auth.wide(perm)` 控制显示，但后端必须再校验。**只给系统管理员的功能**（系统设置、AI 定期报表、看所有人的 AI 问答记录、系统级异常、车间管理……）不是可分配的角色权限，用 `security.require_admin` 或 `who.is_admin`，不加进 `PERMS`（2026-12-04 以前就是这样，二十多处）。
    - 能不能看一台设备只用 `equipment_access.visible / require_visible`，管设备用 `equipment_access.allowed`；新的办理入口（把任务、人派到别处）先调 `plant_scope.require_same`。
    - 范围从小到大 none / self / team / dept / plant（本厂）/ all（全公司）。不要直接写 `== "all"`、`in ("dept", "all")`，用 `team_ok` / `dept_ok` / `teams_in`；非写不可时把 `plant` 一起想清楚：不能漏成全公司，也不能比 dept 小。
+
+   **3B 的厂归属（0098）**
+   - `departments.page_plant` 先查 `single_plant`。仅选矿厂在用时按 `plants.code='concentrator'` 定厂，忽略单位头，旧请求可以不传厂号，显式传其他厂返回 409。其他厂有单位（含停用）或厂部、车间直属人员时按多厂处理。多厂带 `X-Department` 时核对单位和 `target_plant`，独立选厂时不传无关的单位头。写请求带页面显示的 `plant_id`，查询参数和正文同时传时必须相同。前端用 `auth.currentPlant`、`auth.multiPlant`，保存用读取时的厂号。
+   - `routers/transfers.map_plant`、`Who.plant_ok` 逐图核权。`topology_ledger`、`camera_topology` 以厂号唯一，历史主键为 `(plant_id, version)`，旧 `id=1` 只在退回 0097 时使用。首次保存先锁厂。`camera_photos` 主键为 `(plant_id, id)`，`camera_texts` 唯一键为 `(plant_id, source)`。同厂所有照片都保留，未提交的草稿也会引用。照片地址绑定厂和用户，静态页带当前登录头按浏览器默认缓存策略读成 Blob。原图、缩略图返回 `private, max-age=43200`，单厂仍支持旧网页的 `img` 和未过期的旧签名。两张图的 `host.js` 比较令牌的 `sub`，同账号重新登录后用新令牌。身份和权限由后端验证。换厂重建 iframe，`legacy_plant` 为真才使用旧草稿键。
+   - `assistant.Ctx.plant_id` 由页面和单位确定，模型参数不能换厂。`ai_questions.plant_id` 记录提问单位的厂，`topology_plant_id` 记录查过的图。历史和评分走 `_visible`。单厂的公司直属人员能读取本人归选矿厂和旧的无厂号问答。`history` 中上一轮回答的 `id` 只在后端核对，不发给模型。追问也继承原回答的拓扑权限。`ai_changes` 确认时核对身份、厂和查看、编辑权限，锁定最新台账后运行 `topology_edit.plan`。只有新清单与原清单完全一致才调用 `topology_store.store`，无关修改不阻止确认。
+   - `plant_settings.report_schedule` 只保存该厂的计划，`app_settings.company_report_schedule` 单独控制公司汇总。`AiReport.company` 为真才是公司汇总，不能靠空厂号判断。`analysis.lock` 用 SQLite 写事务或 PostgreSQL 事务级咨询锁，`run_due` 锁内按单位、类型、期次复查，提交待执行行后释放锁再调模型。历史按报告的 `plant_id` 判，生成和失败重试还要查 `same_scope`。
+   - `feishu.Bot.accepts` 根据收件范围筛选。`feishu.targets` 校验订阅，`report_schedule.send` 再取指定群的交集。`wincc/reports.py` 发送前核对来源所属厂，报警入队后按机器人快照复核。`post_message` 沿用原消息正文及内网报告链接，失败不附上游错误原文。外部 AI 的 `outbound._things` 读取各厂 `sheets.devices.rows` 和旧 `devices` 结构。禁止将地址或密钥写进操作记录。
+
 2. **所有修改写留痕**：`audit.log()` / `audit.log_changes()`。`audit_log` 由数据库触发器禁止 UPDATE / DELETE。系统自动的操作 `user_id=None`。留痕里不记密码、API Key。
 3. **改了 `models.py` 必须写迁移**（`backend/migrations/versions/00NN_*.py`，revision 用四位数字串 `"0017"`，down_revision 指上一个）。新增非空列给 `server_default`；布尔用 `sa.true()/sa.false()`；SQLite 改表用 `op.batch_alter_table`。`tests/test_migrations.py` 会比对模型和迁移。
 4. **三语**：
@@ -350,12 +359,13 @@ npm run build    # 输出到 backend/static
 | 员工 / 账号 | `/workers`（增改、Excel 导入导出、自定义列、头像、`/{id}/schedule`、`/{id}/account`、`/accounts/open-all`）、`/users`、`/roles`（`PATCH` 只提交改动 + `revision`；`PUT` 已停用；`/perms` 权限定义，`/presets` 快捷档） |
 | 项目 / 巡查 | `/projects`（`/subs`、`/subs/{id}/assign`、`/people`）、`/inspections`（`/preview`、`/{id}/run-now`、`/{id}/runs`） |
 | 设备 | `/equipment`、`/equipment/export/xlsx`、`/equipment/import/xlsx`（部件按录入语言合并，只新增）；`GET/POST /equipment/{id}/parts`、`PATCH/DELETE /equipment/{id}/parts/{part_id}`、`POST/DELETE/GET /equipment/{id}/parts/{part_id}/photo`（一张图片，压到长边 1600，GET 用签名 `part_photo_token`）、`PUT /equipment/{id}/parts/order`（完整部件 ID 顺序）、`POST /equipment/{id}/parts/copy`（`{equipment_id}` 为来源，复制在用部件，连同 `model`、`manufacturer`、`no_spare` 和图片路径）。部件 `PartOut.spares` = 型号 + 厂家一样的备件（`app/part_match.py`，只给能看备件的人），没图片时 `photo_url` 用备件的（`photo_from_spare`）。写权限同设备管理。 |
-| 飞书机器人 | `/feishu/bots`（系统管理员）：GET 列表、POST 新建、`PUT/DELETE /{id}`（id 0 = 共用机器人）、`POST /{id}/test`；带 `rev` 防止互相覆盖，与 `/wincc/bots` 共用一个。每种消息发给谁只在 `app/feishu.py` 一处算 |
-| 导出 / 分析 | `GET /export/tasks`、`/analysis`（报告带 `kind` = manual / daily / weekly / monthly 和 `feishu_status`；`GET/PUT /schedule` 定期报表开关和「隐去人名」、`PUT /feishu` 机器人地址 / 密钥、`POST /feishu/test`、`POST /{id}/feishu` 重发，都只给系统管理员；`/{id}` 返回 `has_html`，`/{id}/retry`，`GET /{id}/html` 按原报告权限返回 HTML，可传逗号分隔的 `sections`，`?download=1` 下载并写导出日志；未完成或历史 Markdown 报告返回 409） |
-| AI 问答 | `POST /assistant/ask`（`{question, lang, history}`）、`GET /assistant/history?all_users&only_bad`、`POST /assistant/{id}/proposal`（`{accept}`：确认 / 取消 AI 提出的改动，只有提问的人能点）、`POST /assistant/{id}/rating` |
-| 网络拓扑 | `GET/PUT /topology`（PUT `{base_version, data, template?}`，不是最新版 409）、`POST /topology/cable-numbers/preview`（topology.edit，传 `{data, naming}`，naming 为 null 时沿用台账规则并补默认词。只算草稿，按 _id 返回 links / checks，can_apply 为真才可应用，保存仍走 PUT）、`GET /topology/template`、`GET /topology/versions[/{v}]` |
-| 导入导出授权 | `POST /transfers` `{kind}` → 204：在浏览器里生成或读取文件之前先调，核对权限并写操作记录；种类和所需权限在 `routers/transfers.py`。新的导入导出入口都要接上 |
-| 监控视频拓扑 | `GET/PUT /camera-topology`（带版本号，不是最新版 409；`separate` = 导入 / 恢复单独留一条历史）、`GET /camera-topology/versions[/{v}]`、`POST /camera-topology/translate`、`PUT/GET /camera-topology/photos/{id}`（GET 用签名地址） |
+| 飞书机器人 | `/feishu/bots` 仅系统管理员。GET 列表、`source_plants` 和各群实际启用的报表类型 `active_bots`，保留旧的 `active`，POST 新建，`PUT/DELETE /{id}`、`POST /{id}/test`，编号 0 为共用机器人。写入带 `rev`，新建和修改传 `plant_id`，显式 null 表示公司机器人，`plant_ids` 为另行勾选的厂。`/wincc/bots?plant_id=...` 仅列出和替换所选厂的额外机器人，PUT 和测试都核对厂。 |
+| 导出 / 分析 | `GET /export/tasks`。`GET /analysis` 默认当前单位，`?plant_id=...` 查原厂历史，`?company=true` 查公司汇总。POST 手动分析带 `plant_id`。按当前单位查询或生成时，单厂按 `get_dept` 处理，多厂遇到失效的单位头返回 409，不得回退到默认单位。`/{id}` 带 `kind`、`has_html`、`feishu_status` 和归属，`/{id}/retry` 重试，`GET /{id}/html` 支持 `sections` 和 `?download=1` 并留痕，旧 Markdown 或未完成返回 409。`POST /{id}/feishu` 管理员重发。 |
+| 定期报表 | 管理员 `GET /analysis/schedule?plant_id=...` 或 `?company=true`，返回 `reports`、可选 `bots`（含 `enabled`）和范围。PUT 在正文同层传 `plant_id` 或 `company:true`、`daily/weekly/monthly`，各含 `enabled/time/lang/feishu`，可选 `bot_ids`（省略跟随订阅，空列表不发）。已选群暂停后保留选择，发送时排除。旧单厂请求没带厂和选群字段时保留原选择。`mask_names` 全公司共用，没传不改。单厂兼容 `PUT /analysis/feishu` 和 `POST /analysis/feishu/test`。 |
+| AI 问答 | `POST /assistant/ask`（`{question, lang, history, plant_id, company?}`，`history` 项为 `{id?,role,content}`）、`GET /assistant/history?all_users&only_bad`、`POST /assistant/{id}/proposal`（`{accept, plant_id}`：确认 / 取消 AI 提出的改动，只有提问的人能点）、`POST /assistant/{id}/rating` |
+| 网络拓扑 | `GET/PUT /topology?plant_id=...`（PUT `{plant_id, base_version, data, template?}`，不是最新版 409）、`POST /topology/cable-numbers/preview`（topology.edit，传 `{plant_id, data, naming}`，naming 为 null 时沿用台账规则并补默认词。只算草稿，按 _id 返回 links / checks，can_apply 为真才可应用，保存仍走 PUT）、`GET /topology/template`、`GET /topology/versions[/{v}]`，模板和历史都带厂 |
+| 导入导出授权 | `POST /transfers` `{kind, plant_id}`（WinCC 仍只传 `kind`） → 204：在浏览器里生成或读取文件之前先调，核对权限并写操作记录；种类和所需权限在 `routers/transfers.py`。新的导入导出入口都要接上 |
+| 监控视频拓扑 | `GET/PUT /camera-topology`（传 `plant_id` 和 `base_version`，不是最新版 409；`separate` = 导入 / 恢复单独留一条历史）、`GET /camera-topology/versions[/{v}]`、`POST /camera-topology/translate`、`PUT/GET /camera-topology/photos/{id}`（上传、翻译、历史均需同厂，GET 用签名地址和当前账号的登录头，单厂兼容旧网页直接取图） |
 | 设备资料 | `GET/POST /equipment/{id}/docs`（multipart：file、title、kind）、`GET /equipment/docs/{doc_id}/file`、`DELETE /equipment/docs/{doc_id}`；译文 `GET/POST /equipment/docs/{doc_id}/translation`（PDF）、`POST /equipment/docs/{doc_id}/texts`（CAD），`preview` / `file` 加 `?lang=en|sr` 取译文文件 |
 | 推荐人员 | `GET /dispatch/recommend?task_id|team_id&team_chosen&shift_date&shift_kind&equipment_id&part_id&kind&text` |
 | 班次日志 | `GET/POST /tasks/{id}/logs`、`DELETE /task-logs/{id}` |
@@ -405,7 +415,7 @@ npm run build    # 输出到 backend/static
 - PG 测试库必须是空的，否则大量失败（不是代码问题）。
 - 非主班组「休息」但成员被单独安排上班的情况，见 3.1 的 `member_fn`。
 - 多个车间的班组名可能相同（各车间都有「1班」）：按名字找班组时（Excel 导入）只在当前车间里找。
-- Service Worker 的离线缓存按网址存，不看 `X-Department` 头：能切换车间的人离线时看到的是最后一次联网时那个网址的数据。
+- Service Worker 的 API 缓存键包括网址、登录凭据和 `X-Department`。`DutyDrawer.vue` 离线显示角色名需要 `GET /api/roles?all=true`，保留网络优先缓存。`audit`、`feishu`、`area-roster`、`analysis` 和 `assistant` 仍由 `sw.js` 的 `NO_CACHE` 排除。
 - `tests/test_inspections.py::test_due_creates_task_and_advances` 在工厂时间 08:00～08:05 之间跑会失败（测试把巡查定在每天 08:00，「5 分钟前到期」跨过了下一次），换个时间再跑就好，不是代码问题。
 
 ### 首页折叠与巡检模板补充（2026-12-07）

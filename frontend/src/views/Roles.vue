@@ -27,16 +27,21 @@ const view = ref('edit')
 const draft = ref(null) // 正在改的角色（副本）
 const base = computed(() => roles.value.find((r) => r.id === draft.value?.id))
 const NAMES = ['name_zh', 'name_sr', 'name_en']
-const FIELDS = [...NAMES, 'login_mode', 'show_on_top', 'department_id']
+const FIELDS = [...NAMES, 'login_mode', 'show_on_top', 'department_id', 'plant_id']
 
 const name = (r) => r?.[`name_${locale.value}`] || ''
-// 使用范围：department_id 空 = 内置（全厂共用），否则只属于那个车间。只有一个车间时不显示（停用的也算，免得看不出角色归了停用的车间）。
+// 同一个下拉框里用 p 前缀区分厂和单位，保存时只填其中一个编号。
 const manyDept = computed(() => auth.departments.length > 1)
-const ofLabel = (r) => (r.department_id ? localName(auth.deptById(r.department_id)) : t('rp.shared'))
+const shared = computed(() => t(auth.multiPlant ? 'eq.shared' : 'rp.shared'))
+const plantLabel = (id) => t('rp.plantRole', { p: localName(auth.plants.find((p) => p.id === id)) })
+const ofLabel = (r) => r.plant_id ? plantLabel(r.plant_id) : r.department_id ? localName(auth.deptById(r.department_id)) : shared.value
+const roleLabel = (r) => manyDept.value && (r.department_id || r.plant_id) ? `${name(r)} · ${ofLabel(r)}` : name(r)
 const lists = computed(() => {
   if (!manyDept.value) return [{ key: 'all', rows: roles.value }]
   const own = roles.value.filter((r) => r.department_id)
-  return [{ key: 'shared', title: t('rp.shared'), rows: roles.value.filter((r) => !r.department_id) },
+  const local = roles.value.filter((r) => r.plant_id)
+  return [{ key: 'shared', title: shared.value, rows: roles.value.filter((r) => !r.department_id && !r.plant_id) },
+    ...(local.length ? [{ key: 'plant', title: ofLabel(local[0]), rows: local }] : []),
     { key: 'own', title: localName(auth.currentDept), rows: own }]
 })
 // 班组管理员（role.manage）：只能改本班组专用的自定义角色（不含自己的），给出的权限不超过自己的。和后端 routers/roles.py 一致
@@ -46,11 +51,19 @@ const RANK = ['none', 'self', 'team', 'dept', 'plant', 'all']
 const common = (k, s) => (k === 'equipment.view' && s === 'plant') || (['topology.view', 'camera.view'].includes(k) && s === 'all')
 const within = (key, s) => auth.isAdmin || common(key, s) || (s !== 'plant' && RANK.indexOf(s) <= RANK.indexOf(auth.scope(key)))
 const withinAll = (perms) => Object.entries(perms).every(([k, s]) => s === 'none' || within(k, s))
-const editable = computed(() => auth.isAdmin || (!!base.value && !base.value.is_builtin
+const editable = computed(() => auth.isAdmin || (!!base.value?.department_id && !base.value.is_builtin
   && base.value.department_id === auth.user?.department_id && base.value.id !== auth.user?.role_info?.id && withinAll(base.value.permissions)))
 const usable = computed(() => roles.value.filter((r) => withinAll(r.permissions))) // 能拿来复制的
 const scopeOptions = computed(() => auth.departments.filter((d) => d.is_active || d.id === draft.value?.department_id))
-const draftDept = computed({ get: () => draft.value.department_id || 0, set: (v) => { draft.value.department_id = v || null } })
+const scopeFields = (v) => typeof v === 'string' ? { plant_id: Number(v.slice(1)), department_id: null } : { department_id: v || null, plant_id: null }
+const draftDept = computed({
+  get: () => draft.value.plant_id ? 'p' + draft.value.plant_id : draft.value.department_id || 0,
+  set: (v) => Object.assign(draft.value, scopeFields(v)),
+})
+const deptLabel = (d) => {
+  const p = auth.multiPlant && auth.plants.find((x) => x.code === auth.plantOfDept(d.id))
+  return t('rp.onlyDept', { d: p ? `${localName(p)} · ${localName(d)}` : localName(d) })
+}
 const permName = (key) => t('rp.perms.' + key.replace('.', '_'))
 const isOn = (r, key) => (r.permissions[key] || 'none') !== 'none'
 const errText = (e) => translateError(e.response?.data?.detail || '', locale.value, t) || t('common.requestFailed')
@@ -140,7 +153,7 @@ async function save() {
   try {
     const { data } = await api.patch(`/roles/${r.id}`, body, { ...SLOW, silent: true })
     reviewOpen.value = false
-    if (data.department_id && data.department_id !== auth.dept) { // 改成别的车间专用：这里看不到了
+    if ((data.department_id && data.department_id !== auth.dept) || (data.plant_id && data.plant_id !== auth.currentPlant?.id)) {
       roles.value = roles.value.filter((x) => x.id !== data.id)
       pick(roles.value[0])
       ElMessage.success(t('rp.moved', { n: name(data), d: ofLabel(data) }))
@@ -194,7 +207,7 @@ async function openAdd() {
 async function add() {
   const n = fresh.value.name.trim()
   const body = { name_zh: '', name_sr: '', name_en: '', [`name_${locale.value}`]: n, login_mode: 'pin', permissions: {} }
-  if (manyDept.value) body.department_id = fresh.value.dept || null // 不传 = 服务器按当前车间
+  if (manyDept.value) Object.assign(body, scopeFields(fresh.value.dept))
   if (fresh.value.from) body.copy_from_role_id = fresh.value.from
   else body.permissions = { 'task.view': 'team' }
   if (!auth.isAdmin) body.department_id = auth.user.department_id
@@ -260,7 +273,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
         <div class="rp-card rp-role">
           <div class="rp-line">
             <el-select v-if="narrow" :model-value="draft.id" class="grow" :aria-label="t('rp.role')" @change="select">
-              <el-option v-for="r in roles" :key="r.id" :value="r.id" :label="manyDept && r.department_id ? `${name(r)} · ${ofLabel(r)}` : name(r)" />
+              <el-option v-for="r in roles" :key="r.id" :value="r.id" :label="roleLabel(r)" />
             </el-select>
             <b v-else class="grow rp-name">{{ name(draft) }}</b>
             <el-tag v-if="manyDept" size="small" effect="plain" :type="base.department_id ? 'success' : 'primary'">{{ ofLabel(base) }}</el-tag>
@@ -327,11 +340,11 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
             <span>{{ permName(d.key) }}</span>
             <span class="rp-diff">{{ t('rp.scopes.' + base.permissions[d.key]) }} → <b>{{ t('rp.scopes.' + draft.permissions[d.key]) }}</b></span>
           </li>
-          <li v-if="draft.department_id !== base.department_id">
+          <li v-if="draft.department_id !== base.department_id || draft.plant_id !== base.plant_id">
             <span>{{ t('rp.of') }}</span>
             <span class="rp-diff">{{ ofLabel(base) }} → <b>{{ ofLabel(draft) }}</b></span>
           </li>
-          <li v-if="fieldChanges.some((f) => f !== 'department_id')">{{ t('rp.settingsChanged') }}</li>
+          <li v-if="fieldChanges.some((f) => !['department_id', 'plant_id'].includes(f))">{{ t('rp.settingsChanged') }}</li>
         </ul>
         <p v-for="w in warnings" :key="w" class="rp-warn">⚠ {{ w }}</p>
       </template>
@@ -351,10 +364,11 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
         </el-form-item>
         <el-form-item v-if="manyDept && auth.isAdmin" :label="t('rp.of')">
           <el-select v-model="draftDept" :disabled="draft.code === 'member'">
-            <el-option :value="0" :label="t('rp.shared')" />
-            <el-option v-for="d in scopeOptions" :key="d.id" :value="d.id" :label="t('rp.onlyDept', { d: localName(d) })" />
+            <el-option :value="0" :label="shared" />
+            <el-option v-for="p in auth.multiPlant ? auth.activePlants : []" :key="'p' + p.id" :value="'p' + p.id" :label="plantLabel(p.id)" />
+            <el-option v-for="d in scopeOptions" :key="d.id" :value="d.id" :label="deptLabel(d)" />
           </el-select>
-          <div class="muted small rp-ofhint">{{ draft.code === 'member' ? t('rp.ofMember') : t('rp.ofHint') }}</div>
+          <div class="muted small rp-ofhint">{{ t(draft.code === 'member' ? 'rp.ofMember' : auth.multiPlant ? 'rp.plantHint' : 'rp.ofHint') }}</div>
         </el-form-item>
         <el-checkbox v-model="draft.show_on_top">{{ t('rp.showOnTop') }}</el-checkbox>
       </el-form>
@@ -367,7 +381,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
     <el-dialog v-model="copyOpen" data-enter="ctrl" :title="t('rp.copy')" width="min(420px, 94vw)" append-to-body>
       <p class="muted">{{ t('rp.copyHint', { n: name(draft) }) }}</p>
       <el-select v-model="copyId" :placeholder="t('rp.copyFrom')" style="width: 100%">
-        <el-option v-for="r in usable.filter((x) => x.id !== draft?.id)" :key="r.id" :value="r.id" :label="name(r)" />
+        <el-option v-for="r in usable.filter((x) => x.id !== draft?.id)" :key="r.id" :value="r.id" :label="roleLabel(r)" />
       </el-select>
       <template #footer>
         <el-button @click="copyOpen = false">{{ t('common.cancel') }}</el-button>
@@ -381,13 +395,14 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
         <el-form-item :label="t('rp.base')">
           <el-select v-model="fresh.from">
             <el-option :value="0" :label="t('rp.baseMin')" />
-            <el-option v-for="r in usable" :key="r.id" :value="r.id" :label="`${t('rp.copyFrom')}：${name(r)}`" />
+            <el-option v-for="r in usable" :key="r.id" :value="r.id" :label="`${t('rp.copyFrom')}：${roleLabel(r)}`" />
           </el-select>
         </el-form-item>
         <el-form-item v-if="manyDept && auth.isAdmin" :label="t('rp.of')">
           <el-select v-model="fresh.dept">
-            <el-option :value="auth.dept" :label="t('rp.onlyDept', { d: localName(auth.currentDept) })" />
-            <el-option :value="0" :label="t('rp.shared')" />
+            <el-option :value="auth.dept" :label="deptLabel(auth.currentDept)" />
+            <el-option v-if="auth.multiPlant && auth.currentPlant" :value="'p' + auth.currentPlant.id" :label="plantLabel(auth.currentPlant.id)" />
+            <el-option :value="0" :label="shared" />
           </el-select>
         </el-form-item>
       </el-form>

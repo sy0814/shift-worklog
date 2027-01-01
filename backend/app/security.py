@@ -134,20 +134,22 @@ def spare_photo_url(spare_id: int, path: str) -> str:
 
 
 # 监控视频拓扑图的照片：同样单独的签名用途
-def camera_photo_url(photo_id: str, digest: str) -> str:
-    # 到期时间按半天取整：同一张照片的地址半天内不变，浏览器缓存才用得上
+def camera_photo_url(photo_id: str, digest: str, plant_id: int, uid: int) -> str:
+    # 同一人同一厂的照片地址半天内不变，在当前画面里复用缩略图。
     half = 12 * 3600
     exp = (int(datetime.now(timezone.utc).timestamp()) // half + 2) * half
-    token = jwt.encode({"camera": photo_id, "exp": exp}, get_settings().secret_key + ":camera-photo", algorithm=ALGORITHM)
-    return f"/api/camera-topology/photos/{photo_id}?v={digest[:12]}&t={token}"
+    token = jwt.encode({"camera": photo_id, "plant": plant_id, "uid": uid, "exp": exp}, get_settings().secret_key + ":camera-photo", algorithm=ALGORITHM)
+    return f"/api/camera-topology/photos/{photo_id}?plant_id={plant_id}&v={digest[:12]}&t={token}"
 
 
-def verify_camera_photo_token(token: str, photo_id: str) -> bool:
+def camera_photo_claims(token: str, photo_id: str) -> dict:
     try:
         value = jwt.decode(token, get_settings().secret_key + ":camera-photo", algorithms=[ALGORITHM])
     except jwt.PyJWTError:
-        return False
-    return value.get("camera") == photo_id
+        raise HTTPException(404) from None
+    if value.get("camera") != photo_id:
+        raise HTTPException(404)
+    return value
 
 
 # 意见反馈的截图：同样单独的签名用途

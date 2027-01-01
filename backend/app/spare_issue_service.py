@@ -327,7 +327,8 @@ def self_check(db, user, dept):
     own_teams = {item.id for item in teams if item.department_id == dept}
     workers = list(db.scalars(select(Worker).where(Worker.department_id == dept)))
     roles = list(db.scalars(select(Role)))
-    role_ids = {r.id for r in roles if r.department_id in (None, dept)}
+    plant = db.scalar(select(Department.plant_id).where(Department.id == dept))
+    role_ids = {r.id for r in roles if r.department_id in (None, dept) and r.plant_id in (None, plant)}
     users = list(db.scalars(select(User)))
     user_map = {item.id: item for item in users}
     tasks = list(db.scalars(select(Task).where(Task.team_id.in_(own_teams))))

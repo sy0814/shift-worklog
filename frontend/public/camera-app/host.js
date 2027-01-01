@@ -6,6 +6,8 @@ const HOST = (() => {
   const q = new URLSearchParams(location.search), CODES = ['zh', 'en', 'sr'];
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
   const T = {
+    changed: ['厂或账号已变，请重新打开页面。', 'The division or account changed. Reopen the page.', 'Celina ili nalog su promenjeni. Ponovo otvorite stranicu.'],
+    denied: ['没有权限。', 'Access denied.', 'Nemate dozvolu.'],
     loadFailed: ['数据读取失败：{x}', 'Could not load the data: {x}', 'Učitavanje podataka nije uspelo: {x}'],
     retry: ['重试', 'Try again', 'Pokušaj ponovo'],
     empty: ['还没有数据。点「导入数据」，选原来的单机版 HTML，或从别处导出的数据文件。', 'No data yet. Click “Import data” and pick the old stand-alone HTML or an exported data file.', 'Još nema podataka. Kliknite „Uvezi podatke“ i izaberite stari samostalni HTML ili datoteku izvoza.'],
@@ -31,31 +33,51 @@ const HOST = (() => {
     importFailed: ['导入没有完成，图没有改动：{x}', 'The import did not finish and the topology is unchanged: {x}', 'Uvoz nije završen, topologija nije menjana: {x}'],
   };
   const OFF = document.currentScript.dataset.offline !== undefined; // 下载的离线查看版：数据和程序都在这一个文件里
+  // 同一账号重新登录后，用新令牌继续保存。换人后不能替前一个人提交。
+  function account(token) {
+    try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub; }
+    catch { return null; }
+  }
+  const owner = OFF ? null : account(localStorage.getItem('token'));
+  function auth() {
+    const token = OFF ? null : localStorage.getItem('token');
+    if (!owner || account(token) !== owner) throw Error(H.t('changed'));
+    return { Authorization: 'Bearer ' + token };
+  }
   const OFF_TAG = '<script id="offlineData" type="application/json">';
   const H = {
     lang: Math.max(0, CODES.indexOf(q.get('lang'))), version: 0, canEdit: false, canExport: false, canImport: false, userId: 0, conflict: false,
-    photoUrls: {}, photoThumbs: {}, photoInfo: {}, texts: {}, key: 'camera-topology',
+    photoUrls: {}, photoThumbs: {}, photoInfo: {}, texts: {}, key: 'camera-topology', plantId: Number(q.get('plant_id')) || null,
     t(k, v = {}) { return T[k][H.lang].replace(/\{(\w)\}/g, (_, n) => v[n] ?? ''); },
     /** 导出、导入以前先问服务器：核对权限并留痕（/api/transfers），没有权限会抛错 */
-    transfer: kind => H.call('/../transfers', { method: 'POST', body: JSON.stringify({ kind }) }),
+    transfer: kind => H.call('/../transfers', { method: 'POST', body: JSON.stringify({ kind, plant_id: H.plantId }) }),
     async call(path, opt = {}) {
-      const headers = { Authorization: 'Bearer ' + (localStorage.getItem('token') || '') };
+      const headers = auth();
+      if (q.has('department')) headers['X-Department'] = q.get('department');
       if (typeof opt.body === 'string') headers['Content-Type'] = 'application/json';
+      if (H.plantId) path += '?plant_id=' + encodeURIComponent(H.plantId);
       const r = await fetch('/api/camera-topology' + path, { ...opt, headers, cache: 'no-store' });
       if (r.ok) return r.status === 204 ? null : r.json();
       if (r.status === 401 && window.parent !== window) window.parent.postMessage({ type: 'topology-auth' }, location.origin);
       let detail = ''; try { detail = (await r.json()).detail; } catch { /* 不是 JSON */ }
+      if (detail === 'choose a plant and reload the page' || detail === 'record changed by others') detail = H.t('changed');
+      if (r.status === 403) detail = H.t('denied');
       throw Object.assign(Error(typeof detail === 'string' && detail ? detail : 'HTTP ' + r.status), { status: r.status });
     },
     // 图里没填这种语言时，用后台翻译好的（values 按 中 / 英 / 塞）
     text(values, lang) { for (const v of values) { const got = v && H.texts[v]?.[CODES[lang]]; if (got) return got; } return ''; },
-    async translate(text) { const r = await H.call('/translate', { method: 'POST', body: JSON.stringify({ text }) }); return CODES.map(c => r[c]); },
+    async translate(text) { const r = await H.call('/translate', { method: 'POST', body: JSON.stringify({ text, plant_id: H.plantId }) }); return CODES.map(c => r[c]); },
     async put(nodes, deviceMax, more = {}) {
-      const r = await H.call('', { method: 'PUT', body: JSON.stringify({ base_version: H.version, nodes, device_max: deviceMax, ...more }) });
+      const r = await H.call('', { method: 'PUT', body: JSON.stringify({ base_version: H.version, nodes, device_max: deviceMax, ...more, plant_id: H.plantId }) });
       H.version = r.version; localStorage.setItem(H.key + '.base', String(r.version));
     },
+    readPhoto(src) {
+      if (src.startsWith('data:image/') || src.startsWith('blob:')) return fetch(src);
+      if (!src.startsWith('/api/camera-topology/photos/') || Number(new URL(src, location.origin).searchParams.get('plant_id')) !== H.plantId) throw Error(H.t('denied'));
+      return fetch(src, { headers: auth(), redirect: 'error' });
+    },
     async uploadPhoto(id, src) {
-      const form = new FormData(); form.append('file', await (await fetch(src)).blob(), id + '.jpg');
+      const form = new FormData(); form.append('file', await (await H.readPhoto(src)).blob(), id + '.jpg');
       const p = await H.call('/photos/' + encodeURIComponent(id), { method: 'PUT', body: form });
       H.photoInfo[id] = { width: p.width, height: p.height, file: id + '.jpg' }; H.photoUrls[id] = p.url;
     },
@@ -179,18 +201,26 @@ const HOST = (() => {
     const wait = document.getElementById('hostWait');
     try {
       const d = await H.call('');
-      Object.assign(H, { version: d.version, canEdit: d.can_edit, canExport: d.can_export, canImport: d.can_import, userId: d.user_id, texts: d.texts, key: 'camera-topology.u' + d.user_id, empty: !d.nodes });
+      if (H.plantId && d.plant_id !== H.plantId) throw Error(H.t('changed'));
+      H.plantId = d.plant_id;
+      const key = 'camera-topology.u' + d.user_id + (d.legacy_plant ? '' : '.p' + H.plantId);
+      Object.assign(H, { version: d.version, canEdit: d.can_edit, canExport: d.can_export, canImport: d.can_import, userId: d.user_id, texts: d.texts, key, empty: !d.nodes });
       for (const [id, p] of Object.entries(d.photos)) { H.photoUrls[id] = p.url; H.photoInfo[id] = { width: p.width, height: p.height, file: id + '.jpg' }; }
       const nodes = d.nodes || [], server = JSON.stringify(nodes), k = H.key;
+      // 旧版上次选的服务器和类型只有选矿厂用过。只沿用在本图里仍能看到的值。
+      if (d.legacy_plant) for (const [name, field] of [['srv', 'srv'], ['type', 'camType']]) {
+        const saved = localStorage.getItem('topology.cam.' + name), to = k + '.cam.' + name;
+        if (saved && localStorage.getItem(to) === null && nodes.some(n => n[field] === saved)) localStorage.setItem(to, saved);
+      }
       const draft = localStorage.getItem(k), dirty = draft !== null && draft !== localStorage.getItem(k + '.confirmed');
       const stale = dirty && Number(localStorage.getItem(k + '.base')) !== d.version && draft !== server;
       if (!H.canEdit || !dirty || draft === server) H.dropDraft();
       localStorage.setItem(k + '.confirmed', server);
       if (!stale) localStorage.setItem(k + '.base', String(d.version));
-      localStorage.setItem(k + '.maxDevice', String(d.device_max));
+      localStorage.setItem(k + '.maxDevice', String(Math.max(d.device_max, Number(localStorage.getItem(k + '.maxDevice')) || 0)));
       globalThis.cadTopology = nodes;
       for (const [c, on] of [['read-only', !H.canEdit], ['no-export', !H.canExport], ['no-import', !H.canImport]]) document.body.classList.toggle(c, on);
-      if (H.empty) {
+      if (H.empty && !(H.canEdit && dirty)) {
         const e = el('div'); e.id = 'hostEmpty'; e.append(el('p'));
         if (H.canImport) { const go = el('button'); go.type = 'button'; go.className = 'primary'; go.onclick = () => document.getElementById('restore').click(); e.append(go); }
         document.getElementById('boardDock').append(e);

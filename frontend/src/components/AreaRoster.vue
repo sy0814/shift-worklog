@@ -32,7 +32,10 @@ const unitName = (key) => {
   return key[0] === 'd' ? localName(u) : t('roster.direct', { n: localName(u) })
 }
 const memberId = computed(() => data.value.roles.find((r) => r.code === 'member')?.id)
-const roleName = (id) => localName(data.value.roles.find((r) => r.id === (id ?? memberId.value)))
+const roleName = (id) => {
+  const role = data.value.roles.find((r) => r.id === (id ?? memberId.value))
+  return role?.plant_id ? `${localName(role)} · ${localName(auth.plants.find(p => p.id === role.plant_id))}` : localName(role)
+}
 const teamName = (id) => (id ? localName(auth.allTeams.find((x) => x.id === id)) : '')
 const shown = computed(() => data.value.workers.filter((w) => (showInactive.value || w.is_active)
   && (unitFilter.value === 'all' || w.unit === unitFilter.value)
@@ -44,6 +47,7 @@ const form = reactive({ name: '', employee_no: '', unit: '', team_id: null, role
 const teams = computed(() => (form.unit[0] === 'd' ? auth.allTeams.filter((x) => `d${x.department_id}` === form.unit) : []))
 // 能分的角色；人现在的角色即使自己分不了也要能显示出来
 const roleChoices = computed(() => data.value.roles.filter((r) => (r.department_id == null || `d${r.department_id}` === form.unit)
+  && (r.plant_id == null || r.plant_id === data.value.units.find((u) => u.key === form.unit)?.plant_id)
   && (r.assignable || r.id === (editing.value?.role_id ?? memberId.value))))
 function edit(w) {
   editing.value = w
@@ -62,20 +66,21 @@ function place() {
 }
 // 单位（d 班组单位 / w 车间直属 / p 厂部直属）属于哪个厂；公司直属没有
 function plantOf(unit) {
-  const id = Number(unit.slice(1))
-  if (unit[0] === 'p') return auth.plants.find((p) => p.id === id)?.code
-  const shop = unit[0] === 'w' ? id : auth.deptById(id)?.workshop_id
-  if (unit[0] === 'd' && shop == null) return 'concentrator' // 不归车间的单位算选矿厂
-  return auth.workshops.find((w) => w.id === shop)?.plant
+  const id = data.value.units.find((u) => u.key === unit)?.plant_id
+  return auth.plants.find((p) => p.id === id)?.code
 }
 const saving = ref(false)
 async function save() {
   const name = form.name.trim()
   if (!name || saving.value) return
   const from = editing.value && plantOf(editing.value.unit), to = plantOf(form.unit)
-  if (form.is_active && from && to && from !== to && editing.value.manages?.includes(from)) { // 调到别的厂：原来厂的管理任命会自动撤掉
+  const reset = from && from !== to && form.role_id === memberId.value && data.value.roles.find(r => r.id === editing.value.role_id)?.plant_id
+  const revoke = form.is_active && from && to && from !== to && editing.value.manages?.includes(from)
+  if (reset || revoke) {
+    const message = [revoke && t('roster.revoke', { n: name, p: localName(auth.plants.find((p) => p.code === from)) }),
+      reset && t('rp.resetPlant', { n: name })].filter(Boolean).join(' ')
     try {
-      await confirmBox(t('roster.revoke', { n: name, p: localName(auth.plants.find((p) => p.code === from)) }), t('roster.unit'), { type: 'warning' })
+      await confirmBox(message, t('roster.unit'), { type: 'warning' })
     } catch { return }
   }
   saving.value = true
@@ -83,7 +88,7 @@ async function save() {
     const w = editing.value
     const body = { name, employee_no: form.employee_no.trim() || null }
     const roleChanged = form.role_id !== (w ? w.role_id ?? memberId.value : memberId.value)
-    if (roleChanged) body.role_id = form.role_id
+    if (roleChanged && !reset) body.role_id = form.role_id
     if (w) {
       if (form.unit !== w.unit || form.team_id !== w.team_id) Object.assign(body, place())
       if (form.is_active !== w.is_active) body.is_active = form.is_active
@@ -160,7 +165,7 @@ const actions = (w) => [
         </el-form-item>
         <el-form-item :label="t('workers.role')">
           <el-select v-model="form.role_id">
-            <el-option v-for="r in roleChoices" :key="r.id" :value="r.id" :label="localName(r)" />
+            <el-option v-for="r in roleChoices" :key="r.id" :value="r.id" :label="roleName(r.id)" />
           </el-select>
         </el-form-item>
         <el-form-item v-if="editing" :label="t('roster.active')"><el-switch v-model="form.is_active" /></el-form-item>
