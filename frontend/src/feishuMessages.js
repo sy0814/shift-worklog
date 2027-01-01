@@ -51,7 +51,7 @@ export default {
     step2: '复制它给的 Webhook 地址，填到下面。开了「签名校验」的，把密钥也填上。',
     manage: '管理全部飞书机器人',
     others: '另有 {n} 个机器人也收定期报表',
-    topic: { daily: 'AI 日报', weekly: 'AI 周报', monthly: 'AI 月报', wincc_report: 'WinCC 报表', manual: '手动分析' },
+    topic: { daily: 'AI 日报', weekly: 'AI 周报', monthly: 'AI 月报', wincc_report: 'WinCC 报表', wincc_anomaly: '异常预警', manual: '手动分析' },
     kind: { limit: '超限', offline: '断线', disk: '硬盘快满' },
   },
   sr: {
@@ -105,7 +105,7 @@ export default {
     step2: 'Kopirajte Webhook adresu i unesite je ispod. Ako je uključena provera potpisa, unesite i ključ.',
     manage: 'Upravljaj svim Feishu botovima',
     others: 'Periodične izveštaje dobija još botova: {n}',
-    topic: { daily: 'AI dnevni', weekly: 'AI nedeljni', monthly: 'AI mesečni', wincc_report: 'WinCC izveštaji', manual: 'Ručna analiza' },
+    topic: { daily: 'AI dnevni', weekly: 'AI nedeljni', monthly: 'AI mesečni', wincc_report: 'WinCC izveštaji', wincc_anomaly: 'Upozorenja o odstupanju', manual: 'Ručna analiza' },
     kind: { limit: 'Van granica', offline: 'Prekid veze', disk: 'Disk skoro pun' },
   },
   en: {
@@ -159,7 +159,7 @@ export default {
     step2: 'Copy its Webhook address and enter it below. If signature check is on, enter the secret too.',
     manage: 'Manage all Feishu bots',
     others: 'Other bots that also get scheduled reports: {n}',
-    topic: { daily: 'AI daily', weekly: 'AI weekly', monthly: 'AI monthly', wincc_report: 'WinCC reports', manual: 'Manual analysis' },
+    topic: { daily: 'AI daily', weekly: 'AI weekly', monthly: 'AI monthly', wincc_report: 'WinCC reports', wincc_anomaly: 'Anomalies', manual: 'Manual analysis' },
     kind: { limit: 'Limits', offline: 'Offline', disk: 'Disk nearly full' },
   },
 }

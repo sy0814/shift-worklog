@@ -32,7 +32,8 @@ log = logging.getLogger(__name__)
 REV = "wincc_bots_rev"
 LAST = "feishu_webhook_last"
 AI_TOPICS = ("daily", "weekly", "monthly")
-TOPICS = (*AI_TOPICS, "wincc_report")
+TOPICS = (*AI_TOPICS, "wincc_report", "wincc_anomaly")
+DEFAULT_TOPICS = (*AI_TOPICS, "wincc_report")  # 异常预警要自己勾，旧的共用机器人不会自动收到
 KINDS = ("limit", "offline", "disk")
 MAX_BOTS = 10
 
@@ -202,7 +203,7 @@ def shared(db: Session, cfg=None) -> Bot | None:
     has_key = bool(v.get("secret_enc"))
     return Bot(
         0, v.get("name"), v.get("enabled", True), cfg.get("alarm_lang", "zh"),
-        v.get("topics", list(TOPICS) if owner else []), v.get("kinds", list(KINDS) if owner else []) if cfg["alarm_feishu"] else [],
+        v.get("topics", list(DEFAULT_TOPICS) if owner else []), v.get("kinds", list(KINDS) if owner else []) if cfg["alarm_feishu"] else [],
         v.get("sources", []), has_key, (url, secret) if url and (not has_key or secret) else None,
         owner, v.get("plant_ids", []),
     )
