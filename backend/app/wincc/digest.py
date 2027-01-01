@@ -101,7 +101,8 @@ def _health_lines(db, plant_id, end, lang):
                                                       HealthSetup.paused.is_(False))):
         device = db.get(Equipment, setup.equipment_id)
         cases = db.scalars(select(HealthCase).where(
-            HealthCase.equipment_id == setup.equipment_id, HealthCase.last_seen > end - DAY,
+            HealthCase.equipment_id == setup.equipment_id, HealthCase.plant_id == plant_id,
+            HealthCase.last_seen > end - DAY,
             HealthCase.verdict.in_(("", "real"))).order_by(HealthCase.level.desc(), HealthCase.last_seen.desc())).all()
         ids = sorted({i for ids, _ in health.bound(setup.config).values() for i in ids})
         recent = {r.pid for r in store.history().rows("hour", ids, end - 3 * HOUR, end) if r.n}
