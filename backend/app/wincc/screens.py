@@ -22,6 +22,36 @@ def shapes(data):
     return chain(data.get("items", []), data.get("pipes", []))
 
 
+def _panel_cell(shape):
+    key = shape.get("g"), shape.get("row"), shape.get("col")
+    # 这些是画面的扩展字段。旧图中若是数组或对象，只忽略该格，仍可读图形和变量。
+    if key[2] is not None and any(isinstance(v, (list, dict)) for v in key):
+        return None, None, None
+    return key
+
+
+def labelled_shapes(data):
+    """按画面顺序给出图形、变量和数据面板同行、同列的表头。文字的语言和用途由调用方决定。"""
+    items = [(o, _panel_cell(o)) for o in chain(data.get("items") or (), data.get("pipes") or ()) if isinstance(o, dict)]
+    cells = {}
+    columns = {}
+    for o, (group, row, col) in items:
+        if col is None:
+            continue
+        if o.get("type") == "text":
+            cells[group, row, col] = o
+        elif o.get("type") == "value":
+            columns.setdefault(group, set()).add(col)
+    for o, (group, row, col) in items:
+        head = column = None
+        if col is not None:
+            head = cells.get((group, row, 0))
+            if len(columns.get(group, ())) > 1:
+                column = cells.get((group, 0, col))
+        variables = (v for v in o.get("vars") or () if isinstance(v, dict))
+        yield o, variables, head, column
+
+
 def waiting(data):
     return any(s.get("wait") or any(v.get("wait") for v in s.get("vars") or []) for s in shapes(data))
 

@@ -1,12 +1,13 @@
 """设备关联 WinCC 测点（用户 2026-12-27，设计见 docs/LEARNING_DESIGN.md）。
 
 - 设备和测点多对多：一个泵池液位可能对应两台泵
-- 程序只按设备编号给建议，人勾选保存后才算关联
+- 与批量页共用本地匹配，人勾选保存后才算关联
 - 要同时有 wincc.link 和这台设备的 equipment.manage；画面及实时值另按监控权限过滤
 """
 
 import hashlib
 import json
+from collections import defaultdict
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,8 +18,8 @@ from sqlalchemy.orm import Session
 from .. import audit, equipment_parts, permissions
 from .. import equipment_access as access
 from ..db import begin_sqlite_write, get_db
-from ..equipment_point_groups import point_quantity, split
-from ..equipment_point_match import code_pattern, guess_role
+from ..equipment_point_groups import group_points, suggest_points
+from ..equipment_point_match import guess_role
 from ..models import Equipment, EquipmentPart, EquipmentPoint, WinccPoint, WinccSource
 from ..wincc import anomalies, scope
 from . import equipment_point_hints as hints, wincc
@@ -91,19 +92,22 @@ def _rev(links: dict[int, EquipmentPoint]) -> str:
 
 
 def _out(db: Session, e: Equipment, who: permissions.Who, plant_id: int) -> dict:
-    links = _links(db, e.id, plant_id)
-    others: dict[int, list[str]] = {}
-    for pid, code in db.execute(select(EquipmentPoint.point_id, Equipment.code).join(
-            Equipment, Equipment.id == EquipmentPoint.equipment_id).where(EquipmentPoint.equipment_id != e.id, access.visible(who),
-                (Equipment.plant_id == plant_id) | Equipment.company_shared.is_(True))
-            .order_by(Equipment.code)):
-        others.setdefault(pid, []).append(code)
-    pattern = code_pattern(e.code)
+    pool, visible, _ = hints.equipment_pool(db, who, plant_id, current=e.id)
+    links = {}
+    linked = defaultdict(list)
+    other_words = set()
+    query = select(EquipmentPoint).where(EquipmentPoint.point_id.in_(scope.point_ids(db, plant_id)))
+    for row in db.scalars(query):
+        linked[row.point_id].append(row.equipment_id)
+        if row.equipment_id == e.id:
+            links[row.point_id] = row
+        elif row.run_bit is not None or row.fault_bit is not None:
+            other_words.add(row.point_id)
     items = []
     query = (select(WinccPoint, WinccSource)
              .outerjoin(WinccSource, WinccSource.code == WinccPoint.source)
              .where(scope.source_in(db, plant_id))
-             .order_by(WinccPoint.source, WinccPoint.item_id))
+             .order_by(WinccPoint.item_id, WinccPoint.source))
     for p, src in db.execute(query):
         link = links.get(p.id)
         usable = p.active and src is not None and not src.deleted
@@ -112,23 +116,26 @@ def _out(db: Session, e: Equipment, who: permissions.Who, plant_id: int) -> dict
         texts = [v for v in (p.item_id, p.alias, p.name_zh, p.name_sr, p.name_en) if v]
         items.append(dict(
             id=p.id, source=p.source, source_name=src.name if src else p.source, item_id=p.item_id, alias=p.alias,
-            name=dict(zh=p.name_zh, sr=p.name_sr, en=p.name_en), unit=p.unit, kind=p.kind, usable=usable,
+            name=hints.tri(p, "name"), unit=p.unit, kind=p.kind, usable=usable,
             linked=link is not None, part_id=link.part_id if link else None,
             role=link.role if link else guess_role(p.kind, texts),
             run_bit=link.run_bit if link else None, fault_bit=link.fault_bit if link else None,
-            suggested=bool(pattern and src and (e.company_shared or src.plant_id == e.plant_id)
-                           and any(pattern.search(s) for s in texts)),
-            others=others.get(p.id, [])))
-    items.sort(key=lambda i: (not i["linked"], not i["suggested"]))
+            others=sorted(visible[other] for other in linked.get(p.id, ()) if other != e.id and other in visible)))
     parts = db.scalars(equipment_parts.parts_query().where(EquipmentPart.equipment_id == e.id))
     result = dict(rev=_rev(links), items=items,
                   parts=[dict(id=p.id, name=equipment_parts.names(p), is_active=p.is_active) for p in parts])
-    for item in items:
-        item["quantity"] = point_quantity(item, *split(item["item_id"]))
-    bits = {}
-    if any(i["kind"] != "bool" for i in items):
-        _, bits = hints.screen_hints(db, who, plant_id)
+    groups = group_points(items)
+    names, bits = hints.screen_hints(db, who, plant_id)
+    abbr = hints.abbreviations(db)["items"]
     hints.add_status(db, who, plant_id, ((i["source"], i) for i in items), bits)
+    suggest_points(pool, groups, e.id, plant_id, linked, abbr, names)
+    # 即使本台没设过位、编号又完整命中，旧页面也不能勾上其他设备按位使用的状态字。
+    # 不把其他设备的位号或反相设置带到本台。
+    for p in items:
+        if p["id"] in other_words and p["kind"] != "bool":
+            p["suggested"] = False
+    priority = {"high": 1, "maybe": 2, None: 3}
+    items.sort(key=lambda i: 0 if i["linked"] else priority[i["match"]])
     return result
 
 
