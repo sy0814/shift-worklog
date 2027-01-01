@@ -32,6 +32,8 @@ ALIASES = {
 COLUMNS = {label.casefold(): key for key, names in ALIASES.items() for label in (key, *names)}
 YES = {"是", "yes", "da", "y", "1", "true", "√"}
 ERRORS = {
+    "old_code": ("请填写旧编码", "Unesite staru šifru", "Enter the old code"),
+    "new_code": ("请填写新编码", "Unesite novu šifru", "Enter the new code"),
     "duplicate": ("同一旧编码出现多次", "Stara šifra se ponavlja", "Duplicate old code"),
     "combine": ("多个旧编码对应同一新编码，请先「核对合并」",
                 "Više starih šifara ima istu novu šifru. Prvo proverite i spojite delove.",
@@ -99,6 +101,8 @@ def _read(content, lang):
                         errors.append(excel._err("formula", lang))
                     elif cell and cell.data_type == "e":
                         errors.append(excel._err("code_text", lang))
+                    elif not excel._text(values.get(key)):
+                        errors.append(ERRORS[key][excel.LANGS.index(lang)])
                     else:
                         errors.extend(excel.code_errors(values.get(key), lang))
             result.append({"row": number, "old_code": excel._text(values.get("old_code")),

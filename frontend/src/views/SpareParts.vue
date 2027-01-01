@@ -71,7 +71,7 @@ const detailActions=computed(()=>detail.value?[...(detail.value.can_receive?[{la
     <el-select v-model="incomplete" class="sp-incomplete" @change="page=1;load()"><el-option value="all" :label="t('spare.incompleteAll')" /><el-option value="any" :label="t('spare.incompleteAny')" /><el-option v-for="k in MISSING" :key="k" :value="k" :label="t('spare.incompleteOf',{field:t('spare.missingShort.'+k)})" /></el-select>
     <el-checkbox v-model="includeInactive" @change="page=1;load()">{{t('spare.showInactive')}}</el-checkbox>
     <el-button v-if="(auth.can('spare.import')||auth.can('spare.export'))" @click="excelOpen=true">{{t('spare.excel')}}</el-button>
-    <el-button v-if="auth.can('spare.import')&&auth.can('spare.manage')" @click="recodeOpen=true">{{t('recode.button')}}</el-button>
+    <el-button v-if="auth.deptOk('spare.import')&&auth.deptOk('spare.manage')" @click="recodeOpen=true">{{t('recode.button')}}</el-button>
     <el-button v-if="auth.can('spare.manage')" @click="photosOpen=true">{{t('pai.readMany')}}</el-button>
     <el-button v-if="auth.can('spare.manage')" type="primary" @click="edit()">+ {{t('spare.add')}}</el-button>
    </div>

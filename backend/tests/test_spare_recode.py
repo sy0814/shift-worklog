@@ -120,6 +120,29 @@ def test_first_matching_sheet_aliases_and_confirmation(client, spare_workshop):
         preview(client, w, data=data, status=400)
 
 
+@pytest.mark.parametrize("lang,old_required,new_required", [
+    ("zh", "请填写旧编码", "请填写新编码"),
+    ("sr", "Unesite staru šifru", "Unesite novu šifru"),
+    ("en", "Enter the old code", "Enter the new code"),
+])
+def test_blank_codes_on_confirmed_rows(client, spare_workshop, lang, old_required, new_required):
+    w = spare_workshop
+    api_part(client, w, code="0001")
+    plan = preview(client, w, lang=lang, data=imports.workbook([
+        HEAD + ["确认"], [None, "0002", "是"], ["0001", None, "Da"],
+        ["  ", "\t", "Yes"], ["0001", None, "否"], [None, "0003", None],
+    ]))
+    assert not plan["can_commit"] and plan["counts"] == dict(change=0, same=0, skip=2, error=3)
+    assert [row["errors"] for row in plan["rows"]] == [
+        [old_required], [new_required], [old_required, new_required], [], [],
+    ]
+    # 没有「确认」列时默认全部确认，缺编码也应阻止同批的有效行。
+    api_part(client, w, code="OK")
+    plan = preview(client, w, [None, "0002"], ["0001", None], ["OK", "0003"], lang=lang)
+    assert not plan["can_commit"] and plan["counts"]["change"] == 1
+    assert [row["errors"] for row in plan["rows"]] == [[old_required], [new_required], []]
+
+
 @pytest.mark.parametrize("lang,text,length", [
     ("zh", "文本", "80"), ("sr", "tekst", "80"), ("en", "text", "80"),
 ])
@@ -128,7 +151,7 @@ def test_code_validation_and_atomic_rejection(client, spare_workshop, lang, text
     api_part(client, w, code="0001")
     p = api_part(client, w, code="OK")
     plan = preview(client, w, ["OK", "X" * 80], [1, "BAD1"], ["1e+18", "BAD2"], ["0001", "4.12E-03"],
-                   ["none", 123], ["=1+1", "BAD3"], ["L" * 81, "L" * 82], [None, "BAD4"], ["BAD5", None], lang=lang)
+                   ["none", 123], ["=1+1", "BAD3"], ["L" * 81, "L" * 82], [0, "BAD4"], ["BAD5", 0], lang=lang)
     assert not plan["can_commit"] and plan["counts"] == dict(change=1, same=0, skip=0, error=8)
     for i in (1, 2, 3, 4, 7, 8):
         assert text in " ".join(plan["rows"][i]["errors"])

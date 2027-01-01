@@ -70,19 +70,22 @@ B = [stock("000045", "深沟球轴承 6308-2RS"), stock("000045", "深沟球轴�
 
 def test_rules(tmp_path):
     rows, wb = run(tmp_path, A, B, "--no-ai", "--dept", "选矿")
-    assert (rows["SP-2"]["新编码"], rows["SP-2"]["确认"]) == ("000050", "是")
-    assert rows["SP-1"]["新编码"] == "000045" and not rows["SP-1"]["确认"] and "重复" in rows["SP-1"]["依据"]
-    assert not rows["SP-4"]["新编码"]
-    assert not rows["SP-5"]["确认"] and "申请部门不同" in rows["SP-5"]["依据"]
+    assert not any(r["确认"] for r in rows.values())  # 一律要人确认
+    assert not any(r["判断"] == "可信" for r in rows.values())  # 没用模型就不算可信
+    assert rows["SP-2"]["新编码"] == "000050"
+    assert rows["SP-1"]["新编码"] == "000045" and "重复" in rows["SP-1"]["依据"]
+    assert not rows["SP-4"]["新编码"] and "申请部门不同" in rows["SP-5"]["依据"]
     assert rows["00123"]["判断"] == "已经是公司代码"
-    assert not rows["SP-6"]["确认"] and "2 个公司代码" in rows["SP-6"]["依据"]
+    assert "2 个公司代码" in rows["SP-6"]["依据"]
     assert wb["可能重复的备件"].max_row == 3
     assert [s.value for s in wb["其他候选"]["E"]].count("000045") == 2  # 两行库存合并成一种
+    for ws in wb.worksheets[1:]:  # 换了工作表顺序，系统也不能把别的表当成对照表
+        assert not {"旧编码", "新编码", "公司物料代码", "物料代码"} & {c.value for c in ws[1]}
 
 
 @pytest.fixture
 def ollama(monkeypatch):
-    state = {"reply": lambda q: {"choice": 0, "sure": True, "reason": ""}, "seen": []}
+    state = {"reply": lambda q: {"choice": 0, "sure": True, "reason": ""}, "seen": [], "models": [{"name": "gpt-oss:120b-cloud"}, {"name": "qwen3:8b"}]}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -91,7 +94,7 @@ def ollama(monkeypatch):
             data = json.dumps(body).encode()
             self.send_response(200); self.end_headers(); self.wfile.write(data)
 
-        def do_GET(self): self.send({"models": [{"name": "gpt-oss:120b-cloud"}, {"name": "qwen3:8b"}]})
+        def do_GET(self): self.send({"models": state["models"]})
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -112,8 +115,25 @@ def pick(word):
 def test_model_agrees(tmp_path, ollama):
     ollama["reply"] = pick("LC1")
     rows, _ = run(tmp_path, A, B, "--dept", "选矿")
-    assert rows["SP-2"]["确认"] == "是" and ollama["seen"][0]["model"] == "qwen3:8b"
+    assert rows["SP-2"]["判断"] == "可信" and not rows["SP-2"]["确认"] and ollama["seen"][0]["model"] == "qwen3:8b"
     assert "张三虚构" not in json.dumps(ollama["seen"], ensure_ascii=False)
+
+
+@pytest.mark.parametrize("a,b", [
+    (ours("X", "轴承", "6308"), [stock("1", "轴承 6308 2RS")]),
+    (ours("X", "电机", "380V"), [stock("1", "电加热器 380V")]),
+    (ours("X", "接触器", "LC1D09M7"), [stock("1", "用于 LC1D09M7 的触点")]),
+    (ours("X", "开关", "KT-5200"), [stock("1", "开关 KT-5200_B")]),
+    (ours("X", "泵", "RM-4112"), [stock("1", "泵 RM-4112", "别的"), stock("1", "套圈")]),
+    (ours("X", "泵", "RM-4112"), [stock(123, "泵 RM-4112")]),
+    (ours("X", "泵", "RM-4112"), [stock("1", "泵 RM-4112"), stock("2", "泵 RM-4112")] + [stock(f"9{i}", "泵 RM-4112 泵", "别的") for i in range(9)]),
+    (ours("1", "泵", "RM-4112"), [stock("1", "螺栓 QQ-1234")]),
+])
+def test_doubtful_never_trusted(tmp_path, ollama, a, b):
+    ollama["reply"] = lambda q: {"choice": 1, "sure": True, "reason": "一样"}
+    rows, _ = run(tmp_path, [a], b, "--dept", "选矿")
+    (row,) = rows.values()
+    assert row["判断"] == "需核对" and not row["确认"]
 
 
 @pytest.mark.parametrize("bad", [{"choice": 0, "sure": True, "reason": "不是"}, {"choice": 99, "sure": True, "reason": ""}, "不是 JSON",
@@ -121,8 +141,46 @@ def test_model_agrees(tmp_path, ollama):
 def test_model_cannot_confirm_or_invent(tmp_path, ollama, bad):
     ollama["reply"] = lambda q: bad
     rows, _ = run(tmp_path, A, B, "--dept", "选矿")
-    assert not any(r["确认"] for r in rows.values())
+    assert not any(r["确认"] or r["判断"] == "可信" for r in rows.values())
     assert {r["新编码"] for r in rows.values()} <= {None, *(b["物料代码"] for b in B)}
+    if bad == "不是 JSON":
+        assert len(ollama["seen"]) == 6  # 连着 3 条（各 2 次）没回答就不再等
+
+
+@pytest.mark.parametrize("models", [[{"name": "qwen3:8b", "remote_host": "https://x"}], [{"name": "qwen3:8b-cloud"}], [{"name": "mystery:1b"}]])
+def test_only_known_local_models(ollama, models):
+    ollama["models"] = models
+    assert match.find_model(None)[0] is None
+    assert match.find_model("qwen3:8b")[0] is None
+
+
+def test_codes_kept_as_is(tmp_path):
+    rows, _ = run(tmp_path, [ours("K  2", "泵", "RM-4112"), ours("K 2", "气缸", "ZX-5511")], [stock("A  1", "泵 RM-4112")], "--no-ai", "--dept", "")
+    assert rows["K  2"]["新编码"] == "A  1" and not rows["K 2"]["新编码"]
+    wb = Workbook()
+    wb.active.append(["物料代码", "物料名称"])
+    wb.active.append([123, "泵"])
+    wb.active["A2"].number_format = "000000"
+    wb.save(tmp_path / "n.xlsx")
+    assert match.table(tmp_path / "n.xlsx", match.COMPANY, {"code", "name"})[1][0]["code"] == "000123"
+
+
+def test_refuses(tmp_path):
+    a, b = book(tmp_path / "1.xlsx", OURS, A), book(tmp_path / "2.xlsx", COMPANY, B)
+    nodept = book(tmp_path / "3.xlsx", COMPANY, [stock("1", "泵", "")])
+    for args in ([a, b, "--out", b], [a, nodept, "--dept", "选矿"], [a, b, "--dept", "没有这个"]):
+        with pytest.raises(SystemExit):
+            match.main([*args, "--no-ai"])
+    assert load_workbook(b).sheetnames == ["Sheet"]
+
+
+@pytest.mark.parametrize("heads", [["Šifra rezervnog dela", "Naziv zh", "Naziv sr", "Naziv en", "Model / tip", "Glavni tehnički parametri", "Proizvođač",
+                                    "Kataloški broj proizvođača", "Jedinica"],
+                                   ["Spare code", "Name zh", "Name sr", "Name en", "Model", "Main technical parameters", "Manufacturer",
+                                    "Manufacturer part number", "Unit"]])
+def test_exports_in_other_languages(tmp_path, heads):
+    path = book(tmp_path / "x.xlsx", heads, [dict(zip(heads, "abcdefghi"))])
+    assert match.table(path, match.OURS, {"code", "model"})[2] == set(match.OURS)
 
 
 def test_model_only_match_needs_review(tmp_path, ollama):

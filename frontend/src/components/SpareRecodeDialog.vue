@@ -84,7 +84,7 @@ const nameOf = r => r.name?.[locale.value] || Object.values(r.name || {}).find(B
         <div class="srd-tools">
           <el-radio-group v-model="show" size="small" @change="page = 1">
             <el-radio-button value="all">{{ t('recode.all') }}</el-radio-button>
-            <el-radio-button value="error">{{ t('recode.onlyErrors') }}</el-radio-button>
+            <el-radio-button value="error" :disabled="!counts.error">{{ t('recode.onlyErrors') }}</el-radio-button>
           </el-radio-group>
           <span>{{ t('recode.counts', counts) }}</span>
         </div>

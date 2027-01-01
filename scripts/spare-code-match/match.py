@@ -31,10 +31,12 @@ CANDIDATES = 8
 BLANK = {"", "-", "—", "/", "*", "n/a", "无", "未知", "待确认", "未填写", "none", "null"}
 
 OURS = {"code": ["备件编码", "旧编码", "šifra rezervnog dela", "spare code"],
-        "zh": ["名称 zh", "名称"], "sr": ["名称 sr", "naziv sr", "name sr"], "en": ["名称 en", "naziv en", "name en"],
-        "model": ["规格型号", "型号规格", "型号", "model / specifikacija", "model"],
-        "params": ["主要技术参数", "技术参数"], "maker": ["生产厂家", "厂家", "proizvođač", "manufacturer"],
-        "order": ["厂家订货号", "订货号"], "unit": ["单位", "jedinica", "unit"]}
+        "zh": ["名称 zh", "naziv zh", "name zh", "名称"], "sr": ["名称 sr", "naziv sr", "name sr"],
+        "en": ["名称 en", "naziv en", "name en"], "model": ["规格型号", "型号规格", "型号", "model / tip", "model"],
+        "params": ["主要技术参数", "技术参数", "glavni tehnički parametri", "main technical parameters"],
+        "maker": ["生产厂家", "厂家", "proizvođač", "manufacturer"],
+        "order": ["厂家订货号", "订货号", "kataloški broj proizvođača", "manufacturer part number"],
+        "unit": ["单位", "jedinica", "unit"]}
 COMPANY = {"code": ["物料代码", "物料编码"], "name": ["物料名称"], "ru": ["物料俄文名称"], "unit": ["单位名称"],
            "dept": ["申请部门"], "supplier": ["供应商"], "store": ["库区名称"], "model": ["规格型号", "规格", "型号"]}
 
@@ -46,6 +48,21 @@ def text(v):
     if isinstance(v, float) and v.is_integer():
         v = int(v)
     return " ".join(str(v).replace("\u3000", " ").split())
+
+
+def code_text(v):
+    """编码原样保留，只去首尾空白：中间的空格、前面的 0 都算数。"""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return "" if v is None else str(v).strip()
+
+
+def cell_value(cell):
+    """数字按 000000 这种格式显示的，按看到的样子补回前面的 0。"""
+    v = cell.value
+    if type(v) in (int, float) and v >= 0 and v == int(v) and re.fullmatch("0{2,}", cell.number_format or ""):
+        return str(int(v)).zfill(len(cell.number_format))
+    return v
 
 
 def filled(v):
@@ -70,7 +87,7 @@ def sheets(path):
     wb = load_workbook(path, read_only=True, data_only=True)
     for ws in wb.worksheets:
         ws.reset_dimensions()  # 有的系统导出的表，文件里写的行数不对
-        yield ws.title, ws.iter_rows(values_only=True)
+        yield ws.title, ([cell_value(c) for c in row] for row in ws.iter_rows())
     wb.close()
 
 
@@ -133,13 +150,18 @@ def _pattern(model):
     return out
 
 
-_LEFT, _RIGHT = r"(?<![A-Z0-9])(?<![A-Z0-9][\-/.])", r"(?![A-Z0-9])(?![\-/.+][A-Z0-9])"
+_LEFT, _RIGHT = r"(?<![A-Z0-9_])(?<![A-Z0-9][\-/.])", r"(?![A-Z0-9_])(?![\-/.+][A-Z0-9])"
+# 380V、7.5kW、DN50、M20 这种只是参数，很多东西都有，单靠它对上不算
+_PARAM = r"(?:(?:DN|PN|M|IP|G|Φ|Ø)\d+(?:[.,]\d+)?|(?:[ADC]{2})?\d+(?:[.,]\d+)?(?:[-~/X]\d+(?:[.,]\d+)?)*(?:V|KV|MV|A|MA|KA|W|KW|KVA|HZ|MM|CM|M|BAR|MPA|KPA|KG|T|L|P|RPM|°C|℃|Ω|%)(?:AC|DC)?)"
+# 公司名称里有、备件名称里没有这些字的，可能是附件而不是本体
+_EXTRA = ("附件", "配件", "辅助", "用于", "专用", "底座", "轴承座", "端盖", "护罩", "线圈", "触头", "触点", "密封", "维修包", "修理包", "支架", "插头", "电缆")
 
 
 def strong(model):
     """够不够特别：M8、380V 这种太普通，单靠它对上不算。"""
     s = re.sub(r"[\W_]", "", norm(model))
-    return len(s) >= 4 and any(c.isdigit() for c in s)
+    words = [w for w in re.split(r"[\s,，;；()（）]+", norm(model)) if w]
+    return len(s) >= 4 and any(c.isdigit() for c in s) and not all(re.fullmatch(_PARAM, w) for w in words)
 
 
 class _Finder:
@@ -157,9 +179,8 @@ class _Finder:
 def _finders(model):
     if not filled(model) or not _pattern(model):
         return None
-    words = norm(model).split()
-    pieces = [x for x in re.split(r"[\s,，;；()（）]+", norm(model)) if strong(x)]
-    if len(pieces) > len(words) or pieces == [norm(model)]:
+    pieces = [x for x in re.split(r"[\s,，;；()（）]+", norm(model)) if any(c.isdigit() for c in x)]  # 带数字的每一段都要对上
+    if len(pieces) < 2:
         pieces = []
     return _Finder(model), strong(model), [_Finder(x) for x in pieces]
 
@@ -178,17 +199,35 @@ def compare(model, name):
     return "parts" if pieces and all(p.find(name) for p in pieces) else ""
 
 
+def doubts(spare, name):
+    """型号虽然在名称里，还有没有可疑的地方。"""
+    out = []
+    finders = _finders(spare["model"])
+    hit = finders and finders[0].whole.search(norm(name))
+    if hit:
+        after = re.match(r"\s+([A-Z0-9][A-Z0-9\-/.]*)", norm(name)[hit.end():])
+        if after and not re.fullmatch(_PARAM, after[1]) and after[1] not in norm(f"{spare.get('params', '')} {spare.get('maker', '')}"):
+            out.append(f"型号后面还有 {after[1]}，可能是另一种规格")
+    ours = " ".join(filled(spare.get(k)) for k in ("zh", "params"))
+    if extra := next((w for w in _EXTRA if w in name and w not in ours), None):
+        out.append(f"公司名称里有「{extra}」，可能是附件")
+    return out
+
+
 # ---------- 公司物料：库存明细按物料代码合并 ----------
 def materials(rows):
     items = {}
     numeric = 0
     for r in rows:
-        code = text(r["code"])
+        code = code_text(r["code"])
         if not code:
             continue
-        numeric += not isinstance(r["code"], str)
+        number = not isinstance(r["code"], str)
+        numeric += number
         m = items.setdefault(code, {"code": code, "names": Counter(), "ru": "", "unit": "", "depts": Counter(),
-                                    "suppliers": Counter(), "models": Counter()})
+                                    "suppliers": Counter(), "models": Counter(), "numeric": False, "lines": set()})
+        m["numeric"] |= number
+        m["lines"].add((f"{filled(r.get('name'))} | {filled(r.get('model'))}", filled(r.get("dept"))))
         for key, field in (("name", "names"), ("dept", "depts"), ("supplier", "suppliers"), ("model", "models")):
             if v := filled(r.get(key)):
                 m[field][v] += 1
@@ -234,28 +273,41 @@ class Index:
         return out
 
 
+def solid(spare, c):
+    return c["how"] == "exact" and strong(spare["model"]) or c["how"] == "order"
+
+
 def candidates(spare, index, depts):
     sim = index.scores(" ".join(filled(spare.get(k)) for k in ("zh", "en", "model", "params", "maker")))
     found = []
     for i, m in enumerate(index.items):
-        how = compare(spare["model"], m["text"])
         order = filled(spare.get("order"))
-        by_order = bool(order and strong(order) and compare(order, m["text"]) == "exact")
+        # 同一代码有几行资料时，型号和部门要在同一行里对上
+        lines = [x for x, d in m["lines"] if not depts or d in depts]
+        in_dept = bool(lines)
+        how = max((compare(spare["model"], x) for x in lines or [m["text"]]), key=("", "close", "parts", "exact").index)
+        by_order = bool(order and strong(order) and any(compare(order, x) == "exact" for x in lines or [m["text"]]))
         if not how and not by_order and i not in sim:
             continue
         maker = filled(spare.get("maker"))
-        in_dept = not depts or bool(depts & m["depts"].keys())
         points = {"exact": 100 if strong(spare["model"]) else 35, "parts": 70, "close": 55}.get(how, 0) + 90 * by_order + 40 * sim.get(i, 0)
         points += 8 * bool(maker and norm(maker) in norm(" ".join([m["text"], *m["suppliers"]])))
         points += 15 * in_dept
         found.append({"m": m, "how": "order" if by_order and how != "exact" else how, "in_dept": in_dept, "score": points})
     found.sort(key=lambda c: (-c["score"], c["m"]["code"]))
-    return found[:CANDIDATES]
+    # 全部里数「型号或订货号完全对上」的个数，再截取前几个，免得漏掉第二个
+    exact = sum(c["in_dept"] and solid(spare, c) for c in found)
+    return found[:CANDIDATES], exact
 
 
 # ---------- 本机模型 ----------
-def _call(path, body=None, timeout=180):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 不走代理
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None  # 不跟着跳到别的地址
+
+
+def _call(path, body=None, timeout=120):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)  # 不走代理
     data = None if body is None else json.dumps(body, ensure_ascii=False).encode()
     req = urllib.request.Request(OLLAMA + path, data, {"Content-Type": "application/json"})
     with opener.open(req, timeout=timeout) as r:
@@ -264,20 +316,19 @@ def _call(path, body=None, timeout=180):
 
 def find_model(asked):
     try:
-        have = [m["name"] for m in _call("/api/tags", timeout=5)["models"]]
-    except (OSError, ValueError, KeyError):
+        have = _call("/api/tags", timeout=5)["models"]
+        # 名字带 cloud 或标了 remote 的，在外面的服务器上跑，一律不用
+        local = [m["name"] for m in have if "cloud" not in m["name"].lower() and not m.get("remote_host") and not m.get("remote_model")]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None, "没有找到本机的 Ollama（没装或没启动），这次只按规则匹配"
-    local = [n for n in have if "cloud" not in n.lower()]  # 名字带 cloud 的在外面的服务器上跑，不用
     if asked:
-        hit = next((n for n in local if n == asked or n == asked + ":latest"), None)
+        hit = next((n for n in local if n in (asked, asked + ":latest")), None)
         return hit, None if hit else f"Ollama 里没有本地模型 {asked}，请先运行： ollama pull {asked}"
     for want in PREFERRED:
         for n in local:
             if n == want or n.split(":")[0] == want:
                 return n, None
-    if local:
-        return local[0], None
-    return None, "Ollama 里还没有本地模型。请先运行： ollama pull qwen3:8b"
+    return None, "Ollama 里没有推荐的本地模型，这次只按规则匹配。可以先运行： ollama pull qwen3:8b（或用 --model 指定别的）"
 
 
 PROMPT = """你在核对工厂备件和公司物料是不是同一种东西。
@@ -320,34 +371,40 @@ def ask(model, spare, cands):
 
 # ---------- 判断 ----------
 HOW = {"exact": "型号一致", "parts": "型号的主要部分一致", "close": "型号前面一致，后面多了后缀", "order": "订货号一致", "": "只是名称相像"}
-SURE, CHECK, NONE = "可信", "需核对", "没找到"
+SURE, CHECK, NONE, DONE = "可信", "需核对", "没找到", "已经是公司代码"
 
 
-def decide(spare, cands, answer, known, asked):
-    """返回 (判断, 选中的候选, 依据)。可信 = 规则唯一对上，而且（开了模型时）模型也同意。"""
+def decide(spare, cands, count, answer, known, asked):
+    """返回 (判断, 选中的候选, 依据)。可信 = 规则唯一对上、没有疑点，而且模型也同意；都要人确认。"""
     if spare["code"] in known:
-        return "已经是公司代码", None, "现在的编码就在公司物料表里"
-    exact = [c for c in cands if c["in_dept"] and c["how"] in ("exact", "order")
-             and strong(spare["model"] if c["how"] == "exact" else spare["order"])]
+        m = known[spare["code"]]
+        if solid(spare, {"how": compare(spare["model"], m["text"])}):
+            return DONE, None, "现在的编码就在公司物料表里，型号也一致"
+        return CHECK, None, f"现在的编码和公司的「{m['name']}」一样，但型号对不上，请核对是不是同一种"
     pick = cands[answer["choice"] - 1] if answer and answer["choice"] else None
-    note = f"；模型：{answer['reason'] or ('选了 ' + pick['m']['code'] if pick else '都不是')}" if answer else "；模型没有回答" if asked else ""
-    if len(exact) == 1:
-        why = HOW[exact[0]["how"]] + note
-        if asked and (pick is not exact[0] or not answer["sure"]):  # pick 有值时 answer 一定有
-            return CHECK, exact[0], why + "（模型没有同意）"
-        return SURE, exact[0], why
-    if len(exact) > 1:
-        return CHECK, pick if pick in exact else exact[0], f"有 {len(exact)} 个公司代码都对得上" + note
-    if pick:
-        return CHECK, pick, HOW[pick["how"]] + ("" if pick["in_dept"] else "，申请部门不同") + note
-    best = cands[0] if cands else None
-    if best and best["how"]:
-        return CHECK, best, HOW[best["how"]] + ("" if best["in_dept"] else "，申请部门不同") + note
+    note = (f"；模型：{answer['reason'] or ('选了 ' + pick['m']['code'] if pick else '都不是')}" if answer
+            else "；模型没有回答" if asked else "；没有用模型核对")
+    exact = [c for c in cands if c["in_dept"] and solid(spare, c)]
+    if count > 1:
+        return CHECK, pick if pick in exact else exact[0], f"有 {count} 个公司代码都对得上" + note
+    if exact:
+        c = exact[0]
+        odd = doubts(spare, c["m"]["name"]) + ["同一代码在公司表里有不同的名称"] * (len(c["m"]["names"]) > 1)
+        if c["m"]["numeric"]:
+            odd.append("物料代码是数字格式，前面可能少了 0")
+        agreed = pick is c and answer["sure"]
+        if asked and not agreed:
+            odd.append("模型没有同意")
+        return SURE if agreed and not odd else CHECK, c, "；".join([HOW[c["how"]], *odd]) + note
+    best = pick or (cands[0] if cands and cands[0]["how"] else None)
+    if best:
+        why = HOW[best["how"]] + ("" if best["in_dept"] else "，申请部门不同")
+        return CHECK, best, why + ("；物料代码是数字格式，前面可能少了 0" if best["m"]["numeric"] else "") + note
     return NONE, None, "公司表里没有明显对得上的" + note
 
 
 # ---------- 输出 ----------
-FILLS = {SURE: "E2F0D9", CHECK: "FFF2CC", NONE: "F8CBAD", "已经是公司代码": "DDEBF7"}
+FILLS = {SURE: "E2F0D9", CHECK: "FFF2CC", NONE: "F8CBAD", DONE: "DDEBF7"}
 
 
 def add_sheet(wb, title, heads, rows, widths):
@@ -383,7 +440,7 @@ def write(path, results, depts):
         if many:
             r["state"] = CHECK
             r["why"] = f"有 {targets[m['code']]} 条备件对上同一个公司代码，可能是重复备件；" + r["why"]
-        main.append([s["code"], m["code"] if m else "", "是" if r["state"] == SURE else "", r["state"], r["why"],
+        main.append([s["code"], m["code"] if m else "", "", r["state"], r["why"],
                      " / ".join(filled(s.get(k)) for k in ("zh", "sr") if filled(s.get(k))), s["model"], m["name"] if m else "",
                      s.get("maker", ""), s.get("params", ""), m["ru"] if m else "", "、".join(m["depts"]) if m else "",
                      s.get("unit", ""), m["unit"] if m else ""])
@@ -401,13 +458,13 @@ def write(path, results, depts):
     rows = [[r["spare"]["code"], filled(r["spare"].get("zh")) or filled(r["spare"].get("sr")), r["spare"]["model"], n, c["m"]["code"], c["m"]["name"],
              HOW[c["how"]], "是" if c["in_dept"] else "否", "、".join(c["m"]["depts"]), c["m"]["unit"]]
             for r in results for n, c in enumerate(r["cands"], 1)]
-    add_sheet(wb, "其他候选", ["旧编码", "系统里的名称", "系统里的型号", "第几个", "公司物料代码", "公司物料名称", "怎么像", "部门对得上", "申请部门", "单位"],
+    add_sheet(wb, "其他候选", ["系统编码", "系统里的名称", "系统里的型号", "第几个", "候选代码", "公司物料名称", "怎么像", "部门对得上", "申请部门", "单位"],
               rows, [20, 26, 24, 8, 20, 44, 24, 11, 24, 8])
     dup = [[code, r["spare"]["code"], filled(r["spare"].get("zh")) or filled(r["spare"].get("sr")), r["spare"]["model"], r["spare"].get("maker", "")]
            for code, n in sorted(targets.items()) if n > 1 for r in results if r["pick"] and r["pick"]["m"]["code"] == code]
-    add_sheet(wb, "可能重复的备件", ["公司物料代码", "旧编码", "系统里的名称", "系统里的型号", "系统里的厂家"], dup, [20, 20, 30, 26, 18])
+    add_sheet(wb, "可能重复的备件", ["对上的代码", "系统编码", "系统里的名称", "系统里的型号", "系统里的厂家"], dup, [20, 20, 30, 26, 18])
     add_sheet(wb, "说明", ["怎么用"], [[x] for x in (
-        "先看「对照表」。黄色和橙色的要逐条看；绿色的是型号唯一对上的，已填「是」，也请抽查。",
+        "先看「对照表」。「确认」全部空着，要人看过才填。绿色的是型号唯一对上、模型也同意的，可以看得快些；黄色和橙色的要仔细看。",
         "同意就在「确认」选「是」。新编码不对就改成正确的（可以从「其他候选」里复制）。没有合适的留空。",
         "一个新编码只能给一条备件。「可能重复的备件」先在系统里核对，是重复的先「核对合并」，再换编码。",
         "核对完保存，到系统「备件管理」里用「批量换编码」上传这份表。只处理「确认」是「是」的行。",
@@ -436,6 +493,9 @@ def choose_file(title):
 def choose_depts(items, asked):
     counts = Counter(d for m in items for d in m["depts"])
     if not counts:
+        if asked:
+            sys.exit("公司表里没有「申请部门」的内容，没法按部门匹配")
+        print("公司表里没有申请部门，这次不限部门")
         return set()
     if asked is not None:
         words = [w.strip() for w in re.split(r"[,，]", asked) if w.strip()]
@@ -450,8 +510,11 @@ def choose_depts(items, asked):
     while True:
         answer = input("这批备件属于哪个部门？输入序号，几个用逗号隔开；直接回车 = 不限部门：").strip()
         try:
-            return {names[int(x) - 1] for x in re.split(r"[,，\s]+", answer) if x and int(x) > 0}
-        except (ValueError, IndexError):
+            picks = [int(x) for x in re.split(r"[,，\s]+", answer) if x]
+            if all(1 <= x <= len(names) for x in picks):
+                return {names[x - 1] for x in picks}
+            print("序号不对，请再输一次")
+        except ValueError:
             print("序号不对，请再输一次")
 
 
@@ -469,12 +532,17 @@ def main(argv=None):
     a = ap.parse_args(argv)
     ours = a.ours or choose_file("第 1 步：选系统导出的「库存台账」")
     company = a.company or choose_file("第 2 步：选公司的物料库存表")
+    out = Path(a.out) if a.out else Path(ours).with_name(f"编码对照表-{datetime.now():%Y%m%d-%H%M%S}.xlsx")
+    if out.exists():
+        sys.exit(f"{out} 已经有了，不覆盖。请换一个文件名")
 
     _, rows, columns = table(ours, OURS, {"code", "model"})
     spares = []
     for r in rows:
-        s = {k: text(r.get(k)) for k in OURS}
-        if s["code"] and s["code"] not in {x["code"] for x in spares}:
+        s = {k: text(r.get(k)) for k in OURS} | {"code": code_text(r["code"])}
+        if s["code"] in {x["code"] for x in spares}:
+            sys.exit(f"系统导出的表里编码 {s['code']} 出现了两次。每个车间要分开导出、分开匹配")
+        if s["code"]:
             spares.append(s)
     _, rows, _ = table(company, COMPANY, {"code", "name"})
     items, numeric = materials(rows)
@@ -492,21 +560,25 @@ def main(argv=None):
             sys.exit(problem)
         print(problem or f"用本机模型 {model}（第一条要等模型装载，会慢一些）")
     index = Index(items)
-    known = {m["code"] for m in items}
-    results, missed = [], 0
+    known = {m["code"]: m for m in items}
+    results, missed, row = [], 0, 0  # row = 模型连着几条没回答
     for n, s in enumerate(spares, 1):
-        cands = candidates(s, index, depts)
-        answer = ask(model, s, cands) if model and cands and s["code"] not in known else None
-        missed += bool(model and cands and s["code"] not in known and answer is None)
-        state, pick, why = decide(s, cands, answer, known, bool(model))
+        cands, count = candidates(s, index, depts)
+        answer = None
+        if model and cands and s["code"] not in known:
+            answer = ask(model, s, cands) if row < 3 else None
+            row = 0 if answer else row + 1
+            missed += answer is None
+            if row == 3:
+                print("\n模型连着 3 条没有回答，后面的只按规则匹配")
+        state, pick, why = decide(s, cands, count, answer, known, bool(model))
         results.append({"spare": s, "cands": cands, "pick": pick, "state": state, "why": why})
         print(f"\r  {n}/{len(spares)}", end="", flush=True)
     print()
-    out = Path(a.out) if a.out else Path(ours).with_name(f"编码对照表-{datetime.now():%Y%m%d-%H%M%S}.xlsx")
     counts = write(out, results, depts)
     print("结果：" + "，".join(f"{k} {v}" for k, v in counts.most_common()))
     if missed:
-        print(f"模型有 {missed} 条没有回答，这些都标了「需核对」或按规则处理")
+        print(f"模型有 {missed} 条没有回答，这些都没有标「可信」")
     print(f"已保存：{out}")
 
 
