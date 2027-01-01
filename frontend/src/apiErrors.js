@@ -1,5 +1,10 @@
 // 把服务器返回的英文错误说明翻译成界面语言（只翻用户操作会碰到的；其他的原样显示）
 const T = {
+  photo_none: ['没有可以识别的图片，请先选照片', 'Nema slike za prepoznavanje. Prvo izaberite sliku.', 'There is no photo to read. Choose one first.'],
+  photo_model: ['现在用的 AI 模型不能看图，请系统运维人员在「系统设置 → AI 接口」给「识别部件照片」换一个模型', 'Izabrani AI model ne čita slike. Administrator sistema treba da izabere drugi model u „Podešavanja → AI”.', 'The selected AI model cannot read images. Ask a system administrator to choose another model for part photos in the AI settings.'],
+  photo_many: ['这一小时识别的照片太多，请过一会儿再试', 'Previše slika u poslednjih sat vremena. Pokušajte kasnije.', 'Too many photos in the last hour. Try again later.'],
+  photo_busy: ['别人正在识别照片，请过一会儿再试', 'Prepoznavanje je trenutno zauzeto. Pokušajte ponovo za koji trenutak.', 'Photo reading is busy. Try again in a moment.'],
+  photo_failed: ['AI 没有识别成功，请再试一次', 'AI prepoznavanje nije uspelo. Pokušajte ponovo.', 'The AI could not read the photo. Try again.'],
   collab_off: ['跨厂协作未开启', 'Saradnja između celina nije uključena.', 'Collaboration between divisions is off.'],
   collab_two: ['至少要启用两个厂部', 'Potrebne su bar dve aktivne celine.', 'At least two divisions must be enabled.'],
   collab_busy: ['请先处理待确认的协作单和未结束的借调 {x}', 'Prvo rešite zahteve na čekanju i aktivne pozajmice {x}', 'Resolve pending requests and active loans first {x}'],
@@ -779,6 +784,11 @@ const RULES = [
   [/^both have the same shift/, 'same_shift'],
   [/^admin only/, 'admin_only'],
   [/^AI API not configured$/, 'analysis_config'],
+  [/^(no photo|choose one photo source|equipment id required)$/, 'photo_none'],
+  [/^AI model cannot read images$/, 'photo_model'],
+  [/^too many part photos, try again later$/, 'photo_many'],
+  [/^part recognition busy$/, 'photo_busy'],
+  [/^part recognition failed$/, 'photo_failed'],
   [/^HTML report unavailable$/, 'analysis_html'],
   [/^failed after 2 tries: invalid JSON report or missing summary$/, 'analysis_json'],
   [/^another analysis is running/, 'analysis_running'],

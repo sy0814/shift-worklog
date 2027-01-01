@@ -133,17 +133,18 @@ def test_env_key_never_sent_to_other_host(monkeypatch):
 
 URL = "/api/settings/llm"
 DS = dict(provider="deepseek", translate_model="fast", analysis_model="pro", api_key="sk-local-123456")
-KEYS = ["translate", "drawing", "assistant", "import", "analysis", "experience",
-        "exam_suggest", "exam_comments", "wincc_report"]
+FAST = ["translate", "drawing", "assistant", "import", "part_photo"]
+THINK = ["analysis", "experience", "exam_suggest", "exam_comments", "wincc_report"]
+KEYS = FAST + THINK
 
 
 def test_feature_defaults_and_legacy(client, admin_h, rec, monkeypatch):
     out = client.get(URL, headers=admin_h).json()
     assert out["thinking_supported"] and out["presets"]["deepseek"]["thinking"]
     assert not out["presets"]["openai_compatible"]["thinking"]
-    assert out["features"] == [dict(key=k, model="", thinking=i >= 4, default_thinking=i >= 4,
-                                    default_model=out["analysis_model" if i >= 4 else "translate_model"])
-                               for i, k in enumerate(KEYS)]
+    assert out["features"] == [dict(key=k, model="", thinking=k in THINK, default_thinking=k in THINK,
+                                    default_model=out["analysis_model" if k in THINK else "translate_model"])
+                               for k in KEYS]
     monkeypatch.setattr(llm_config.get_settings(), "deepseek_api_key", "test-key")
     monkeypatch.setattr(llm_config.get_settings(), "deepseek_extra_body", '{"foo":1,"thinking":{}}')
     for raw in (None, "", "legacy"):
@@ -197,7 +198,7 @@ def test_replace_host_and_audit(client, admin_h, leader_h):
 
 @pytest.mark.parametrize("key", KEYS)
 def test_feature_requests(client, admin_h, rec, key):
-    enabled = key in KEYS[:4]
+    enabled = key in FAST
     model = "custom-" + key
     body = DS | {"features": {key: dict(model=model, thinking=enabled)}}
     assert client.put(URL, headers=admin_h, json=body).is_success
@@ -252,8 +253,8 @@ def test_checks(client, admin_h, rec, failed):
     assert bool(out["en"]) == (failed != "example")
     assert len(rec.reqs) == len(out["checks"]) == 4
     assert [(c["model"], c["thinking"], c["features"]) for c in out["checks"]] == [
-        ("example", True, ["translate"]), ("fast", False, ["drawing", "import"]),
-        ("fast", True, ["assistant"]), ("pro", True, KEYS[4:])]
+        ("example", True, ["translate"]), ("fast", False, ["drawing", "import", "part_photo"]),
+        ("fast", True, ["assistant"]), ("pro", True, THINK)]
     for check in out["checks"]:
         assert check["ok"] == (check["model"] != failed)
     for req in rec.reqs:
@@ -261,6 +262,14 @@ def test_checks(client, admin_h, rec, failed):
         assert req.extensions["timeout"]["read"] == 60
         assert sent["response_format"] == {"type": "json_object"}
         assert "json" in str(sent["messages"]).lower()
+
+
+def test_part_photo_separate_connection_check(client, admin_h, rec):
+    body = DS | {"features": {"part_photo": dict(model="demo-vision", thinking=False)}}
+    out = client.post(URL + "/test", headers=admin_h, json=body).json()
+    check = next(row for row in out["checks"] if row["features"] == ["part_photo"])
+    assert check["ok"] and check["model"] == "demo-vision" and not check["thinking"]
+    assert len(rec.reqs) == 3 and all(b"image_url" not in req.content for req in rec.reqs)
 
 
 def test_checks_no_key_or_thinking(client, admin_h, rec):

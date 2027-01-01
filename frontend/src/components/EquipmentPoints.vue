@@ -1,7 +1,8 @@
 <script setup>
-// 设备关联 WinCC 测点（用户 2026-12-27，docs/LEARNING_DESIGN.md）：程序按设备编号给建议，人勾选、保存后才算。
-// 分「已选」「全部测点」两页：勾选时行高不变，用途和部件只在「已选」里填。
-import { computed, ref, watch } from 'vue'
+// 设备关联 WinCC 测点（用户 2026-12-27，docs/LEARNING_DESIGN.md）：程序给建议（和批量关联同一套匹配），人勾选、保存后才算。
+// 分「已选」「可能相关」「全部测点」三页：勾选时行高不变，用途和部件只在「已选」里填。
+// 「高把握」能一键勾；「可能是」要逐条看，累计值、状态字、多台共用的点后端也不放进一键勾选（quick）。
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElCheckbox, ElDialog, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTag,
@@ -39,11 +40,16 @@ const partName = (p) => p.name[locale.value] || p.name.zh || p.name.sr || p.name
 const text = (p) => [p.item_id, p.alias, p.name.zh, p.name.sr, p.name.en].join(' ').toLowerCase()
 const found = computed(() => {
   const words = q.value.toLowerCase().split(/\s+/).filter(Boolean)
-  return items.value.filter((p) => (view.value === 'pick' ? p.usable || p.linked || links.value.has(p.id) : links.value.has(p.id))
+  const has = (p) => links.value.has(p.id)
+  const inView = { chosen: has, hint: (p) => p.match && (p.usable || p.linked || has(p)), pick: (p) => p.usable || p.linked || has(p) }[view.value]
+  return items.value.filter((p) => inView(p)
     && words.every((w) => text(p).includes(w)))
 })
 const shown = computed(() => found.value.slice(0, MAX))
-const suggestions = computed(() => items.value.filter((p) => p.suggested && p.usable && !links.value.has(p.id)))
+// 只勾眼前列出来的：搜索筛掉的、超过显示行数的、不在「可能相关」里的都不算
+const suggestions = computed(() => shown.value.filter((p) => p.quick && p.usable && !links.value.has(p.id)))
+const hints = computed(() => items.value.filter((p) => p.match && (p.usable || p.linked || links.value.has(p.id))).length)
+const noArea = computed(() => !Object.values(props.equipment?.area || {}).some((v) => typeof v === 'string' && v.trim()))
 const state = () => JSON.stringify([...links.value].sort((a, b) => a[0] - b[0]).map(([id, l]) => [id, l.part_id, l.role, l.run_bit, l.fault_bit]))
 const dirty = computed(() => state() !== saved)
 
@@ -69,7 +75,7 @@ watch(open, async (v) => {
     const r = await api.get(`/equipment/${props.equipment.id}/wincc-points`, { params })
     if (mine !== request) return
     fill(r.data)
-    view.value = links.value.size ? 'chosen' : 'pick'
+    view.value = links.value.size ? 'chosen' : 'hint'
   } catch { if (mine === request) open.value = false } finally {
     if (mine === request) loading.value = false
   }
@@ -96,14 +102,22 @@ function setRole(p, v) {
 const noBits = computed(() => [...links.value.values()].some((l) => l.word && l.run_bit == null && l.fault_bit == null))
 const full = computed(() => links.value.size >= LIMIT)
 const addable = computed(() => Math.min(suggestions.value.length, LIMIT - links.value.size))
+// 累计值关联后异常预警会误报；状态字要核对位；有冲突、别的设备也关联了的要看清楚：这些只能单独勾
+const single = (p) => p.quantity === 'total' || p.quantity === 'status' || p.conflict || p.shared
 // 搜到的里面还没选的；超过上限的部分不选
-const unpicked = computed(() => (q.value.trim() ? found.value.filter((p) => !links.value.has(p.id)) : []))
+const unpicked = computed(() => (q.value.trim() ? shown.value.filter((p) => !links.value.has(p.id) && !single(p)) : []))
 const takable = computed(() => Math.min(unpicked.value.length, LIMIT - links.value.size))
+const list = ref(null)
+// 勾完按钮变灰、光标会丢，移到列表里，接着能按方向键和 Ctrl + 回车
+const search = ref(null)
+const toList = () => nextTick(() => (list.value?.querySelector('input:not(:disabled)') || search.value)?.focus({ preventScroll: true }))
 function addFound() {
   for (const p of unpicked.value.slice(0, takable.value)) toggle(p, true)
+  toList()
 }
 function addAll() {
   for (const p of suggestions.value.slice(0, addable.value)) toggle(p, true)
+  toList()
 }
 // 光标在下拉框里时 Ctrl + 回车会被它截走，先接住；下拉正开着就不管
 function quickSave(e) {
@@ -152,30 +166,34 @@ const cancel = () => beforeClose(() => { open.value = false })
     <p class="epts-muted epts-hint">{{ t('epts.hint') }}</p>
     <div class="epts-bar">
       <el-radio-group v-model="view" size="small">
-        <el-radio-button value="chosen">{{ t('epts.chosen', { n: links.size }) }}</el-radio-button>
+        <el-radio-button value="chosen"><span class="epts-n"><span>{{ t('epts.chosen', { n: links.size }) }}</span><span aria-hidden="true">{{ t('epts.chosen', { n: LIMIT }) }}</span></span></el-radio-button>
+        <el-radio-button value="hint">{{ t('epts.hints', { n: hints }) }}</el-radio-button>
         <el-radio-button value="pick">{{ t('epts.pick') }}</el-radio-button>
       </el-radio-group>
-      <el-input v-model="q" class="epts-q" size="small" clearable :placeholder="t('epts.search')" />
+      <el-input ref="search" v-model="q" class="epts-q" size="small" clearable :placeholder="t('epts.search')" />
     </div>
     <div class="epts-line">
-      <template v-if="view === 'pick'">
-        <el-button size="small" :disabled="!suggestions.length || full || saving" @click="addAll">{{ t('epts.addAll', { n: addable }) }}</el-button>
-        <el-button size="small" :disabled="!takable || saving" @click="addFound">{{ t('epts.addFound', { n: takable }) }}</el-button>
+      <template v-if="view !== 'chosen'">
+        <el-button v-if="view === 'hint'" size="small" :disabled="!suggestions.length || full || saving" @click="addAll">{{ t('epts.addAll', { n: addable }) }}</el-button>
+        <el-button v-else size="small" :disabled="!takable || saving" @click="addFound">{{ t('epts.addFound', { n: takable }) }}</el-button>
         <span v-if="full" class="epts-muted epts-full">{{ t('epts.full', { n: LIMIT }) }}</span>
       </template>
       <span v-else class="epts-muted">{{ t('epts.roleHint') }}</span>
     </div>
-    <div v-loading="loading" class="epts-list" :key="view" @keydown.ctrl.enter.capture="quickSave">
+    <div ref="list" v-rove v-loading="loading" class="epts-list" :key="view" @keydown.ctrl.enter.capture="quickSave">
       <template v-if="data">
         <div v-for="p in shown" :key="p.id" class="epts-row">
-          <el-checkbox v-if="view === 'pick'" :model-value="links.has(p.id)" :disabled="saving || (full && !links.has(p.id))" class="epts-check" @change="(v) => toggle(p, v)">
+          <el-checkbox v-if="view !== 'chosen'" :model-value="links.has(p.id)" :disabled="saving || (full && !links.has(p.id))" class="epts-check" @change="(v) => toggle(p, v)">
             <span class="epts-name">{{ pointName(p) }}</span>
           </el-checkbox>
           <div v-else class="epts-name"><b>{{ pointName(p) }}</b></div>
           <div class="epts-muted epts-sub">
-            <el-tag v-if="p.suggested" size="small" type="success">{{ t('epts.suggested') }}</el-tag>
+            <el-tag v-if="p.match" size="small" :type="p.match === 'high' ? 'success' : 'warning'">{{ t('epts.' + p.match) }}</el-tag>
+            <el-tag v-if="p.quantity === 'total'" size="small" type="info">{{ t('eptb.q_total') }}</el-tag>
+            <el-tag v-if="p.quantity === 'status'" size="small" type="info">{{ t('eptb.q_status') }}</el-tag>
             <el-tag v-if="!p.usable" size="small" type="info">{{ t('epts.off') }}</el-tag>
             {{ [`${p.source_name} · ${p.item_id}`, p.unit, p.others.length && t('epts.also', { c: p.others.join(', ') })].filter(Boolean).join(' · ') }}
+            <div v-if="p.match">{{ t('epts.why', { s: p.why.map((w) => t('eptb.why_' + w)).join(t('epts.sep')) }) }}<b v-if="p.conflict" class="epts-conflict">{{ t('epts.conflict') }}</b></div>
           </div>
           <div v-if="view === 'chosen' && links.has(p.id)" class="epts-set">
             <el-select :model-value="links.get(p.id).word ? 'word' : links.get(p.id).role" size="small" :disabled="saving" :aria-label="t('epts.role')" class="epts-sel" @change="(v) => setRole(p, v)">
@@ -189,7 +207,8 @@ const cancel = () => beforeClose(() => { open.value = false })
             <StatusBits v-if="links.get(p.id).word" v-model:run="links.get(p.id).run_bit" v-model:fault="links.get(p.id).fault_bit" class="epts-bits" :value="p.value" :bits="p.bits" :disabled="saving" />
           </div>
         </div>
-        <p v-if="!shown.length" class="epts-muted">{{ t(q ? 'epts.empty' : view === 'chosen' ? 'epts.none' : 'epts.nopts') }}</p>
+        <p v-if="!shown.length" class="epts-muted">{{ t(q ? 'epts.empty' : view === 'chosen' ? 'epts.none' : view === 'hint' && items.length ? 'epts.noHints' : 'epts.nopts') }}</p>
+        <p v-if="view === 'hint' && items.length && noArea" class="epts-muted">{{ t('epts.noArea') }}</p>
         <p v-if="found.length > MAX" class="epts-muted">{{ t('epts.more', { n: MAX }) }}</p>
       </template>
     </div>
@@ -205,6 +224,9 @@ const cancel = () => beforeClose(() => { open.value = false })
 .epts-muted { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
 .epts-hint { margin: 0 0 8px; }
 .epts-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.epts-n { display: inline-grid; } /* 按三位数占宽，数字变了标签不换行 */
+.epts-n > * { grid-area: 1 / 1; }
+.epts-n > [aria-hidden] { visibility: hidden; }
 .epts-q { flex: 1; min-width: 180px; }
 .epts-line { min-height: 40px; display: flex; align-items: center; }
 .epts-full { margin-left: 8px; }
@@ -213,9 +235,10 @@ const cancel = () => beforeClose(() => { open.value = false })
 .epts-check { height: auto; min-height: 24px; white-space: normal; margin: 0; max-width: 100%; }
 .epts-name { overflow-wrap: anywhere; line-height: 1.4; }
 .epts-sub { overflow-wrap: anywhere; }
+.epts-conflict { margin-left: 8px; color: var(--el-color-warning); }
 .epts-set { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
 .epts-sel { width: 180px; }
 .epts-sum { margin-right: 12px; }
 .epts-bits { flex-basis: 100%; }
-@media (max-width: 767px) { .epts-line { min-height: 48px; } .epts-sel { width: 100%; } }
+@media (max-width: 767px) { .epts-line { min-height: 48px; } .epts-sel { width: 100%; } .epts-bar :deep(.el-radio-button__inner) { padding-inline: 8px; } }
 </style>
