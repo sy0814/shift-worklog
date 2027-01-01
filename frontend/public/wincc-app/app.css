@@ -201,3 +201,22 @@ dialog.chBox { width:min(640px,96vw); height:min(640px,92vh); } dialog.chBox[ope
 .reportChips { max-height:28vh; overflow:auto; margin-top:6px; align-content:flex-start; } .chip.belt { font-weight:600; } .chip.raw { border:1px dashed var(--ink2); } .chip .chipName { padding:0; font:inherit; color:inherit; cursor:pointer; text-decoration:underline dotted; }
 .reportHint { margin:0; min-height:2.8em; } .reportWarn { margin:6px 0 0; }
 .chkBtn { min-width: 6.5em; }
+
+/* 智能分析 */
+.hlPage { padding:12px; } .hlPage section { max-width:1100px; margin-bottom:16px; } .hlPage h2 { font-size:15px; margin:0 0 8px; }
+.hlState { max-width:1100px; } .hlWarn { color:var(--warn-ink); }
+.hlCards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; max-width:1100px; margin-bottom:16px; }
+.hlStat { background:var(--card); border:1px solid var(--line); border-left:5px solid var(--steel); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; }
+.hlStat b { font-size:18px; } .hlStat.normal { border-left-color:var(--good); } .hlStat.review { border-left-color:var(--warn); } .hlStat.abnormal { border-left-color:var(--bad); }
+.pill.warnP { background:var(--warn-soft); color:var(--warn-ink); } .pill.badP { background:var(--bad-soft); color:var(--bad-ink); }
+.hlEv { margin:6px 0; padding-left:20px; } .hlScroll { overflow-x:auto; } .hlScroll th { position:static; } .hlScroll .pill { margin-right:4px; white-space:nowrap; }
+.hlLink { border:0; background:none; padding:0; min-height:24px; color:var(--blue-text); text-align:left; white-space:normal; }
+.hlCurve { margin:8px 0; } .hlChart { display:block; width:100%; height:160px; } .hlTip { min-height:21px; font-variant-numeric:tabular-nums; }
+.hlTrend:not(:empty) { margin-top:12px; } .hlCase details { margin:6px 0; } .hlCase h3 { font-size:14px; margin:14px 0 6px; }
+.hlField { display:flex; flex-direction:column; gap:2px; margin-bottom:8px; }
+.hlGroup { border:1px solid var(--line); border-radius:8px; padding:6px 10px; margin-bottom:8px; } .hlGroup summary { font-weight:600; cursor:pointer; }
+.hlSlot { display:grid; grid-template-columns:200px 1fr 210px; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--line); margin-top:6px; }
+.hlSlot select { max-width:100%; } .hlSlotOpts { display:flex; gap:12px; justify-content:flex-end; } .hlNum { width:76px; }
+.hlParams { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; padding-top:8px; } .hlParams label { display:flex; flex-direction:column; justify-content:space-between; }
+.hlBase { padding:4px 0; border-top:1px solid var(--line); }
+@media (max-width:700px) { .hlSlot { grid-template-columns:1fr; } .hlSlotOpts { justify-content:flex-start; } }
