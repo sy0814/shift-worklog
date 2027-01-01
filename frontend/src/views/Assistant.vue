@@ -1,6 +1,6 @@
 <script setup>
 import { menuName } from '../branding'
-import { ElButton, ElCheckbox, ElInput, ElMessage, ElTag } from 'element-plus'
+import { ElButton, ElCheckbox, ElInput, ElMessage, ElOption, ElSelect, ElTag } from 'element-plus'
 // AI 智能问答：AI 只调用系统里固定的查询（按提问人的权限），数字来自系统
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -13,6 +13,7 @@ import DocumentPreview from '../components/DocumentPreview.vue'
 import { canPreview } from '../docPreview'
 import { translateError } from '../apiErrors'
 import { fmtFull } from '../format'
+import { localName } from '../i18n'
 import { useAuth } from '../stores/auth'
 import TaskDetail from '../components/TaskDetail.vue'
 
@@ -20,6 +21,9 @@ const { t, locale } = useI18n()
 // company：顶栏的公司级问答（系统管理员），查全部班组
 const props = defineProps({ company: Boolean })
 const auth = useAuth()
+const networkPlant = ref(auth.currentPlant?.id)
+const plantId = computed(() => props.company ? networkPlant.value : auth.currentPlant?.id)
+const plantName = (id) => localName(auth.plants.find((p) => p.id === id))
 const router = useRouter()
 const errText = (e) => { const d = e.response?.data?.detail; return typeof d === 'string' ? translateError(d, locale.value, t) : t('common.requestFailed') }
 const msgs = ref([]) // {role, content, id?, rating?, error?}
@@ -29,19 +33,19 @@ const box = ref(null)
 const detailOpen = ref(false)
 const detailId = ref(null)
 const preview = ref(null)
-watch(() => auth.dept, () => {
+watch([() => auth.dept, plantId], () => {
   preview.value?.close()
   detailOpen.value = false
   msgs.value = []
 })
-const openDevice = (name) => router.push({ name: 'topology', query: { device: name } })
+const openDevice = (name, plant) => router.push({ name: 'topology', query: { device: name, plant_id: plant } })
 async function viewSource(source) {
   if (source.type === 'task') {
     detailId.value = source.id
     detailOpen.value = true
     return
   }
-  if (source.type === 'topology') return openDevice(source.id)
+  if (source.type === 'topology') return openDevice(source.id, source.plant_id)
   const path = '/equipment/docs/' + source.id + '/file'
   if (!canPreview(source.filename)) return auth.can('equipment.docs_download') ? download(path, {}, source.filename) : ElMessage.warning(t('docs.noDownload'))
   return preview.value.show(source)
@@ -72,16 +76,18 @@ async function send(q) {
   const question = (q ?? input.value).trim()
   if (!question || busy.value) return
   const dept = auth.dept
-  const history = msgs.value.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content + proposalNote(m.proposal) })).slice(-12)
+  const plant = plantId.value
+  const history = msgs.value.filter((m) => !m.error).map((m) => ({ id: m.id, role: m.role, content: m.content + proposalNote(m.proposal) })).slice(-12)
   msgs.value.push({ role: 'user', content: question })
   input.value = ''
   busy.value = true
   scroll()
   try {
-    const { data } = await api.post('/assistant/ask', { question, lang: locale.value, history, company: props.company }, { silent: true, timeout: 300000 })
-    if (dept !== auth.dept) return
+    const { data } = await api.post('/assistant/ask', { question, lang: locale.value, history, company: props.company, plant_id: plant }, { silent: true, timeout: 300000 })
+    if (dept !== auth.dept || plant !== plantId.value) return
     msgs.value.push({ role: 'assistant', content: data.answer, id: data.id, sources: data.sources, proposal: data.proposal, rating: null })
   } catch (e) {
+    if (dept !== auth.dept || plant !== plantId.value) return
     msgs.value.push({ role: 'assistant', content: errText(e), error: true })
   } finally {
     busy.value = false
@@ -107,6 +113,13 @@ onMounted(loadPast)
 <template>
   <div class="page asst-page">
     <h2 class="asst-h">{{ props.company ? t('asst.companyTitle') : menuName('assistant') }}</h2>
+    <div v-if="auth.multiPlant && (props.company || auth.can('topology.view'))" class="network-plant">
+      {{ t('topo.network') }}
+      <el-select v-if="props.company" v-model="networkPlant" :disabled="busy" :aria-label="t('plant.of')">
+        <el-option v-for="p in auth.plants" :key="p.id" :value="p.id" :label="localName(p)" />
+      </el-select>
+      <strong v-else>{{ plantName(plantId) }}</strong>
+    </div>
     <DocumentPreview ref="preview" />
     <div class="asst-hint">{{ t(props.company ? 'asst.companyHint' : 'asst.hint') }}{{ !props.company && auth.can('topology.edit') ? ' ' + t('prop.hint') : '' }}</div>
     <!-- kb-ok: 点的是回答里的链接，链接自己能用键盘 -->
@@ -125,6 +138,7 @@ onMounted(loadPast)
             <div v-for="(s, ix) in m.sources" :key="ix" class="source-row">
               <button type="button" class="asst-chip" @click="viewSource(s)">
                 {{ s.type === 'task' ? '#' + s.id : s.type === 'topology' ? t('topo.device') : s.equipment }} · {{ s.title }}
+                <span v-if="auth.multiPlant && s.type === 'topology'"> · {{ plantName(s.plant_id) }}</span>
                 <span v-if="s.page"> · {{ t('review.page', { n: s.page }) }}</span>
               </button>
               <el-button v-if="s.type === 'doc' && auth.can('equipment.docs_download')" link type="primary"
@@ -155,6 +169,7 @@ onMounted(loadPast)
     <details v-for="p in past" :key="p.id" class="asst-past">
       <summary>
         <span class="asst-ptime">{{ fmtFull(p.created_at) }}</span>
+        <span v-if="auth.multiPlant && p.plant_id" class="asst-puser">{{ plantName(p.plant_id) }}</span>
         <span v-if="allUsers" class="asst-puser">{{ $pn(p.user) }}</span>
         <el-tag v-if="p.status !== 'ok'" type="danger" size="small">{{ t('asst.failed') }}</el-tag>
         <span v-if="p.rating === 1">👍</span><span v-if="p.rating === -1">👎</span>
@@ -170,6 +185,8 @@ onMounted(loadPast)
 </template>
 
 <style scoped>
+.network-plant { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.network-plant .el-select { flex: 1 1 140px; max-width: 300px; }
 .asst-sources { margin-top:12px; border-top:1px solid var(--el-border-color); padding-top:8px; }
 .asst-sources summary { cursor:pointer; }
 .source-row { display:flex; gap:8px; align-items:center; margin-top:6px; }

@@ -11,12 +11,14 @@ import {
 import api, { SLOW } from '../api'
 import { confirmBox } from '../confirm'
 import { fmtFull } from '../format'
-import { LANGS } from '../i18n'
+import { LANGS, localName } from '../i18n'
+import { useAuth } from '../stores/auth'
 import RowActions from './RowActions.vue'
 import SharedNote from './SharedNote.vue'
 
 const { t, locale } = useI18n()
 const route = useRoute()
+const auth = useAuth()
 const TOPICS = ['daily', 'weekly', 'monthly', 'wincc_report']
 const KINDS = ['limit', 'offline', 'disk']
 
@@ -27,16 +29,32 @@ const testing = ref(null)
 const open = ref(false)
 const editing = ref(null)
 let editRev = 0 // 打开编辑框时的版本号：框开着时列表可能重读过，用新的会盖掉别人的修改
-const form = reactive({ name: '', enabled: true, lang: 'zh', topics: [], kinds: [], sources: [], url: '', secret: '', clearSecret: false })
+const form = reactive({ plant_id: undefined, plant_ids: [], name: '', enabled: true, lang: 'zh', topics: [], kinds: [], sources: [], url: '', secret: '', clearSecret: false })
 
 const nameOf = (b) => b.name || t('fsb.shared')
+const plantName = (id) => id === null ? t('fsb.company') : localName(auth.plants.find((p) => p.id === id))
+const needsPlant = computed(() => form.plant_id === null && !form.plant_ids.length
+  && (form.kinds.some((k) => k !== 'disk') || form.topics.some((k) => k === 'manual' || k === 'wincc_report')))
+function changeOwner(value) {
+  form.plant_id = value === 'company' ? null : value
+  // 换归属后要重新勾选，不沿用另一厂的订阅
+  form.plant_ids = []
+  form.sources = []
+  form.kinds = []
+  form.topics = []
+}
 const full = computed(() => data.value.items.filter((b) => !b.shared).length >= data.value.max)
 const sourceName = (code) => data.value.sources.find((s) => s.code === code)?.name || code
 // 已停用的来源也要显示，不然取消不掉
-const sourceCodes = computed(() => [...new Set([...data.value.sources.map((s) => s.code), ...(editing.value?.sources || [])])])
+const sourceCodes = computed(() => {
+  const ids = form.plant_id === null ? form.plant_ids : [form.plant_id]
+  const codes = data.value.sources.map((s) => s.code).filter((c) => ids.includes(data.value.source_plants[c]))
+  return [...new Set([...codes, ...form.sources])]
+})
 const sourceText = (b) => (b.sources.length ? b.sources.map(sourceName).join(' / ') : t('fsb.allSources'))
-const inactive = (b) => b.topics.filter((k) => !data.value.active[k]).map((k) => t(`fsb.topic.${k}`)).join(' / ')
-const ready = computed(() => (editing.value?.shared || form.name.trim()) && (editing.value?.url_hint || form.url.trim()) && (form.topics.length || form.kinds.length))
+const inactive = (b) => b.topics.filter((k) => k !== 'manual' && !data.value.active_bots[b.id].includes(k)).map((k) => t(`fsb.topic.${k}`)).join(' / ')
+const ready = computed(() => form.plant_id !== undefined && !needsPlant.value && (editing.value?.shared || form.name.trim())
+  && (editing.value?.url_hint || form.url.trim()) && (form.topics.length || form.kinds.length))
 
 async function load() {
   data.value = (await api.get('/feishu/bots')).data
@@ -67,6 +85,7 @@ async function run(call) {
   }
 }
 const bodyOf = (b) => ({
+  plant_id: b.plant_id, plant_ids: b.plant_ids,
   rev: data.value.rev, name: b.name || null, enabled: b.enabled, lang: b.lang, topics: b.topics, kinds: b.kinds, sources: b.sources,
 })
 
@@ -76,12 +95,16 @@ function edit(b) {
   Object.assign(form, b
     ? { name: b.name || '', enabled: b.enabled, lang: b.lang, topics: [...b.topics], kinds: [...b.kinds], sources: [...b.sources] }
     : { name: '', enabled: true, lang: locale.value, topics: [], kinds: [], sources: [] },
-  { url: '', secret: '', clearSecret: false })
+  { plant_id: b ? b.plant_id : auth.currentPlant?.id ?? (!auth.multiPlant ? auth.activePlants[0]?.id : undefined),
+    plant_ids: [...(b?.plant_ids || [])], url: '', secret: '', clearSecret: false })
   open.value = true
 }
 async function save() {
   if (!ready.value || busy.value) return
   const b = editing.value
+  if (b && b.plant_id !== form.plant_id) {
+    await confirmBox(t('fsb.move', { n: nameOf(b), p: plantName(form.plant_id) }), t('fsb.title'), { type: 'warning' })
+  }
   const body = { ...bodyOf(form), rev: b ? editRev : data.value.rev, name: form.name.trim() || null, url: form.url.trim() || null, secret: form.clearSecret ? '' : form.secret.trim() || null }
   if (await run(() => (b ? api.put(`/feishu/bots/${b.id}`, body) : api.post('/feishu/bots', body)))) open.value = false
 }
@@ -129,11 +152,13 @@ const actions = (b) => [
           <div class="bot-main">
             <div class="bot-name">
               <b>{{ nameOf(b) }}</b>
+              <el-tag v-if="auth.multiPlant" size="small">{{ plantName(b.plant_id) }}</el-tag>
               <el-tag v-if="b.shared && b.name" size="small" type="info">{{ t('fsb.sharedTag') }}</el-tag>
               <el-tag size="small" :type="b.enabled ? 'success' : 'info'">{{ t(b.enabled ? 'fsb.on' : 'fsb.off') }}</el-tag>
               <span v-if="b.url_hint" class="muted">{{ b.url_hint }}</span>
               <span v-else class="bad">{{ t('fsb.urlBad') }}</span>
             </div>
+            <div v-if="b.plant_ids.length" class="line"><span class="muted">{{ t('fsb.allow') }}</span>{{ b.plant_ids.map(plantName).join(' / ') }}</div>
             <div v-if="b.topics.length" class="line"><span class="muted">{{ t('fsb.reports') }}</span>{{ b.topics.map((k) => t(`fsb.topic.${k}`)).join(' / ') }}</div>
             <div v-if="b.kinds.length" class="line"><span class="muted">{{ t('fsb.alarms') }}</span>{{ b.kinds.map((k) => t(`fsb.kind.${k}`)).join(' / ') }} · {{ sourceText(b) }}</div>
             <div v-if="b.enabled && inactive(b)" class="line warn">{{ t('fsb.inactive', { x: inactive(b) }) }}</div>
@@ -151,9 +176,21 @@ const actions = (b) => [
 
     <el-dialog v-model="open" data-enter="ctrl" :title="editing ? nameOf(editing) : t('fsb.add')" width="min(620px, 94vw)" append-to-body>
       <el-form label-position="top" @submit.prevent>
-        <p v-if="editing?.shared" class="muted">{{ t('fsb.sharedHint') }}</p>
+        <p v-if="editing?.shared && !auth.multiPlant" class="muted">{{ t('fsb.sharedHint') }}</p>
         <ol v-if="!editing" class="steps muted"><li>{{ t('fsb.step1') }}</li><li>{{ t('fsb.step2') }}</li></ol>
         <el-form-item :label="t('fsb.name')"><el-input v-model="form.name" maxlength="80" :placeholder="t(editing?.shared ? 'fsb.shared' : 'fsb.namePh')" /></el-form-item>
+        <el-form-item v-if="auth.multiPlant" :label="t('fsb.scope')">
+          <el-select :model-value="form.plant_id === null ? 'company' : form.plant_id" @change="changeOwner">
+            <el-option v-for="p in auth.plants" :key="p.id" :value="p.id" :label="localName(p)" />
+            <el-option value="company" :label="t('fsb.company')" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="form.plant_id === null" :label="t('fsb.allow')">
+          <el-checkbox-group v-model="form.plant_ids" v-rove>
+            <el-checkbox v-for="p in auth.plants" :key="p.id" :value="p.id">{{ localName(p) }}</el-checkbox>
+          </el-checkbox-group>
+          <span class="muted hint">{{ t('fsb.allowHint') }}</span>
+        </el-form-item>
         <el-form-item :label="t('fsb.url')">
           <el-input v-model="form.url" maxlength="500" autocomplete="off"
                     :placeholder="!editing ? 'https://open.feishu.cn/open-apis/bot/v2/hook/…' : editing.url_hint ? t('fsb.urlKeep', { hint: editing.url_hint }) : t('fsb.urlBad')" />
@@ -166,6 +203,7 @@ const actions = (b) => [
         <el-form-item :label="t('fsb.reports')">
           <el-checkbox-group v-model="form.topics" v-rove>
             <el-checkbox v-for="k in TOPICS" :key="k" :value="k">{{ t(`fsb.topic.${k}`) }}</el-checkbox>
+            <el-checkbox v-if="form.plant_id === null" value="manual">{{ t('fsb.topic.manual') }}</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
         <el-form-item :label="t('fsb.alarms')">
@@ -188,7 +226,7 @@ const actions = (b) => [
         <el-form-item :label="t('fsb.enable')"><el-switch v-model="form.enabled" /></el-form-item>
       </el-form>
       <template #footer>
-        <span :class="['bad need', { hide: form.topics.length || form.kinds.length }]">{{ t('fsb.nothing') }}</span>
+        <span :class="['bad need', { hide: !needsPlant && (form.topics.length || form.kinds.length) }]">{{ t(needsPlant ? 'fsb.needPlant' : 'fsb.nothing') }}</span>
         <el-button @click="open = false">{{ t('common.cancel') }}</el-button>
         <el-button type="primary" :loading="busy" :disabled="!ready" @click="save">{{ t('common.save') }}</el-button>
       </template>

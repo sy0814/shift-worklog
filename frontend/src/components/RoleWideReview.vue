@@ -64,7 +64,11 @@ async function shrink(r) {
       <section v-for="r in rows" :key="r.role_id" class="rw-item">
         <div class="rw-head">
           <b>{{ localName(r) }}</b>
-          <span class="rw-meta">{{ r.department_id ? localName(auth.deptById(r.department_id)) + ' · ' : '' }}{{ t('rp.people', { n: r.people }) }}</span>
+          <span class="rw-meta">
+            <template v-if="r.plant_id">{{ t('rp.plantRole', { p: localName(auth.plants.find(p => p.id === r.plant_id)) }) }} · </template>
+            <template v-if="r.department_id">{{ localName(auth.deptById(r.department_id)) }} · </template>
+            {{ t('rp.people', { n: r.people }) }}
+          </span>
           <el-tag size="small" :type="r.reviewed ? 'success' : 'warning'">{{ t(r.reviewed ? 'rp.wide.done' : 'rp.wide.todo') }}</el-tag>
         </div>
         <div class="rw-keys"><el-tag v-for="k in r.keys" :key="k" size="small" type="info" effect="plain">{{ permName(k) }}</el-tag></div>

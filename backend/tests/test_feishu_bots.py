@@ -10,7 +10,7 @@ import pytest
 from alembic import command
 from sqlalchemy import select, text
 
-from app import feishu, migrate, report_schedule, secretbox, translation_service
+from app import app_settings, feishu, migrate, report_schedule, secretbox, translation_service
 from app.db import SessionLocal, make_engine
 from app.models import AiReport, AppSetting, AuditLog, WinccBot, WinccPoint, WinccReport, WinccSource
 from app.wincc import reports, store
@@ -111,8 +111,10 @@ def test_shared_defaults_alarm_switch_and_revisions(api, monkeypatch):
     api("PUT", SHARED, dict(url=HOOK, secret=SECRET))
     initial = api()
     assert initial["rev"] == start + 1
+    with SessionLocal() as db:
+        plant = app_settings.plant_for(db, None)
     assert initial["items"] == [dict(
-        id=0, shared=True, name=None, enabled=True, lang="zh", topics=["daily", "weekly", "monthly", "wincc_report"],
+        id=0, shared=True, plant_id=plant, plant_ids=[], name=None, enabled=True, lang="zh", topics=["daily", "weekly", "monthly", "wincc_report"],
         kinds=[], sources=[], url_hint="…1234", has_secret=True, last=None,
     )]
     settings = api("GET", SETTINGS)

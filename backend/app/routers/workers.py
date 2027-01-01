@@ -104,13 +104,17 @@ def _team_dept(db: Session, team_id: int | None, fallback: int | None) -> int | 
     return fallback
 
 
-def _role_ok(db: Session, who: "permissions.Who", role_id: int | None, dept: int | None, how: str = "own") -> None:
+def _role_ok(db: Session, who: "permissions.Who", role_id: int | None, dept: int | None, how: str,
+             shop: int | None = None, plant: int | None = None) -> None:
     """先看角色适不适用于员工所在车间，再看分配人能否授予全厂权限。"""
     if role_id is None:
         return
     r = db.get(Role, role_id, with_for_update={"read": True}, populate_existing=True)
     if r is None:
-        raise HTTPException(400, "role not found")
+        raise HTTPException(404, "role not found")
+    owner = r.plant_id or permissions.plant_of(db, r.department_id, None, None)
+    if owner is not None and owner != permissions.plant_of(db, dept, shop, plant):
+        raise HTTPException(404, "role not found")
     if r.department_id is not None and r.department_id != dept:
         raise HTTPException(400, "role belongs to another department")
     if how == "area":
@@ -291,7 +295,7 @@ def create_worker(body: WorkerCreate, db: Session = Depends(get_db), admin: User
     # 不能分角色的人带了 role_id：和以前一样忽略
     if body.role_id is not None and (how == "area" or who.scope("worker.assign_role") == "all"
                                      or who.dept_ok("worker.assign_role", dept_id)):
-        _role_ok(db, who, body.role_id, dept_id, how)
+        _role_ok(db, who, body.role_id, dept_id, how, shop, plant)
         w.role_id = body.role_id
     db.add(w)
     db.flush()
@@ -421,7 +425,8 @@ def update_worker(worker_id: int, body: WorkerUpdate, db: Session = Depends(get_
         # 厂部 / 车间管理员不能改自己的角色（即使同时是本班组的管理员）
         if admin.role != "admin" and admin.worker_id == w.id and (how == "area" or areas.of(db, admin) != areas.Areas()):
             raise HTTPException(403, "cannot edit your own role")
-        _role_ok(db, who, changes["role_id"], changes.get("department_id", w.department_id), how)
+        _role_ok(db, who, changes["role_id"], changes.get("department_id", w.department_id), how,
+                 changes.get("workshop_id", w.workshop_id), changes.get("plant_id", w.plant_id))
     _check(db, changes.get("team_id", w.team_id), changes.get("employee_no"), exclude_id=w.id)
     new_team = changes.pop("team_id", w.team_id)
     if new_team != w.team_id:  # 换班组：从今天起生效，以前的出勤还按原班组算

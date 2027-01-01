@@ -1,6 +1,9 @@
 'use strict';
 /* 三语文案：[中, 塞（拉丁）, 英] */
 const TXT = {
+  botPlant: ['选择厂部', 'Izaberite celinu', 'Select a division'],
+  botScope: ['只改所选厂的机器人。共用机器人和全公司机器人在系统设置里改。', 'Menjate samo botove izabrane celine. Zajedničke botove i botove preduzeća podesite u sistemskim podešavanjima.', 'Changes apply only to this division. Manage shared and company bots in system settings.'],
+  botReload: ['请刷新页面，再选择厂部', 'Osvežite stranicu i izaberite celinu', 'Reload the page and select a division'],
   appSave: ['在 App 里请从系统菜单打开这个页面再下载；文件没有保存，操作已停止', 'U aplikaciji otvorite ovu stranicu iz menija sistema, pa preuzmite; datoteka nije sačuvana i radnja je prekinuta', 'In the app, open this page from the system menu to download; the file was not saved and the action was stopped'],
   arrivalRate: ['到达率', 'Procenat primljenih uzoraka', 'Sample arrival rate'],
   validRate: ['有效数据率', 'Procenat važećih uzoraka', 'Valid data rate'],

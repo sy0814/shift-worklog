@@ -64,6 +64,7 @@ RULES_DYNAMIC = {
     "arch_unset": "backend/app/storage_service.py:180",
     "eq_dup": "backend/app/routers/equipment.py:564",
     "analysis_json": "backend/app/analysis.py:351",
+    "analysis_failed": "backend/app/analysis.py (saved as the report's error)",
 }
 
 JS_STRING = r"""(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")"""

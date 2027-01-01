@@ -34,6 +34,13 @@ def _revoke_on_move(db: Session, w: Worker) -> None:
         db.delete(row)
 
 
+def reset_role(db: Session, worker: Worker, reason: str, before: int, after: int | None) -> None:
+    audit.log(db, user_id=None, action="update", entity="worker", entity_id=worker.id,
+              field="role_id", old=worker.role_id, new=None,
+              extra={"reason": reason, "from": before, "to": after})
+    worker.role_id = None
+
+
 @event.listens_for(Session, "before_flush")
 def _sync_worker_department(session: Session, _ctx, _instances) -> None:
     """车间跟着班组走。调出车间后不再保留原车间的专用角色。"""
@@ -54,19 +61,19 @@ def _sync_worker_department(session: Session, _ctx, _instances) -> None:
         begin_sqlite_write(session)
         if obj.is_active:
             _revoke_on_move(session, obj)
-        if not state.attrs.department_id.history.has_changes():
-            continue
         # 排班读取名册后可能有人分配了角色。只刷新未显式修改的角色，保留同次调入时指定的新角色。
         if not state.attrs.role_id.history.has_changes():
             session.refresh(obj, ["role_id"], with_for_update=True)
         if obj.role_id is None:
             continue
-        dept = session.scalar(select(Role.department_id).where(Role.id == obj.role_id).with_for_update(read=True))
+        dept, plant = session.execute(select(Role.department_id, Role.plant_id)
+                                      .where(Role.id == obj.role_id).with_for_update(read=True)).one()
         if dept is not None and dept != obj.department_id:
-            audit.log(session, user_id=None, action="update", entity="worker", entity_id=obj.id,
-                      field="role_id", old=obj.role_id, new=None,
-                      extra={"reason": "department changed", "from": dept, "to": obj.department_id})
-            obj.role_id = None
+            reset_role(session, obj, "department changed", dept, obj.department_id)
+        if plant is not None:
+            after = permissions.plant_of(session, obj.department_id, obj.workshop_id, obj.plant_id)
+            if plant != after:
+                reset_role(session, obj, "plant changed", plant, after)
 
 
 def all_departments(db: Session, active_only: bool = False) -> list[Department]:
@@ -127,7 +134,7 @@ def can_switch(db: Session, user: User) -> bool:
 
 def _plant_depts(db: Session, worker: Worker | None, perms: dict) -> set[int]:
     # 默认的设备查看不参与选择当前单位，沿用 2A 的切换和回退规则。
-    if not worker or not permissions.elevated_plant(perms):
+    if not worker or not (permissions.elevated_plant(perms) - permissions.NO_DEPT):
         return set()
     plant = permissions.plant_of(db, worker.department_id, worker.workshop_id, worker.plant_id)
     if plant is None:
@@ -214,6 +221,45 @@ def target_plant(plant_id: int | None = None, db: Session = Depends(get_db), dep
     if plant_id is not None and plant_id != current_id:
         raise HTTPException(409, "record changed by others")
     return current_id
+
+
+def single_plant(db: Session) -> int | None:
+    """兼容旧页面只限选矿厂。别厂即便只有直属人员或已经停用的单位，也不能混用。"""
+    from .app_settings import plant_for
+    plant = plant_for(db, None)
+    other = select(Department.id).where(Department.plant_id != plant).union_all(
+        select(Worker.id).outerjoin(Workshop, Workshop.id == Worker.workshop_id)
+        .where((Worker.plant_id != plant) | (Workshop.plant != "concentrator")))
+    return plant if db.scalar(other.limit(1)) is None else None
+
+
+def legacy_plant(db: Session) -> int:
+    plant = single_plant(db)
+    if plant is None:
+        raise HTTPException(409, "choose a plant and reload the page")
+    return plant
+
+
+def page_plant(db: Session, w: permissions.Who, plant_id: int | None, *, write=False) -> int:
+    """单厂不依赖单位头。多厂带单位时必须一致，不能用失效的单位退回第一个。"""
+    only = single_plant(db)
+    if only is not None:
+        if plant_id is not None and plant_id != only:
+            raise HTTPException(409, "record changed by others")
+        return only
+    header = getattr(w.user, "acting_header", None)
+    if plant_id is None and (write or (not header and w.home_plant is None)):
+        raise HTTPException(409, "choose a plant and reload the page")
+    if header:
+        dept = current(db, w.user, header)
+        if not dept or str(dept) != header or not (w.dept_ok("task.view", dept) or dept == w.dept_id):
+            raise HTTPException(409, "record changed by others")
+        return target_plant(plant_id, db, dept)
+    if plant_id is None:
+        return w.home_plant
+    if db.get(Plant, plant_id) is None:
+        raise HTTPException(404, "plant not found")
+    return plant_id
 
 
 def get_view_dept(request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> int | None:

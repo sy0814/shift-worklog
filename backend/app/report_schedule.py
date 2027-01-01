@@ -18,17 +18,17 @@ from datetime import date, datetime, time as dtime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import ai_terms, analysis, feishu, llm_config, server_address
+from . import ai_terms, analysis, departments, feishu, llm_config, server_address
 from .analysis_html import LABELS
 from .db import SessionLocal
-from .models import AiReport, AppSetting, Department, Team
+from .models import AiReport, AppSetting, Department, Plant, PlantSetting, Team
 from .schedule_service import local_now
 
 log = logging.getLogger("report_schedule")
 KEY = "report_schedule"
+COMPANY_KEY = "company_report_schedule"
 KINDS = feishu.AI_TOPICS
 DEFAULT_TIME = "07:30"
-DEFAULT_ONE = {"enabled": False, "time": DEFAULT_TIME, "lang": "zh", "feishu": False}
 
 KIND_LABEL = {
     "daily": {"zh": "日报", "sr": "Dnevni izveštaj", "en": "Daily report"},
@@ -63,9 +63,15 @@ def _valid_time(v) -> str:
         return DEFAULT_TIME
 
 
-def settings(db: Session) -> dict:
-    row = db.get(AppSetting, KEY)
-    raw = row.value if row is not None and isinstance(row.value, dict) else {}
+def _row(db: Session, plant_id: int | None, company: bool):
+    if company:
+        return db.get(AppSetting, COMPANY_KEY) or AppSetting(key=COMPANY_KEY)
+    pid = plant_id if plant_id is not None else departments.legacy_plant(db)
+    return db.get(PlantSetting, (pid, KEY)) or PlantSetting(plant_id=pid, key=KEY)
+
+
+def _settings(raw) -> dict:
+    raw = raw if isinstance(raw, dict) else {}
     out = {}
     for k in KINDS:
         v = raw.get(k) if isinstance(raw.get(k), dict) else {}
@@ -75,18 +81,41 @@ def settings(db: Session) -> dict:
             "lang": v.get("lang") if v.get("lang") in ("zh", "sr", "en") else "zh",
             "feishu": bool(v.get("feishu", False)),
         }
+        # 原来按机器人订阅选群。另选群只会缩小收件范围，选空就不发。
+        if v.get("bot_ids") is not None:
+            out[k]["bot_ids"] = list(v["bot_ids"])
     return out
 
 
-def save(db: Session, value: dict) -> dict:
-    new = {k: {**DEFAULT_ONE, **(value.get(k) or {})} for k in KINDS}
-    row = db.get(AppSetting, KEY)
-    if row is None:
-        db.add(AppSetting(key=KEY, value=new))
-    else:
-        row.value = new
+def settings(db: Session, plant_id: int | None = None, *, company=False) -> dict:
+    return _settings(_row(db, plant_id, company).value)
+
+
+def schedules(db: Session) -> dict:
+    plans = {r.plant_id: _settings(r.value) for r in db.scalars(select(PlantSetting).where(PlantSetting.key == KEY))}
+    plans[None] = settings(db, company=True)
+    return plans
+
+
+def save(db: Session, value: dict, plant_id: int | None = None, *, company=False) -> dict:
+    row = _row(db, plant_id, company)
+    row.value = _settings(value)
+    db.add(row)
     db.flush()
-    return settings(db)
+    return row.value
+
+
+def remove_bot(db: Session, bot_id: int) -> None:
+    """旧机器人删除或换厂后，即使 SQLite 复用了编号也不能继承点名的收件资格。"""
+    analysis.lock(db)
+    for pid, plan in schedules(db).items():
+        changed = False
+        for cfg in plan.values():
+            if bot_id in cfg.get("bot_ids", []):
+                cfg["bot_ids"].remove(bot_id)
+                changed = True
+        if changed:
+            save(db, plan, pid, company=pid is None)
 
 
 # ---------- 哪一期 ----------
@@ -125,45 +154,69 @@ def run_due(now: datetime | None = None) -> int:
     now = now or local_now()
     made = 0
     with SessionLocal() as db:
-        cfg = settings(db)
-        if not any(c["enabled"] for c in cfg.values()) or not llm_config.current().configured:
+        plans = schedules(db)
+        if not any(c["enabled"] for cfg in plans.values() for c in cfg.values()) or not llm_config.current().configured:
             return 0
-        todo = []
-        for kind in KINDS:
-            c = cfg[kind]
-            if not c["enabled"]:
-                continue
-            start, end = due_period(kind, c["time"], now)
-            for dept in departments_with_teams(db):
-                exists = db.scalar(select(AiReport.id).where(
-                    AiReport.kind == kind, AiReport.department_id == dept,
-                    AiReport.start == start, AiReport.end == end))
-                if exists is None:
-                    todo.append((kind, dept, start, end, c["lang"]))
-    for kind, dept, start, end, lang in todo:
+        units = db.execute(select(Department.id, Department.plant_id).where(
+            Department.id.in_(departments_with_teams(db))).order_by(Department.id)).all()
+        if not units:
+            return 0
+        # 大多数轮次已出过报表。批量排除已生成的期次，未到下一期不拿写锁。
+        todo = [(dept, pid, kind, *due_period(kind, c["time"], now))
+                for kind in KINDS for dept, pid in [*units, (None, None)]
+                if (c := plans.get(pid, {}).get(kind)) and c["enabled"]]
+        periods = {start for _, _, _, start, _ in todo}
+        done = set(db.execute(select(AiReport.department_id, AiReport.company, AiReport.kind, AiReport.start, AiReport.end)
+                              .where(AiReport.kind.in_(KINDS), AiReport.start.in_(periods))))
+    for dept, pid, kind, start, end in todo:
+        company = dept is None
+        if (dept, company, kind, start, end) in done:
+            continue
         with SessionLocal() as db:
-            if db.scalar(select(AiReport.id).where(AiReport.status.in_(("pending", "running")))):
-                break  # 页面上有分析在跑：等下一轮
-            rep = AiReport(created_by=None, kind=kind, start=start, end=end, team_id=None, department_id=dept,
-                           lang=lang, status="pending", model=llm_config.current().use("analysis")[0])
+            analysis.lock(db)
+            if analysis.busy(db):
+                return made
+            if not company and db.scalar(select(Department.plant_id).where(
+                    Department.id == dept, Department.is_active,
+                    Department.id.in_(select(Team.department_id))).with_for_update()) != pid:
+                continue
+            c = settings(db, pid, company=company)[kind]
+            if not c["enabled"] or due_period(kind, c["time"], now) != (start, end):
+                continue
+            # 锁内再查，防止并发补跑。一个单位每期一份，期间调厂也不重复出。
+            if db.scalar(select(AiReport.id).where(
+                    AiReport.kind == kind, AiReport.department_id == dept, AiReport.company == company,
+                    AiReport.start == start, AiReport.end == end).limit(1)):
+                continue
+            rep = AiReport(created_by=None, kind=kind, start=start, end=end, department_id=dept, plant_id=pid,
+                           company=company, lang=c["lang"], status="pending", model=llm_config.current().use("analysis")[0])
             db.add(rep)
             db.commit()
             rid = rep.id
-        analysis.run_report(rid)  # 同步跑完（一份最多几分钟）；成功 / 失败后由 run_report 调 after_run 发飞书
+        analysis.run_report(rid)
         made += 1
     return made
+
+
+def _plan(db: Session, rep: AiReport) -> dict:
+    if rep.kind not in KINDS or (rep.plant_id is None and not rep.company and departments.single_plant(db) is None):
+        return {}
+    return settings(db, rep.plant_id, company=rep.company)[rep.kind]
 
 
 def after_run(db: Session, rep: AiReport) -> None:
     """定期报表生成完（成功或失败）：开了「发到飞书」就发。手动分析不发。失败只记下，不影响报告本身。"""
     if rep.kind not in KINDS or rep.feishu_status == "sent":
         return
-    if settings(db)[rep.kind]["feishu"]:
+    if _plan(db, rep).get("feishu"):
         send(db, rep)
 
 
 def send(db: Session, rep: AiReport) -> None:
-    bots = feishu.targets(db, rep.kind)
+    bots = feishu.targets(db, rep.kind, rep.plant_id, company=rep.company)
+    selected = _plan(db, rep).get("bot_ids")
+    if selected is not None:
+        bots = [b for b in bots if b.id in selected]
     if not bots:
         rep.feishu_status = "not configured"
         return
@@ -172,7 +225,7 @@ def send(db: Session, rep: AiReport) -> None:
     failures = feishu.broadcast(bots, lambda config: feishu.post_message(*config, title, lines), rep.lang)
     rep.feishu_status = ", ".join(f"{name}: {error}" for name, error in failures)[:300] or "sent"
     if failures:
-        log.warning("feishu report %s failed: %s", rep.id, rep.feishu_status)
+        log.warning("feishu report %s failed for %s bots", rep.id, len(failures))
 
 
 # ---------- 消息内容 ----------
@@ -186,9 +239,17 @@ def _base_url() -> str | None:
     return f"https://{host}" if host else None
 
 
-def title_of(db: Session, rep: AiReport) -> str:
+def scope_name(db: Session, rep: AiReport) -> str:
+    if rep.company:
+        return {"zh": "全公司", "sr": "Cela kompanija", "en": "Company-wide"}[rep.lang]
     dept = db.get(Department, rep.department_id) if rep.department_id else None
-    name = (getattr(dept, f"name_{rep.lang}", None) or dept.name_zh) if dept else ""
+    if dept and dept.plant_id != rep.plant_id:
+        dept = db.get(Plant, rep.plant_id) if rep.plant_id else None
+    return (getattr(dept, f"name_{rep.lang}", None) or dept.name_zh) if dept else ""
+
+
+def title_of(db: Session, rep: AiReport) -> str:
+    name = scope_name(db, rep)
     period = rep.start.isoformat() if rep.start == rep.end else f"{rep.start.isoformat()} ~ {rep.end.isoformat()}"
     return " ".join(x for x in (name, KIND_LABEL[rep.kind][rep.lang], period) if x)
 
@@ -214,7 +275,7 @@ def message(db: Session, rep: AiReport) -> tuple[str, list[list[dict]]]:
         if (rep.error or "").startswith("no tasks"):
             lines.append([text(_t("empty", lang))])
         else:
-            lines.append([text(_t("failed", lang) + " " + (rep.error or "")[:200])])
+            lines.append([text(_t("failed", lang).rstrip("：:"))])
     else:
         r = ai_terms.report(rep.report_json, lang)
         n = totals(rep.stats or {})

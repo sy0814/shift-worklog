@@ -650,18 +650,20 @@ def enqueue_camera_text(text_id: int) -> None:
 
 def translate_camera_text(text_id: int) -> str:
     """补上空着的语言（已有的不动）。"""
+    from . import departments
     try:
         with SessionLocal() as db:
             x = db.get(CameraText, text_id)
             if x is None or x.translation_status != "pending":
                 return "missing" if x is None else x.translation_status
-            source, shared = x.source, x.shared
+            source = x.source
+            shared = x.shared and x.plant_id == departments.single_plant(db)
         result = error = None
         try:
             result = translate_text(source, shared=True) if shared else translate_text(source)
         except translator.TranslationError as e:
             error = e
-            log.warning("translate camera text %s failed: %s", text_id, e)
+            log.warning("translate camera text %s failed", text_id)
             if not translator.is_configured():
                 return "pending"
         with SessionLocal() as db:

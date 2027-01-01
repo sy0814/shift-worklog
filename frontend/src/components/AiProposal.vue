@@ -5,10 +5,13 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElButton, ElMessage, ElTag } from 'element-plus'
 import api from '../api'
+import { localName } from '../i18n'
+import { useAuth } from '../stores/auth'
 
 const props = defineProps({ modelValue: { type: Object, required: true }, questionId: { type: Number, required: true } })
 const emit = defineEmits(['update:modelValue', 'open'])
 const { t, tm } = useI18n()
+const auth = useAuth()
 const busy = ref('')
 const TYPE = { create: 'success', update: 'warning', delete: 'danger' }
 
@@ -23,7 +26,7 @@ const fieldsOf = (c) => (c.line && c.action === 'create' ? c.fields.filter((f) =
 async function decide(accept) {
   busy.value = accept ? 'yes' : 'no'
   try {
-    const { data } = await api.post(`/assistant/${props.questionId}/proposal`, { accept })
+    const { data } = await api.post(`/assistant/${props.questionId}/proposal`, { accept, plant_id: props.modelValue.plant_id })
     emit('update:modelValue', data)
     if (accept) ElMessage.success(t('prop.done'))
   } catch {
@@ -36,7 +39,10 @@ async function decide(accept) {
 
 <template>
   <div class="ai-proposal">
-    <div class="ap-head">{{ t('prop.title', { n: modelValue.changes.length }) }}</div>
+    <div class="ap-head">
+      <template v-if="auth.multiPlant">{{ localName(auth.plants.find(p => p.id === modelValue.plant_id)) }} · </template>
+      {{ t('prop.title', { n: modelValue.changes.length }) }}
+    </div>
     <div v-for="(c, i) in modelValue.changes" :key="i" class="ap-item">
       <div class="ap-name">
         <el-tag :type="TYPE[c.action]" size="small" disable-transitions>{{ t('prop.' + c.action) }}</el-tag>
@@ -58,7 +64,7 @@ async function decide(accept) {
       <template v-else>
         <span class="ap-note">{{ modelValue.status === 'applied' ? t('prop.applied', { v: modelValue.version }) : t('prop.cancelled') }}</span>
         <el-button v-if="modelValue.status === 'applied' && modelValue.changes.some((c) => c.device)"
-          @click="emit('open', modelValue.changes.find((c) => c.device).device)">{{ t('prop.view') }}</el-button>
+          @click="emit('open', modelValue.changes.find((c) => c.device).device, modelValue.plant_id)">{{ t('prop.view') }}</el-button>
       </template>
     </div>
   </div>

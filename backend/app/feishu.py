@@ -22,7 +22,7 @@ import httpx
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from . import secretbox, translation_service
+from . import departments, secretbox, translation_service
 from .db import SessionLocal, begin_sqlite_write
 from .models import AppSetting, WinccBot
 from .wincc import store
@@ -109,11 +109,13 @@ def save(db: Session, *, url: str | None, secret: str | None, options: dict | No
     # 清除地址时和 record_result 按同一顺序锁配置、结果，避免二者并发时互相等。
     row = db.get(AppSetting, KEY, with_for_update=True)
     v = _options(row) | (options or {})
+    if "plant_id" not in v and url and url.strip():
+        v["plant_id"] = departments.legacy_plant(db)
     if url is not None:
         if url.strip():
             v["url_enc"] = secretbox.encrypt(validate_url(url))
         else:
-            for key in ("url_enc", "secret_enc", "name", "enabled", "topics", "kinds", "sources"):
+            for key in ("url_enc", "secret_enc", "name", "enabled", "topics", "kinds", "sources", "plant_id", "plant_ids"):
                 v.pop(key, None)
             db.execute(delete(AppSetting).where(AppSetting.key == LAST))
     if secret is not None and "url_enc" in v:
@@ -170,9 +172,18 @@ class Bot:
     sources: list[str]
     has_secret: bool
     config: tuple[str, str | None] | None = field(repr=False)
+    plant_id: int | None
+    plant_ids: list[int]
 
     def label(self, lang: str) -> str:
         return self.name or SHARED_NAMES[lang]
+
+    def accepts(self, plant_id: int | None, company: bool = False) -> bool:
+        if company:
+            return self.plant_id is None and plant_id is None
+        if plant_id is None:
+            return False
+        return self.plant_id == plant_id if self.plant_id is not None else plant_id in self.plant_ids
 
 
 def shared(db: Session, cfg=None) -> Bot | None:
@@ -181,13 +192,19 @@ def shared(db: Session, cfg=None) -> Bot | None:
     url, secret = config(db)
     if not url and not v.get("url_enc"):
         return None
+    owner = v.get("plant_id")
+    if "plant_id" not in v:
+        owner = departments.single_plant(db)
+        if owner is None:
+            return None  # 未经迁移的旧设置不能当成公司机器人
     if cfg is None:
         cfg = store.settings(db)
     has_key = bool(v.get("secret_enc"))
     return Bot(
         0, v.get("name"), v.get("enabled", True), cfg.get("alarm_lang", "zh"),
-        v.get("topics", list(TOPICS)), v.get("kinds", list(KINDS)) if cfg["alarm_feishu"] else [],
+        v.get("topics", list(TOPICS) if owner else []), v.get("kinds", list(KINDS) if owner else []) if cfg["alarm_feishu"] else [],
         v.get("sources", []), has_key, (url, secret) if url and (not has_key or secret) else None,
+        owner, v.get("plant_ids", []),
     )
 
 
@@ -197,28 +214,32 @@ def bot(row: WinccBot) -> Bot:
     return Bot(
         row.id, row.name, row.enabled, row.lang, row.topics, row.kinds, row.sources,
         bool(row.secret_enc), (url, secret) if url and (not row.secret_enc or secret) else None,
+        row.plant_id, row.plant_ids or [],
     )
 
 
-def enabled_bots(db: Session, cfg=None):
+def configured_bots(db: Session, cfg=None):
     common = shared(db, cfg)
-    if common and common.enabled:
+    if common:
         yield common
-    for row in db.scalars(select(WinccBot).where(WinccBot.enabled).order_by(WinccBot.id)):
+    for row in db.scalars(select(WinccBot).order_by(WinccBot.id)):
         yield bot(row)
 
 
-def targets(db: Session, topic: str) -> list[Bot]:
+def enabled_bots(db: Session, cfg=None):
+    return (b for b in configured_bots(db, cfg) if b.enabled)
+
+
+def targets(db: Session, topic: str, plant_id: int | None = None, *, company=False) -> list[Bot]:
+    if plant_id is None and not company:
+        plant_id = departments.single_plant(db)
+    bots = [b for b in enabled_bots(db) if b.accepts(plant_id, company)]
     if topic == "manual":
-        # 共用机器人排第一。只有它没设置或停用时才改发给订阅 AI 报表的群。
-        selected = []
-        for b in enabled_bots(db):
-            if b.id == 0:
-                return [b]
-            if any(t in AI_TOPICS for t in b.topics):
-                selected.append(b)
-        return selected
-    return [b for b in enabled_bots(db) if topic in b.topics]
+        # 单厂原先优先发给共用机器人。公司机器人必须另行勾选手动分析。
+        local = [b for b in bots if b.plant_id is not None]
+        selected = [b for b in local if b.id == 0] or [b for b in local if any(t in AI_TOPICS for t in b.topics)]
+        return selected + [b for b in bots if b.plant_id is None and "manual" in b.topics]
+    return [b for b in bots if topic in b.topics]
 
 
 def record_result(bot_id: int, error: str | None) -> None:

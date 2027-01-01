@@ -13,7 +13,9 @@ const { t, locale } = useI18n()
 const auth = useAuth()
 const frame = ref(null)
 const app = () => frame.value?.contentWindow?.winccApp
-const src = `/wincc-app/index.html?${new URLSearchParams({ lang: locale.value })}` // 之后换语言直接调里面的函数，不重新加载
+const query = new URLSearchParams({ lang: locale.value })
+if (auth.currentPlant) query.set('plant_id', auth.currentPlant.id)
+const src = `/wincc-app/index.html?${query}` // 之后换语言直接调里面的函数，不重新加载
 
 // 占满顶栏（手机还有底部标签栏）以外的空间
 const box = ref(null)

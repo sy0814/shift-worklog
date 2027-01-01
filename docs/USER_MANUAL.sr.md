@@ -85,7 +85,7 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 | „Projekti" | „Projekti" / „Periodični obilasci" / „Plan remonta" | Svi |
 | „Oprema" | Spisak opreme i zadatke po opremi | Svi |
 | „Rezervni delovi" | Delove, zahteve za potvrdu, promene zaliha, nepravilnosti i Excel | Osobe sa pravom pregleda, za trenutni pogon |
-| „Topologija" (padajući meni) | „Topologija mreže": mrežni uređaji, veze i trase optike cele fabrike; „Topologija video-nadzora": kamere, svičevi, IP adrese i fotografije | Svi mogu da gledaju; za izmene treba posebno pravo |
+| „Topologija" (padajući meni) | „Topologija mreže": mrežni uređaji, veze i trase optike izabrane celine; „Topologija video-nadzora": kamere, svičevi, IP adrese i fotografije | Svi mogu da gledaju; za izmene treba posebno pravo |
 | „MPP MES" | Šema procesa, trenutne vrednosti, trendovi i alarmi (samo pregled, vidi 10.5) | Osobe sa pravom za MPP MES |
 | „Upravljanje" (padajući meni) | „Uloge i prava", „Obuka i testovi", „Podešavanje menija"…; na dnu, pod „Upravljanje sistemom (cela firma)", su „Podešavanja", „Nalozi i prava", „Rečnik", „Evidencija izmena" i „Povratne informacije" | Administratori sistema (administrator grupe vidi samo ono za šta ima pravo, bez „Upravljanje sistemom") |
 
@@ -570,7 +570,11 @@ Ponovljena provera koristi isti zapis problema. Nalaz automatske provere prelazi
 Promene zaliha potvrđuju se uz mrežu. Bez mreže podaci mogu biti keširani; sačuvan unos nije uspešno izdavanje. Po povratku veze osvežite raspoloživu količinu i potvrdite.
 
 ### 10.3 Topologija mreže
-Na računaru: pređite mišem preko „Topologija" i izaberite „Topologija mreže". Na telefonu: „Još" → „Topologija mreže". Evidencija je jedna za celu fabriku. Jezik prati jezik sistema, a napomene ostaju na izvornom jeziku.
+Na računaru pređite mišem preko „Topologija” i izaberite „Topologija mreže”. Na telefonu otvorite „Još” i dodirnite „Topologija mreže”. Jezik prati jezik sistema, a napomene ostaju na izvornom jeziku.
+
+Svaka celina ima svoje šeme mreže i video-nadzora. Prvo se otvara šema celine kojoj pripada trenutni pogon. Ako imate pristup većem broju celina, izaberite celinu iznad šeme. Kad se koristi samo jedna celina, izbor se ne prikazuje. Nove šeme su prazne. Dosadašnje šeme, verzije i nacrti ostaju u Flotaciji.
+
+Pre prelaska u drugu celinu sačuvajte izmene ili pratite uputstvo na ekranu da zadržite nacrt. Da biste nastavili rad, otvorite prvobitnu celinu u istom pregledaču i sa istim nalogom. Posle ponovne prijave na isti nalog možete nastaviti da čuvate izmene. Ako promenite nalog, ponovo otvorite stranicu. Poništavanje izmena važi za otvorenu šemu. Pre uvoza i čuvanja proverite celinu. Ako je pogon premešten ili postoji novija verzija, napravite kopiju svojih izmena i ponovo otvorite šemu radi provere.
 
 - **„Mapa"**: optički kablovi između zona i ka drugim mestima. Klik na zonu prikazuje detalje, dvoklik otvara šemu.
 - **„Šema zone"**: „Topologija" pokazuje odakle dokle ide linija, „Paneli u ormaru" pokazuje portove po ormarima. Klik na uređaj pokazuje njegove veze, klik na port celu liniju.
@@ -594,7 +598,7 @@ Na računaru: pređite mišem preko „Topologija" i izaberite „Topologija mre
 Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Topologija mreže: izmena" podrazumevano samo administrator sistema. Za izvoz i uvoz datoteka postoje posebna prava „Obe topologije: izvoz” i „Obe topologije: uvoz datoteka”, takođe podrazumevano samo za administratora sistema; za uvoz je potrebno i pravo izmene.
 
 ### 10.4 Topologija video-nadzora
-„Topologija“ → „Topologija video-nadzora“ (na telefonu: „Još“). Postoji jedna za celu fabriku. Jezik prati sistem; nazivi kamera ostaju u originalu.
+„Topologija“ → „Topologija video-nadzora“ (na telefonu: „Još“). Svaka celina ima svoje fotografije, prevode i istoriju verzija. Promena celine je opisana u odeljku 10.3. Jezik prati sistem; nazivi kamera ostaju u originalu. Pregledač može da čuva fotografije i njihove umanjene prikaze 12 sati za isti nalog i istu celinu.
 
 - **Boje veza**: plava je bakarni kabl, zlatna je optika, crvena isprekidana linija znači „za proveru“. Dok se ne promeni, veza sa uređajem u drugoj oblasti prikazuje se kao optika, a u istoj oblasti kao bakar. Za izmenu kliknite na uređaj i desno izaberite u polju „Kabl do nadređenog“; čuva se automatski i može da se opozove. Ako se promeni nadređeni uređaj, ponovo važi pravilo. Deo linije koji deli više uređaja prikazuje se kao optika ako je bar jedna veza optička.
 - **Pretraga**: sva polja za pretragu rade isto. Prvo su stavke koje počinju unetim tekstom, a pronađena slova su označena narandžasto; pogoci u sredini reči su na kraju (za „MI“, KeraMIcka je poslednja). „MI-“ sa crticom daje samo nazive koji počinju sa MI-. „D1“ daje D01, pa D10–D19; „D01“ daje samo D01. Više reči razdvojenih razmakom moraju sve da se poklope; kvačice nisu obavezne. U „Neraspoređeno“ su delimična poklapanja ispod napomene i „Izaberi sve“ ih preskače.
@@ -614,8 +618,8 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 
 **Ko može da menja.** Podrazumevano svi mogu da gledaju, a samo administratori sistema mogu da menjaju, izvoze i uvoze (izvoz i uvoz su posebna prava „Obe topologije: izvoz” i „Obe topologije: uvoz datoteka”). Ko nema pravo, ne vidi dugmad za izmene, a server odbija njegove izmene. Da bi i drugi mogli da menjaju, administrator sistema otvara „Upravljanje" → „Nalozi i prava" → „Uloge i prava":
 
-- **Rukovodioci**: izaberite „Upravnik grupe", otvorite „Topologija", postavite „Topologija video-nadzora: izmena" na „celo preduzeće" i kliknite „Pregledaj i sačuvaj". Šema je jedna za celu fabriku, pa svaki upravnik grupe tada može da menja celu šemu.
-- **Određene osobe**: napravite novu ulogu, postavite „Topologija video-nadzora: izmena" na „celo preduzeće" i sačuvajte, pa u spisku radnika dodelite tu ulogu osobi. Svako ima samo jednu ulogu, zato pri pravljenju nove pod „Početna prava" izaberite dosadašnju ulogu te osobe, pa podesite isti način prijave.
+- **Rukovodioci**. Izaberite „Upravnik grupe”, otvorite „Topologija”, postavite „Topologija video-nadzora: izmena” na „svoja celina” i kliknite „Pregledaj i sačuvaj”. Upravnik tada može da menja celu šemu svoje celine. Izaberite „celo preduzeće” samo za osobe koje održavaju šeme različitih celina.
+- **Određene osobe**: napravite novu ulogu, postavite „Topologija video-nadzora: izmena" na „svoja celina” i sačuvajte, pa u spisku radnika dodelite tu ulogu osobi. Svako ima samo jednu ulogu, zato pri pravljenju nove pod „Početna prava" izaberite dosadašnju ulogu te osobe, pa podesite isti način prijave.
 
 **Posle postavljanja sistema na novi server** šema je prazna. Podatke uvezite jednom:
 
@@ -687,7 +691,7 @@ Ako je izabrana pogrešna datoteka (knjiga šifara, izvoz iz WinCC-a, datoteka s
 
 **Alarmi**: u „Listi” kliknite „Izmeni”, unesite donju i gornju granicu, za svaku „duže od … s”, i označite „Alarm van granica”. Na primer, donja granica 20 i 10 s znači: alarm kad je vrednost ispod 20 punih 10 sekundi. Kad se vrednost vrati, vreme kreće ispočetka; 0 = odmah. Žuto u listi znači da je granica upravo pređena, crveno da je alarm potvrđen.
 
-**Alarmi u više Feishu grupa** (administrator): „Podešavanja → Dodatni Feishu botovi → Dodaj bota”, unesite adresu prilagođenog bota iz Feishu grupe, izaberite šta prima (van granica, prekid veze, disk skoro pun) i izvore, pa kliknite „Pošalji probu”.
+**Alarmi u više Feishu grupa** (administrator): u „Podešavanja → Dodatni Feishu botovi” proverite celinu, kliknite „Dodaj bota”, unesite adresu prilagođenog bota iz Feishu grupe, izaberite šta prima (van granica, prekid veze, disk skoro pun) i izvore, pa kliknite „Pošalji probu”.
 
 **Upozorenja o odstupanju (probno)**: „Alarmi → Upozorenja o odstupanju (probno)”. Prvo povežite WinCC tačke sa opremom (Oprema → Radnje → WinCC tačke) i označite signal rada. Sistem jednom na sat beleži previsoke i preniske vrednosti u odnosu na normalan rad u poslednjih 30 dana, kao i neočekivane zastoje. Samo beleži, bez obaveštenja. Procena počinje posle 48 sati rada; na stranici se vidi dokle je svaka oprema stigla. Molimo da svaki zapis označite kao „Stvarno odstupanje” ili „Lažna uzbuna”.
 
@@ -721,6 +725,7 @@ Otvorite „Ljudi i raspored" → „Radnici".
 - „Otvori naloge onima bez naloga" jednom radnjom otvara naloge svima iz spiska koji ih još nemaju.
 - Pomoću „Dodaj kolonu" dodajte prilagođene kolone (na primer, telefon ili sertifikat). Možete da ih preimenujete ili obrišete.
 - „Uvezi Excel" / „Izvezi Excel". Redovi se povezuju po broju radnika. Prvo proverite, pa potvrdite. Osobe kojih nema u tabeli ostaju u spisku. Nepoznata zaglavlja automatski postaju nove kolone. Kada osobu označite kao neaktivnu, isključuje se i njen nalog; kada je ponovo aktivirate, nalog uključite posebno.
+- Uvoz ne menja postojeće uloge. Novi radnici dobijaju ulogu „Član ekipe”. Po potrebi promenite ulogu u spisku radnika.
 - Dugmad u svakom redu:
   - „Slika": poslata slika se automatski iseče u kvadrat.
   - „Nalog": otvorite nalog, resetujte lozinku, isključite ili otključajte nalog. Osim administratora sistema, dugme nemate za osobu koja ima veća prava od vas.
@@ -753,12 +758,14 @@ Obimi:
   - **„svoj pogon"**: sve ekipe u pogonu osobe.
   - **„svoja celina"**: svi pogoni celine kojoj osoba pripada. Osoba sa pravom „Pregled zadataka" u tom obimu, na primer direktor fabrike, može da bira te pogone u gornjoj traci.
   - **„celo preduzeće"** (ranije „cela fabrika"): svi pogoni svih celina. Osoba sa pravom „Pregled zadataka" u tom obimu može da izabere bilo koji pogon.
-  - Administrator sistema dugmetom „Prava za celo preduzeće" gore desno vidi koje uloge imaju prava u tom obimu i za svaku bira „Zadrži" ili „Samo svoja celina". Topologije, MPP MES i pregled poslovanja postoje samo jednom za celo preduzeće, pa se uloga koja ima samo ta prava može samo zadržati. Ništa se ne menja automatski.
+  - Administrator sistema dugmetom „Prava za celo preduzeće" gore desno vidi koje uloge imaju prava u tom obimu i za svaku bira „Zadrži" ili „Samo svoja celina". Pregled, izmene, uvoz i izvoz obe topologije možete ograničiti na svoju celinu. MPP MES i pregled poslovanja i dalje važe za celo preduzeće. Ništa se ne menja automatski.
 
 - Koristite „Pretraga prava" ili označite „Samo dozvoljeno" da skratite spisak.
 - **„Naziv i podešavanja"**: naziv uloge, način prijave („Nalog za rukovodstvo (korisničko ime + lozinka)" / „Lični nalog (slika + lična lozinka)") i „Posebno na početnoj", za prikaz uloge odvojeno na vrhu pregleda radnika u smeni. Uloge koje ste sami napravili ovde se i brišu.
-- **„Ko koristi ulogu"** (samo kad ima više pogona, takođe u „Naziv i podešavanja"): „Ugrađena (celo preduzeće)" mogu da izaberu svi pogoni, a izmena prava važi za celo preduzeće; ulogu „Samo …" drugi pogoni nemaju na svom spisku i ne mogu da izaberu (kod pozajmljenih radnika naziv uloge se i dalje vidi). Uloge su levo podeljene u te dve grupe. Ako ulogu koriste i ljudi iz drugih pogona, prvo im promenite ulogu. „Član ekipe" uvek važi za celo preduzeće.
-- **„Nova uloga"**: unesite naziv i izaberite početna prava (najmanja ili kopija postojeće uloge). Kad ima više pogona, nova uloga je na početku samo za trenutni pogon; možete da izaberete i „Ugrađena (celo preduzeće)". Zatim ulogu dodelite ljudima u „Radnici".
+- **Ko koristi ulogu**. U odeljku „Naziv i podešavanja” administrator sistema može da izabere „Za celo preduzeće”, jednu celinu ili samo jedan pogon. Prvo promenite uloge svima izvan novog obima, uključujući neaktivne radnike. Uloga „Član ekipe” uvek važi za celo preduzeće.
+  - Ulogu zajedničku za jednu celinu mogu da koriste svi njeni pogoni i osobe neposredno podređene celini ili njenim pogonima. Pri premeštaju unutar celine uloga se zadržava. Po odlasku iz celine osoba ponovo postaje član ekipe. Pravo na ulogu samo jednog pogona prestaje odlaskom iz tog pogona.
+  - Proverite i svako pravo posebno. Na primer, da bi radnici održavali samo šeme svoje celine, izaberite ulogu zajedničku za tu celinu i za izmenu šeme postavite „svoja celina”.
+- **„Nova uloga"**: unesite naziv i izaberite početna prava (najmanja ili kopija postojeće uloge). Kad ima više pogona, nova uloga je na početku samo za trenutni pogon; možete promeniti ko je koristi. Zatim ulogu dodelite ljudima u „Radnici".
 - Na računaru **„Poređenje uloga"** prikazuje sve uloge u jednoj tabeli; označite „Samo razlike" da vidite po čemu se razlikuju. Tabela je samo za pregled.
 - Ako piše da je neko upravo izmenio ulogu, strana već prikazuje najnovije podatke; unesite izmene ponovo. Ako piše da je strana zastarela, osvežite je.
 - Administrator sistema nema ograničenja. Ugrađena uloga „Upravnik pogona" može da upravlja gotovo svim u svom pogonu, uključujući spisak radnika i ekipe. Vidi [12.3](#123-administratori-pogona).
@@ -782,6 +789,8 @@ Kad ima više pogona, prvo se vide nalozi trenutnog pogona; u listi gore desno i
 - **„Ažuriranje sistema".** Kliknite „Proveri ažuriranja" da vidite da li postoji nova verzija i šta je promenjeno. Zatim kliknite „Ažuriraj…", upišite svoju administratorsku lozinku i kliknite „Pokreni ažuriranje"; ne morate da idete do servera. Tokom preuzimanja i pripreme sistem radi normalno, zatim ne radi nekoliko minuta, a na kraju se stranica sama osvežava. Pre ažuriranja se automatski pravi kopija, a ako ažuriranje ne uspe, vraća se prethodna verzija. Izbegavajte vreme primopredaje smene. Server mora imati internet; radi samo na Windows serveru. Dugme „Istorija ažuriranja" pokazuje kada je i ko pokrenuo svako ažuriranje i šta je promenjeno (opisi su na kineskom); zapisi se trajno čuvaju, i za ažuriranja pokrenuta skriptom na serveru. Ako spisak izmena nije preuzet, kliknite „Preuzmi ponovo". Ako je repozitorijum programa privatan, prvo kliknite „Podesi token…" i unesite GitHub token samo za čitanje; kada se bliži istek, ovde se pojavljuje upozorenje – zamenite ga na vreme. Vidi vodič za instalaciju 9.3.
 - **„Feishu botovi".** Ovde se vodi računa o svim botovima za Feishu grupe, najviše 10 (postojeći „Zajednički bot" se ne računa).
   - Kliknite „Dodaj bota", unesite naziv i adresu prilagođenog bota iz Feishu grupe, označite izveštaje i alarme koje ta grupa prima, sačuvajte, pa kliknite „Pošalji probu". Ista poruka može ići u više grupa.
+  - Kad postoji više celina, izaberite „Obim”. Bot jedne celine prima samo njene poruke. Ako izaberete „Celo preduzeće”, označite iz kojih celina i koje vrste poruka bot sme da prima. Upozorenje za disk važi za ceo server. Posle promene obima ponovo označite poruke i proverite grupu kojoj se šalju.
+  - Ako ne označite nijedan izvor WinCC alarma, bot prima alarme iz svih izvora dozvoljenih celina. Izveštaj i njegove tačke moraju biti iz iste celine. Proverite grupu kojoj šaljete poruke jer one sadrže originalne oznake opreme, imena i veze ka internoj mreži.
   - Ispod svakog bota piše „Poslednje slanje", sa vremenom i rezultatom. Ako privremeno ne želite poruke, kliknite „Isključi"; podešavanja ostaju.
   - „Slanje još nije uključeno" znači da sam izveštaj nije uključen; WinCC izveštaji se uključuju u odeljku „Izveštaji".
 - **„Skladište i rezervne kopije".**
