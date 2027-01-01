@@ -137,10 +137,10 @@ def test_review_is_kept_audited_and_not_overwritten(client, mill):
 def test_false_alarm_returns_to_normal_samples(mill):
     case, = run(mill, mill_demo.rising)
     with SessionLocal() as db:
-        assert health.excluded_hours(db, mill.eid, 0, mill.now)
+        assert health.excluded_hours(db, mill.eid, db.get(HealthSetup, mill.eid).plant_id, 0, mill.now)
         db.get(HealthCase, case.id).verdict = "false"
         db.commit()
-        assert not health.excluded_hours(db, mill.eid, 0, mill.now)
+        assert not health.excluded_hours(db, mill.eid, db.get(HealthSetup, mill.eid).plant_id, 0, mill.now)
 
 
 def test_late_data_extends_the_same_card(mill):
@@ -200,3 +200,19 @@ def test_shared_equipment_cases_stay_in_their_plant(client, mill):
         # 另一个厂看同一台共享设备：记录属于别厂，不能带出来
         assert wincc_health._cases(db, mill.eid, pid) == []
         assert wincc_health._cases(db, mill.eid, db.get(HealthCase, case.id).plant_id)
+
+
+def test_task_text_follows_task_permission(client, mill, monkeypatch):
+    """能看设备不等于能看任务正文。"""
+    monkeypatch.setattr(wincc_health, "readable", lambda db, w, task: False)
+    case, = run(mill, mill_demo.rising)
+    r = client.get(f"/api/wincc/health/cases/{case.id}", headers=mill.admin)
+    assert r.status_code == 200 and r.json()["tasks"] == [] and r.json()["cards"] == []
+
+
+def test_hold_longer_than_default_lookback_still_fires(mill):
+    with SessionLocal() as db:
+        setup = db.get(HealthSetup, mill.eid)
+        setup.config = {**setup.config, "params": {**(setup.config.get("params") or {}), "hold_hours": 60}}
+        db.commit()
+    assert [c.rule for c in run(mill, mill_demo.rising)] == ["bearing_temp"]

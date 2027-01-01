@@ -276,10 +276,10 @@ def _episode(rule, group, episode, data):
 EXCLUDE = ("", "real", "unsure", "sensor")
 
 
-def excluded_hours(db, equipment_id, start, end):
+def excluded_hours(db, equipment_id, plant_id, start, end):
     out = set()
     for a, b in db.execute(select(HealthCase.start, HealthCase.last_seen).where(
-            HealthCase.equipment_id == equipment_id, HealthCase.verdict.in_(EXCLUDE),
+            HealthCase.equipment_id == equipment_id, HealthCase.plant_id == plant_id, HealthCase.verdict.in_(EXCLUDE),
             HealthCase.last_seen > start, HealthCase.start < end)):
         out.update(range(a, b, HOUR))
     # 故障快照前后一天：检修和故障过程不当正常样本
@@ -296,7 +296,8 @@ def merge(db, setup, found):
     new = []
     for f in found:
         row = db.scalar(select(HealthCase).where(
-            HealthCase.equipment_id == setup.equipment_id, HealthCase.rule == f["rule"],
+            HealthCase.equipment_id == setup.equipment_id, HealthCase.plant_id == setup.plant_id,
+            HealthCase.rule == f["rule"],
             HealthCase.start <= f["end"] + gap, HealthCase.last_seen >= f["start"] - gap)
             .order_by(HealthCase.id.desc()).limit(1))
         if row and (not row.verdict or f["end"] <= row.end or f["score"] < row.score + 1):
@@ -330,11 +331,12 @@ def load(db, setup, start, end):
 def evaluate(db, setup, hour, count):
     """重新判断最近 count 小时（到 hour 为止）。重复跑结果一样。"""
     p = params(setup.config)
+    count = max(count, int(p["hold_hours"]) + 24)  # 持续时间设得长时，回看范围要盖得住
     first = hour - (count - 1) * HOUR
     pinned = setup.config.get("baseline_until")
     begin = min(first, pinned or first) - (p["window_days"] + p["lag_days"]) * DAY
     data, stable, _ = load(db, setup, begin, hour + HOUR)
-    base = Baseline(data, stable, excluded_hours(db, setup.equipment_id, begin, hour + HOUR), p, pinned)
+    base = Baseline(data, stable, excluded_hours(db, setup.equipment_id, setup.plant_id, begin, hour + HOUR), p, pinned)
     return merge(db, setup, detect(data, base, stable, first, hour))
 
 
@@ -343,7 +345,7 @@ def snapshot(db, setup, until):
     p = params(setup.config)
     start = until - p["window_days"] * DAY
     data, stable, _ = load(db, setup, start, until)
-    sample = sorted(stable - excluded_hours(db, setup.equipment_id, start, until))
+    sample = sorted(stable - excluded_hours(db, setup.equipment_id, setup.plant_id, start, until))
     stats = {}
     for key, values in data.series.items():
         got = [values[h] for h in sample if h in values]
