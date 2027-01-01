@@ -18,6 +18,9 @@ export async function readPhoto({ kind, equipmentId, file, savedId, lang, signal
   return (await api.post('/part-recognition', data, { ...SLOW, silent: true, signal })).data
 }
 
+const words = value => String(value ?? '').trim().split(/\s+/).join(' ')
+// 技术参数的单位分大小写（mA / MA），不能像型号那样忽略
+const same = (field, a, b) => (field === 'technical_parameters' ? words(a) === words(b) : norm(a) === norm(b))
 /** 识别出来的和现在填的比：fill = 空着可以补的，differs = 两边不一样的（不自动改） */
 export function compare(kind, now, found) {
   const fill = {}, differs = []
@@ -25,7 +28,15 @@ export function compare(kind, now, found) {
     const value = (found[field] || '').trim()
     if (!value) continue
     if (isBlank(now[field])) fill[field] = value
-    else if (norm(now[field]) !== norm(value)) differs.push({ field, old: now[field], now: value })
+    else if (!same(field, now[field], value)) differs.push({ field, old: now[field], now: value })
   }
   return { fill, differs }
+}
+
+/** 型号一样的里面找同一种：厂家也一样的优先；对不准（几个都像）时 match 为空、unsure 为 true，由人选 */
+export function pickMatch(list, found) {
+  const model = list.filter(x => norm(x.model) && norm(x.model) === norm(found.model))
+  const exact = model.filter(x => norm(x.manufacturer) && norm(x.manufacturer) === norm(found.manufacturer))
+  const loose = exact.length ? exact : model.filter(x => !norm(x.manufacturer) || !norm(found.manufacturer))
+  return loose.length === 1 ? { match: loose[0], unsure: false } : { match: null, unsure: loose.length > 1 }
 }

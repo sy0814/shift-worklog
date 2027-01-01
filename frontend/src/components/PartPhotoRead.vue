@@ -10,8 +10,10 @@ import { compare, FIELD_LABEL, readPhoto } from '../partPhoto'
 const props = defineProps({ kind: { type: String, required: true }, equipmentId: { type: Number, default: null },
   savedId: { type: Number, default: null }, file: { type: Object, default: null }, now: { type: Object, required: true } })
 const emit = defineEmits(['apply'])
+const busy = defineModel('busy', { type: Boolean, default: false }) // 识别中：外面的「保存」要等它，免得确认后内容又变
 const { t, locale } = useI18n()
-const busy = ref(false), message = ref(''), bad = ref(false), found = ref([]), chosen = ref(null), unread = ref(0)
+let auto = {} // 上次自动填进去的；换选另一个部件时，没被人改过的先撤回，不能两个部件混在一起
+const message = ref(''), bad = ref(false), found = ref([]), chosen = ref(null), unread = ref(0)
 let request = null
 const ready = computed(() => !!props.file || !!props.savedId)
 const differs = computed(() => (chosen.value ? compare(props.kind, props.now, chosen.value).differs : []))
@@ -25,6 +27,7 @@ function reset() {
   found.value = []
   chosen.value = null
   unread.value = 0
+  auto = {}
 }
 watch(() => [props.file, props.savedId, props.equipmentId], reset)
 onUnmounted(reset)
@@ -54,13 +57,16 @@ async function read() {
 
 function choose(part) {
   chosen.value = part
-  const { fill, differs: other } = compare(props.kind, props.now, part)
-  if (!props.now.name?.trim() && part.name) fill.name = part.name
+  const undo = Object.fromEntries(Object.entries(auto).filter(([f, v]) => props.now[f] === v).map(([f]) => [f, '']))
+  const now = { ...props.now, ...undo }
+  const { fill, differs: other } = compare(props.kind, now, part)
+  if (!now.name?.trim() && part.name) fill.name = part.name
+  auto = fill
   const values = Object.keys(fill).filter(f => f !== 'name')
   bad.value = false
   message.value = values.length || fill.name ? t('pai.filled') : other.length ? '' : t('pai.allSame')
   if (!values.length && !other.length && !['model', 'manufacturer', 'technical_parameters'].some(f => part[f])) message.value = t('pai.nothing', { x: part.name })
-  if (Object.keys(fill).length) emit('apply', fill)
+  if (Object.keys({ ...undo, ...fill }).length) emit('apply', { ...undo, ...fill })
 }
 </script>
 

@@ -194,11 +194,12 @@ async function closeEditor() {
 
 // AI 识别：结果只填进表单，核对后点「保存」才写库
 const formNow = computed(() => ({ name: localText(name.value).text, model: model.value, manufacturer: maker.value, technical_parameters: parameters.value }))
+const reading = ref(false)
 function applyPhoto(values) {
-  if (values.name) name.value[locale.value] = values.name
-  if (values.model) model.value = values.model
-  if (values.manufacturer) maker.value = values.manufacturer
-  if (values.technical_parameters) parameters.value = values.technical_parameters
+  if ('name' in values) name.value[locale.value] = values.name
+  if ('model' in values) model.value = values.model
+  if ('manufacturer' in values) maker.value = values.manufacturer
+  if ('technical_parameters' in values) parameters.value = values.technical_parameters
 }
 
 function pickPhoto(file) {
@@ -242,10 +243,14 @@ const table = ref(), picked = ref([]), photosOpen = ref(false)
 // 列表会定时刷新，勾选按编号记；已经删掉的不算
 const chosen = computed(() => { const ids = new Set(picked.value.map(r => r.id)); return rows.value.filter(r => ids.has(r.id)) })
 watch(() => [open.value, props.equipment?.id], () => { picked.value = []; table.value?.clearSelection() })
-const batchNames = ids => rows.value.filter(r => ids.has(r.id)).map(r => localText(r.name).text).join(locale.value === 'zh' ? '、' : ', ')
+const batchNames = ids => {
+  const all = rows.value.filter(r => ids.has(r.id)).map(r => localText(r.name).text)
+  return all.slice(0, 5).join(locale.value === 'zh' ? '、' : ', ') + (all.length > 5 ? ' …' : '')
+}
 async function batch(action) {
   const ids = chosen.value.map(r => r.id)
   if (!ids.length || busy.value) return
+  if (ids.length > 500) { ElMessage.warning(t('pai.batchLimit')); return }
   try {
     await confirmBox(t('pai.confirm.' + action, { n: ids.length }), { type: 'warning', danger: action !== 'reactivate' })
   } catch { return }
@@ -275,7 +280,7 @@ async function photosDone() {
 
 let asking = false
 async function save() {
-  if (!Number.isInteger(quantity.value) || quantity.value < 1 || busy.value || asking) return
+  if (!Number.isInteger(quantity.value) || quantity.value < 1 || busy.value || asking || reading.value) return
   const row = editing.value
   const list = row ? changes(row) : [], withPhoto = photoChanged(row)
   if (row) {
@@ -293,7 +298,6 @@ async function save() {
     if (!editor.value) return
   }
   conflict.value = false
-  const before = new Set(rows.value.map((r) => r.id))
   if (!row || list.length) {
     // 修改：只提交改了的栏目，带上打开时的原值；期间被别人改过后端返回 409
     const now = body(), fields = [...new Set(list.map(c => c.field))]
@@ -308,7 +312,7 @@ async function save() {
     if (!ok) return
   }
   // 新加的部件：保存后才有编号，再传图片
-  const id = row?.id ?? rows.value.find((r) => !before.has(r.id))?.id
+  const id = row?.id ?? (Number(written?.headers['x-created-id']) || undefined)
   // 图片没传成功时可以再点保存：从这次保存好的内容重新比较，不会再加一个部件
   if (withPhoto) editing.value = rows.value.find((r) => r.id === id) || row
   if (id && photo.value) {
@@ -488,14 +492,14 @@ function actions(row, index) {
           <input ref="fileInput" type="file" accept="image/*" @change="pickPhoto($event.target.files[0] || null)" />
           <small>{{ t('parts.photoHint') }}</small>
           <el-checkbox v-if="ownPhoto(editing)" v-model="dropPhoto" :disabled="!!photo">{{ t('parts.deletePhoto') }}</el-checkbox>
-          <PartPhotoRead v-if="editor && equipment" kind="part" :equipment-id="equipment.id" :file="photo"
+          <PartPhotoRead v-if="editor && equipment" v-model:busy="reading" kind="part" :equipment-id="equipment.id" :file="photo"
                          :saved-id="ownPhoto(editing) && !dropPhoto ? editing.id : null" :now="formNow" @apply="applyPhoto" />
         </div>
       </el-form-item>
     </el-form>
     <template #footer>
       <el-button @click="closeEditor">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="busy" :disabled="!quantity || !langs.some((l) => name[l]?.trim())" @click="save">{{ t('common.save') }}</el-button>
+      <el-button type="primary" :loading="busy" :disabled="reading || !quantity || !langs.some((l) => name[l]?.trim())" @click="save">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
 
