@@ -1548,11 +1548,19 @@ class EquipmentPoint(Base):
     """设备关联的 WinCC 测点（多对多，迁移 0077）。读写在 routers/equipment_points.py。"""
 
     __tablename__ = "equipment_points"
+    __table_args__ = (
+        CheckConstraint("run_bit BETWEEN 0 AND 31", name="run_bit"),
+        CheckConstraint("fault_bit BETWEEN 0 AND 31", name="fault_bit"),
+        CheckConstraint("run_bit <> fault_bit", name="distinct_bits"),
+        CheckConstraint("role = 'other' OR (run_bit IS NULL AND fault_bit IS NULL)", name="bit_role"),
+    )
 
     equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), primary_key=True)
     point_id: Mapped[int] = mapped_column(ForeignKey("wincc_points.id"), primary_key=True, index=True)
     part_id: Mapped[int | None] = mapped_column(ForeignKey("equipment_parts.id"), index=True)
     role: Mapped[str] = mapped_column(String(5), default="other", server_default="other")  # run / fault / other
+    run_bit: Mapped[int | None]
+    fault_bit: Mapped[int | None]
 
 
 class WinccPointTable(Base):

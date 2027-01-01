@@ -110,7 +110,7 @@ export function useAuditFormat({ t, te, auth }) {
     if (f === 'work_plan' && isObj(v)) return workPlanText(v, t)
     if (f === 'work_periods' && typeof v === 'string') return v.replace(/: \*$/, `: ${t('seg.full')}`).replace(/-…/g, `–${t('seg.toEnd')}`)
     if (f === 'wincc_points' && Array.isArray(v)) { // 设备关联的测点：位号（用途 · 部件）
-      return v.map((x) => `${x.point}（${[t('epts.' + x.role), x.part].filter(Boolean).join(' · ')}）`).join('、') || '∅'
+      return v.map((x) => `${x.point}（${[x.run_bit == null && x.fault_bit == null ? t('epts.' + x.role) : '', x.run_bit != null && `${t('epts.run')} = ${t('ebit.bit', { n: x.run_bit })}`, x.fault_bit != null && `${t('epts.fault')} = ${t('ebit.bit', { n: x.fault_bit })}`, x.part].filter(Boolean).join(' · ')}）`).join('、') || '∅'
     }
     if (typeof v === 'boolean') return v ? t('common.yes') : t('common.no')
     if (['team_shift', 'shift'].includes(f) && /^\d{4}-\d{2}-\d{2} \w+$/.test(String(v))) {

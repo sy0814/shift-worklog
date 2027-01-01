@@ -13,6 +13,7 @@ from app.models import (
     Role, User, WinccPoint, WinccScreen, WinccSource,
 )
 from app.routers.equipment_point_groups import ABBR
+from app.wincc import output, store
 from .test_equipment_points import _commit_during_request
 
 URL = "/api/equipment-points"
@@ -250,6 +251,113 @@ def test_bulk_add_only_and_audit(client, admin_h, demo):
     assert _bulk(client, admin_h, (d["shared"], (d["run"], "run"))).json()["added"] == 1
 
 
+def test_save_status_bits_and_old_page(client, admin_h, demo):
+    eid, pid = demo["pump"], demo["amps"]
+    url = f"/api/equipment/{eid}/wincc-points"
+    rev = client.get(url, headers=admin_h).json()["rev"]
+    item = dict(point_id=pid, role="other")
+
+    def save(rev, **bits):
+        return client.put(url, headers=admin_h, json=dict(rev=rev, items=[item | bits]))
+
+    def bulk(**bits):
+        data = dict(items=[dict(equipment_id=eid, points=[item | bits])])
+        return client.post(URL + "/bulk", headers=admin_h, json=data)
+
+    for invalid in (dict(run_bit=-1), dict(fault_bit=32), dict(run_bit=True), dict(run_bit=1.5),
+                    dict(run_bit="1"), dict(run_bit=0, fault_bit=0), dict(run_bit=0, role="run"),
+                    dict(fault_bit=1, role="fault"), dict(point_id=demo["run"], run_bit=1)):
+        for response in (save(rev, **invalid), bulk(**invalid)):
+            assert response.status_code == 400 and response.json()["detail"] == "invalid status word bits"
+    assert bulk(run_bit=0, fault_bit=31).json() == dict(added=1, skipped=0)
+    assert bulk(run_bit=1).json() == dict(added=0, skipped=1)
+    assert bulk(run_bit=1, fault_bit=1).status_code == 400
+    assert save(rev).status_code == 409
+    rev = client.get(url, headers=admin_h).json()["rev"]
+    assert save(rev).json()["rev"] == rev
+    assert save(rev, fault_bit=0).status_code == 400
+    part = client.post(f"/api/equipment/{eid}/parts", headers=admin_h, json={"name": {"zh": "泵体"}}).json()[0]
+    result = save(rev, part_id=part["id"]).json()
+    word, = [p for p in result["items"] if p["linked"]]
+    assert (word["run_bit"], word["fault_bit"]) == (0, 31)
+    rev = result["rev"]
+    result = save(rev, part_id=part["id"], fault_bit=None).json()
+    word, = [p for p in result["items"] if p["linked"]]
+    assert result["rev"] != rev and (word["run_bit"], word["fault_bit"]) == (0, None)
+    assert save(rev, run_bit=2).status_code == 409
+    with SessionLocal() as db:
+        logs = list(db.scalars(select(AuditLog).filter_by(field="wincc_points").order_by(AuditLog.id)))
+        assert len(logs) == 3
+        assert json.loads(logs[0].new_value)[0]["run_bit"] == 0
+        assert json.loads(logs[-1].old_value)[0]["fault_bit"] == 31
+        assert json.loads(logs[-1].new_value)[0]["fault_bit"] is None
+
+
+def test_status_hints_and_visibility(client, admin_h, leader_h, demo, monkeypatch):
+    pid, eid = demo["amps"], demo["pump"]
+    url = f"/api/equipment/{eid}/wincc-points"
+    _grant()
+    with SessionLocal.begin() as db:
+        db.get(WinccPoint, pid).name_zh = "状态字"
+        db.get(WinccPoint, demo["run"]).name_zh = "状态字"
+        src = db.get(WinccSource, "Y")
+        src.enabled, src.key_enc = True, "DEMO_KEY"
+        db.add_all([EquipmentPoint(equipment_id=demo[key], point_id=pid, run_bit=i)
+                    for i, key in enumerate(("pump", "foreign"))])
+        a = WinccScreen(name_zh="DEMO_A", data=dict(items=[dict(bind=dict(run=pid, runBit=0))],
+                                                    pipes=[dict(bind=dict(fault=pid, faultBit=31))]))
+        b = WinccScreen(name_zh="DEMO_B", data=dict(items=[
+            dict(bind=dict(run=pid, runBit=7, fault=pid, faultBit=31, invF=True))]))
+        db.add_all([a, b])
+    now = 1000000
+    monkeypatch.setattr(output, "millis", lambda: now)
+    sample = [-2.0, 192, now]
+    live = dict(last_at=now, sample_at=now, values={str(pid): sample, str(demo["run"]): [1, 192, now]})
+    calls = []
+
+    class History:
+        def live(self):
+            calls.append(1)
+            return {"Y": live}
+
+    monkeypatch.setattr(store, "history", History)
+
+    def check(headers, bits, value):
+        points = client.get(url, headers=headers).json()["items"]
+        grouped = client.get(URL + "/groups", headers=headers).json()["groups"][0]["points"]
+        for group in (points, grouped):
+            by_id = {p["id"]: p for p in group}
+            assert by_id[pid]["bits"] == bits and by_id[pid]["value"] == value
+            assert by_id[demo["run"]]["bits"] is None and by_id[demo["run"]]["value"] is None
+        assert by_id[pid]["linked_bits"] == {str(eid): dict(run=0, fault=None)}
+        assert by_id[pid]["linked_roles"] == {str(eid): "other"}
+
+    default = dict(run=1, fault=2, source="default")
+    check(leader_h, default, None)
+    assert not calls
+    _grant(**{"wincc.view": "all"})
+    with SessionLocal.begin() as db:
+        db.merge(PlantSetting(plant_id=src.plant_id, key="wincc_view", value={"default": {"screens": []}}))
+    check(leader_h, default, -2)
+    with SessionLocal.begin() as db:
+        db.get(PlantSetting, (src.plant_id, "wincc_view")).value = {"default": {"screens": [a.id]}}
+    check(leader_h, dict(run=0, fault=31, source="screen"), -2)
+    check(admin_h, dict(run=None, fault=None, source="screen"), -2)
+    for bind, run, fault in [(dict(fault=pid, faultBit=1), None, 1), (dict(run=pid, runBit=2), 2, None),
+                             (dict(run=pid, runBit=0, inv=True), None, 2), (dict(run=pid, runBit=0), 0, 2)]:
+        with SessionLocal.begin() as db:
+            db.get(WinccScreen, a.id).data = dict(items=[dict(bind=bind)])
+        check(leader_h, dict(run=run, fault=fault, source="screen"), -2)
+    for value, quality, at, received in [(1.5, 192, now, now), (3, 0, now, now), (3, 192, now - 6000, now),
+                                         (3, 192, now, now - 6000), (None, 192, now, now)]:
+        live["sample_at"] = received
+        sample[:] = [value, quality, at]
+        check(leader_h, dict(run=0, fault=2, source="screen"), None)
+    live["sample_at"] = now
+    del live["values"][str(pid)]
+    check(leader_h, dict(run=0, fault=2, source="screen"), None)
+
+
 def test_bulk_rejects_and_rolls_back(client, admin_h, demo):
     d = demo
     item = (d["pump"], (d["run"], "run"))
@@ -333,3 +441,68 @@ def test_abbr_concurrent(client, admin_h):
         assert result.status_code == 409
         assert result.json()["detail"] == "wincc abbreviations were changed by someone else"
         assert client.get(url, headers=admin_h).json() == row.value
+
+
+def test_bits_reveal_status_word(client, admin_h, demo):
+    """名称看不出是状态字：画面设过位，或已经按位关联的，也当状态字。"""
+    pid, eid = demo["amps"], demo["pump"]
+    url = f"/api/equipment/{eid}/wincc-points"
+
+    def point():
+        item = next(p for p in client.get(url, headers=admin_h).json()["items"] if p["id"] == pid)
+        groups = client.get(URL + "/groups", headers=admin_h).json()["groups"]
+        grouped = next(p for g in groups for p in g["points"] if p["id"] == pid)
+        return item, grouped
+
+    for p in point():
+        assert p["quantity"] == "current" and p["bits"] is None
+    with SessionLocal.begin() as db:
+        db.add(EquipmentPoint(equipment_id=eid, point_id=pid, run_bit=4))
+    for p in point():  # 批量页面给另一台设备关联时也要认得
+        assert p["quantity"] == "status" and p["bits"] == dict(run=1, fault=2, source="default")
+    plant = client.get(URL + "/groups", headers=admin_h).json()["groups"][0]["plant_id"]
+    with SessionLocal.begin() as db:
+        db.delete(db.get(EquipmentPoint, (eid, pid)))
+        screen = WinccScreen(plant_id=plant, name_zh="DEMO", data=dict(items=[
+            dict(bind=dict(run=pid, runBit=7, fault=pid, faultBit=8))]))
+        db.add(screen)
+    for p in point():
+        assert p["quantity"] == "status" and p["bits"] == dict(run=7, fault=8, source="screen")
+    with SessionLocal.begin() as db:  # 设了位又反相：是状态字，但那一位不猜
+        db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=dict(run=pid, runBit=0, inv=True))])
+    for p in point():
+        assert p["quantity"] == "status" and p["bits"] == dict(run=None, fault=2, source="screen")
+    # 反相的位不猜，也不能被另一个信号的默认值占用
+    for bind in (dict(run=pid, runBit=2, inv=True), dict(fault=pid, faultBit=1, invF=True)):
+        with SessionLocal.begin() as db:
+            db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=bind)])
+        for p in point():
+            assert p["bits"] == dict(run=None, fault=None, source="screen")
+    with SessionLocal.begin() as db:  # 几张画面不一致：同样不能占用
+        db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=dict(run=pid, runBit=b)) for b in (2, 5)])
+    for p in point():
+        assert p["bits"] == dict(run=None, fault=None, source="screen")
+    with SessionLocal.begin() as db:  # 只设了反相、没设位的，看不出是状态字
+        db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=dict(run=pid, inv=True))])
+    for p in point():
+        assert p["quantity"] == "current" and p["bits"] is None
+
+
+def test_bits_survive_when_point_turns_bool(client, admin_h, demo):
+    """采集端把状态字改成开关量：改别的点时不带位，原来的位保留；明确传 null 才清。"""
+    pid, eid = demo["amps"], demo["pump"]
+    url = f"/api/equipment/{eid}/wincc-points"
+    with SessionLocal.begin() as db:
+        db.add(EquipmentPoint(equipment_id=eid, point_id=pid, run_bit=0, fault_bit=31))
+        db.get(WinccPoint, pid).kind = "bool"
+
+    def put(*items):
+        rev = client.get(url, headers=admin_h).json()["rev"]
+        assert client.put(url, headers=admin_h, json=dict(rev=rev, items=list(items))).status_code == 200
+        with SessionLocal() as db:
+            row = db.get(EquipmentPoint, (eid, pid))
+            return row.run_bit, row.fault_bit
+
+    kept = dict(point_id=pid, role="other")
+    assert put(kept, dict(point_id=demo["run"], role="run")) == (0, 31)
+    assert put(kept | dict(run_bit=None, fault_bit=None)) == (None, None)

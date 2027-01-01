@@ -182,7 +182,8 @@ function readout(l) {
   return `${num(v)} ${p.unit}${range}`
 }
 const pct = (x) => { const n = x * 100; return n > 0 && n < 1 ? '<1%' : n > 99 && n < 100 ? '>99%' : `${Math.round(n)}%` }
-const meta = ({ p, num }) => [`${p.source_name} · ${p.item_id}`, p.role !== 'other' && t('epts.' + p.role), p.part && tri(p.part),
+const meta = ({ p, num }) => [`${p.source_name} · ${p.item_id}`, p.role !== 'other' && t('epts.' + p.role),
+  p.run_bit != null && `${t('epts.run')} = ${t('ebit.bit', { n: p.run_bit })}`, p.fault_bit != null && `${t('epts.fault')} = ${t('ebit.bit', { n: p.fault_bit })}`, p.part && tri(p.part),
   p.lo != null && `${t('snap.lo')} ${num(p.lo)}`, p.hi != null && `${t('snap.hi')} ${num(p.hi)}`,
   `${t('snap.valid')} ${pct(VIEWS.find((v) => v.key === view.value).precision === 'sec' ? p.sec_ratio : p.minute_ratio)}`].filter(Boolean).join(' · ')
 

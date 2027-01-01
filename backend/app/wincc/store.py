@@ -17,8 +17,11 @@ from sqlalchemy import text
 from .. import audit
 from ..db import engine, make_engine
 from ..models import AppSetting
+from .signals import bit_of
 
 DAY = 86400
+HOUR = 3600
+RUN_DAYS = 35
 LOW_SPACE = 15 * 1024**3
 DEFAULTS = dict(port=5100, sec_days=7, minute_days=90, hour_days=0, alarm_days=180, alarm_feishu=False, alarm_lang="zh")
 TABLES = ("sec", "minute", "hour")
@@ -120,6 +123,8 @@ class Store:
         self.pg = bind.dialect.name == "postgresql"
         self.engine = bind
         self.prefix = "wincc." if self.pg else ""
+        self._run_work = None
+        self._run_minute = None
         self.path = Path(bind.url.database).parent if not self.pg else Path.cwd()
         with bind.begin() as c:
             if self.pg:
@@ -143,6 +148,12 @@ class Store:
             # 周期记录很小，随分钟、小时表一起备份，服务重启后仍可解释旧报表。
             c.exec_driver_sql(f"""CREATE TABLE IF NOT EXISTS {self.prefix}periods
                 (source text, t bigint, seconds integer NOT NULL, PRIMARY KEY(source,t))""")
+            # 从秒数据派生。部署脚本另备份 WinCC 汇总时排除了 sec*，主库备份排除整个 wincc。
+            c.exec_driver_sql(f"""CREATE TABLE IF NOT EXISTS {self.prefix}sec_run_hours
+                (t bigint NOT NULL, pid integer NOT NULL, bit integer NOT NULL, avg double precision,
+                 n integer NOT NULL, PRIMARY KEY(t,pid,bit))""")
+            # 重启后也要清掉已解除关联的旧行。空表只在建库时探一次主键，不每分钟 DELETE。
+            self._oldest_run = c.scalar(text(f"SELECT min(t) FROM {self.prefix}sec_run_hours"))
             unlogged = "UNLOGGED" if self.pg else ""
             c.exec_driver_sql(f"""CREATE {unlogged} TABLE IF NOT EXISTS {self.prefix}live
                 (source text PRIMARY KEY, data {"json" if self.pg else "text"})""")
@@ -269,6 +280,86 @@ class Store:
             )
             yield from result
 
+    def run_hours(self, pairs, start, end):
+        """只读已经算好的运行位。n=0 也有行，区别于还未补算。"""
+        if not pairs:
+            return
+        ids = ",".join(str(pid) for pid in {int(p) for p, _ in pairs})
+        with self.engine.connect() as c:
+            rows = c.execution_options(stream_results=True).execute(
+                text(f"""SELECT pid,bit,t,avg,n FROM {self.prefix}sec_run_hours
+                         WHERE t>=:s AND t<:e AND pid IN ({ids})"""), dict(s=start, e=end))
+            for row in rows:
+                if (row.pid, row.bit) in pairs:
+                    yield row
+
+    def _run_plan(self, pairs, hour):
+        # 按实际还在的秒数据补，覆盖保留天数调整、磁盘保护和恢复备份的情况。
+        with self.engine.connect() as c:
+            oldest = c.scalar(text(f"SELECT min(t) FROM {self.prefix}sec"))
+        start = hour if oldest is None else oldest // HOUR * HOUR
+        start = max(hour + HOUR - RUN_DAYS * DAY, min(start, hour - HOUR))
+        # 每个 (点, 位) 只留一个待算小时的位图。最近两个完整小时无条件重算，覆盖晚到的包。
+        pending = dict.fromkeys(pairs, (1 << ((hour - start) // HOUR + 1)) - 1)
+        for pid, bit, t, _, _ in self.run_hours(pairs, start, hour - HOUR):
+            pending[pid, bit] &= ~(1 << ((hour - t) // HOUR))
+        return pending
+
+    def _run_hour(self, sources, t, changes):
+        by_pid = defaultdict(list)
+        steps = {}
+        for (pid, bit), src in sources.items():
+            by_pid[pid].append(bit)
+            if src not in steps:
+                steps[src] = {m: step for a, b, step in periods(changes[src], t, t + HOUR)
+                              for m in range(a, b, 60)}
+        counts = {pair: [0, 0] for pair in sources}
+        for row in self.rows("sec", by_pid, t, t + HOUR):
+            minute = row._mapping["t"]
+            vals = self._unpack(row.vals)
+            for bit in by_pid[row.pid]:
+                pair = row.pid, bit
+                counter = counts[pair]
+                for value in vals[::steps[sources[pair]][minute]]:
+                    on = bit_of(value, bit)
+                    if on is not None:
+                        counter[0] += on
+                        counter[1] += 1
+        rows = [dict(pid=pid, bit=bit, t=t, avg=on / n if n else None, n=n)
+                for (pid, bit), (on, n) in counts.items()]
+        # 读秒值、取位时不持有写锁。整小时算完才短事务发布。
+        with self.engine.begin() as c:
+            c.execute(text(f"""INSERT INTO {self.prefix}sec_run_hours(t,pid,bit,avg,n)
+                VALUES (:t,:pid,:bit,:avg,:n) ON CONFLICT(t,pid,bit)
+                DO UPDATE SET avg=excluded.avg,n=excluded.n"""), rows)
+        if self._oldest_run is None or t < self._oldest_run:
+            self._oldest_run = t
+
+    def fill_run_hours(self, pairs, hour, limit, *, minute=None):
+        """预警单线程每分钟一次。逐小时、从新到旧，最多计算 limit 个 (点, 位, 小时)。"""
+        if not pairs:
+            return True
+        if minute is not None and self._run_minute == minute:
+            return False
+        self._run_minute = minute
+        if self._run_work is None or self._run_work[:2] != (hour, pairs):
+            self._run_work = hour, pairs.copy(), self._run_plan(pairs, hour)
+        pending = self._run_work[2]
+        changes = self.period_history()
+        while limit and any(pending.values()):
+            first = min(mask & -mask for mask in pending.values() if mask)
+            batch = {}
+            for pair, mask in pending.items():
+                if mask & first:
+                    batch[pair] = pairs[pair]
+                    if len(batch) == limit:
+                        break
+            self._run_hour(batch, hour - (first.bit_length() - 1) * HOUR, changes)
+            for pair in batch:
+                pending[pair] ^= first
+            limit -= len(batch)
+        return not any(pending.values())
+
     def changed_minute(self, ids, t, period):
         """旧分钟汇总可能混入变更前的样本，有原始秒数据时按当前分钟的周期重算。"""
         rows = {r.pid: r for r in self.rows("minute", ids, t, t + 60)}
@@ -368,14 +459,18 @@ class Store:
         with self.engine.connect() as c:
             if self.pg:
                 for table in TABLES:
+                    extra = " + pg_total_relation_size('wincc.sec_run_hours')" if table == "hour" else ""
                     sizes[table] = int(
                         c.scalar(
-                            text(f"SELECT sum(pg_total_relation_size(relid)) FROM pg_partition_tree('wincc.{table}')")
+                            text(f"SELECT sum(pg_total_relation_size(relid)){extra} FROM pg_partition_tree('wincc.{table}')")
                         )
                         or 0
                     )
             else:
                 for name, size in c.exec_driver_sql("SELECT name,sum(pgsize) FROM dbstat GROUP BY name"):
+                    if name == "sec_run_hours" or name.startswith("sqlite_autoindex_sec_run_hours_"):
+                        sizes["hour"] += size
+                        continue
                     for table in TABLES:
                         if name == table or name.startswith((table + "_", "sqlite_autoindex_" + table + "_")):
                             sizes[table] += size
@@ -386,7 +481,12 @@ class Store:
         today = now // DAY
         low = self.free() < LOW_SPACE
         removed = []
+        cutoff = now // HOUR * HOUR - RUN_DAYS * DAY
+        clean_runs = self._oldest_run is not None and self._oldest_run < cutoff
         with self.engine.begin() as c:
+            if clean_runs:
+                c.execute(text(f"DELETE FROM {self.prefix}sec_run_hours WHERE t<:cutoff"), dict(cutoff=cutoff))
+                oldest = c.scalar(text(f"SELECT min(t) FROM {self.prefix}sec_run_hours"))
             for table in TABLES:
                 days = cfg[table + "_days"]
                 if self.pg:
@@ -409,6 +509,8 @@ class Store:
                             text(f"DELETE FROM {table} WHERE t>=:s AND t<:e"), dict(s=day * DAY, e=(day + 1) * DAY)
                         )
                     removed.append((table, day))
+        if clean_runs:
+            self._oldest_run = oldest
         return low, removed
 
 

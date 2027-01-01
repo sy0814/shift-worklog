@@ -282,3 +282,19 @@ def test_audit_only_changes(client, admin_h, points):
         assert len(logs) == 2
         assert json.loads(logs[-1].old_value) == [{"point": "Y:DEMO_LP07_RUN", "role": "run", "part": None}]
         assert json.loads(logs[-1].new_value) == [{"point": "Y:DEMO_LP07_RUN", "role": "other", "part": None}]
+
+
+def test_bits_change_during_save(client, admin_h, points):
+    eid = eq(client, admin_h, "DEMO_LOCK", "泵")
+    url = f"/api/equipment/{eid}/wincc-points"
+    link = {"point_id": points["amps"], "run_bit": 0, "fault_bit": 31}
+    body = {"rev": client.get(url, headers=admin_h).json()["rev"], "items": [link]}
+    body["rev"] = client.put(url, headers=admin_h, json=body).json()["rev"]
+    with SessionLocal() as db:
+        begin_sqlite_write(db)
+        db.get(Equipment, eid, with_for_update=True)
+        db.get(EquipmentPoint, (eid, points["amps"])).run_bit = 1
+        db.flush()
+        response = _commit_during_request(db, "equipment", lambda: client.put(url, headers=admin_h, json=body))
+        assert response.status_code == 409
+        assert db.get(EquipmentPoint, (eid, points["amps"])).run_bit == 1

@@ -67,6 +67,31 @@ def test_migrations_match_models(engine):
         assert migrate.schema_diff(c) == []
 
 
+def test_0103_equipment_point_bits(engine):
+    cfg = migrate.alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "0102")
+        c.execute(text("INSERT INTO users (id, username, password_hash, full_name, role, lang, is_active, created_at) "
+                       "VALUES (1, 'demo', 'h', 'Demo', 'leader', 'zh', true, CURRENT_TIMESTAMP)"))
+        c.execute(text("INSERT INTO equipment (id, code, source_lang, translation_status, plant_id, "
+                       "created_by, updated_by, created_at, updated_at) SELECT 1, 'QTK-ZJB9', 'zh', 'done', "
+                       "id, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM plants WHERE code='concentrator'"))
+        c.execute(text("INSERT INTO wincc_points (id, source, item_id, alias, name_zh, name_sr, name_en, unit, kind) "
+                       "VALUES (1, 'Q', 'DEMO_STATUS', '', '', '', '', '', 'number')"))
+        c.execute(text("INSERT INTO equipment_points (equipment_id, point_id) VALUES (1,1)"))
+        command.upgrade(cfg, "0103")
+        assert c.execute(text("SELECT role, run_bit, fault_bit FROM equipment_points")).one() == ("other", None, None)
+        for invalid in ("run_bit=-1", "run_bit=32", "fault_bit=-1", "fault_bit=32",
+                        "run_bit=1, fault_bit=1", "run_bit=1, role='run'"):
+            with pytest.raises(DBAPIError), c.begin_nested():
+                c.execute(text(f"UPDATE equipment_points SET {invalid}"))
+        c.execute(text("UPDATE equipment_points SET run_bit=0, fault_bit=31"))
+        command.downgrade(cfg, "0102")
+        assert c.execute(text("SELECT equipment_id, point_id, role FROM equipment_points")).one() == (1, 1, "other")
+        assert not {"run_bit", "fault_bit"} & {col["name"] for col in inspect(c).get_columns("equipment_points")}
+
+
 def test_0102_preserves_wincc_events(engine):
     cfg = migrate.alembic_config()
     with engine.begin() as conn:

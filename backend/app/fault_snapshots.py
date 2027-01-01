@@ -28,6 +28,7 @@ from .models import (
 )
 from .task_service import aware
 from .wincc import scope, store
+from .wincc.signals import bit_of, is_signal
 
 log = logging.getLogger(__name__)
 HOUR = 3600000
@@ -102,6 +103,8 @@ def _points(db, eid, pid):
             "kind": p.kind,
             "decimals": p.decimals,
             "role": link.role,
+            "run_bit": link.run_bit,
+            "fault_bit": link.fault_bit,
             "lo": p.lo,
             "hi": p.hi,
             "part": equipment_parts.names(part) if part else None,
@@ -128,8 +131,9 @@ def infer(history, points, offsets, cycles, at):
     for role, value, source in (("fault", 1, "signal"), ("run", 0, "stop")):
         latest = None
         for p in points:
-            if p["role"] != role:
+            if not is_signal(p, role):
                 continue
+            bit = p.get(role + "_bit")
             src = p["source"]
             delta = offsets[src] or 0
             a, b = _ceil_second(start + delta) - 10, (at + delta) // 1000 + 1
@@ -140,6 +144,8 @@ def infer(history, points, offsets, cycles, at):
                 while t >= until:
                     _, until, step = next(periods)
                 stamp = t * 1000 - delta
+                if bit is not None:
+                    v = bit_of(v, bit)
                 if prev == (t, 1 - value) and v == value and stamp >= start:
                     latest = max(latest or stamp, stamp)
                 prev = (t + step, v)

@@ -159,6 +159,31 @@ def test_inference(case, client, admin_h, source):
         assert s["status"] == "empty" and s["points"][0]["minute_ratio"] == 0
 
 
+@pytest.mark.parametrize("values,source", [
+    ([2.0, -1.0], "signal"), ([2.0, 0.0], "stop"), ([0.0, None, -1.0], "task"), ([2.0, 0.5, 0.0], "task"),
+])
+def test_status_word_inference(case, client, admin_h, values, source):
+    hist, eid, tid, pid, at = case
+    with SessionLocal.begin() as db:
+        link = db.get(EquipmentPoint, (eid, pid))
+        link.role, link.run_bit, link.fault_bit = "other", 1, 31
+        db.get(WinccPoint, pid).kind = "number"
+    hist.merge({at - 60: {pid: dict(enumerate(values))}})
+    fs.run_due()
+    s, = items(client, admin_h, tid)
+    p, = s["points"]
+    assert (p["run_bit"], p["fault_bit"], s["fault_source"]) == (1, 31, source)
+    assert s["fault_at"] == at * 1000 - (0 if source == "task" else 59000)
+    with SessionLocal.begin() as db:
+        db.get(EquipmentPoint, (eid, pid)).fault_bit = 2
+    fs.run_due(fs.instant(s["next_at"] + 1))
+    assert items(client, admin_h, tid)[0]["points"][0]["fault_bit"] == 31
+    # 旧快照没有位号，仍按原本的开关量判断。
+    old = dict(id=pid, source="Q", role="fault")
+    hist.merge({at - 60: {pid: {40: 0.0, 41: 1.0}}})
+    assert fs.infer(hist, [old], {"Q": 0}, {"Q": []}, at * 1000) == ((at - 19) * 1000, "signal")
+
+
 def test_chain_and_ignored(case, client, admin_h, leader_h):
     _hist, eid, tid, pid, _at = case
     eid2 = eq(client, admin_h, "SN-" + uuid4().hex, "模拟设备")
