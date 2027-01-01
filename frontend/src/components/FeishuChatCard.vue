@@ -70,7 +70,7 @@ async function remove(b) {
           <span>{{ $pn(b.name) }}
             <span class="muted">· {{ t('fsc.who', { a: b.account, x: fmtFull(new Date(b.at).toISOString()) }) }}</span>
             <span v-if="!b.approved" class="muted">· {{ t('fsc.pending') }}</span></span>
-          <span>
+          <span class="acts">
             <el-button v-if="!b.approved" link type="primary" @click="approve(b)">{{ t('fsc.approve') }}</el-button>
             <el-button link type="danger" @click="remove(b)">{{ t('fsc.remove') }}</el-button>
           </span>
@@ -89,4 +89,5 @@ ol { padding-left: 20px; line-height: 1.7; font-size: 13px; }
 .good { color: var(--el-color-success); }
 .bad { color: var(--el-color-danger); }
 .bind { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
+.acts { white-space: nowrap; flex: none; }
 </style>
