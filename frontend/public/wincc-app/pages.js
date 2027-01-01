@@ -61,6 +61,7 @@
         err.textContent = ''; if (!A.valid(box)) return false;
         const ch = { id: p.id }; for (const k of ['name_zh', 'name_sr', 'name_en', 'unit', 'decimals', 'lo', 'hi', 'lo_delay', 'hi_delay', 'alarm']) if ((o[k] ?? null) !== (p[k] ?? null)) ch[k] = o[k] ?? null;
         if (!!o.name_checked !== !!p.name_checked || (o.name_checked && ['name_zh', 'name_sr', 'name_en'].some(k => k in ch))) ch.name_checked = !!o.name_checked; // 改了名又勾着 = 改的人核对过了
+        if (ch.name_checked) ch.seen = p.name_zh || ''; // 打开之后别人改过备注就不能算核对
         const mine = NM.filter(k => k in ch), redo = again.checked && mine.length === 1 && ch[mine[0]];
         if (redo) { await A.loadPoints(); if (NM.some(k => A.byId.get(p.id)?.[k] !== p[k])) { err.textContent = t('cChanged'); done(); return false; } } // 要清空另外两种，先看有没有人刚改过
         if (redo) for (const k of NM) if (k !== mine[0]) ch[k] = ''; // 空着的由服务器翻译

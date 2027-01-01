@@ -348,7 +348,7 @@ def put_points(body: list[PointPatch], db: DB, uid: Edit, pid: Target):
             if getattr(row, key) != saved[patch.id][key]:
                 del changes[key]  # 等翻译期间有人填过了
         old = texts.point_names(row)
-        if patch.seen is not None and patch.seen != row.name_zh:
+        if patch.seen is not None and patch.seen != (row.name_zh or ""):
             raise HTTPException(409, "wincc point was changed by someone else")
         if "name_checked" not in changes and any(
                 changes[k] != getattr(row, k) for k in patch.model_fields_set & set(Names.model_fields) if k in changes):
