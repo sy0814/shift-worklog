@@ -27,6 +27,8 @@ def test_vectors(vector):
         assert list(map(list, p.values)) == vector["values"]
     if p.type == v4.HEARTBEAT:
         assert p.heartbeat == json.loads(vector["heartbeat_json"])
+    if p.type == v4.SERVICE:
+        assert json.dumps(p.service, ensure_ascii=False, separators=(",", ":")) == vector["service_json"]
     assert vector["count"] == len(p.points or p.values)
     sealer = v4.Sealer(KEY, p.source, bytes.fromhex(vector["salt"]), vector["counter"] - 1)
     assert v4.encode(p, sealer) == raw
@@ -37,6 +39,52 @@ def test_vectors(vector):
     for bad in (raw[:38], raw + bytes(1200), b"MWC3" + raw[4:]):
         with pytest.raises(ValueError):
             opener.open(bad)
+
+
+def test_service_validation():
+    obj = json.loads(next(v["service_json"] for v in VECTORS["vectors"] if v["type"] == 6 and '"hung"' in v["service_json"]))
+    sealer, opener = v4.Sealer(KEY, "A"), v4.Opener(KEY, "A")
+
+    def packet(body, flags=0, version=0):
+        return v4.Packet(v4.SERVICE, "A", flags, 9, 1, 10, version, service=body)
+
+    def receive(body, flags=0, version=0, count=0):
+        head = v4.HEADER.pack(b"MWC4", 6, ord("A"), flags, 9, 1, 10, version, count, 0)
+        return opener.open(sealer.seal(head + json.dumps(body).encode()))
+
+    for field in ("version", "flags", "count"):
+        with pytest.raises(ValueError):
+            receive(obj, **{field: 1})
+        if field != "count":
+            with pytest.raises(ValueError):
+                v4.encode(packet(obj, **{field: 1}), sealer)
+
+    invalid = [None, [], *({k: v for k, v in obj.items() if k != missing} for missing in obj)]
+    for field, values in {
+        "app": [0, "", "a" * 65], "event": ["unknown", []], "every_s": [True, -1, 0, 60.0, "60", 3601],
+        "up_ms": [False, -1, 2**63], "boot_ms": [None, "0", -3], "last_end": ["start"],
+        "worker": [True, "error"], "restarts": [False, 2**31, -1], "error": [None, "x" * 121, "\0", "\ud800"],
+        "exit": [False, [], {}, dict(why="exit", ago_ms=1), dict(obj["exit"], why="stop"),
+                 *(dict(obj["exit"], code=v) for v in (True, -2**31 - 1, 2**31, "0")),
+                 dict(obj["exit"], ago_ms=-1)],
+        "gap": [False, [], {}, dict(obj["gap"], kind="exit"), dict(obj["gap"], ago_ms=True),
+                dict(obj["gap"], ms=-1), dict(obj["gap"], error="x" * 121)],
+    }.items():
+        invalid.extend({**obj, field: value} for value in values)
+    for body in invalid:
+        with pytest.raises(ValueError):
+            v4.encode(packet(body), sealer)
+        with pytest.raises(ValueError):
+            receive(body)
+
+    extended = dict(obj, future=True, exit=dict(obj["exit"], other=1), gap=dict(obj["gap"], other=2))
+    assert receive(extended) == packet(obj)
+    assert opener.open(v4.encode(packet(extended), sealer)) == packet(obj)
+    edge = dict(obj, error="测" * 120, exit=dict(obj["exit"], code=None))
+    assert opener.open(v4.encode(packet(edge), sealer)) == packet(edge)
+    for every_s in (1, 30, 61, 3600):
+        pulse = packet(dict(obj, every_s=every_s))
+        assert opener.open(v4.encode(pulse, sealer)) == pulse
 
 
 def test_invalid_values_and_length():

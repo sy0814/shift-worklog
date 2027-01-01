@@ -651,7 +651,7 @@ Shift reports and alarm counts use the shift times of the division that owns the
 - **Alarms**: three tabs.
   - **Active faults**: faults reported by WinCC itself that have not cleared, newest first, updated automatically. Messages are shown exactly as in WinCC. Acknowledge them in WinCC; here you can only look.
   - **Fault history**: when a fault came in, was acknowledged and went out. Search by text, source, kind and date.
-  - **Limits and offline**: what this system detects itself: connection lost and restored, and points outside their limits, with how many seconds it lasted.
+  - **Limits and offline**: what this system detects itself: connection lost and restored, and points outside their limits, with how many seconds it lasted. The cause is shown under each lost connection, for example the collector service was stopped, the computer was shut down or lost power, or the network failed. Some causes appear only about a minute after the connection is back; if the cause cannot be determined, nothing is shown. The collector must be version 1.2.0 or newer.
 - **"WinCC faults" near the top**: how many faults are active and the newest one, also in full screen. Click it for the list. On a phone there is only a bell and the number. "May be out of date" means WinCC fault messages are not arriving right now; hover over it for the reason. The line appears only after WinCC fault messages are turned on in the collector program.
 
 **Choosing variables**: wherever variables are linked (trends, scheduled reports, outbound API and push, device variables, shape signals), type part of the name or tag in the point box (all words must match). Where several points are allowed there is “Pick several” next to it (“Add several” in device variables): search → tick or “Select all found” → “Add”. On a phone, tapping the point box opens a full-screen picker. The equipment–WinCC point dialog also has “Select all found”.
@@ -707,7 +707,7 @@ Preview and Feishu show the sample arrival rate and valid data rate for each poi
 3. Install the collector program (64-bit, OPC DA and OPC UA, starts with Windows). See `collector/README.md`. If the collector cannot read WinCC, an operator station can read it and the collector only forwards the data; that is described there too.
 4. When the top right says "Online", fill in names, units and limits for the points in "List".
 
-**When no data arrives**: "Settings" shows the reason under each source, for example a wrong key, an old collector version, or no packets from that IP. Follow the hint.
+**When no data arrives**: "Settings" shows the reason under each source, for example a wrong key, an old collector version, or no packets from that IP. Follow the hint. From collector 1.2.0 it also tells whether the service was stopped, the computer was shut down, the reading process failed, or nothing arrives at all.
 
 **Deleting a source**: in "Settings" click "Delete" on its row, then "Save". Earlier data and names are kept. To use it again choose "Add source → Restore" and generate a new key. The collector keeps sending after this, so turn the source off there too.
 

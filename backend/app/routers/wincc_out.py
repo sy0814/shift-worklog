@@ -203,5 +203,8 @@ def events(db: DB, client: WinccOutClient = _access("events"), limit: int = Quer
     e = WinccEvent
     codes = output.sources(db, client)
     match = output.point_query(client, codes).where(WinccPoint.source == e.source, WinccPoint.id == e.point_id)
-    query = select(e).where(e.source.in_(codes), or_(e.point_id.is_(None), match.exists()))
-    return db.scalars(query.order_by(e.at.desc(), e.id.desc()).limit(limit)).all()
+    # 对外只给原有字段，采集端的错误信息留在内网。
+    query = select(e.id, e.kind, e.source, e.point_id, e.value, e.limit, e.at, e.duration_s).where(
+        e.source.in_(codes), or_(e.point_id.is_(None), match.exists())
+    )
+    return db.execute(query.order_by(e.at.desc(), e.id.desc()).limit(limit)).mappings().all()

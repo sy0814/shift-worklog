@@ -669,7 +669,8 @@ def test_diagnostics(client, admin_h, monkeypatch):
     assert not d.r.receive(raw, IP, now)
     row = read()["Y"]
     assert row == dict(
-        code="Y", state="opc_error", last_at=NOW, packet_at=now, reason="opc", detail="DEMO OPC", receiver_at=now
+        code="Y", state="opc_error", last_at=NOW, packet_at=now, reason="opc", detail="DEMO OPC", receiver_at=now,
+        service=None,
     )
     assert read()[other.src]["reason"] == "none"
     now += 16000

@@ -87,7 +87,8 @@ svg .cap { fill:var(--tc, #27323c); font-weight:500; paint-order:stroke; stroke:
 .limitRow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; } .form .limitRow input { width:92px; } .form .limitRow input.sec { width:72px; }
 /* 来源诊断：先留好高度，内容变了表格不跳；手机上表格能左右滑，文字固定在看得见的宽度里 */
 .srcRow td { border-bottom:0; } .srcRow td:first-child { white-space:nowrap; } .diagRow td { padding-top:0; } .diag { height:52px; vertical-align:top; font-size:13px; color:var(--ink-mid); } .diag div { position:sticky; left:10px; max-width:min(100%, calc(100vw - 64px)); }
-@media (max-width:700px) { .diag { height:118px; } }
+.why { min-width:180px; white-space:normal; font-size:13px; overflow-wrap:anywhere; }
+@media (max-width:700px) { .diag { height:118px; } .why { min-width:0; width:118px; } }
 .groupPick { min-width:180px; max-width:100%; }
 /* 看画面：图例带计数，宽度先留好，数字变了不跳 */
 .leg { display:inline-flex; align-items:center; min-height:28px; padding:2px 8px; border-color:transparent; background:none; font-size:12.5px; } .legend .leg i { border:1px solid #6c7883; } .leg b { min-width:26px; margin-left:4px; text-align:right; font-variant-numeric:tabular-nums; color:var(--ink); } .leg.hot b { color:var(--bad); }

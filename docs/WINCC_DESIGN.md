@@ -59,7 +59,7 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 | 偏移 | 类型 | 内容 |
 |---|---|---|
 | 0 | 4 字节 | `MWC4` |
-| 4 | u8 | 类型：1 数据，2 点表，3 心跳，4 WinCC 报警事件，5 报警状态（4、5 见 4.2 节） |
+| 4 | u8 | 类型：1 数据，2 点表，3 心跳，4 WinCC 报警事件，5 报警状态（4、5 见 4.2 节），6 服务心跳（见 2.1 节） |
 | 5 | u8 | 来源：ASCII `A` / `B`… |
 | 6 | u16 | 标志：bit0 = 重发的包，bit1 = 手动补发 |
 | 8 | u64 | 会话 = 程序这次启动的 UTC 毫秒 |
@@ -76,6 +76,41 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 接收端收齐一版点表后才能解释该版本的数据；不认识的版本先缓存最多 60 秒。旧会话的版本仍能用（重发、补发），所以点表版本要存库。
 
 **心跳包**内容：UTF-8 JSON，每 5 秒一次：`{"protocol":"da|ua","state":"running|connecting|error","error":"短文字","points":500,"good":498,"period_ms":1000,"spool_oldest":毫秒,"app":"1.0.0"}`。
+
+### 2.1 服务心跳：断线是什么原因（用户 2027-01-01，迁移 0102）
+
+上面的心跳由采集子进程发，子进程停了它也停，看不出原因。所以**服务主进程**另外单独发一种包（类型 6），每个启用的来源**每 60 秒一个**（约 500 字节），子进程崩溃、卡死时照样发；启动、子进程退出（最多每 10 秒一次）、停服务、关机时立即加发，停服务和关机连发 3 次。UDP 只发不收，断网期间说不出话，所以恢复后的包里带着断线期间发生过什么。
+
+包头：点表版本 0、条数 0、标志 0；独立的会话号（比上次的大）和包序号。内容是 UTF-8 JSON，**时间一律写「多久以前」（毫秒），不受两台机器时钟不同影响**：
+
+`{"app":"1.2.0","event":"beat","every_s":60,"up_ms":0,"boot_ms":0,"last_end":"stop","worker":"running","restarts":0,"exit":null,"gap":null,"error":""}`
+
+| 字段 | 内容 |
+|---|---|
+| `event` | `start` / `beat` / `exit`（子进程刚退出）/ `stop`（停服务）/ `shutdown`（Windows 关机、重启） |
+| `up_ms`、`boot_ms` | 服务、Windows 已经运行多久 |
+| `last_end` | 服务上一次怎么结束的：`first`（没有记录）/ `stop` / `shutdown` / `crash`（没有正常结束：断电、死机、进程被结束） |
+| `worker`、`restarts` | 采集子进程 `running` / `stopped`；服务启动以来重启过几次 |
+| `exit` | 子进程最近一次退出 `{"why":"exit"\|"hung","code":整数或 null,"ago_ms":…}`，`hung` = 60 秒没进展被结束 |
+| `gap` | 这次运行期间最近一次中断 `{"kind":"sleep"\|"send","ago_ms":结束了多久（0 = 还没结束）,"ms":持续多久,"error":…}`。`sleep` = 电脑睡眠或整机卡住（10 秒以上），`send` = 本机发不出去（网线、网卡、路由） |
+| `error` | 采集子进程最近的错误，最多 120 字；包太长时和 `gap.error` 一起缩短 |
+
+接收端：
+- **不算数据**：不更新 `last_at`，「离线」仍按采集子进程的包判断。旧版采集端没有这种包，一切照旧；旧版接收端不认识类型 6，直接丢掉。
+- 断线事件（`wincc_events.kind = offline`）带 `cause`、`detail`，可以在恢复后补上；判断不出就是空，不猜。
+
+| `cause` | 依据 |
+|---|---|
+| `receiver` | 接收服务自己停过（两次循环隔了 15 秒以上） |
+| `stop` / `shutdown` | 收到停服务 / 关机的包，或服务在断线后才启动且 `last_end` 是它 |
+| `power` | 服务在断线后才启动，`last_end = crash`，Windows 也是断线后才启动 |
+| `crash` | 同上，但 Windows 没有重启过 |
+| `worker` | 服务一直在，子进程在断线前后退出过，或断线期间仍收到服务心跳 |
+| `sleep` / `local_net` | 服务一直在，`gap` 和断线时段重叠 |
+| `network` | 已经恢复，服务一直在，上面都不是：包在路上丢了（交换机、防火墙、线路；用转发时也可能是转发机停了，它没有密钥，自己不发服务心跳） |
+
+- 飞书只发固定的原因文字，不发 `detail`。
+- **负担**：每个来源每天 1440 个小包，不新建表、没有定时任务，事件表多两列。
 
 ### 丢包怎么补
 
@@ -119,7 +154,7 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 | `GET /trend?points=1,2&start=&end=&max=1500` | `{step, series:[{id, t:[…], avg:[…], min:[…], max:[…]}]}`，step 秒 = 1 / 60 / 3600 或其倍数；没有数据的时段也要有点、值为 null。最多 8 个点 |
 | `GET /trend-groups` | 自己的曲线组 `{last:{point_ids, span}|null, groups:[{id, name, point_ids, span}]}`，`span` 秒 = 3600 / 28800 / 86400 / 604800 / 2592000 |
 | `PUT /trend-groups/last`、`POST /trend-groups`、`PUT /trend-groups/{id}`、`DELETE /trend-groups/{id}` | 有查看权限就能用，只能动自己的（别人的 404）。`point_ids` 最多 8 个；PUT 只带 `name` = 只改名。重名 409 `duplicate wincc trend group`，超过 30 组 409 `too many wincc trend groups` |
-| `GET /sources/diagnostics`（管理员） | `[{code, state, last_at, packet_at, reason, detail, receiver_at}]`，`reason`：null（正常）/ `disabled` / `no_key` / `receiver`（接收服务超过 30 秒没动静）/ `key` / `old` / `code` / `ip` / `clock`（最近 60 秒内拒收过）/ `opc` / `none`（没收到任何包）。拒收原因每个来源只记最近一次，常数内存 |
+| `GET /sources/diagnostics`（管理员） | `[{code, state, last_at, packet_at, reason, detail, receiver_at}]`，`reason`：null（正常）/ `disabled` / `no_key` / `receiver`（接收服务超过 30 秒没动静）/ `key` / `old` / `code` / `ip` / `clock`（最近 60 秒内拒收过）/ `opc` / `none`（没收到任何包）；有服务心跳的采集端离线时另有 `stop` / `shutdown` / `worker`（`detail` = 错误）/ `silent`（连服务心跳也超过 150 秒没有：关机、死机或断网，恢复后才知道是哪种）。另有 `service`：null 或 `{at, app, up_ms, boot_ms, restarts, worker}`，最近一次服务心跳。拒收原因每个来源只记最近一次，常数内存 |
 | `GET /export.csv?points=&start=&end=&step=` | CSV，UTF-8 BOM；第一列本地时间，第二列 UTC 毫秒；防公式注入 |
 | `GET /screens`、`POST /screens`、`PUT /screens/{id}`、`DELETE /screens/{id}` | 画面 `{id, version, name_zh, name_sr, name_en, sort, data, has_html}`；POST / PUT 可带底图 `html`（≤ 3 MB，超出 413；PUT 不带 = 不改，`""` = 去掉）；PUT 带 `base_version`，不是最新 → 409 `wincc screen was changed by someone else` |
 | `POST /screens/import` | `{dry_run, items:[{name_zh, name_sr, name_en, data, html?, tags, target_id?, base_version?}]}`，1～30 张，至少一种名称非空。返回 `{results:[{id, version, items, pipes, bound, waiting, lost}]}`，顺序同请求。预览时新建的 id、version 为空，覆盖的返回现有值 |
@@ -130,7 +165,7 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 | `GET /view` | 本人的显示设置 `{shop:{id, name_zh, name_sr, name_en}|null, settings:{…}}`，已合并全厂默认和本车间 |
 | `GET /views`、`PUT /views`（`wincc.edit`） | 本厂全部显示设置 `{rev, shops:[…], items:{"default":{…}, "车间 id":{…}}}`，整份替换；`rev` 不是最新 → 409 `wincc view settings were changed`。键见 `routers/wincc_view.py` 的 `Settings`。没有 `wincc.edit` 的人，`/screens`、`/screens/{id}/html`、`/screens/checks`、`/texts` 按 `screens` 过滤 |
 | `/out/clients`、`/out/pushes`（管理员） | 数据输出的密钥和推送目标，见 [WINCC_OUTPUT_API.md](WINCC_OUTPUT_API.md) |
-| `GET /events?limit=200` | `[{id, kind:"offline"|"online"|"hi"|"lo"|"normal", source, point_id, value, limit, at, duration_s}]`，`duration_s` = 报警前持续了几秒 |
+| `GET /events?limit=200` | `[{id, kind:"offline"|"online"|"hi"|"lo"|"normal", source, point_id, value, limit, at, duration_s, cause, detail}]`，`duration_s` = 报警前持续了几秒，`cause`、`detail` 只有断线有，见 2.1 节 |
 | `GET /reports`、`PUT /reports` | 报表 `[{id, name, kind:"hourly"|"shift"|"daily"|"weekly"|"monthly", time:"HH:MM", lang, point_ids, feishu, enabled, ai}]`，外面包一层 `{rev, items}`，整份替换；`rev` 不是最新 → 409 `wincc reports were changed by someone else` |
 | `GET /reports/{id}/preview` | 最近一期 `{title, start, end, rows:[{point_id, name, unit, kind, avg, min, max, last, run_hours, starts, completeness, arrival_rate, valid_rate, expected_count, received_count, valid_count, bad_count, missing_count, quality_status, analysis_allowed}]}` |
 | `POST /reports/{id}/send` | 立即发飞书 → `{ok:true}`；没有收 WinCC 报表的机器人 → 400 `feishu is not configured`；部分群失败 → 502 `feishu: some bots failed: 名字` |

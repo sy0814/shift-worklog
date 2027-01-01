@@ -22,6 +22,17 @@ from .store import Summary, expected, history, periods
 log = logging.getLogger("wincc")
 LANGS = ("zh", "sr", "en")
 MIN_VALID_PERCENT = 80  # 暂定，待工艺确认
+CAUSES = {
+    "receiver": ("接收服务中断", "Prekid rada servisa za prijem", "Receiver service interrupted"),
+    "stop": ("采集服务停止", "Servis kolektora je zaustavljen", "Collector service stopped"),
+    "shutdown": ("采集电脑关机或重启", "Računar je ugašen ili ponovo pokrenut", "Collector PC shut down or restarted"),
+    "power": ("采集电脑异常重启", "Neočekivano ponovno pokretanje računara", "Unexpected collector PC restart"),
+    "crash": ("采集服务异常退出", "Neočekivan prekid rada servisa kolektora", "Collector service crashed"),
+    "worker": ("采集子进程退出或卡住", "Proces za čitanje je stao ili se zaglavio", "Reading process stopped or froze"),
+    "sleep": ("采集电脑睡眠或卡住", "Računar je bio u mirovanju ili blokiran", "Collector PC was asleep or frozen"),
+    "local_net": ("采集电脑发送失败", "Računar nije mogao da pošalje podatke", "Collector PC failed to send data"),
+    "network": ("网络传输中断", "Prekid prenosa preko mreže", "Network interruption"),
+}
 LABELS = {
     "night": ("夜班", "Noćna smena", "Night shift"),
     "day": ("白班", "Dnevna smena", "Day shift"),
@@ -539,7 +550,9 @@ def _alarm_line(e, lang, points, sources):
             "online": ("已恢复连接", "Veza je ponovo uspostavljena", "Connection restored"),
             "offline": ("连接中断", "Veza je prekinuta", "Connection lost"),
         }
-        return f"{source} · {status[kind][i]}"
+        # 只拼固定译文，采集机的错误原文不发到飞书。
+        cause = CAUSES.get(e.get("cause"))
+        return f"{source} · {status[kind][i]}" + (f" · {cause[i]}" if cause else "")
     p = points.get(e.get("point_id"))
     name = (getattr(p, "name_" + lang) or p.alias or p.item_id) if p else ""
     title = f"{source} · {name}" if name else source

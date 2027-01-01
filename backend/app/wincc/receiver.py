@@ -16,7 +16,7 @@ from ipaddress import IPv4Address
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from .. import audit, secretbox
@@ -31,6 +31,11 @@ FIREWALL_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-fire
 REPORT_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-reports")
 # 异常预警单独一个线程：算得慢也不挡定时报表
 ANOMALY_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-anomalies")
+OFFLINE_MS = 15000
+FOLLOWUP_MS = 180000
+SKEW_MS = 5000  # 采集周期和包到达先后的误差
+WORKER_WAIT_MS = 10000
+RECEIVER_WAIT_MS = 60000
 
 
 def millis():
@@ -45,13 +50,97 @@ def source_version(source):
 def state(live, now):
     if not live.get("last_at"):
         return "never"
-    if now - live["last_at"] > 15000:
+    if now - live["last_at"] > OFFLINE_MS:
         return "offline"
     if now - live.get("beat_at", 0) <= 15000 and live.get("opc") in ("connecting", "error"):
         return "opc_error"
     if "sample_at" not in live or now - live["sample_at"] > max(5000, 3 * live.get("period_ms", 1000)):
         return "stale"
     return "online"
+
+
+def _accept_beat(p, now, session, active_at, recent):
+    # 已经换掉的会话不能回来。时钟回拨重启时，静默一分钟后接受未见过的小会话号。
+    key = str(p.session)
+    if p.seq <= recent.get(key, 0) or (p.session != session and key in recent):
+        return False
+    if p.session < session and now - active_at < 60000:
+        return False
+    recent[key] = p.seq
+    if len(recent) > 32:
+        del recent[next(iter(recent))]
+    return True
+
+
+def service_fresh(service, now):
+    return 0 <= now - service["at"] <= 2500 * service["every_s"]
+
+
+def worker_missing(service, last_at, now):
+    # 网络恢复时服务心跳可能先到，给子进程留两个心跳周期。
+    since = service.get("since", service["at"])
+    return (
+        last_at is not None
+        and since > last_at + OFFLINE_MS
+        and now - since >= WORKER_WAIT_MS
+        and service_fresh(service, now)
+    )
+
+
+def _cause(outage, service, now):
+    """用最后一次收到数据到首次恢复之间的时段核对证据。采集机只提供相对时间。"""
+    start, end = outage["last_at"], outage.get("recovered_at")
+    until = now if end is None else end
+    # 更新系统后短时间内恢复，才能归因于接收端。超时后按普通断线判断。
+    if "receiver_until" in outage and until <= outage["receiver_until"]:
+        return ("receiver" if end is not None else None), None
+    if not service:
+        return None, None
+    at = service["at"]
+    if at < start - SKEW_MS or (end is not None and at > end + FOLLOWUP_MS):
+        return None, None
+    event = service["event"]
+    if event in ("stop", "shutdown") and (end is None or at <= end):
+        return event, None
+
+    if service["boot_ms"] + SKEW_MS < service["up_ms"]:
+        return None, None
+    started = at - service["up_ms"]
+    if started > start:
+        if started > until:
+            return None, None
+        previous = service["last_end"]
+        if previous in ("stop", "shutdown"):
+            return previous, None
+        if previous == "crash":
+            booted = at - service["boot_ms"]
+            if abs(booted - start) > SKEW_MS:
+                return ("power" if booted > start else "crash"), None
+        return None, None
+
+    # 同一次运行里，具体的中断记录优先于仅凭心跳推断子进程异常。
+    gap = service["gap"]
+    exited = service["exit"]
+    # 恢复后又发生过中断，最近的记录可能已覆盖断线时的证据。
+    later = event != "beat" or service["worker"] != "running"
+    if gap:
+        finished = at - gap["ago_ms"]
+        if finished >= start - SKEW_MS and finished - gap["ms"] <= until:
+            return ("sleep" if gap["kind"] == "sleep" else "local_net"), gap["error"] or None
+        later = later or finished > until
+    if exited:
+        when = at - exited["ago_ms"]
+        if start - SKEW_MS <= when <= until:
+            return "worker", service["error"] or None
+        later = later or when > until
+    if at <= until and (event == "exit" or (at >= start and service["worker"] == "stopped")):
+        return "worker", service["error"] or None
+    if worker_missing(service, start, until):
+        return "worker", service["error"] or None
+    # 仅断线前收到过心跳，无法判断网络。
+    if end is not None and at >= end and started < start and not later:
+        return "network", None
+    return None, None
 
 
 class Receiver:
@@ -307,23 +396,30 @@ class Receiver:
         live = self.live[src]
         if p.type in (protocol.ALARM, protocol.ALARM_STATUS):
             return self.faults.receive(p, live, now)
+        if p.type == protocol.SERVICE:
+            previous = live.get("service")
+            if not _accept_beat(
+                p, now, live.get("service_session", -1), previous["at"] if previous else 0,
+                live.setdefault("service_seq", {}),
+            ):
+                return False
+            # 短周期连续来包时，从数据中断后的第一个有效心跳开始等。
+            since = now
+            if previous and p.session == live.get("service_session") and service_fresh(previous, now):
+                first = previous.get("since", previous["at"])
+                if first > (live.get("last_at") or 0) + OFFLINE_MS:
+                    since = first
+            live.update(service_session=p.session, service=dict(p.service, at=now, since=since))
+            return True
         if p.type == protocol.TABLE:
             if not self._table(p, now):
                 return False
         elif p.type == protocol.HEARTBEAT:
             hb = p.heartbeat
-            # 同一会话的旧序号永不续命。时钟回拨重启时，原会话静默一分钟后允许较小的新会话。
-            session = live.get("beat_session", -1)
-            recent = live.setdefault("beat_seq", {})
-            if p.seq <= recent.get(str(p.session), 0):
+            if not _accept_beat(
+                p, now, live.get("beat_session", -1), live.get("session_at", 0), live.setdefault("beat_seq", {})
+            ):
                 return False
-            if p.session < session and now - live.get("session_at", 0) < 60000:
-                return False
-            if p.session != session and str(p.session) in recent:
-                return False
-            recent[str(p.session)] = p.seq
-            if len(recent) > 32:
-                del recent[next(iter(recent))]
             period = hb.get("period_ms", live.get("period_ms", 1000))
             if type(period) is not int or period not in (1000, 2000, 5000, 10000):
                 period = live.get("period_ms", 1000)
@@ -349,6 +445,8 @@ class Receiver:
             live["clock_offset"] = p.sent_ms - now
             if p.session == live.get("beat_session"):
                 live["session_at"] = now
+            if not live.get("connected") and live.get("outages"):
+                live.setdefault("resume_at", now)
             live["last_at"] = now
         return True
 
@@ -504,17 +602,85 @@ class Receiver:
                 )
         return min(1.0, got / max(1, expected(self.changes[src], start, end) * points))
 
+    def _connection(self, src, now):
+        live = self.live[src]
+        online = state(live, now) not in ("offline", "never")
+        changed = online != live.get("connected", False)
+        # 短时间内可能断开多次，每次单独核对、按事件 id 补写。
+        outages = live.get("outages", [])
+        if changed and not online:
+            outage = dict(at=now, last_at=live["last_at"], cause=None, detail=None)
+            if now - live.get("receiver_at", now) > OFFLINE_MS:
+                outage["receiver_until"] = now + RECEIVER_WAIT_MS
+            outages.append(outage)
+        resume_at = live.pop("resume_at", live.get("last_at"))
+        restored = None
+        keep = []
+        for outage in outages:
+            if online and "recovered_at" not in outage:
+                outage["recovered_at"] = resume_at
+                restored = outage
+            if not outage["cause"]:
+                cause, detail = _cause(outage, live.get("service"), now)
+                if cause:
+                    outage.update(cause=cause, detail=detail, pending="id" in outage)
+            if "recovered_at" not in outage or (
+                now - outage["recovered_at"] <= FOLLOWUP_MS and (not outage["cause"] or outage.get("pending"))
+            ):
+                keep.append(outage)
+        live.update(connected=online, receiver_at=now, outages=keep)
+        if changed:
+            if online:
+                self.events.append(dict(source=src, kind="online", at=now))
+                return restored and restored["cause"]
+            else:
+                outage = outages[-1]
+                self.events.append(
+                    dict(source=src, kind="offline", at=now, cause=outage["cause"], detail=outage["detail"])
+                )
+
+    def _backfill(self):
+        pending = [(src, o) for src, live in self.live.items() for o in live.get("outages", ()) if o.get("pending")]
+        if not pending:
+            return
+        try:
+            with SessionLocal.begin() as db:
+                if db.get_bind().dialect.name == "postgresql":
+                    db.execute(text("SET LOCAL lock_timeout = '250ms'"))
+                for src, outage in pending:
+                    db.execute(
+                        update(WinccEvent).where(
+                            WinccEvent.id == outage["id"],
+                            WinccEvent.source == src,
+                            WinccEvent.kind == "offline",
+                            WinccEvent.at == outage["at"],
+                            WinccEvent.cause.is_(None),
+                        ).values(cause=outage["cause"], detail=outage["detail"])
+                    )
+            for _, outage in pending:
+                del outage["pending"]
+        except Exception as exc:
+            log.warning("WinCC 断线原因补写失败（%s），下次重试", reason(exc))
+
     def tick(self, now):
         self.flush(now)
+        restored = {}
         for src in self.sources:
             live = self.live[src]
-            live["receiver_at"] = now
-            online = state(live, now) not in ("offline", "never")
-            if live.get("connected", False) != online:
-                self.events.append(dict(source=src, kind="online" if online else "offline", at=now))
-            live["connected"] = online
+            if cause := self._connection(src, now):
+                restored[src] = cause
             points = live.get("points") or live.get("table_size") or sum(s == src for s in self.owners.values())
             live["completeness"] = self.completeness(src, now // 1000, points)
+        if self.events:
+            rows = [WinccEvent(**event) for event in self.events]
+            with SessionLocal.begin() as db:
+                db.add_all(rows)
+            for row, event in zip(rows, self.events):
+                if row.kind == "offline":
+                    self.live[row.source]["outages"][-1]["id"] = row.id
+                elif row.kind == "online" and row.source in restored:
+                    event["cause"] = restored[row.source]  # 恢复原因只用于通知
+        self._backfill()
         # 没有可接收的来源时，用空代号发布接收服务心跳。
         publish = self.live
         if not publish or self.passive != self.published:
@@ -522,9 +688,6 @@ class Receiver:
             self.published = self.passive.copy()
         self.store.save_live(publish)
         if self.events:
-            with SessionLocal() as db:
-                db.add_all(WinccEvent(**event) for event in self.events)
-                db.commit()
             events, self.events = self.events, []
             self._notify(events)
         self.faults.expire(now)

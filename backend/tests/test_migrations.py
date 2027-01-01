@@ -67,6 +67,20 @@ def test_migrations_match_models(engine):
         assert migrate.schema_diff(c) == []
 
 
+def test_0102_preserves_wincc_events(engine):
+    cfg = migrate.alembic_config()
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0102-1")
+        conn.execute(text("INSERT INTO wincc_events (kind, source, at) VALUES ('offline', 'Q', 12345)"))
+        command.upgrade(cfg, "0102")
+        assert conn.execute(text("SELECT at, cause, detail FROM wincc_events")).one() == (12345, None, None)
+        conn.execute(text("UPDATE wincc_events SET cause='worker', detail='DEMO'"))
+        command.downgrade(cfg, "-1")
+        assert conn.execute(text("SELECT kind, source, at FROM wincc_events")).one() == ("offline", "Q", 12345)
+        assert not {"cause", "detail"} & {c["name"] for c in inspect(conn).get_columns("wincc_events")}
+
+
 def test_0083_old_camera_texts_are_private_by_default(engine):
     cfg = migrate.alembic_config()
     with engine.begin() as conn:

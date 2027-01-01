@@ -43,6 +43,9 @@ public class ProtocolTests
                 case 3:
                     packet = V4.Pulse(version, JsonSerializer.Deserialize<Heartbeat>(Get("heartbeat_json").GetString()!)!);
                     break;
+                case 6:
+                    packet = V4.Service(JsonSerializer.Deserialize<ServiceStatus>(Get("service_json").GetString()!)!);
+                    break;
                 default: throw new InvalidDataException();
             }
             byte[] actual = V4.Encode(packet, Get("source").GetString()![0], Get("flags").GetUInt16(),

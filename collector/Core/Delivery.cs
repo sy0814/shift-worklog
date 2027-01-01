@@ -39,6 +39,15 @@ public sealed class Delivery
     bool preferRetry, preferData;
     volatile bool hurry;
     public long Failures => Interlocked.Read(ref failures);
+    long blocked;
+    volatile string blockedError = "";
+    /// <summary>本机发不出去的次数（网线、网卡、路由），不含队列满</summary>
+    public long Blocked => Interlocked.Read(ref blocked);
+    public string BlockedError => blockedError;
+    long lastSent, blockedAt, sentBefore;
+    /// <summary>最近一次发不出去的时间，和那之前最后一次发出去的时间。都是 Windows 已运行的毫秒数（各进程通用），0 = 还没有</summary>
+    public long BlockedAt => Interlocked.Read(ref blockedAt);
+    public long SentBefore => Interlocked.Read(ref sentBefore);
 
     public Delivery(Source source, Action<byte[]> send, Action<string> log, TimeProvider? clock = null, ulong after = 0)
     {
@@ -89,8 +98,16 @@ public sealed class Delivery
         try
         {
             send(V4.Encode(p, source.Code, flags, session, seq, clock.GetUtcNow().ToUnixTimeMilliseconds(), seal));
+            lastSent = Environment.TickCount64;
         }
-        catch (Exception e) { Failed(e.Message); }
+        catch (Exception e)
+        {
+            blockedError = e.Message;
+            Interlocked.Exchange(ref sentBefore, lastSent);
+            Interlocked.Exchange(ref blockedAt, Environment.TickCount64);
+            Interlocked.Increment(ref blocked);
+            Failed(e.Message);
+        }
     }
 
     bool TryNext(out Packet packet)

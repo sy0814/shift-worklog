@@ -48,7 +48,7 @@ from ..models import (
 from ..security import get_session_user, require_ops
 from ..wincc import ai, anomalies, parts, protocol, reports, screens as drawings, scope, store, texts, views
 from ..wincc.views import revision as _revision
-from ..wincc.receiver import millis, source_version, state
+from ..wincc.receiver import SKEW_MS, millis, service_fresh, source_version, state, worker_missing
 from . import transfers, translation
 
 router = APIRouter(prefix="/api/wincc", tags=["wincc"])
@@ -482,6 +482,15 @@ def _diagnosis(source, has_key, item, status, now, receiver_at):
         return rejected[1], rejected[2]
     if status in ("opc_error", "stale"):
         return "opc", item.get("error", "")
+    if service := item.get("service"):
+        last_at = item.get("last_at")
+        if last_at and service["at"] < last_at - SKEW_MS:
+            return "silent", ""
+        if service["event"] in ("stop", "shutdown"):
+            return service["event"], ""
+        if (service["worker"] == "stopped" and service_fresh(service, now)) or worker_missing(service, last_at, now):
+            return "worker", service["error"]
+        return "silent", ""
     return "none", ""
 
 
@@ -502,6 +511,8 @@ def diagnostics(db: DB, admin: Ops, pid: Target):
             item = {"packet_at": data.get("", {}).get("arrivals", {}).get(source.allowed_ip)}
         status = state(item, now)
         reason, detail = _diagnosis(source, has_key, item, status, now, receiver_at)
+        service = item.get("service")
+        fields = ("at", "app", "up_ms", "boot_ms", "restarts", "worker")
         result.append(
             dict(
                 code=source.code,
@@ -511,6 +522,7 @@ def diagnostics(db: DB, admin: Ops, pid: Target):
                 reason=reason,
                 detail=detail,
                 receiver_at=receiver_at,
+                service={k: service[k] for k in fields} if service else None,
             )
         )
     return result
