@@ -61,7 +61,8 @@ def _data(db, setup):
 def _status(db, setup, data, stable, base, hour):
     """四张状态卡：abnormal 已确认 / review 待复核 / normal / nodata 没法判断。"""
     ongoing = db.execute(select(HealthCase.grp, HealthCase.verdict).where(
-        HealthCase.equipment_id == setup.equipment_id, HealthCase.last_seen > hour - DAY)).all()
+        HealthCase.equipment_id == setup.equipment_id, HealthCase.plant_id == setup.plant_id,
+        HealthCase.last_seen > hour - DAY)).all()
     recent = [t for t in stable if t > hour - DAY]
     cache, out = {}, {}
     for group in health.GROUPS:
@@ -82,8 +83,9 @@ def _case(row, users=None):
     return out
 
 
-def _cases(db, eid, limit=100):
-    rows = db.scalars(select(HealthCase).where(HealthCase.equipment_id == eid)
+def _cases(db, eid, pid, limit=100):
+    # 公司共享设备各厂都看得见，异常记录和复核内容只给记录所属的厂
+    rows = db.scalars(select(HealthCase).where(HealthCase.equipment_id == eid, HealthCase.plant_id == pid)
                       .order_by(HealthCase.last_seen.desc(), HealthCase.id.desc()).limit(limit)).all()
     users = dict(db.execute(select(User.id, User.full_name)
                             .where(User.id.in_({r.reviewed_by for r in rows if r.reviewed_by}))).all())
@@ -128,7 +130,7 @@ def detail(eid: int, db: DB, w: View, pid: Target):
                for name in ("run", "fault")}
     out = dict(equipment_id=eid, code=e.code, names=_names(e), points=points, signals=signals,
                suggest=health.suggest([(p.id, p.name_zh) for link, p in linked]),
-               can_edit=w.plant_ok("wincc.edit", pid), setup=None, cases=_cases(db, eid), baselines=[])
+               can_edit=w.plant_ok("wincc.edit", pid), setup=None, cases=_cases(db, eid, pid), baselines=[])
     if setup is None:
         return out
     data, stable, state, base, hour = _data(db, setup)
@@ -383,7 +385,8 @@ def case_detail(cid: int, db: DB, w: View, pid: Target):
                               equipment_access.stats_tasks(w))
                        .order_by(Task.shift_date.desc()).limit(5)).all()
     history_rows = db.execute(select(HealthCase.id, HealthCase.start, HealthCase.verdict).where(
-        HealthCase.equipment_id == row.equipment_id, HealthCase.rule == row.rule, HealthCase.id != row.id)
+        HealthCase.equipment_id == row.equipment_id, HealthCase.plant_id == pid, HealthCase.rule == row.rule,
+        HealthCase.id != row.id)
         .order_by(HealthCase.start.desc()).limit(10)).all()
     return dict(case=_case(row), curves=curves,
                 alarms=[dict(at=a.at, kind=a.kind, value=a.value, point=_names(a.WinccPoint),
