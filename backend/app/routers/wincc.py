@@ -408,6 +408,12 @@ def _diagnosis(source, has_key, item, status, now, receiver_at):
         return rejected[1], rejected[2]
     if status in ("opc_error", "stale"):
         return "opc", item.get("error", "")
+    if service := item.get("service"):
+        if service["event"] in ("stop", "shutdown"):
+            return service["event"], ""
+        if now - service["at"] > 150000:
+            return "silent", ""
+        return "worker", service["error"]
     return "none", ""
 
 
@@ -426,6 +432,8 @@ def diagnostics(db: DB, admin: Admin):
             item = {"packet_at": data.get("", {}).get("arrivals", {}).get(source.allowed_ip)}
         status = state(item, now)
         reason, detail = _diagnosis(source, has_key, item, status, now, receiver_at)
+        service = item.get("service")
+        fields = ("at", "app", "up_ms", "boot_ms", "restarts", "worker")
         result.append(
             dict(
                 code=source.code,
@@ -435,6 +443,7 @@ def diagnostics(db: DB, admin: Admin):
                 reason=reason,
                 detail=detail,
                 receiver_at=receiver_at,
+                service={k: service[k] for k in fields} if service else None,
             )
         )
     return result

@@ -1607,6 +1607,8 @@ class WinccEvent(Base):
     __tablename__ = "wincc_events"
 
     duration_s: Mapped[int | None]
+    cause: Mapped[str | None] = mapped_column(String(12))
+    detail: Mapped[str | None] = mapped_column(String(120))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(10))

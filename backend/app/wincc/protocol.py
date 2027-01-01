@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-DATA, TABLE, HEARTBEAT, ALARM, ALARM_STATUS = 1, 2, 3, 4, 5
+DATA, TABLE, HEARTBEAT, ALARM, ALARM_STATUS, SERVICE = 1, 2, 3, 4, 5, 6
 ALARM_ID = re.compile("[0-9a-f]{16}")
 ALARM_NAMES = ("src", "cond", "cls", "typ", "area")
 MAX_PACKET = 1200
@@ -48,6 +48,7 @@ class Packet:
     heartbeat: dict | None = None
     alarm: dict | None = None
     alarm_status: dict | None = None
+    service: dict | None = None
 
 
 def _integer(value, low=0, high=(1 << 63) - 1):
@@ -63,6 +64,49 @@ def _text(value, limit):
 
 def _ident(value):
     return isinstance(value, str) and ALARM_ID.fullmatch(value) is not None
+
+
+def _service(flags, version, count, obj):
+    if flags or version or count or not isinstance(obj, dict):
+        raise ValueError("service header")
+    get = obj.get
+    if (
+        not _text(get("app"), 64) or not get("app")
+        or get("event") not in ("start", "beat", "exit", "stop", "shutdown")
+        or not _integer(get("every_s"), 60, 60)
+        or not _integer(get("up_ms"))
+        or not _integer(get("boot_ms"))
+        or get("last_end") not in ("first", "stop", "shutdown", "crash")
+        or get("worker") not in ("running", "stopped")
+        or not _integer(get("restarts"), 0, 2147483647)
+        or "exit" not in obj or "gap" not in obj
+        or not _text(get("error"), 120)
+    ):
+        raise ValueError("service")
+    names = ("app", "event", "every_s", "up_ms", "boot_ms", "last_end", "worker", "restarts", "exit", "gap", "error")
+    result = {k: obj[k] for k in names}
+    exited, gap = obj["exit"], obj["gap"]
+    if exited is not None:
+        if (
+            not isinstance(exited, dict)
+            or exited.get("why") not in ("exit", "hung")
+            or "code" not in exited
+            or (exited["code"] is not None and not _integer(exited["code"], -2147483648, 2147483647))
+            or not _integer(exited.get("ago_ms"))
+        ):
+            raise ValueError("service exit")
+        result["exit"] = {k: exited[k] for k in ("why", "code", "ago_ms")}
+    if gap is not None:
+        if (
+            not isinstance(gap, dict)
+            or gap.get("kind") not in ("sleep", "send")
+            or not _integer(gap.get("ago_ms"))
+            or not _integer(gap.get("ms"))
+            or not _text(gap.get("error"), 120)
+        ):
+            raise ValueError("service gap")
+        result["gap"] = {k: gap[k] for k in ("kind", "ago_ms", "ms", "error")}
+    return result
 
 
 def _alarm_fields(t, flags, version, count, obj):
@@ -194,7 +238,7 @@ class Opener:
 def encode(p: Packet, sealer: Sealer) -> bytes:
     if (
         p.source != sealer.source or len(p.source) != 1 or not "A" <= p.source <= "Z"
-        or not _integer(p.type, 1, 5) or not _integer(p.flags, 0, 3)
+        or not _integer(p.type, DATA, SERVICE) or not _integer(p.flags, 0, 3)
         or not _integer(p.session, 0, 2**64 - 1) or not _integer(p.seq, 1, 2**64 - 1)
         or not _integer(p.sent_ms, -(2**63)) or not _integer(p.version, 0, 2**32 - 1)
     ):
@@ -212,9 +256,10 @@ def encode(p: Packet, sealer: Sealer) -> bytes:
             raise ValueError("parts")
         body = struct.pack("<HH", p.part, p.total) + b"".join(map(point_bytes, p.points))
         count = len(p.points)
-    elif p.type == HEARTBEAT:
-        body = json.dumps(p.heartbeat, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    elif p.type in (HEARTBEAT, SERVICE):
         count = 0
+        obj = p.heartbeat if p.type == HEARTBEAT else _service(p.flags, p.version, count, p.service)
+        body = json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
     elif p.type in (ALARM, ALARM_STATUS):
         obj = p.alarm if p.type == ALARM else p.alarm_status
         count = 1
@@ -286,6 +331,8 @@ def _parse(raw: bytes, source: str) -> Packet:
             fields = dict(heartbeat=hb)
         elif t in (ALARM, ALARM_STATUS):
             fields = _alarm_fields(t, flags, version, count, json.loads(body.decode()))
+        elif t == SERVICE:
+            fields = dict(service=_service(flags, version, count, json.loads(body.decode())))
         else:
             raise ValueError("packet type")
     except (struct.error, RecursionError) as exc:

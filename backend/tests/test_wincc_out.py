@@ -218,7 +218,7 @@ def test_faults_and_events(client, data, issue):
             db.add(WinccAlarm(**content, key="a" * 16, since=900, started=900, packet_order=bytes(16),
                               version=source_version(db.get(WinccSource, code))))
             db.add(WinccAlarmLog(**content, kind="in", eid="a" * 16))
-            db.add(WinccEvent(source=code, at=900, kind="offline"))
+            db.add(WinccEvent(source=code, at=900, kind="offline", cause="worker", detail="DEMO_PRIVATE"))
         for pid in ids[:4]:
             db.add(WinccEvent(source="J", at=901, kind="hi", point_id=pid))
     h = bearer(issue(sources=["J", "L", "M"], point_ids=[ids[0], ids[3]], all_points=False)["token"])
@@ -230,6 +230,7 @@ def test_faults_and_events(client, data, issue):
     assert {f["source"] for f in client.get(API + "/faults", headers=unrestricted).json()["items"]} == {"J", "K"}
     rows = client.get(API + "/events", headers=h).json()
     assert [(e["source"], e["point_id"]) for e in rows] == [("J", ids[0]), ("J", None)]
+    assert all(set(e) == {"id", "kind", "source", "point_id", "value", "limit", "at", "duration_s"} for e in rows)
 
 
 def test_push(client, admin_h, data, monkeypatch):

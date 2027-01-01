@@ -40,8 +40,10 @@ def test_0097_data_roundtrip(engine):
             FROM plants WHERE code='concentrator'"""))
         home = db.scalar(text("SELECT id FROM plants WHERE code='concentrator'"))
         n = db.scalar(text("SELECT count(*) FROM plants"))
-        command.upgrade(cfg, "0097")
+        # 模型对应最新迁移，核对后回到 0097 测这一版本的降级保护。
+        command.upgrade(cfg, "head")
         assert migrate.schema_diff(db) == []
+        command.downgrade(cfg, "0097")
         assert db.scalar(text("SELECT plant_id FROM shift_config WHERE id=1")) == home
         assert db.scalar(text("SELECT count(*) FROM shift_config WHERE day_start='08:00:00'")) == n
         assert db.scalar(text("SELECT count(*) FROM holidays WHERE kind='workday' AND name='补班'")) == n
@@ -63,7 +65,7 @@ def test_0097_data_roundtrip(engine):
         assert db.execute(text("SELECT id FROM shift_config")).scalar_one() == 1
         assert db.execute(text("SELECT name FROM holidays")).scalar_one() == "选矿"
         assert str(db.scalar(text("SELECT value FROM app_settings WHERE key='overdue_hours'"))) == "19"
-        command.upgrade(cfg, "0097")
+        command.upgrade(cfg, "head")
         assert migrate.schema_diff(db) == []
         assert db.scalar(text("SELECT count(*) FROM holidays WHERE name='选矿'")) == n
         assert db.scalar(text("SELECT count(*) FROM equipment")) == 2

@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from sqlalchemy import select, update
 
-from .. import audit, feishu, report_schedule, schedule_service
+from .. import audit, feishu, outbound, report_schedule, schedule_service
 from ..config import get_settings
 from ..db import SessionLocal
 from ..models import WinccPoint, WinccReport, WinccScreen, WinccSource
@@ -22,6 +22,17 @@ from .store import Summary, expected, history, periods
 log = logging.getLogger("wincc")
 LANGS = ("zh", "sr", "en")
 MIN_VALID_PERCENT = 80  # 暂定，待工艺确认
+CAUSES = {
+    "receiver": ("接收服务中断", "Prekid rada servisa za prijem", "Receiver service interrupted"),
+    "stop": ("采集服务停止", "Servis kolektora je zaustavljen", "Collector service stopped"),
+    "shutdown": ("采集机关机或重启", "Računar je ugašen ili ponovo pokrenut", "Collector PC shut down or restarted"),
+    "power": ("采集机异常重启", "Neočekivano ponovno pokretanje računara", "Unexpected collector PC restart"),
+    "crash": ("采集服务异常退出", "Neočekivan prekid rada servisa kolektora", "Collector service crashed"),
+    "worker": ("采集子进程退出或卡住", "Proces za čitanje je stao ili se zaglavio", "Reading process stopped or froze"),
+    "sleep": ("采集机睡眠或卡住", "Računar je bio u mirovanju ili blokiran", "Collector PC was asleep or frozen"),
+    "local_net": ("采集机发送失败", "Računar nije mogao da pošalje podatke", "Collector PC failed to send data"),
+    "network": ("网络传输中断", "Prekid prenosa preko mreže", "Network interruption"),
+}
 LABELS = {
     "night": ("夜班", "Noćna smena", "Night shift"),
     "day": ("白班", "Dnevna smena", "Day shift"),
@@ -488,7 +499,9 @@ def _alarm_line(e, lang, points, sources):
             "online": ("已恢复连接", "Veza je ponovo uspostavljena", "Connection restored"),
             "offline": ("连接中断", "Veza je prekinuta", "Connection lost"),
         }
-        return f"{source} · {status[kind][i]}"
+        # 只拼固定译文，采集机的错误原文不发到飞书。
+        cause = CAUSES.get(e.get("cause"))
+        return f"{source} · {status[kind][i]}" + (f" · {cause[i]}" if cause else "")
     p = points.get(e.get("point_id"))
     name = (getattr(p, "name_" + lang) or p.alias or p.item_id) if p else ""
     title = f"{source} · {name}" if name else source
@@ -534,6 +547,9 @@ def notify(events, cfg):
         if not targets:
             return
         sources = dict(db.execute(select(WinccSource.code, WinccSource.name)).all())
+        if any(e["kind"] in ("online", "offline") for _, _, _, selected in targets for e in selected):
+            redactor = outbound.Redactor(*outbound._people())
+            sources = {code: name if redactor.mask(name) == name else code for code, name in sources.items()}
         ids = {e["point_id"] for e in events if e.get("point_id")}
         points = {p.id: p for p in db.scalars(select(WinccPoint).where(WinccPoint.id.in_(ids)))}
         for key, config, lang, selected in targets:

@@ -163,6 +163,34 @@
       "salt": "762247a13c87a22130d085fdbe30bbb6",
       "counter": 5000000035,
       "hex": "4d57433441000000762247a13c87a22130d085fdbe30bbb623f2052a0100000057ad267ae1ff627a331463fef3f0399b90114d4c570c2ea550e172287e5928ff7f72be76f50acba7c894139a816e60f63008f86efea218b79d6e068222c7e9d8fd997c7012a9ded354e03b1d8bb30e69466d67885f07dc767fba6d56a6982a9971e79a4e1a1168969e61f030d2ab93e354ca6a888ff76863be8d0df1b2f360c080faab35c3fac1c4437525431ebd230ccb312e019ae7a7a00e73d511e687718feebe5a82dd1c02416e5a17b19b0df6c32fe6b0ec1cad"
+    },
+    {
+      "type": 6,
+      "source": "A",
+      "flags": 0,
+      "session": 1798290000042,
+      "seq": 1,
+      "sent_ms": 1798290000042,
+      "version": 0,
+      "count": 0,
+      "service_json": "{\"app\":\"1.2.0\",\"event\":\"start\",\"every_s\":60,\"up_ms\":0,\"boot_ms\":86400012,\"last_end\":\"stop\",\"worker\":\"running\",\"restarts\":0,\"exit\":null,\"gap\":null,\"error\":\"\"}",
+      "salt": "3aaa123579bc136a6710fd1479a485ce",
+      "counter": 6000000042,
+      "hex": "4d574334410000003aaa123579bc136a6710fd1479a485ce2abca065010000003004955a1163498f6e6cbb60dc76df6b9e0e51b7d7b17fe9c9faa5be0d695b6ef083c39e642921881df35ad5702f585898701b9098d2bc0f8278ad574fdc6df5ad9dfe549de55e44d419e08d793ffa6268857274df4a34f29e875a3e7768e8a8c0e39eaf90d6c1dff3a26b5d21ea78745c221828f284fcb8cdb91b1a99cb6dc971c1ea91471df9ab25010aa4f7408a3a8aeddb8a538d4a6a6430b4d3dd401cdc26781ef4336c2d98d0aaf585d05c06f43395e2627bb7c996159922e1d3965cf9227be4880eb3c3ff7683259735e340781cccfff5f8"
+    },
+    {
+      "type": 6,
+      "source": "A",
+      "flags": 0,
+      "session": 1798290000042,
+      "seq": 2,
+      "sent_ms": 1798290123498,
+      "version": 0,
+      "count": 0,
+      "service_json": "{\"app\":\"1.2.0\",\"event\":\"exit\",\"every_s\":60,\"up_ms\":123456,\"boot_ms\":86523468,\"last_end\":\"stop\",\"worker\":\"stopped\",\"restarts\":2,\"exit\":{\"why\":\"hung\",\"code\":-1,\"ago_ms\":17},\"gap\":{\"kind\":\"send\",\"ago_ms\":3500,\"ms\":18240,\"error\":\"测试网络不可用\"},\"error\":\"测试采集超时\"}",
+      "salt": "36984f52ffc262c554cd8ea5cbac7faf",
+      "counter": 7000000049,
+      "hex": "4d5743344100000036984f52ffc262c554cd8ea5cbac7faf31863ba10100000074db6bbfb03ce05a459379dfc8e8f6084cf2c385400fdb0a76bd5dcd96bdf6afa6451f8a82dcb62f958e89f26bcdece553c4b1253166cda602f0c63e8d9b4d346c65b065ab62141988bf4df5f064322c88d634cca79ca1bab278e9701d6f6867457d3dc267cf2f9026044d369d4d35985548911ec7258b236a51ab0c043b92bf849c419e0ae234a464964a81ced1e072735ce7a2593ffc40f8594a4a1815bb88a4ac31b8f67c59089143678732758657af558fe232c2c17eeedf55129cf0a516c6e1b1e966eafcd66a00f0db8ff497bef4d2767012fc4512c6f95e8f2f42520908ee5b814cb1bebbdb93a0ba96e09e61428f2bf1f4c871d35d1480726fa2741f2b360a6faa8b902992226b8129047c99d0ad983631330d464815658814e8db3bcb820b4d38f00403406a7489caa374ed19920b44e9cd6fd7a64aae7e88d6a738b1c8d168fbad43c992e4c8b14f0b38"
     }
   ]
 }
