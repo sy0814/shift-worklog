@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session, selectinload
 from .config import get_settings
 from . import ai_changes, ai_terms, app_settings, departments, dispatch, knowledge, llm_config, outbound, permissions, planning_service
 from .routers import transfers
-from .wincc import monitor
+from .wincc import live_status, monitor
 from . import roster, task_equipment, topology, topology_edit, translation_service, work_periods
 from .models import (ExperienceCard, HealthCase, Department, Equipment, EquipmentDoc, EquipmentPart, SpareBalance, SparePart, Task, Team, TopologyLedger,
                      Plant, User, Worker, Workshop, utcnow, WinccPoint)
@@ -317,6 +317,28 @@ def tool_monitoring_data(ctx: Ctx, equipment: str, hours: int = 24, focus: str =
         ctx.point_names.update(names)
         out.append({"code": outbound.tag(e.code), "name": _l(e, "name", ctx.lang), **data})
     return {"equipment": out}
+
+
+def tool_live_status(ctx: Ctx, equipment: str) -> dict:
+    es = _equipment_ids(ctx, equipment, 20)
+    if not es:
+        return {"note": f"no equipment matches '{equipment}'"}
+    plants, hidden = {}, 0
+    for e in es:
+        plant = (ctx.plant_id or ctx.who.home_plant) if e.company_shared else e.plant_id
+        if not plant or not transfers.can_view(ctx.who, "wincc", plant):
+            hidden += 1
+            continue
+        plants.setdefault(plant, []).append(e)
+    out = []
+    for plant, items in plants.items():
+        found = live_status.status(ctx.db, plant, [e.id for e in items])
+        for e in items:
+            s = found[e.id]
+            at = s["at"] and datetime.fromtimestamp(s["at"] / 1000, get_settings().tz).strftime("%Y-%m-%d %H:%M:%S")
+            out.append({"code": outbound.tag(e.code), "name": _l(e, "name", ctx.lang), "state": s["state"],
+                        "unknown_because": s["reason"], "fault_signal": s["fault"], "signal_time": at})
+    return {"equipment": out} | ({"note": f"{hidden} not shown: no monitoring permission"} if hidden else {})
 
 
 HEALTH_RULES = {"bearing_temp": "轴承温度异常 / bearing temperature", "bearing_vib": "轴承振动异常 / bearing vibration",
@@ -673,6 +695,7 @@ TOOLS = {
     "monitoring_data": tool_monitoring_data, "search_tasks": tool_search_tasks, "equipment_history": tool_equipment_history,
     "worker_work": tool_worker_work, "on_duty": tool_on_duty, "search_documents": tool_search_documents,
     "recommend_workers": tool_recommend_workers, "search_spares": tool_search_spares, "past_cases": tool_past_cases,
+    "get_equipment_live_status": tool_live_status,
 }
 
 
@@ -687,6 +710,10 @@ COMPANY_SPEC = {"type": "function", "function": {"name": "company_overview", "de
     "overdue, faults this month, pending spare requests, low stock). Use for comparisons and company-wide questions."),
     "parameters": {"type": "object", "properties": {}, "required": []}}}
 TOOL_SPECS = [
+    _fn("get_equipment_live_status", "Whether equipment is running RIGHT NOW, from live run / fault signals: running, "
+        "stopped or unknown (with the reason). Use for any question about the current state; never infer it from "
+        "history or monitoring_data. equipment = code or part of the name, may match several machines.",
+        {"equipment": {"type": "string"}}, ("equipment",)),
     _fn("search_tasks", "Search work records (tasks) the user can see. Use for questions about open / unfinished "
         "work, overdue tasks, what was done on a date, tasks of a team, tasks mentioning something. A task chain "
         "handed over between shifts appears as several records (status handed_over for earlier ones).",

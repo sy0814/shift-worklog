@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import feishu_chat, permissions
 from ..db import begin_sqlite_write, get_db
-from ..models import User
+from ..models import Plant, User
 from ..security import get_current_user, require_ops
 
 router = APIRouter(prefix="/api", tags=["feishu"])
@@ -22,19 +22,28 @@ class ChatIn(BaseModel):
     app_id: str = Field(max_length=100, pattern=r"^[A-Za-z0-9_]*$")
     secret: str | None = Field(None, max_length=200)  # 空 = 不改
     enabled: bool = False
-    external: bool = False  # 允许把脱敏后的问题和数据交给外部 AI
+    external: bool = True  # 允许把脱敏后的问题和数据交给外部 AI（DeepSeek）
 
 
 class Approve(BaseModel):
     rid: str = Field(max_length=32)
 
 
+class ApproveGroup(BaseModel):
+    plant_id: int
+
+
 def _view(db):
     rows = feishu_chat.binds(db)
     names = dict(db.execute(select(User.id, User.full_name)
                             .where(User.id.in_([v["user_id"] for v in rows.values()]))).all())
+    groups = [dict(rid=v["rid"], chat=k[-8:], tenant=v.get("tenant", ""), at=v["at"] * 1000,
+                   approved=bool(v.get("approved_by")), plant_id=v.get("plant_id"))
+              for k, v in feishu_chat.groups(db).items()]
+    plants = [dict(id=p.id, name=p.name_zh, name_sr=p.name_sr, name_en=p.name_en)
+              for p in db.scalars(select(Plant).where(Plant.enabled).order_by(Plant.id))]
     return feishu_chat.settings(db) | dict(
-        feishu_chat.status,
+        feishu_chat.status, groups=groups, plants=plants,
         binds=[dict(user_id=v["user_id"], name=names.get(v["user_id"], "?"), at=v["at"] * 1000,
                     approved=bool(v.get("approved_by")), rid=v.get("rid", ""), account=k[-8:], tenant=v.get("tenant", ""))
                for k, v in rows.items()])
@@ -72,6 +81,27 @@ def approve(user_id: int, body: Approve, db: DB, admin: Ops):
 def remove(user_id: int, db: DB, admin: Ops):
     begin_sqlite_write(db)
     if not feishu_chat.unbind(db, user_id, admin.id):
+        raise HTTPException(404)
+    db.commit()
+    return _view(db)
+
+
+@router.post("/feishu/chat/groups/{rid}/approve")
+def approve_group(rid: str, body: ApproveGroup, db: DB, admin: Ops):
+    begin_sqlite_write(db)
+    plant = db.get(Plant, body.plant_id)
+    if plant is None or not plant.enabled:
+        raise HTTPException(404)
+    if not feishu_chat.approve_group(db, rid, plant.id, admin.id):
+        raise HTTPException(409, "feishu link request changed")
+    db.commit()
+    return _view(db)
+
+
+@router.delete("/feishu/chat/groups/{rid}")
+def remove_group(rid: str, db: DB, admin: Ops):
+    begin_sqlite_write(db)
+    if not feishu_chat.remove_group(db, rid, admin.id):
         raise HTTPException(404)
     db.commit()
     return _view(db)

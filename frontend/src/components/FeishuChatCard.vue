@@ -1,16 +1,17 @@
 <script setup>
 // 系统设置 → 飞书问答（系统运维人员）：应用凭证、开关、连接状态、已绑定账号
-import { ElButton, ElCard, ElForm, ElFormItem, ElInput, ElSwitch } from 'element-plus'
+import { ElButton, ElCard, ElForm, ElFormItem, ElInput, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import { onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import api from '../api'
 import { confirmBox } from '../confirm'
 import { fmtFull } from '../format'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const data = ref(null)
 const busy = ref(false)
-const form = reactive({ app_id: '', secret: '', enabled: false, external: false })
+const form = reactive({ app_id: '', secret: '', enabled: false, external: true })
+const picked = reactive({}) // 每个待批准的群选的厂
 
 function take(d) {
   data.value = d
@@ -18,6 +19,17 @@ function take(d) {
 }
 const load = async () => take((await api.get('/feishu/chat')).data)
 onMounted(load)
+const plantName = (p) => p[`name_${locale.value.slice(0, 2)}`] || p.name
+async function approveGroup(g) {
+  const plant = picked[g.rid] ?? (data.value.plants.length === 1 ? data.value.plants[0].id : null)
+  if (!plant) return
+  await confirmBox(t('fsc.groupAsk', { a: g.chat, p: plantName(data.value.plants.find((p) => p.id === plant)) }), t('fsc.approve'), { type: 'warning' })
+  take((await api.post(`/feishu/chat/groups/${g.rid}/approve`, { plant_id: plant })).data)
+}
+async function removeGroup(g) {
+  await confirmBox(t('fsc.groupRemoveAsk', { a: g.chat }), t('fsc.groupRemove'), { type: 'warning' })
+  take((await api.delete(`/feishu/chat/groups/${g.rid}`)).data)
+}
 async function save() {
   busy.value = true
   try {
@@ -48,7 +60,7 @@ async function remove(b) {
     <p class="muted">{{ t('fsc.intro') }} {{ t('fsc.note') }}</p>
     <details>
       <summary>{{ t('fsc.how') }}</summary>
-      <ol><li v-for="n in 5" :key="n">{{ t(`fsc.s${n}`) }}</li></ol>
+      <ol><li v-for="n in 6" :key="n">{{ t(`fsc.s${n}`) }}</li></ol>
     </details>
     <template v-if="data">
       <el-form label-position="top" class="chat-form" @submit.prevent="save">
@@ -76,6 +88,22 @@ async function remove(b) {
           </span>
         </div>
       </template>
+      <template v-if="data.groups.length">
+        <b class="head">{{ t('fsc.groups', { n: data.groups.length }) }}</b>
+        <div v-for="g in data.groups" :key="g.rid" class="bind">
+          <span>{{ t('fsc.group', { a: g.chat, x: fmtFull(new Date(g.at).toISOString()) }) }}
+            <span class="muted">· {{ g.approved ? plantName(data.plants.find((p) => p.id === g.plant_id) || { name: '?' }) : t('fsc.pending') }}</span></span>
+          <span class="acts">
+            <template v-if="!g.approved">
+              <el-select v-if="data.plants.length > 1" v-model="picked[g.rid]" class="plant" size="small" :placeholder="t('fsc.plant')">
+                <el-option v-for="p in data.plants" :key="p.id" :label="plantName(p)" :value="p.id" />
+              </el-select>
+              <el-button link type="primary" @click="approveGroup(g)">{{ t('fsc.approve') }}</el-button>
+            </template>
+            <el-button link type="danger" @click="removeGroup(g)">{{ t('fsc.groupRemove') }}</el-button>
+          </span>
+        </div>
+      </template>
     </template>
   </el-card>
 </template>
@@ -88,6 +116,9 @@ ol { padding-left: 20px; line-height: 1.7; font-size: 13px; }
 .state { min-height: 22px; font-size: 13px; }
 .good { color: var(--el-color-success); }
 .bad { color: var(--el-color-danger); }
-.bind { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
-.acts { white-space: nowrap; flex: none; }
+.bind { flex-wrap: wrap; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line-soft); }
+.acts { white-space: nowrap; flex: none; display: flex; align-items: center; gap: 8px; }
+.acts .el-button + .el-button { margin-left: 0; }
+.plant { width: 130px; }
+.head { display: block; margin-top: 12px; }
 </style>

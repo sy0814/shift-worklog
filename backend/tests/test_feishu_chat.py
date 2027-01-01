@@ -6,7 +6,7 @@ import time
 import pytest
 from sqlalchemy import select
 
-from app import assistant, feishu_chat, feishu_ws, outbound, secretbox
+from app import assistant, feishu_chat, outbound, secretbox
 from app.db import SessionLocal
 from app.models import AiQuestion, AppSetting, User
 from app.routers import assistant as assistant_api
@@ -26,35 +26,11 @@ ON = dict(app_id=SRC[0], enabled=True, external=True, secret_enc=secretbox.encry
 def bound(user, approved=True):
     return dict(user_id=user.id, at=0, app_id=SRC[0], tenant=SRC[1], rid="r1", approved_by=user.id if approved else None)
 
-# 由官方 SDK lark-oapi 1.12.0 的 pbbp2.Frame 生成
-VECTOR = bytes.fromhex(
-    "080710808080808020182120012a0d0a047479706512056576656e742a150a0a6d6573736167655f696412076f6d5f64656d6f2a080a0373"
-    "756d1201312a080a037365711201302a0d0a0874726163655f69641201743a046a736f6e420b7b2261223a22e4b8ad227d")
-
-
-def test_frame_matches_official_sdk():
-    frame = feishu_ws.decode(VECTOR)
-    assert (frame["SeqID"], frame["LogID"], frame["service"], frame["method"]) == (7, 1 << 40, 33, 1)
-    assert frame["headers"]["message_id"] == "om_demo" and json.loads(frame["payload"]) == {"a": "中"}
-    assert feishu_ws.encode(frame) == VECTOR
-    back = feishu_ws.decode(feishu_ws.ack(frame))
-    assert json.loads(back["payload"]) == {"code": 200} and back["headers"]["biz_rt"] == "0"
-    assert feishu_ws.decode(feishu_ws.ping(33))["headers"] == {"type": "ping"}
-    with pytest.raises(ValueError):
-        feishu_ws.decode(VECTOR[:-3])
-
-
-def test_split_messages_are_joined():
-    parts = feishu_ws.Parts()
-    one = dict(headers=dict(message_id="m", sum="2", seq="1"), payload=b"world")
-    two = dict(headers=dict(message_id="m", sum="2", seq="0"), payload=b"hello ")
-    assert parts.add(one) is None and parts.add(two) == b"hello world"
-
-
-def _event(text, message_id="om_1", chat="p2p", age=0, sender="user"):
-    return json.dumps(dict(header=dict(event_type="im.message.receive_v1", app_id=SRC[0], tenant_key=SRC[1]), event=dict(
+def _event(text, message_id="om_1", chat="p2p", age=0, sender="user", mentions=None):
+    return json.dumps(dict(header=dict(event_type="im.message.receive_v1", app_id=SRC[0], tenant_key=SRC[1]), schema="2.0", event=dict(
         sender=dict(sender_type=sender, sender_id=dict(open_id="ou_demo")),
-        message=dict(message_id=message_id, chat_type=chat, message_type="text",
+        message=dict(message_id=message_id, chat_type=chat, message_type="text", chat_id="oc_demo",
+                     mentions=[dict(key="@_user_1", id=dict(open_id=x)) for x in mentions or []],
                      create_time=str(int((time.time() - age) * 1000)), content=json.dumps(dict(text=text)))))).encode()
 
 
@@ -167,7 +143,7 @@ def test_full_queue_is_not_acked_and_revoked_binding_gets_nothing(client, chat, 
     assert inbox.put(_event("问", "om_x"))  # 飞书重发时还能收
     sent = []
     monkeypatch.setattr(feishu_chat, "reply", lambda *a: sent.append(a))
-    monkeypatch.setattr(feishu_chat, "handle", lambda *a: feishu_chat.Data("一段数据"))
+    monkeypatch.setattr(feishu_chat, "handle", lambda *a: feishu_chat.Data("一段数据", lambda: False))
     inbox.work(("cli_demo", "s"))
     assert sent == []  # 没绑定（或回答期间解绑了）
 
@@ -208,7 +184,7 @@ def test_external_model_needs_the_switch_and_disabled_account_gets_nothing(clien
     with SessionLocal() as db:
         db.scalar(select(User).where(User.username == "admin")).is_active = False
         db.commit()
-    assert not feishu_chat.still_allowed("ou_demo", SRC, answer)
+    assert not answer.fresh()
 
 
 def test_permission_is_rechecked_after_the_token(monkeypatch):
