@@ -300,7 +300,7 @@ def _point_label(ctx: Ctx, p) -> str:
     return getattr(p, f"name_{ctx.lang}") or p.alias or p.name_zh or p.name_en or p.name_sr or p.item_id
 
 
-def tool_monitoring_data(ctx: Ctx, equipment: str, hours: int = 24) -> dict:
+def tool_monitoring_data(ctx: Ctx, equipment: str, hours: int = 24, focus: str = "") -> dict:
     es = _equipment_ids(ctx, equipment, 3)
     if not es:
         return {"note": f"no equipment matches '{equipment}'"}
@@ -311,7 +311,7 @@ def tool_monitoring_data(ctx: Ctx, equipment: str, hours: int = 24) -> dict:
             out.append({"code": outbound.tag(e.code), "note": "the user may not view monitoring data of this equipment"})
             continue
         data, names = monitor.summary(ctx.db, plant, e.id, hours, codes=ctx.point_codes,
-                                      label=lambda p: _point_label(ctx, p))
+                                      label=lambda p: _point_label(ctx, p), focus=re.split(r"[,，、\s]+", focus or ""))
         ctx.point_names.update(names)
         out.append({"code": outbound.tag(e.code), "name": _l(e, "name", ctx.lang), **data})
     return {"equipment": out}
@@ -639,7 +639,8 @@ TOOL_SPECS = [
         "recorded anomalies. Use for questions about current, power, temperature, pressure, feed rate, trends, "
         "what affects what, or whether anything is abnormal.",
         {"equipment": S | {"description": "equipment code or name"},
-         "hours": {"type": "integer", "description": "look-back hours, 1-168, default 24"}}, ["equipment"]),
+         "hours": {"type": "integer", "description": "look-back hours, 1-168, default 24"},
+         "focus": S | {"description": "quantities the question is about, in the user's words, e.g. '电流 功率'"}}, ["equipment"]),
     _fn("worker_work", "What one person did in a period: number of tasks, hours, by kind, task list. "
         "Each worker’s hours use their recorded periods or the full task duration by default. Overlapping time counts once per worker. "
         "Default period is this month.",

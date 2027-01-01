@@ -24,11 +24,11 @@ class FakeHistory:
         return [Row(p, t, v) for p in ids for t, v in sorted(self.data.get(p, {}).items()) if start <= t < end]
 
 
-def _setup(db):
-    db.add(WinccSource(code="M", name="demo", allowed_ip="127.0.0.1"))
-    points = [WinccPoint(source="M", item_id=f"DEMO_SECRET_{n}", name_zh=name, kind="real", unit=unit)
+def _setup(db, src="M"):
+    db.add(WinccSource(code=src, name="demo", allowed_ip="127.0.0.1"))
+    points = [WinccPoint(source=src, item_id=f"DEMO_SECRET_{src}{n}", name_zh=name, kind="real", unit=unit)
               for n, (name, unit) in enumerate([("演示磨机电流", "A"), ("演示给矿量", "t/h")])]
-    device = Equipment(code="DEMO-MILL", name_zh="演示球磨机", department_id=1, source_lang="zh", created_by=1,
+    device = Equipment(code=f"DEMO-MILL-{src}", name_zh="演示球磨机" if src == "M" else "演示半自磨", department_id=1, source_lang="zh", created_by=1,
                        updated_by=1)
     db.add_all([*points, device])
     db.flush()
@@ -64,3 +64,18 @@ def test_summary_and_names(client, monkeypatch):
         monkeypatch.setattr(transfers, "can_view", lambda *a: False)
         denied = assistant.tool_monitoring_data(ctx, "演示球磨机")
         assert "points" not in denied["equipment"][0]
+
+
+def test_focus_points_come_first_when_there_are_many(client, monkeypatch):
+    with SessionLocal() as db:
+        device, (amp, feed) = _setup(db, "N")
+        more = [WinccPoint(source="N", item_id=f"DEMO_T{n}", name_zh=f"演示温度{n}", kind="real") for n in range(40)]
+        db.add_all(more)
+        db.flush()
+        db.add_all(EquipmentPoint(equipment_id=device.id, point_id=p.id) for p in more)
+        db.commit()
+        monkeypatch.setattr(monitor, "history", lambda: FakeHistory({}))
+        out, names = monitor.summary(db, device.plant_id, device.id, 24, now=END, label=lambda p: p.name_zh,
+                                     focus=["给矿"])
+        assert len(out["points"]) == monitor.MAX_POINTS and names["P1"] == "演示给矿量"
+        assert out["note"].startswith("24 of 42")

@@ -16,7 +16,8 @@ from .store import history
 
 HOUR = 3600
 MAX_HOURS = 168
-MAX_POINTS = 24
+MAX_POINTS = 24  # 发给模型的点数上限；一台磨机有六七十个点，先算全部再挑
+MAX_COMPUTE = 120
 MIN_PAIRS = 30
 
 
@@ -50,8 +51,9 @@ def _round(value):
     return None if value is None else float(f"{value:.5g}")
 
 
-def summary(db, plant_id, equipment_id, hours=24, now=None, codes=None, label=None):
+def summary(db, plant_id, equipment_id, hours=24, now=None, codes=None, label=None, focus=()):
     """codes：{点号: 代号}，一次问答里同一个点用同一个代号。label(点) → 本机显示的名称。
+    focus：问题里提到的词（电流、功率……），在本机按点名和量的种类匹配，这些点排在前面。
     返回 (给模型的内容, {代号: 名称})。"""
     codes = {} if codes is None else codes
     hours = max(1, min(int(hours or 24), MAX_HOURS))
@@ -61,7 +63,7 @@ def summary(db, plant_id, equipment_id, hours=24, now=None, codes=None, label=No
     if not values:
         return dict(note="no value points are linked to this equipment"), {}
     total = len(values)
-    values = values[:MAX_POINTS]
+    values = values[:MAX_COMPUTE]
     state = anomalies.Hours(runs, start - hours * HOUR, end) if runs else None
     running = ({t for t in range(start - hours * HOUR, end, HOUR) if state.state(runs, t) == "run"} if state else None)
 
@@ -71,13 +73,15 @@ def summary(db, plant_id, equipment_id, hours=24, now=None, codes=None, label=No
     table = "minute" if hours <= 48 else "hour"
     now_data = _series(values, table, start, end, keep)
     before = _series(values, "hour", start - hours * HOUR, start, keep)
-    names, items = {}, []
+    words = [w.strip().lower() for w in focus if w and w.strip()]
+    stats, wanted = {}, set()
     for p in values:
-        code = codes.setdefault(p.id, f"P{len(codes) + 1}")
-        names[code] = label(p) if label else p.item_id
+        name = label(p) if label else p.item_id
         device, quantity, unit = ai.describe(p)
+        if any(w in x.lower() for w in words for x in (name, p.item_id, *quantity)):
+            wanted.add(p.id)
         series = [v for _, v in sorted(now_data[p.id].items())]
-        item = dict(code=code, device=device[0], quantity=quantity[0], unit=unit, samples=len(series))
+        item = dict(device=device[0], quantity=quantity[0], unit=unit, samples=len(series))
         if series:
             third = max(1, len(series) // 3)
             old = list(before[p.id].values())
@@ -85,10 +89,12 @@ def summary(db, plant_id, equipment_id, hours=24, now=None, codes=None, label=No
                         last=_round(series[-1]),
                         start_avg=_round(statistics.fmean(series[:third])), end_avg=_round(statistics.fmean(series[-third:])),
                         previous_period_avg=_round(statistics.fmean(old)) if old else None)
-        items.append(item)
-    related = []
+        stats[p.id] = name, item
+    pairs = []
     for i, a in enumerate(values):
         for b in values[i + 1:]:
+            if wanted and a.id not in wanted and b.id not in wanted:
+                continue
             common = sorted(now_data[a.id].keys() & now_data[b.id].keys())
             if len(common) < MIN_PAIRS:
                 continue
@@ -97,7 +103,24 @@ def summary(db, plant_id, equipment_id, hours=24, now=None, codes=None, label=No
             except statistics.StatisticsError:  # 一直不变的点
                 continue
             if abs(r) >= 0.5:
-                related.append(dict(a=codes[a.id], b=codes[b.id], r=round(r, 2), samples=len(common)))
+                pairs.append((a.id, b.id, round(r, 2), len(common)))
+    pairs = sorted(pairs, key=lambda x: -abs(x[2]))[:10]
+
+    def change(pid):
+        """相对这段时间的变化幅度，用来挑最值得看的点。"""
+        item = stats[pid][1]
+        if not item["samples"]:
+            return 0
+        return abs(item["end_avg"] - item["start_avg"]) / (abs(item["avg"]) or 1)
+
+    related_ids = {x for pair in pairs for x in pair[:2]}
+    chosen = sorted(stats, key=lambda pid: (pid not in wanted, pid not in related_ids, -change(pid), pid))[:MAX_POINTS]
+    names, items = {}, []
+    for pid in chosen:
+        code = codes.setdefault(pid, f"P{len(codes) + 1}")
+        names[code] = stats[pid][0]
+        items.append(dict(code=code, **stats[pid][1]))
+    related = [dict(a=codes[a], b=codes[b], r=r, samples=n) for a, b, r, n in pairs if a in codes and b in codes]
     alerts = db.scalars(select(WinccAnomaly).where(
         WinccAnomaly.plant_id == plant_id, WinccAnomaly.equipment_id == equipment_id, WinccAnomaly.end > start,
         WinccAnomaly.verdict != "false").order_by(WinccAnomaly.start.desc()).limit(20))
@@ -106,10 +129,10 @@ def summary(db, plant_id, equipment_id, hours=24, now=None, codes=None, label=No
         running_filter="no running signal linked: stopped periods are included" if running is None
         else "only hours when the equipment was running",
         running_hours=None if running is None else sum(t >= start for t in running),
-        points=items, related=sorted(related, key=lambda x: -abs(x["r"]))[:10],
+        points=items, related=related,
         anomalies=[dict(code=codes.get(a.point_id), kind=a.kind, value=_round(a.value),
                         time=datetime.fromtimestamp(a.start, get_settings().tz).strftime("%m-%d %H:%M"))
                    for a in alerts if a.point_id is None or a.point_id in codes])
-    if total > len(values):
-        out["note"] = f"only {len(values)} of {total} linked value points are shown"
+    if total > len(items):
+        out["note"] = f"{len(items)} of {total} linked value points are shown; pass focus words to see others"
     return out, names
