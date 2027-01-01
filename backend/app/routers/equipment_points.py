@@ -136,7 +136,8 @@ def _out(db: Session, e: Equipment, who: permissions.Who, plant_id: int) -> dict
         if p["id"] in other_words and p["kind"] != "bool":
             p["suggested"] = False
     priority = {"high": 1, "maybe": 2, None: 3}
-    items.sort(key=lambda i: 0 if i["linked"] else priority[i["match"]])
+    # 位号也在这里排：各数据库的字母排序规则不同，顺序不能跟着变
+    items.sort(key=lambda i: (0 if i["linked"] else priority[i["match"]], i["item_id"], i["source"]))
     return result
 
 
