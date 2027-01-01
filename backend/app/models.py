@@ -402,6 +402,7 @@ class EquipmentPart(Base):
     name_en: Mapped[str | None] = mapped_column(String(200))
     model: Mapped[str | None] = mapped_column(String(200))  # 型号规格（原样，不翻译）
     manufacturer: Mapped[str | None] = mapped_column(String(200))  # 厂家；和型号一起找对应的备件（app/part_match.py）
+    technical_parameters: Mapped[str] = mapped_column(Text, default="", server_default="")
     no_spare: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 不需要备件：自检不报「没有对应备件」
     photo_path: Mapped[str | None] = mapped_column(String(300))  # 上传目录下的图片，例如 parts/xxx.jpg
     sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
@@ -1542,7 +1543,7 @@ class WinccPoint(Base):
     hi: Mapped[float | None] = mapped_column(Float)
     alarm: Mapped[bool] = mapped_column(default=False, server_default=false())
     active: Mapped[bool] = mapped_column(default=True, server_default=true())
-    # 备注有没有人对照现场核对过（0104）。新点默认没有；备注一改就要重新核对。
+    # 备注有没有人对照现场核对过（0105）。新点默认没有；备注一改就要重新核对。
     name_checked: Mapped[bool] = mapped_column(server_default=false())  # 不加 Python 默认值：旧版本迁移测试按本模型插数据
 
 
@@ -1685,7 +1686,7 @@ class WinccAnomaly(Base):
 
 
 class HealthSetup(Base):
-    """设备健康监测试点（0105）：只有在这里启用的设备才判断。config：模板项绑哪些点、倍率、参数、固定的基线。"""
+    """设备健康监测试点（0106）：只有在这里启用的设备才判断。config：模板项绑哪些点、倍率、参数、固定的基线。"""
 
     __tablename__ = "health_setups"
 
@@ -1740,7 +1741,7 @@ class HealthCase(Base):
 
 
 class ProcessCircuit(Base):
-    """磨矿回路（0106）：磨机设备、给矿皮带面板、工艺测点和目标。"""
+    """磨矿回路（0107）：磨机设备、给矿皮带面板、工艺测点和目标。"""
 
     __tablename__ = "process_circuits"
 

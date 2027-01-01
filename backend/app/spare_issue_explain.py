@@ -100,7 +100,8 @@ def _machine(item):
 
 def _item(item, machine, who):
     return {"id": item.id, "name": equipment_parts.names(item), "model": item.model or "",
-            "manufacturer": item.manufacturer or "", "equipment": _machine(machine),
+            "manufacturer": item.manufacturer or "", "technical_parameters": item.technical_parameters,
+            "equipment": _machine(machine),
             "can_manage": who.dept_ok("equipment.manage", machine.department_id)}
 
 

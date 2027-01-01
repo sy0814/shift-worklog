@@ -159,7 +159,7 @@ def _part_value(field, text):
 
 def part_snapshot(part):
     return {"name": equipment_parts.names(part), **{f: getattr(part, f) for f in (
-        "model", "manufacturer", "quantity", "no_spare", "is_active", "sort_order")}}
+        "model", "manufacturer", "technical_parameters", "quantity", "no_spare", "is_active", "sort_order")}}
 
 
 def part_plan(db, user, part, change):

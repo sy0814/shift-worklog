@@ -5,13 +5,51 @@ from collections import defaultdict
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import load_only
 
-from ..models import WinccScreen, WinccSource
+from .. import equipment_access as access
+from ..models import AppSetting, Equipment, WinccScreen, WinccSource
 from ..wincc import output, screens, store, views
 from ..wincc.signals import integer
 from . import transfers
 
 log = logging.getLogger(__name__)
+ABBR = "equipment_point_abbr"
+_LANGS = ("zh", "sr", "en")
+_LABELS = ("name", "label", "name_zh", "name_sr", "name_en", "label_zh", "label_sr", "label_en")
+
+
+def abbreviations(db):
+    row = db.get(AppSetting, ABBR)
+    return row.value if row else dict(rev=0, items=[])
+
+
+def tri(obj, field):
+    return {lang: getattr(obj, f"{field}_{lang}") for lang in _LANGS}
+
+
+def equipment_pool(db, who, plant_id, current=None):
+    """同厂和公司共用的在用设备都参与竞争。仅 visible 中的编号、managed 中的候选可输出。"""
+    local = (Equipment.plant_id == plant_id) | Equipment.company_shared
+    visible = dict(db.execute(select(Equipment.id, Equipment.code).where(local, access.visible(who))).all())
+    active = Equipment.is_active
+    if current is not None:
+        active = active | (Equipment.id == current)  # 仍可维护已停用设备的旧关联
+    pool, managed = [], set()
+    fields = load_only(Equipment.id, Equipment.code, Equipment.department_id, Equipment.plant_id,
+                       Equipment.company_shared, Equipment.name_zh, Equipment.name_sr, Equipment.name_en,
+                       Equipment.area_zh, Equipment.area_sr, Equipment.area_en)
+    query = select(Equipment).options(fields).where(local, active).order_by(Equipment.id)
+    for e in db.scalars(query):
+        pool.append(dict(id=e.id, code=e.code, name=tri(e, "name"), area=tri(e, "area"),
+                         plant_id=e.plant_id, company_shared=e.company_shared))
+        if current is None and e.id in visible and access.allowed(who, "equipment.manage", e):
+            managed.add(e.id)
+    return pool, visible, managed
+
+
+def _labels(obj):
+    return {obj[k] for k in _LABELS if isinstance(obj.get(k), str) and obj[k].strip()}
 
 
 def screen_hints(db, who, plant_id):
@@ -21,7 +59,7 @@ def screen_hints(db, who, plant_id):
         return names, bits
     query = select(WinccScreen.data).where(WinccScreen.id.in_(views.screen_ids(db, who, plant_id)))
     for data in db.scalars(query):
-        for shape in screens.shapes(data):
+        for shape, variables, row_head, _ in screens.labelled_shapes(data):
             bind = shape.get("bind") or {}
             # 没有文字的图形也可以设位。反相或无效的绑定不能当作「没设过」。
             for role, inv in (("run", "inv"), ("fault", "invF")):
@@ -31,15 +69,20 @@ def screen_hints(db, who, plant_id):
                     bits[pid][role].add(bit if valid else None)
                     if bit is not None:
                         bits[pid]["word"].add((role, bit))  # 反相的不猜位，但看得出是状态字
-            labels = {shape.get(k) for k in ("name", "label", "name_zh", "name_sr", "name_en",
-                                             "label_zh", "label_sr", "label_en") if isinstance(shape.get(k), str)}
+            labels = _labels(shape)
+            if row_head and shape.get("g") is not None and shape.get("row") is not None:
+                labels.update(_labels(row_head))
             if labels:
                 # bind 也含 runBit、mul 等数值参数，不能当成点编号。
-                ids = [bind.get(k) for k in screens.PARAMS]
-                ids.extend(v.get("point") for v in shape.get("vars") or [])
-                for pid in ids:
+                for key in screens.PARAMS:
+                    pid = bind.get(key)
                     if type(pid) is int:
                         names[pid].update(labels)
+            # 变量的标签只属于它自己，不能带到图形的其他绑定上。
+            for var in variables:
+                pid = var.get("point")
+                if type(pid) is int:
+                    names[pid].update(labels | _labels(var))
     return names, bits
 
 
