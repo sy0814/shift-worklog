@@ -439,6 +439,7 @@ def test_invisible_rival_and_link_cannot_leak(client, leader_h, demo):
             assert "DEMO_HIDDEN" not in response.text and "示范隐藏设备" not in response.text
         p = next(p for p in single.json()["items"] if p["id"] == pid)
         assert p["others"] == [] and p["why"] == ["abbr", "area"]
+        assert p["shared"] is linked
         assert p["match"] == "maybe" and p["conflict"] and not p["quick"] and not p["suggested"]
         group, = batch.json()["groups"]
         assert group["best"] is None and group["candidates"] == [dict(equipment_id=eid, why=["abbr"])]

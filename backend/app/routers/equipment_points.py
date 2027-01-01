@@ -120,6 +120,7 @@ def _out(db: Session, e: Equipment, who: permissions.Who, plant_id: int) -> dict
             linked=link is not None, part_id=link.part_id if link else None,
             role=link.role if link else guess_role(p.kind, texts),
             run_bit=link.run_bit if link else None, fault_bit=link.fault_bit if link else None,
+            shared=any(other != e.id for other in linked.get(p.id, ())),  # 含看不见的设备，只说有没有，不说是哪台
             others=sorted(visible[other] for other in linked.get(p.id, ()) if other != e.id and other in visible)))
     parts = db.scalars(equipment_parts.parts_query().where(EquipmentPart.equipment_id == e.id))
     result = dict(rev=_rev(links), items=items,

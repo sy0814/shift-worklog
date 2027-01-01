@@ -46,8 +46,8 @@ const found = computed(() => {
     && words.every((w) => text(p).includes(w)))
 })
 const shown = computed(() => found.value.slice(0, MAX))
-// 只勾眼前列出来的：搜索筛掉的、不在「可能相关」里的都不算
-const suggestions = computed(() => found.value.filter((p) => p.quick && p.usable && !links.value.has(p.id)))
+// 只勾眼前列出来的：搜索筛掉的、超过显示行数的、不在「可能相关」里的都不算
+const suggestions = computed(() => shown.value.filter((p) => p.quick && p.usable && !links.value.has(p.id)))
 const hints = computed(() => items.value.filter((p) => p.match && (p.usable || p.linked || links.value.has(p.id))).length)
 const noArea = computed(() => !Object.values(props.equipment?.area || {}).some((v) => typeof v === 'string' && v.trim()))
 const state = () => JSON.stringify([...links.value].sort((a, b) => a[0] - b[0]).map(([id, l]) => [id, l.part_id, l.role, l.run_bit, l.fault_bit]))
@@ -103,13 +103,14 @@ const noBits = computed(() => [...links.value.values()].some((l) => l.word && l.
 const full = computed(() => links.value.size >= LIMIT)
 const addable = computed(() => Math.min(suggestions.value.length, LIMIT - links.value.size))
 // 累计值关联后异常预警会误报；状态字要核对位；有冲突、别的设备也关联了的要看清楚：这些只能单独勾
-const single = (p) => p.quantity === 'total' || p.quantity === 'status' || p.conflict || p.others.length > 0
+const single = (p) => p.quantity === 'total' || p.quantity === 'status' || p.conflict || p.shared
 // 搜到的里面还没选的；超过上限的部分不选
-const unpicked = computed(() => (q.value.trim() ? found.value.filter((p) => !links.value.has(p.id) && !single(p)) : []))
+const unpicked = computed(() => (q.value.trim() ? shown.value.filter((p) => !links.value.has(p.id) && !single(p)) : []))
 const takable = computed(() => Math.min(unpicked.value.length, LIMIT - links.value.size))
 const list = ref(null)
 // 勾完按钮变灰、光标会丢，移到列表里，接着能按方向键和 Ctrl + 回车
-const toList = () => nextTick(() => list.value?.querySelector('input:not(:disabled)')?.focus({ preventScroll: true }))
+const search = ref(null)
+const toList = () => nextTick(() => (list.value?.querySelector('input:not(:disabled)') || search.value)?.focus({ preventScroll: true }))
 function addFound() {
   for (const p of unpicked.value.slice(0, takable.value)) toggle(p, true)
   toList()
@@ -169,7 +170,7 @@ const cancel = () => beforeClose(() => { open.value = false })
         <el-radio-button value="hint">{{ t('epts.hints', { n: hints }) }}</el-radio-button>
         <el-radio-button value="pick">{{ t('epts.pick') }}</el-radio-button>
       </el-radio-group>
-      <el-input v-model="q" class="epts-q" size="small" clearable :placeholder="t('epts.search')" />
+      <el-input ref="search" v-model="q" class="epts-q" size="small" clearable :placeholder="t('epts.search')" />
     </div>
     <div class="epts-line">
       <template v-if="view !== 'chosen'">
