@@ -79,6 +79,7 @@ backend/
     exam_bank.py / exam_excel.py  ★ 培训考核题库：版本、核对规则；两种 Excel 的检查和确认导入（用同一套规范化）
     exam_papers.py  ★ 考试状态、谁不能考、到时自动交卷（按时间推算，不等定时任务）；接口 routers/exam_papers.py（组卷发卷，永远不返回答案）、routers/exam_mine.py（考生答题，选项字母、题目顺序按考试设置给每人随机排列，存库用原字母和 `question_order`；给管理人员看的一律是试卷顺序）
     exam_grading.py / exam_comments.py  ★ 判分（现算不存库）、复核裁定；考后 AI 评语队列；接口 routers/exam_results.py，名册旁的成绩列 routers/exam_scores.py。exam_suggest.py = 填空复核的 AI 建议（不参与判分）
+    part_vision.py        AI 识别部件照片：本机查清晰度、读两遍核对（只返回结果，不改数据）
     part_match.py         设备部件 ↔ 备件按「型号 + 厂家」匹配（只读，不建关联表）
     inspection_schedule.py 定期巡查周期计算（纯函数）
     inspection_service.py  巡查到点派发
@@ -387,7 +388,7 @@ npm run build    # 输出到 backend/static
 | 操作记录 | `/audit`、`/audit/detail`、`/audit/users` 只给公司业务管理。无运维权限时，列表、详情、关联名称和跳转都不带运维设置的具体值，数据库中的旧记录保持原样。 |
 | 员工 / 账号 | `/workers`（增改、Excel 导入导出、自定义列、头像、`/{id}/schedule`、`/{id}/account`、`/accounts/open-all`）、`/users`、`/roles`（`PATCH` 只提交改动 + `revision`；`PUT` 已停用；`/perms` 权限定义，`/presets` 快捷档） |
 | 项目 / 巡查 | `/projects`（`/subs`、`/subs/{id}/assign`、`/people`）、`/inspections`（`/preview`、`/{id}/run-now`、`/{id}/runs`） |
-| 设备 | `/equipment`、`/equipment/export/xlsx`、`/equipment/import/xlsx`（部件按录入语言合并，只新增）；`GET/POST /equipment/{id}/parts`、`PATCH/DELETE /equipment/{id}/parts/{part_id}`、`POST/DELETE/GET /equipment/{id}/parts/{part_id}/photo`（一张图片，压到长边 1600，GET 用签名 `part_photo_token`）、`PUT /equipment/{id}/parts/order`（完整部件 ID 顺序）、`POST /equipment/{id}/parts/copy`（`{equipment_id}` 为来源，复制在用部件，连同 `model`、`manufacturer`、`no_spare` 和图片路径）。部件 `PartOut.spares` = 型号 + 厂家一样的备件（`app/part_match.py`，只给能看备件的人），没图片时 `photo_url` 用备件的（`photo_from_spare`）。写权限同设备管理。 |
+| 设备 | `/equipment`、`/equipment/export/xlsx`、`/equipment/import/xlsx`（部件按录入语言合并，只新增）；`GET/POST /equipment/{id}/parts`、`PATCH/DELETE /equipment/{id}/parts/{part_id}`、`POST /equipment/{id}/parts/batch`（批量停用 / 启用 / 删除等）、`POST /part-recognition`（AI 识别一张部件 / 备件照片）、`POST/DELETE/GET /equipment/{id}/parts/{part_id}/photo`（一张图片，压到长边 1600，GET 用签名 `part_photo_token`）、`PUT /equipment/{id}/parts/order`（完整部件 ID 顺序）、`POST /equipment/{id}/parts/copy`（`{equipment_id}` 为来源，复制在用部件，连同 `model`、`manufacturer`、`no_spare` 和图片路径）。部件 `PartOut.spares` = 型号 + 厂家一样的备件（`app/part_match.py`，只给能看备件的人），没图片时 `photo_url` 用备件的（`photo_from_spare`）。写权限同设备管理。 |
 | 飞书机器人 | `/feishu/bots` 仅系统运维。GET 列表、`source_plants` 和各群实际启用的报表类型 `active_bots`，保留旧的 `active`，POST 新建，`PUT/DELETE /{id}`、`POST /{id}/test`，编号 0 为共用机器人。写入带 `rev`，新建和修改传 `plant_id`，显式 null 表示公司机器人，`plant_ids` 为另行勾选的厂。`/wincc/bots?plant_id=...` 仅列出和替换所选厂的额外机器人，PUT 和测试都核对厂。 |
 | 导出 / 分析 | `GET /export/tasks`。`GET /analysis` 默认当前单位，`?plant_id=...` 查原厂历史，`?company=true` 查公司汇总。POST 手动分析带 `plant_id`。按当前单位查询或生成时，单厂按 `get_dept` 处理，多厂遇到失效的单位头返回 409，不得回退到默认单位。`/{id}` 带 `kind`、`has_html`、`feishu_status` 和归属，`/{id}/retry` 重试，`GET /{id}/html` 支持 `sections` 和 `?download=1` 并留痕，旧 Markdown 或未完成返回 409。`POST /{id}/feishu` 公司业务管理员重发。 |
 | 定期报表 | 公司业务管理员 `GET /analysis/schedule?plant_id=...` 或 `?company=true`，返回 `reports`、可选 `bots`（含 `enabled`）和范围。PUT 在正文同层传 `plant_id` 或 `company:true`、`daily/weekly/monthly`，各含 `enabled/time/lang/feishu`，可选 `bot_ids`（省略跟随订阅，空列表不发）。已选群暂停后保留选择，发送时排除。旧单厂请求没带厂和选群字段时保留原选择。`mask_names` 全公司共用，没传不改。须有系统运维权限才能改机器人地址或密钥。单厂兼容 `PUT /analysis/feishu` 和 `POST /analysis/feishu/test`。 |

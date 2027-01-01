@@ -390,11 +390,14 @@ def real_names(report: dict, roster: list[str], lang: str) -> dict:
 
 
 class AnalysisError(Exception):
-    pass
+    def __init__(self, message, *, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def call_model(messages: list[dict], parse=parse_report, *, feature: str, attempts=2,
-               cfg: llm_config.LLMConfig | None = None, timeout=ANALYSIS_TIMEOUT) -> tuple[dict, dict, str]:
+               cfg: llm_config.LLMConfig | None = None, timeout=ANALYSIS_TIMEOUT, on_send=None,
+               deadline: float | None = None) -> tuple[dict, dict, str]:
     """调用分析模型，返回 (报告内容, token 用量, 模型名)。网络错误、5xx、429、无效 JSON 默认重试 1 次。"""
     cfg = cfg or llm_config.current()
     if not cfg.configured:
@@ -407,31 +410,47 @@ def call_model(messages: list[dict], parse=parse_report, *, feature: str, attemp
     headers = {"Authorization": f"Bearer {cfg.api_key}"}
     url = cfg.base_url.rstrip("/") + "/chat/completions"
     last = None
+    last_status = None
     with translation_service.client_factory() as client:
         for attempt in range(attempts):
             if attempt:
+                if deadline is not None and time.monotonic() + 3 >= deadline:
+                    raise AnalysisError("model timeout")
                 time.sleep(3)
+            limit = timeout
+            if deadline is not None:
+                limit = min(timeout, deadline - time.monotonic())
+                if limit <= 0:
+                    raise AnalysisError("model timeout")
+            if on_send is not None:
+                on_send()
+            last_status = None
             try:
-                r = client.post(url, json=body, headers=headers, timeout=timeout)
+                r = client.post(url, json=body, headers=headers, timeout=limit)
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise AnalysisError("model timeout")
             except httpx.HTTPError as e:
                 last = f"network: {llm_config.error_text(cfg, e)}"
                 continue
             if r.status_code == 429 or r.status_code >= 500:
+                last_status = r.status_code
                 last = f"HTTP {r.status_code}: {llm_config.error_text(cfg, r.text, 200)}"
                 continue
             if r.status_code != 200:
-                raise AnalysisError(f"HTTP {r.status_code}: {llm_config.error_text(cfg, r.text, 300)}")
+                raise AnalysisError(f"HTTP {r.status_code}: {llm_config.error_text(cfg, r.text, 300)}",
+                                    status_code=r.status_code)
             try:
                 j = r.json()
                 content = j["choices"][0]["message"]["content"]
-                report = parse(hide.restore(content) if hide else content)
+                # 图片识别结果还要在本机过滤，绝不能借模型返回的代号填回真实信息。
+                report = parse(hide.restore(content) if hide and feature != "part_photo" else content)
             except (ValueError, KeyError, IndexError, TypeError, RecursionError):
                 last = "invalid JSON report or missing summary"
                 continue
             usage = j.get("usage")
             usage = {k: v for k, v in usage.items() if isinstance(v, (int, float))} if isinstance(usage, dict) else {}
             return report, usage, model
-    raise AnalysisError(f"failed after {attempts} tries: {last}")
+    raise AnalysisError(f"failed after {attempts} tries: {last}", status_code=last_status)
 
 
 def lock(db: Session) -> None:
