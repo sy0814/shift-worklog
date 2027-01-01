@@ -393,7 +393,8 @@ def test_upgrade_and_legacy_inserts(tmp_path):
         rows = db.scalars(select(WinccBot)).all()
         assert len(rows) == 2
         assert all(r.topics == [] and r.kinds == ["offline"] and r.last_at is None for r in rows)
-        assert all([b.id for b in feishu.targets(db, topic)] == [0] for topic in feishu.TOPICS)
+        assert all([b.id for b in feishu.targets(db, topic)] == [0] for topic in feishu.DEFAULT_TOPICS)
+        assert feishu.targets(db, "wincc_anomaly") == []  # 新的主题要自己勾
         assert feishu.config(db) == (HOOK, None)
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn

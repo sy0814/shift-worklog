@@ -26,7 +26,7 @@ class BotIn(BaseModel):
     name: str | None = Field(min_length=1, max_length=80)  # 只有共用机器人能空着 = 用默认名
     enabled: bool
     lang: Literal["zh", "sr", "en"]
-    topics: list[Literal["daily", "weekly", "monthly", "wincc_report", "manual"]]
+    topics: list[Literal["daily", "weekly", "monthly", "wincc_report", "wincc_anomaly", "manual"]]
     kinds: list[Literal["limit", "offline", "disk"]]
     sources: list[str]
     url: str | None = None
@@ -129,7 +129,7 @@ def _save(db, admin, body, id=None):
         raise HTTPException(422, "invalid feishu bot plants")
     plants = {body.plant_id} if body.plant_id is not None else set(body.plant_ids)
     if not plants <= set(db.scalars(select(Plant.id))) or (
-            not plants and (set(body.kinds) - {"disk"} or {"manual", "wincc_report"}.intersection(body.topics))):
+            not plants and (set(body.kinds) - {"disk"} or {"manual", "wincc_report", "wincc_anomaly"}.intersection(body.topics))):
         raise HTTPException(422, "invalid feishu bot plants")
     if id != 0 and body.name is None:
         raise HTTPException(422)
