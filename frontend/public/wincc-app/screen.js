@@ -522,7 +522,11 @@
     function setLock(list) { const on = !list.every(o => o.lock); for (const o of list) if (on) o.lock = true; else delete o.lock; changed(); props(); }
     const bounds = rs => { const x = Math.min(...rs.map(r => r.x)), y = Math.min(...rs.map(r => r.y)); return { x, y, w: Math.max(...rs.map(r => r.x + r.w)) - x, h: Math.max(...rs.map(r => r.y + r.h)) - y }; };
     /** 对齐、分布时一个组当一个整体 */
-    const units = list => { const m = new Map(); for (const o of list) { const k = o.grp || o.id; if (!m.has(k)) m.set(k, []); m.get(k).push(o); } return [...m.values()].map(l => ({ list: l, lock: locked(l), r: bounds(l.map(o => c.rect(o))) })); };
+    const units = list => { const m = new Map(); for (const o of list) { const k = o.grp || o.id; if (!m.has(k)) m.set(k, []); m.get(k).push(o); } return [...m.values()].map(l => ({ list: l, lock: locked(l), r: bounds(l.map(seen)) })); }; /* 文字按看得见的字算，不按文字框 */
+    /** 框选没有先后：锁定的当基准，没有就用最大的设备 / 图形 */
+    const anchorFirst = ids => { const rank = id => { const o = find(id); return o.lock ? Infinity : o.pts || ['text', 'value', 'frame', 'button'].includes(o.type) ? 0 : o.w * o.h; }; const best = ids.reduce((b, id) => b == null || rank(id) > rank(b) ? id : b, null); return best == null ? ids : [best, ...ids.filter(id => id !== best)]; };
+    /** 换一个当基准：把现在的基准（整组）挪到最后 */
+    function nextAnchor() { const head = units(objs())[0].list.map(o => o.id); many = [...many.filter(id => !head.includes(id)), ...head]; marks(); props(); }
     /** 文字放到图形正中：每段文字配最近的一个图形（一个图形只配一段）。选中里有图形就只配选中的 */
     function centerText() {
       const list = chosen(), texts = list.filter(o => o.type === 'text' && !o.lock), shape = i => !i.pts && !['text', 'html'].includes(i.type);
@@ -545,10 +549,11 @@
       return (best[0] ? `<path class="sel guide" d="M${best[0].v} 0V${data.h}"/>` : '') + (best[1] ? `<path class="sel guide" d="M0 ${best[1].v}H${data.w}"/>` : '');
     }
     const selectAll = () => select([...data.items, ...data.pipes].filter(o => o.type !== 'html').map(o => o.id));
-    /** 对齐到选中内容整体的边或中线（按看到的外框，转过的图形和管线也算） */
+    /** 向基准对齐：先点的那个（组）不动，其他的靠到它的边或中线（按看到的外框，转过的图形和管线也算） */
     function align(how) {
-      const list = units(objs()), fixed = list.filter(u => u.lock), boxes = (fixed.length ? fixed : list).map(u => u.r), x1 = Math.min(...boxes.map(r => r.x)), x2 = Math.max(...boxes.map(r => r.x + r.w)), y1 = Math.min(...boxes.map(r => r.y)), y2 = Math.max(...boxes.map(r => r.y + r.h));
-      for (const u of list) { if (u.lock) continue; const r = u.r, dx = { left: x1 - r.x, center: (x1 + x2 - r.w) / 2 - r.x, right: x2 - r.w - r.x }[how] ?? 0, dy = { top: y1 - r.y, middle: (y1 + y2 - r.h) / 2 - r.y, bottom: y2 - r.h - r.y }[how] ?? 0; for (const o of u.list) moveBy(o, Math.round(dx), Math.round(dy)); }
+      const [base, ...list] = units(objs()), { x: x1, y: y1 } = base.r, x2 = x1 + base.r.w, y2 = y1 + base.r.h;
+      if (list.some(u => u.lock)) sayLocked();
+      for (const u of list) { if (u.lock) continue; const r = u.r, dx = { left: x1 - r.x, center: (x1 + x2 - r.w) / 2 - r.x, right: x2 - r.w - r.x }[how] ?? 0, dy = { top: y1 - r.y, middle: (y1 + y2 - r.h) / 2 - r.y, bottom: y2 - r.h - r.y }[how] ?? 0; for (const o of u.list) moveBy(o, Math.round(dx * 10) / 10, Math.round(dy * 10) / 10); }
       changed();
     }
     /** 均匀分布：两头的不动，中间的挪到间隙相等 */
@@ -559,7 +564,7 @@
       changed();
     }
     /** 和第一个选中的图形一样宽 / 高（中心不动） */
-    function same(k) { const [ref, ...rest] = objs().filter(o => !o.pts); for (const o of rest.filter(o => !o.lock)) { const d = ref[k] - o[k]; o[k] = ref[k]; o[k === 'w' ? 'x' : 'y'] -= Math.round(d / 2); } changed(); props(); }
+    function same(k) { const [ref, ...rest] = objs().filter(o => !o.pts); /* 基准排在最前 */ for (const o of rest.filter(o => !o.lock)) { const d = ref[k] - o[k]; o[k] = ref[k]; o[k === 'w' ? 'x' : 'y'] -= Math.round(d / 2); } changed(); props(); }
     /** 数据面板：同一组里粘贴的几项整块往下（放不下就往上）挪到空行，相互位置不变；放不下返回 false，画面不动 */
     function freeRows(made, src) {
       const placed = [];
@@ -599,7 +604,7 @@
     function paint() { c.draw(); marks(); }
     const frameOf = o => { if (DRAW.sloped(o)) o = c.rect(o); /* 连支腿一起框住 */ return `<g ${spun(o, o.x + o.w / 2, o.y + o.h / 2)}><rect class="sel" x="${o.x - 4}" y="${o.y - 4}" width="${o.w + 8}" height="${o.h + 8}"/></g>`; };
     function marks() {
-      if (!pipe && many.length) { over.innerHTML = objs().map(o => o.pts ? `<path class="sel" d="${DRAW.pipePath(o.pts)}"/>` : frameOf(o)).join(''); return; }
+      if (!pipe && many.length) { const list = objs(), us = units(list), base = new Set(us.length > 1 ? us[0].list : []); over.innerHTML = list.map(o => { const s = o.pts ? `<path class="sel" d="${DRAW.pipePath(o.pts)}"/>` : frameOf(o); return base.has(o) ? s.replace('class="sel"', 'class="sel anchor"') : s; }).join(''); return; }
       const o = get(); if (pipe) { over.innerHTML = `<path class="sel" d="${DRAW.pipePath(pipe)}"/>` + pipe.map(p => `<circle class="handle pt" cx="${p[0]}" cy="${p[1]}" r="5"/>`).join(''); return; }
       if (cardSel && o && !o.pts && onCard(o).length) { const at = cardAt(o), [, w, hh] = cardSvg(o); over.innerHTML = `<rect class="sel card" x="${o.x + at.dx - 3}" y="${o.y + at.dy - 3}" width="${w + 6}" height="${hh + 6}"/>`; return; }
       over.innerHTML = !o ? '' : o.pts ? o.pts.map((p, i) => `<circle class="handle pt" data-pt="${i}" cx="${p[0]}" cy="${p[1]}" r="7"/>`).join('') : frameOf(o) + `<g ${spun(o, o.x + o.w / 2, o.y + o.h / 2)}>` + (o.type === 'html' ? '' : `<rect class="handle" data-size="1" x="${o.x + o.w - 2}" y="${o.y + o.h - 2}" width="13" height="13" rx="2"/>`) + '</g>';
@@ -665,7 +670,7 @@
       if (done.box) { // 整个框进去的才算选中
         const [x1, x2] = [done.x, done.x2].sort((a, b) => a - b), [y1, y2] = [done.y, done.y2].sort((a, b) => a - b);
         const inside = [...data.items, ...data.pipes].filter(o => { if (o.type === 'html') return false; const r = c.rect(o); return r.x >= x1 && r.y >= y1 && r.x + r.w <= x2 && r.y + r.h <= y2; }).map(o => o.id);
-        select([...new Set([...chosen().map(o => o.id), ...expand(inside)])]); return;
+        const had = chosen().map(o => o.id), ids = [...new Set([...had, ...expand(inside)])]; select(had.length ? ids : anchorFirst(ids)); return;
       }
       if (done.chute && e.type === 'pointercancel') { if (done.old == null) delete done.chute.drop; else done.chute.drop = done.old; c.refresh(); return; } // 系统打断的（来电、切走）不算数
       if (done.chute && !done.moved) return;
@@ -731,7 +736,7 @@
       const one = list[0].grp && list.every(o => o.grp === list[0].grp), n = units(list).length, allLocked = list.every(o => o.lock);
       side.replaceChildren(h('h3', {}, t(one ? 'groupN' : 'multiN', { x: list.length })),
         h('div', { class: 'row' }, one ? btn('ungrp', ungroup) : btn('grp', group), btn(allLocked ? 'unlockPos' : 'lockPos', () => setLock(list)), list.some(o => o.type === 'text') && btn('centerText', centerText)),
-        h('h3', {}, t('alignH')), h('div', { class: 'alignGrid' }, btn('alLeft', () => align('left'), n < 2), btn('alCenter', () => align('center'), n < 2), btn('alRight', () => align('right'), n < 2), btn('alTop', () => align('top'), n < 2), btn('alMiddle', () => align('middle'), n < 2), btn('alBottom', () => align('bottom'), n < 2)),
+        h('h3', {}, t('alignH')), n > 1 && h('p', { class: 'muted' }, t('anchorHint')), n > 1 && h('div', { class: 'row', style: 'margin-bottom:6px' }, btn('nextAnchor', nextAnchor)), h('div', { class: 'alignGrid' }, btn('alLeft', () => align('left'), n < 2), btn('alCenter', () => align('center'), n < 2), btn('alRight', () => align('right'), n < 2), btn('alTop', () => align('top'), n < 2), btn('alMiddle', () => align('middle'), n < 2), btn('alBottom', () => align('bottom'), n < 2)),
         h('h3', {}, t('spreadH')), h('div', { class: 'row' }, btn('spreadX', () => spread('x'), n < 3), btn('spreadY', () => spread('y'), n < 3)),
         h('h3', {}, t('sameH')), h('div', { class: 'row' }, btn('sameW', () => same('w'), shapes.length < 2), btn('sameHt', () => same('h'), shapes.length < 2)),
         ...(turnable.length ? [h('h3', {}, t('rotH')), angles(turnable)] : []),
