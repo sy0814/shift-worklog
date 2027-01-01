@@ -1,10 +1,10 @@
 """飞书里向 MICA 提问（用户 2027-01-01）。默认关。
 
 - 自建应用 + 长连接：服务器主动连飞书，不开任何入站端口。
-- 只回私聊。每个飞书账号要先用 MICA 里生成的一次性绑定码绑到自己的账号，之后按这个账号的权限回答。
+- 只回私聊，群消息不理。每个飞书账号用 MICA 里生成的一次性绑定码申请绑定，系统运维人员批准后才能问，之后按这个账号的权限回答。
 - 走和网页「AI 问答」同一个接口（权限、限次、发给外部 AI 前的脱敏都一样），记录在问答历史里。
 - 发回飞书的回答再脱敏：人名、账号、工号、电话、邮箱、证件号、IP、MAC 换掉；
-  用到网络台账或公司级汇总的回答不发到飞书。只查不改：网络改动只能在网页上确认。
+  模型只拿得到 READ_TOOLS 里的查询工具：没有网络台账、公司级汇总和任何改数据的工具。
 """
 
 import json
@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 import httpx
 from fastapi import HTTPException
+from sqlalchemy import select
 
 from . import audit, outbound, secretbox, translation_service
 from .db import SessionLocal, begin_sqlite_write
@@ -33,7 +34,9 @@ CODE_SECONDS = 600
 HISTORY_SECONDS = 1800
 MAX_TEXT = 1000
 MAX_REPLY = 4000
-WITHHELD = ("search_network", "network_device", "network_overview", "propose_network_changes", "company_overview")
+# 飞书里只能用这些只读查询；新加的工具默认不开
+READ_TOOLS = frozenset(("monitoring_data", "search_tasks", "equipment_history", "worker_work", "on_duty",
+                        "search_documents", "recommend_workers", "search_spares", "past_cases"))
 
 codes: dict[str, tuple[int, float]] = {}  # 绑定码只在内存里，重启就作废
 _tries: dict[str, deque] = {}
@@ -44,27 +47,25 @@ T = {
     "help": ("请先在 MICA「AI 问答」页面点「绑定飞书」，把生成的绑定码发给我，例如：绑定 ABCD2345",
              "U MICA, na strani „AI pitanja”, kliknite „Poveži Feishu” i pošaljite mi kod, npr.: poveži ABCD2345",
              "In MICA open “AI assistant”, click “Link Feishu” and send me the code, e.g.: bind ABCD2345"),
-    "bound": ("绑定成功。直接发问题即可；发「解绑」取消绑定。", "Povezano. Pošaljite pitanje; „odveži” prekida vezu.",
-              "Linked. Just send your question; “unbind” removes the link."),
+    "bound": ("已收到绑定申请，等系统运维人员批准后就能提问。发「解绑」可撤销。",
+              "Zahtev je primljen; pitanja će biti moguća kad ga administrator odobri. „odveži” ga poništava.",
+              "Request received; you can ask once an administrator approves it. “unbind” withdraws it."),
+    "pending": ("绑定还没批准，请联系系统运维人员", "Veza još nije odobrena; obratite se administratoru",
+                "The link is not approved yet; contact your administrator"),
     "bad_code": ("绑定码不对或已过期", "Kod nije ispravan ili je istekao", "Wrong or expired code"),
     "unbound": ("已解绑", "Veza je prekinuta", "Unlinked"),
-    "private": ("为保护数据，请私聊我提问", "Radi zaštite podataka pišite mi privatno", "To protect data, please message me privately"),
     "text_only": ("现在只能处理文字问题", "Za sada samo tekstualna pitanja", "Text questions only for now"),
     "denied": ("你的账号现在不能用 AI 问答（权限、账号状态或设置），请到 MICA 查看",
                "Vaš nalog trenutno ne može da koristi AI pitanja; proverite u MICA", "Your account can't use the AI assistant now; check in MICA"),
     "busy": ("提问太频繁，请稍后再试", "Previše pitanja, pokušajte kasnije", "Too many questions, try later"),
     "failed": ("这次没能回答，请到 MICA「AI 问答」再试", "Nisam uspeo da odgovorim; probajte u MICA", "Could not answer; try in MICA"),
-    "withheld": ("这个问题的回答包含网络台账或公司级汇总，不发到飞书。请到 MICA「AI 问答」的历史记录查看。",
-                 "Odgovor sadrži mrežni registar ili zbirne podatke preduzeća i ne šalje se u Feishu. Pogledajte istoriju u MICA.",
-                 "This answer contains the network register or company totals and is not sent to Feishu. See the history in MICA."),
     "hidden": ("（完整内容见 MICA「AI 问答」历史记录）", "(ceo odgovor je u istoriji u MICA)", "(full answer is in the MICA history)"),
 }
-PLACEHOLDER = {"NAME": "［人名］", "NO": "［工号］", "MAIL": "［邮箱］", "TEL": "［电话］", "ID": "［证件号］", "IP": "［IP］",
-               "MAC": "［MAC］"}
-
-
 def t(key: str, lang: str) -> str:
     return T[key][("zh", "sr", "en").index(lang if lang in ("zh", "sr", "en") else "zh")]
+
+
+T_ALL = frozenset(x for v in T.values() for x in v)  # 固定提示语，不含数据
 
 
 def language(text: str, default: str = "zh") -> str:
@@ -112,6 +113,36 @@ def binds(db) -> dict:
     return _value(db, BINDS)
 
 
+def _locked_binds(db) -> dict:
+    """改绑定前锁住这一行（SQLite 由 begin_sqlite_write 保证），免得同时操作互相覆盖。"""
+    row = db.scalar(select(AppSetting).where(AppSetting.key == BINDS).with_for_update()
+                    .execution_options(populate_existing=True))
+    return dict(row.value) if row and isinstance(row.value, dict) else {}
+
+
+def approve(db, user_id: int, by: int) -> bool:
+    rows = _locked_binds(db)
+    for key, v in rows.items():
+        if v["user_id"] == user_id and not v.get("approved_by"):
+            rows[key] = v | dict(approved_by=by, approved_at=int(time.time()))
+            db.merge(AppSetting(key=BINDS, value=rows))
+            audit.log(db, user_id=by, action="update", entity="user", entity_id=user_id, field="feishu_bind",
+                      old="pending", new="approved")
+            return True
+    return False
+
+
+def allowed(db, open_id: str, source: tuple[str, str]) -> tuple[User | None, str | None]:
+    """(账号, None) 或 (None, 原因)。每次提问和发送前都查一遍。source = 事件里的 (app_id, tenant_key)。"""
+    bound = binds(db).get(open_id)
+    user = db.get(User, bound["user_id"]) if bound else None
+    if user is None or (bound.get("app_id"), bound.get("tenant")) != source:
+        return None, "help"
+    if not bound.get("approved_by"):
+        return None, "pending"
+    return user, None
+
+
 def new_code(user_id: int) -> str:
     now = time.time()
     for code, (uid, until) in list(codes.items()):
@@ -123,7 +154,7 @@ def new_code(user_id: int) -> str:
 
 
 def unbind(db, user_id: int, by: int) -> bool:
-    old = binds(db)
+    old = _locked_binds(db)
     new = {k: v for k, v in old.items() if v["user_id"] != user_id}
     if len(new) == len(old):
         return False
@@ -133,7 +164,7 @@ def unbind(db, user_id: int, by: int) -> bool:
     return True
 
 
-def _bind(open_id: str, code: str, lang: str) -> str:
+def _bind(open_id: str, source: tuple[str, str], code: str, lang: str) -> str:
     now = time.time()
     tries = _tries.setdefault(open_id, deque(maxlen=5))
     if len(tries) == 5 and now - tries[0] < 600:
@@ -149,39 +180,32 @@ def _bind(open_id: str, code: str, lang: str) -> str:
         if user is None or not user.is_active:
             return t("denied", lang)
         # 一个账号只绑一个飞书账号，一个飞书账号只绑一个账号
-        new = {k: v for k, v in binds(db).items() if v["user_id"] != user.id}
-        new[open_id] = dict(user_id=user.id, at=int(now))
+        new = {k: v for k, v in _locked_binds(db).items() if v["user_id"] != user.id}
+        new[open_id] = dict(user_id=user.id, at=int(now), app_id=source[0], tenant=source[1])
         db.merge(AppSetting(key=BINDS, value=new))
         audit.log(db, user_id=user.id, action="update", entity="user", entity_id=user.id, field="feishu_bind",
-                  old=False, new=True)
+                  old=False, new="pending")
         db.commit()
     _history.pop(open_id, None)
     return t("bound", lang)
 
 
 # ---------------- 回答 ----------------
-def scrub(text: str) -> tuple[str, bool]:
-    """发回飞书前去掉个人信息和地址。返回 (文字, 是否换过)。设备位号照常保留（和报表推送一样）。"""
-    r = outbound.Redactor(*outbound._people(), [])
-    masked = r.mask(text)
-    return re.sub(r"(NAME|NO|MAIL|TEL|ID|IP|MAC)_X\d{2,}", lambda m: PLACEHOLDER[m[1]], masked), bool(r.real)
-
-
-def _ask(open_id: str, question: str, lang: str) -> str:
-    from . import departments
+def _ask(open_id: str, source: tuple[str, str], question: str, lang: str) -> str:
+    from . import assistant as engine, departments
     from .routers import assistant as api
 
     with SessionLocal() as db:
-        bound = binds(db).get(open_id)
-        user = db.get(User, bound["user_id"]) if bound else None
-        if user is None:
-            return t("help", lang)
+        user, why = allowed(db, open_id, source)
+        if why:
+            return t(why, lang)
         # 和网页登录同样的限制
         if not user.is_active or user.must_change_password or (user.role == "admin" and not user.is_company_admin):
             return t("denied", lang)
         at, turns = _history.get(open_id, (0, []))
         turns = turns if time.time() - at < HISTORY_SECONDS else []
         user.acting_header = None
+        token = engine.ALLOWED_TOOLS.set(READ_TOOLS)
         try:
             dept = departments.get_dept(SimpleNamespace(headers={}), db, user)
             got = api.ask(api.AskIn(question=question[:MAX_TEXT], lang=lang, history=turns), db=db, user=user,
@@ -191,32 +215,32 @@ def _ask(open_id: str, question: str, lang: str) -> str:
             if e.status_code == 409 and turns:  # 权限或单位变了：丢掉上文
                 _history.pop(open_id, None)
             return t("busy" if e.status_code == 429 else "denied" if e.status_code in (403, 404, 409) else "failed", lang)
+        finally:
+            engine.ALLOWED_TOOLS.reset(token)
     turns = (turns + [api.Turn(role="user", content=question[:MAX_TEXT]),
                       api.Turn(role="assistant", content=got.answer[:4000], id=got.id)])[-6:]
     _history[open_id] = (time.time(), turns)
-    if any(x in WITHHELD for x in got.tools):
-        return t("withheld", lang)
-    answer, changed = scrub(got.answer)
+    answer, changed = outbound.scrub(got.answer)
     if len(answer) > MAX_REPLY:
         answer, changed = answer[:MAX_REPLY] + "…", True
     return answer + ("\n" + t("hidden", lang) if changed else "")
 
 
-def handle(open_id: str, chat_type: str, kind: str, text: str) -> str:
-    """一条消息 → 回复文字。"""
+def handle(open_id: str, source: tuple[str, str], chat_type: str, kind: str, text: str) -> str | None:
+    """一条消息 → 回复文字；None = 不回。"""
+    if chat_type != "p2p":  # 群里的聊天不掺和（没法确认是不是在叫我们）
+        return None
     with SessionLocal() as db:
         bound = binds(db).get(open_id)
         user = db.get(User, bound["user_id"]) if bound else None
         default = user.lang if user else "zh"
     text = re.sub(r"@_user_\d+", "", text).strip()
     lang = language(text, default)
-    if chat_type != "p2p":
-        return t("private", lang)
     if kind != "text" or not text:
         return t("text_only", lang)
     m = re.fullmatch(r"(?:绑定|bind|poveži|povezi)\s*[:：]?\s*([A-Za-z0-9]{8})", text, re.I)
     if m:
-        return _bind(open_id, m[1], lang)
+        return _bind(open_id, source, m[1], lang)
     if text.lower() in ("解绑", "unbind", "odveži", "odvezi"):
         with SessionLocal() as db:
             begin_sqlite_write(db)
@@ -226,7 +250,7 @@ def handle(open_id: str, chat_type: str, kind: str, text: str) -> str:
                 db.commit()
         _history.pop(open_id, None)
         return t("unbound", lang)
-    return _ask(open_id, text, lang)
+    return _ask(open_id, source, text, lang)
 
 
 # ---------------- 和飞书通信 ----------------
@@ -242,16 +266,18 @@ def _json(response) -> dict:
 
 
 def reply(creds: tuple[str, str], message_id: str, text: str) -> None:
+    """uuid 用原消息号：重试不会发出两条。"""
     with translation_service.client_factory() as client:
         token = _json(client.post(f"{BASE}/open-apis/auth/v3/tenant_access_token/internal",
                                   json={"app_id": creds[0], "app_secret": creds[1]}, timeout=20))["tenant_access_token"]
         _json(client.post(f"{BASE}/open-apis/im/v1/messages/{message_id}/reply", timeout=20,
                           headers={"Authorization": f"Bearer {token}"},
-                          json={"msg_type": "text", "content": json.dumps({"text": text}, ensure_ascii=False)}))
+                          json={"msg_type": "text", "content": json.dumps({"text": text}, ensure_ascii=False),
+                                "uuid": message_id[-50:]}))
 
 
 class Inbox:
-    """收到的事件：去重、丢掉太旧的重发，排队给一个线程回答。"""
+    """收到的事件：去重、丢掉太旧的重发，排队给一个线程回答。排满时抛 queue.Full（不确认，让飞书重发）。"""
 
     def __init__(self):
         self.seen = deque(maxlen=500)
@@ -260,6 +286,7 @@ class Inbox:
     def put(self, payload: bytes, now: float | None = None) -> bool:
         try:
             body = json.loads(payload)
+            source = (body["header"].get("app_id"), body["header"].get("tenant_key"))
             if body["header"]["event_type"] != "im.message.receive_v1":
                 return False
             event = body["event"]
@@ -268,24 +295,36 @@ class Inbox:
                 return False
             item = (event["sender"]["sender_id"]["open_id"], message["chat_type"], message["message_type"],
                     json.loads(message["content"]).get("text", "") if message["message_type"] == "text" else "",
-                    message["message_id"])
+                    message["message_id"], source)
             old = (now or time.time()) - int(message["create_time"]) / 1000 > 300
         except (KeyError, TypeError, ValueError, AttributeError):
             return False
-        if old or item[4] in self.seen or not all(isinstance(x, str) for x in item):
+        if old or item[4] in self.seen or not all(isinstance(x, str) for x in (*item[:5], *source)):
             return False
+        self.queue.put_nowait(item)
         self.seen.append(item[4])
-        try:
-            self.queue.put_nowait(item)
-        except queue.Full:
-            return False
         status["last_message"] = int(time.time())
         return True
 
     def work(self, creds: tuple[str, str]) -> None:
-        open_id, chat_type, kind, text, message_id = self.queue.get()
+        open_id, chat_type, kind, text, message_id, source = self.queue.get()
         try:
-            reply(creds, message_id, handle(open_id, chat_type, kind, text))
+            if source[0] != creds[0]:  # 换过应用了
+                return
+            answer = handle(open_id, source, chat_type, kind, text)
+            if answer is None:
+                return
+            for attempt in range(3):
+                with SessionLocal() as db:
+                    # 回答要几分钟，期间解绑 / 停用了就不发
+                    if answer not in T_ALL and allowed(db, open_id, source)[1]:
+                        return
+                try:
+                    return reply(creds, message_id, answer)
+                except Exception:
+                    if attempt == 2:
+                        raise
+                    _stop.wait(2 * (attempt + 1))
         except Exception as e:  # 问题和回答不进日志
             log.warning("飞书问答处理失败：%s", type(e).__name__)
 
@@ -331,13 +370,22 @@ def _listen(creds, inbox: Inbox, stop: threading.Event) -> None:
             except TimeoutError:
                 continue
             frame = feishu_ws.decode(data)
+            if frame["method"] != feishu_ws.DATA and frame["headers"].get("type") == "pong" and frame.get("payload"):
+                try:  # 飞书在心跳回应里下发新的间隔
+                    interval = int(json.loads(frame["payload"]).get("PingInterval") or interval)
+                except (ValueError, TypeError, AttributeError):
+                    pass
             if frame["method"] != feishu_ws.DATA or frame["headers"].get("type") != "event":
                 continue
             payload = parts.add(frame)
             if payload is None:
                 continue
+            try:
+                inbox.put(payload)
+            except queue.Full:
+                log.warning("飞书问答排队已满，等飞书重发")
+                continue
             ws.send(feishu_ws.ack(frame))
-            inbox.put(payload)
 
 
 _stop = threading.Event()
@@ -356,6 +404,7 @@ def _run(inbox: Inbox) -> None:
             _listen(creds, inbox, _stop)
             delay = 5
         except Exception as e:
+            status["connected"] = False
             status["error"] = str(e)[:100] if isinstance(e, RuntimeError) else type(e).__name__
             log.warning("飞书长连接断开：%s", status["error"])
             _stop.wait(delay)

@@ -28,6 +28,10 @@ async function save() {
     busy.value = false
   }
 }
+async function approve(b) {
+  await confirmBox(t('fsc.approveAsk', { n: b.name }), t('fsc.approve'), { type: 'warning' })
+  take((await api.post(`/feishu/chat/binds/${b.user_id}/approve`)).data)
+}
 async function remove(b) {
   await confirmBox(t('fsc.removeAsk', { n: b.name }), t('fsc.remove'), { type: 'warning' })
   take((await api.delete(`/feishu/chat/binds/${b.user_id}`)).data)
@@ -58,8 +62,11 @@ async function remove(b) {
       <template v-if="data.binds.length">
         <b>{{ t('fsc.binds', { n: data.binds.length }) }}</b>
         <div v-for="b in data.binds" :key="b.user_id" class="bind">
-          <span>{{ $pn(b.name) }}</span>
-          <el-button link type="danger" @click="remove(b)">{{ t('fsc.remove') }}</el-button>
+          <span>{{ $pn(b.name) }} <span v-if="!b.approved" class="muted">· {{ t('fsc.pending') }}</span></span>
+          <span>
+            <el-button v-if="!b.approved" link type="primary" @click="approve(b)">{{ t('fsc.approve') }}</el-button>
+            <el-button link type="danger" @click="remove(b)">{{ t('fsc.remove') }}</el-button>
+          </span>
         </div>
       </template>
     </template>

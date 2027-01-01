@@ -6,12 +6,22 @@ import time
 import pytest
 from sqlalchemy import select
 
-from app import feishu_chat, feishu_ws, outbound
+from app import assistant, feishu_chat, feishu_ws, outbound
 from app.db import SessionLocal
 from app.models import AiQuestion, AppSetting, User
 from app.routers import assistant as assistant_api
 from tests.conftest import login
 from tests.test_assistant import equip, llm  # noqa: F401  复用模拟的 AI 接口
+
+SRC = ("cli_demo", "tenant_demo")
+
+
+def say(open_id, chat, kind, text, source=SRC):
+    return feishu_chat.handle(open_id, source, chat, kind, text)
+
+
+def bound(user, approved=True):
+    return dict(user_id=user.id, at=0, app_id=SRC[0], tenant=SRC[1], approved_by=user.id if approved else None)
 
 # 由官方 SDK lark-oapi 1.12.0 的 pbbp2.Frame 生成
 VECTOR = bytes.fromhex(
@@ -39,7 +49,7 @@ def test_split_messages_are_joined():
 
 
 def _event(text, message_id="om_1", chat="p2p", age=0, sender="user"):
-    return json.dumps(dict(header=dict(event_type="im.message.receive_v1"), event=dict(
+    return json.dumps(dict(header=dict(event_type="im.message.receive_v1", app_id=SRC[0], tenant_key=SRC[1]), event=dict(
         sender=dict(sender_type=sender, sender_id=dict(open_id="ou_demo")),
         message=dict(message_id=message_id, chat_type=chat, message_type="text",
                      create_time=str(int((time.time() - age) * 1000)), content=json.dumps(dict(text=text)))))).encode()
@@ -71,8 +81,8 @@ def chat(client, rollback_case, monkeypatch):
 
 
 def test_needs_binding_and_private_chat(client, chat):
-    assert "绑定" in feishu_chat.handle("ou_demo", "p2p", "text", "今天有什么故障")
-    assert "私聊" in feishu_chat.handle("ou_demo", "group", "text", "@_user_1 今天有什么故障")
+    assert "绑定" in say("ou_demo", "p2p", "text", "今天有什么故障")
+    assert say("ou_demo", "group", "text", "@_user_1 今天有什么故障") is None
     assert chat.asked == []
 
 
@@ -89,37 +99,70 @@ def test_bind_ask_and_unbind(client, chat):
         db.scalar(select(User).where(User.username == "admin")).must_change_password = False
         db.commit()
     code = client.post("/api/assistant/feishu/code", headers=chat.admin).json()["code"]
-    assert "过期" in feishu_chat.handle("ou_demo", "p2p", "text", "绑定 ZZZZZZZZ")
-    assert "绑定成功" in feishu_chat.handle("ou_demo", "p2p", "text", f"绑定 {code.lower()}")
-    assert "过期" in feishu_chat.handle("ou_other", "p2p", "text", f"绑定 {code}")  # 只能用一次
-    assert client.get("/api/assistant/feishu", headers=chat.admin).json() == dict(enabled=True, bound=True)
-    assert feishu_chat.handle("ou_demo", "p2p", "text", "球磨机怎么样") == "设备正常"
-    feishu_chat.handle("ou_demo", "p2p", "text", "那半自磨呢")
+    assert "过期" in say("ou_demo", "p2p", "text", "绑定 ZZZZZZZZ")
+    assert "批准" in say("ou_demo", "p2p", "text", f"绑定 {code.lower()}")
+    assert "过期" in say("ou_other", "p2p", "text", f"绑定 {code}")  # 只能用一次
+    assert client.get("/api/assistant/feishu", headers=chat.admin).json() == dict(enabled=True, bound=True, approved=False)
+    assert "批准" in say("ou_demo", "p2p", "text", "球磨机怎么样") and chat.asked == []
+    with SessionLocal() as db:
+        uid = db.scalar(select(User.id).where(User.username == "admin"))
+    assert client.post(f"/api/feishu/chat/binds/{uid}/approve", headers=chat.admin).status_code == 200
+    # 别的应用或租户发来的不认
+    assert "绑定" in say("ou_demo", "p2p", "text", "球磨机怎么样", source=("cli_demo", "other")) and chat.asked == []
+    assert say("ou_demo", "p2p", "text", "球磨机怎么样") == "设备正常"
+    say("ou_demo", "p2p", "text", "那半自磨呢")
     assert chat.asked[-1][0] == "admin" and [x.id for x in chat.asked[-1][1].history] == [None, 1]
-    assert "解绑" in feishu_chat.handle("ou_demo", "p2p", "text", "解绑")
-    assert "绑定" in feishu_chat.handle("ou_demo", "p2p", "text", "球磨机怎么样") and len(chat.asked) == 2
+    assert "解绑" in say("ou_demo", "p2p", "text", "解绑")
+    assert "绑定" in say("ou_demo", "p2p", "text", "球磨机怎么样") and len(chat.asked) == 2
 
 
 def test_wrong_codes_are_limited(client, chat):
     for _ in range(5):
-        feishu_chat.handle("ou_demo", "p2p", "text", "绑定 ZZZZZZZZ")
+        say("ou_demo", "p2p", "text", "绑定 ZZZZZZZZ")
     code = feishu_chat.new_code(1)
-    assert "频繁" in feishu_chat.handle("ou_demo", "p2p", "text", f"绑定 {code}")
+    assert "频繁" in say("ou_demo", "p2p", "text", f"绑定 {code}")
 
 
-def test_reply_is_desensitized_and_network_answers_stay_home(client, chat):
+def test_reply_is_desensitized(client, chat):
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.username == "admin"))
         user.must_change_password = False
-        db.merge(AppSetting(key=feishu_chat.BINDS, value={"ou_demo": dict(user_id=user.id, at=0)}))
+        db.merge(AppSetting(key=feishu_chat.BINDS, value={"ou_demo": bound(user)}))
         db.add(User(username="demo_zhang", full_name="张虚构", password_hash="x", role=user.role))
         db.commit()
     chat.reply["answer"] = "张虚构 在处理 DEMO-PUMP，电话 13800138000，地址 192.168.9.9"
-    got = feishu_chat.handle("ou_demo", "p2p", "text", "谁在处理")
+    got = say("ou_demo", "p2p", "text", "谁在处理")
     assert "张虚构" not in got and "138001" not in got and "192.168" not in got
     assert "DEMO-PUMP" in got and "MICA" in got
-    chat.reply.update(answer="交换机在一号柜", tools=["search_network"])
-    assert "交换机" not in feishu_chat.handle("ou_demo", "p2p", "text", "交换机在哪")
+
+
+def test_only_read_tools_are_offered_and_executed():
+    token = assistant.ALLOWED_TOOLS.set(feishu_chat.READ_TOOLS)
+    try:
+        ctx = type("Ctx", (), dict(company=True, used=[]))()
+        names = {x["function"]["name"] for x in assistant._specs(ctx)}
+        assert names <= feishu_chat.READ_TOOLS and "search_tasks" in names
+        for name in ("propose_network_changes", "search_network", "company_overview"):
+            assert "not available" in assistant.run_tool(ctx, name, "{}")
+        assert ctx.used == []
+    finally:
+        assistant.ALLOWED_TOOLS.reset(token)
+
+
+def test_full_queue_is_not_acked_and_revoked_binding_gets_nothing(client, chat, monkeypatch):
+    import queue
+    inbox = feishu_chat.Inbox()
+    for i in range(inbox.queue.maxsize):
+        assert inbox.put(_event("问", f"om_{i}"))
+    with pytest.raises(queue.Full):
+        inbox.put(_event("问", "om_x"))
+    inbox.queue.get()
+    assert inbox.put(_event("问", "om_x"))  # 飞书重发时还能收
+    sent = []
+    monkeypatch.setattr(feishu_chat, "reply", lambda *a: sent.append(a))
+    monkeypatch.setattr(feishu_chat, "handle", lambda *a: "一段数据")
+    inbox.work(("cli_demo", "s"))
+    assert sent == []  # 没绑定（或回答期间解绑了）
 
 
 def test_real_ask_path_uses_the_bound_users_permissions(client, leader_h, equip, llm):  # noqa: F811
@@ -127,10 +170,10 @@ def test_real_ask_path_uses_the_bound_users_permissions(client, leader_h, equip,
     with SessionLocal() as db:
         leader = db.scalar(select(User).where(User.username == "t1_leader1"))
         leader.must_change_password = False
-        db.merge(AppSetting(key=feishu_chat.BINDS, value={"ou_lead": dict(user_id=leader.id, at=0)}))
+        db.merge(AppSetting(key=feishu_chat.BINDS, value={"ou_lead": bound(leader)}))
         db.commit()
         uid = leader.id
-    got = feishu_chat.handle("ou_lead", "p2p", "text", f"{equip['code']} 最近的故障？")
+    got = say("ou_lead", "p2p", "text", f"{equip['code']} 最近的故障？")
     assert got.startswith("Faults:"), got
     with SessionLocal() as db:
         row = db.scalars(select(AiQuestion).order_by(AiQuestion.id.desc())).first()

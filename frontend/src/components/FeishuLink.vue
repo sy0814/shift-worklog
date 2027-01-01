@@ -26,7 +26,7 @@ const done = () => { open.value = false; load().catch(() => {}) }
 <template>
   <div v-if="state?.enabled" class="feishu-link">
     <template v-if="state.bound">
-      <span class="muted">{{ t('fsc.linked') }}</span>
+      <span class="muted">{{ t(state.approved ? 'fsc.linked' : 'fsc.waiting') }}</span>
       <el-button link type="primary" @click="unlink">{{ t('fsc.unlink') }}</el-button>
     </template>
     <el-button v-else link type="primary" @click="link">{{ t('fsc.link') }}</el-button>

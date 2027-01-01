@@ -30,7 +30,8 @@ def _view(db):
                             .where(User.id.in_([v["user_id"] for v in rows.values()]))).all())
     return feishu_chat.settings(db) | dict(
         feishu_chat.status,
-        binds=[dict(user_id=v["user_id"], name=names.get(v["user_id"], "?"), at=v["at"] * 1000) for v in rows.values()])
+        binds=[dict(user_id=v["user_id"], name=names.get(v["user_id"], "?"), at=v["at"] * 1000,
+                    approved=bool(v.get("approved_by"))) for v in rows.values()])
 
 
 @router.get("/feishu/chat")
@@ -51,6 +52,15 @@ def save(body: ChatIn, db: DB, admin: Ops):
     return _view(db)
 
 
+@router.post("/feishu/chat/binds/{user_id}/approve")
+def approve(user_id: int, db: DB, admin: Ops):
+    begin_sqlite_write(db)
+    if not feishu_chat.approve(db, user_id, admin.id):
+        raise HTTPException(404)
+    db.commit()
+    return _view(db)
+
+
 @router.delete("/feishu/chat/binds/{user_id}")
 def remove(user_id: int, db: DB, admin: Ops):
     begin_sqlite_write(db)
@@ -65,8 +75,9 @@ def _asker(db, user):
 
 
 def _mine(db, user):
-    return dict(enabled=feishu_chat.settings(db)["enabled"],
-                bound=any(v["user_id"] == user.id for v in feishu_chat.binds(db).values()))
+    own = next((v for v in feishu_chat.binds(db).values() if v["user_id"] == user.id), None)
+    return dict(enabled=feishu_chat.settings(db)["enabled"], bound=own is not None,
+                approved=bool(own and own.get("approved_by")))
 
 
 @router.get("/assistant/feishu")

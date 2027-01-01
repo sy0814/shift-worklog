@@ -16,6 +16,7 @@ import logging
 import re
 import time
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
@@ -785,11 +786,17 @@ COMPANY_SCOPE = ("ALL of the company (every division, workshop and team group); 
                  "Daily production figures are not in the system yet: say so if asked")
 
 
+# 限定这次提问能用哪些工具（飞书通道只给只读查询）；None = 不限
+ALLOWED_TOOLS: ContextVar[frozenset | None] = ContextVar("assistant_allowed_tools", default=None)
+
+
 def _specs(ctx: Ctx) -> list:
     """公司级问答只读：不给改拓扑的工具。"""
-    if not ctx.company:
-        return TOOL_SPECS
-    return [*(x for x in TOOL_SPECS if x["function"]["name"] != "propose_network_changes"), COMPANY_SPEC]
+    specs = TOOL_SPECS
+    if ctx.company:
+        specs = [*(x for x in TOOL_SPECS if x["function"]["name"] != "propose_network_changes"), COMPANY_SPEC]
+    allowed = ALLOWED_TOOLS.get()
+    return specs if allowed is None else [x for x in specs if x["function"]["name"] in allowed]
 
 
 def _system(ctx: Ctx) -> str:
@@ -805,6 +812,9 @@ def _system(ctx: Ctx) -> str:
 
 
 def run_tool(ctx: Ctx, name: str, raw_args: str) -> str:
+    allowed = ALLOWED_TOOLS.get()
+    if allowed is not None and name not in allowed:  # 模型硬要调也不执行
+        return json.dumps({"error": "this tool is not available here"})
     fn = TOOLS.get(name)
     try:
         args = json.loads(raw_args or "{}")
