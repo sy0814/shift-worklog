@@ -1,0 +1,218 @@
+'use strict';
+/* ===== 智能分析：设备健康（试点）和异常记录 =====
+   只看不控制；不调用 AI，不外发。判断在服务器（wincc/health.py），这里只显示和让人填结论。 */
+(() => {
+  const A = APP, { h, t } = A;
+  Object.assign(TXT, {
+    health: ['智能分析', 'Analiza', 'Analysis'], hlDevice: ['设备健康', 'Stanje opreme', 'Equipment health'], hlRecords: ['异常记录', 'Zapisi odstupanja', 'Anomaly records'],
+    hlPick: ['设备', 'Oprema', 'Equipment'], hlAdd: ['添加试点设备…', 'Dodaj probnu opremu…', 'Add a pilot device…'], hlSet: ['设置', 'Podešavanja', 'Settings'], hlRecalc: ['重算最近 7 天', 'Preračunaj 7 dana', 'Recalculate 7 days'], hlRecalcDone: ['已重算', 'Preračunato', 'Recalculated'],
+    hlNone: ['还没有试点设备。先在「设备台账 → 操作 → WinCC 测点」里给设备关联测点并标出运行信号。', 'Još nema probne opreme. Prvo u „Oprema → Radnje → WinCC tačke” povežite tačke i označite signal rada.', 'No pilot device yet. First link points to the equipment and mark the running signal under “Equipment → Actions → WinCC points”.'],
+    hlOff: ['没有启用，打开「设置」后勾「启用」', 'Nije uključeno: u „Podešavanja” označite „Uključeno”', 'Off: open Settings and tick “Enabled”'], hlPaused: ['已暂停判断和基线更新', 'Procena i osnova su pauzirane', 'Checks and baseline are paused'], hlNoRun: ['没有运行信号，无法判断', 'Nema signala rada, procena nije moguća', 'No running signal, cannot check'],
+    st_run: ['运行', 'Radi', 'Running'], st_stop: ['停机', 'Stoji', 'Stopped'], st_mixed: ['启停过渡', 'Pokretanje / zaustavljanje', 'Starting / stopping'], st_null: ['数据中断（不判停机）', 'Prekid podataka (nije zastoj)', 'No data (not a stop)'],
+    hlDataAt: ['数据到', 'Podaci do', 'Data up to'], hlIssues: ['{x} 项数据有问题', 'Problema u podacima: {x}', 'Data issues: {x}'], hlNoIssues: ['数据质量正常', 'Kvalitet podataka u redu', 'Data quality fine'], hlStable: ['最近 24 小时稳定运行 {x} 小时', 'Stabilan rad u poslednja 24 h: {x} h', 'Steady running in the last 24 h: {x} h'],
+    g_motor: ['主电机', 'Glavni motor', 'Main motor'], g_bearing: ['主轴承', 'Glavni ležajevi', 'Main bearings'], g_lub: ['润滑系统', 'Podmazivanje', 'Lubrication'], g_cool: ['冷却系统', 'Hlađenje', 'Cooling'], g_work: ['工况参考', 'Radni uslovi', 'Operating conditions'], g_state: ['状态信号', 'Signali stanja', 'State signals'],
+    gs_normal: ['正常', 'Normalno', 'Normal'], gs_review: ['待复核', 'Za proveru', 'To review'], gs_abnormal: ['异常（已确认）', 'Odstupanje (potvrđeno)', 'Anomaly (confirmed)'], gs_nodata: ['数据不足', 'Nema dovoljno podataka', 'Not enough data'],
+    hlOpen: ['待复核异常', 'Za proveru', 'To review'], hlNoOpen: ['没有待复核的异常', 'Nema odstupanja za proveru', 'Nothing to review'], hlReview: ['查看和复核', 'Pregledaj', 'Review'],
+    r_bearing_temp_high: ['主轴承温度持续偏高', 'Temperatura glavnih ležajeva trajno povišena', 'Main bearing temperature persistently high'], r_bearing_temp_diff: ['两端轴承温差扩大', 'Razlika temperatura ležajeva raste', 'Bearing temperature difference widening'],
+    r_bearing_vib: ['磨机轴承振动增大', 'Vibracije ležajeva mlina rastu', 'Mill bearing vibration rising'], r_stator_temp: ['定子绕组温度异常', 'Temperatura namotaja statora odstupa', 'Stator winding temperature anomaly'], r_motor_temp: ['主电机轴承温度异常', 'Temperatura ležajeva motora odstupa', 'Motor bearing temperature anomaly'], r_motor_vib: ['主电机振动增大', 'Vibracije motora rastu', 'Motor vibration rising'], r_load: ['同等给矿下负载异常', 'Opterećenje odstupa pri istom dotoku', 'Load differs at the same feed'], r_lub: ['润滑系统异常', 'Odstupanje u podmazivanju', 'Lubrication anomaly'], r_cool: ['冷却系统异常', 'Odstupanje u hlađenju', 'Cooling anomaly'],
+    a_bearing: ['核查温度测量、润滑、冷却及轴承实际状态，必要时安排专业检查。', 'Proverite merenje temperature, podmazivanje, hlađenje i stvarno stanje ležaja; po potrebi stručni pregled.', 'Check the temperature sensor, lubrication, cooling and the bearing itself; arrange a specialist inspection if needed.'],
+    a_vib: ['核对测振仪表和安装，现场听测并检查紧固、对中和润滑；需要时做专业振动分析。', 'Proverite senzor vibracija i montažu, pritegnutost, saosnost i podmazivanje; po potrebi analiza vibracija.', 'Check the vibration sensor and mounting, tightness, alignment and lubrication; do a vibration analysis if needed.'],
+    a_motor: ['核对测温元件，检查电机通风和冷却、负载及供电情况。', 'Proverite senzore, ventilaciju i hlađenje motora, opterećenje i napajanje.', 'Check the sensors, motor ventilation and cooling, load and power supply.'],
+    a_load: ['核对给矿计量和功率测量，结合矿石性质、充填率和衬板、钢球情况分析。', 'Proverite merenje dotoka i snage, svojstva rude, punjenje, obloge i kugle.', 'Check feed and power measurement, ore properties, charge level, liners and balls.'],
+    a_lub: ['核查油位、油温、滤芯压差、油泵运行和管路泄漏，核对压力仪表。', 'Proverite nivo i temperaturu ulja, filter, pumpe, curenja i manometre.', 'Check oil level and temperature, filter, pumps, leaks and pressure gauges.'],
+    a_cool: ['核查冷却水阀门、过滤器、换热器和进出口温度测量。', 'Proverite ventile, filter, izmenjivač i merenje temperature vode.', 'Check cooling water valves, strainer, heat exchanger and temperature sensors.'],
+    hlSuspect: ['疑似异常，待人工复核；尚不能确定故障原因。', 'Sumnja na odstupanje, potrebna provera; uzrok se još ne može utvrditi.', 'Suspected anomaly, to be reviewed; the cause cannot be determined yet.'],
+    hlAdvice: ['建议', 'Preporuka', 'Advice'], hlEvidence: ['与同工况历史相比', 'u odnosu na istoriju pri istim uslovima', 'compared with history at similar conditions'], hlUp: ['偏高 {x}', 'više za {x}', '{x} higher'], hlDown: ['偏低 {x}', 'niže za {x}', '{x} lower'], hlRising: ['近三日连续上升', 'raste tri dana zaredom', 'rising three days in a row'], hlDaily: ['近几日中位数', 'Medijane poslednjih dana', 'Recent daily medians'], hlFor: ['超限 {x} 小时', 'van opsega {x} h', 'out of range {x} h'], hlStill: ['复核后仍在持续', 'i posle provere traje', 'still ongoing after review'], lv2: ['偏离大', 'veliko', 'large'], lv1: ['关注', 'pažnja', 'watch'],
+    v_: ['待复核', 'Za proveru', 'To review'], v_real: ['真实异常', 'Stvarno odstupanje', 'Real anomaly'], v_false: ['误报', 'Lažna uzbuna', 'False alarm'], v_normal: ['正常工况变化', 'Normalna promena rada', 'Normal change'], v_unsure: ['证据不足', 'Nedovoljno dokaza', 'Not enough evidence'], v_sensor: ['仪表问题', 'Problem instrumenta', 'Instrument problem'],
+    hlVerdictNote: ['「误报」「正常工况变化」的时段算进正常数据；其他结论和待复核的不算。', 'Periodi sa „Lažna uzbuna” i „Normalna promena” ulaze u normalne podatke; ostali ne.', 'Periods marked “False alarm” or “Normal change” count as normal data; others do not.'],
+    hlCause: ['核实原因', 'Utvrđen uzrok', 'Verified cause'], hlAction: ['处理措施和执行情况', 'Preduzete mere', 'Action taken'], hlEffect: ['处理后效果', 'Efekat', 'Effect'], hlTask: ['关联工单', 'Povezani nalog', 'Work order'], hlNoTask: ['不关联', 'bez naloga', 'none'], hlReviewer: ['复核人', 'Pregledao', 'Reviewed by'], hlResult: ['复核结论', 'Zaključak', 'Conclusion'], hlNeedVerdict: ['请先选一个结论', 'Izaberite zaključak', 'Choose a conclusion first'],
+    hlAlarms: ['期间的 WinCC 报警', 'WinCC alarmi u periodu', 'WinCC alarms in the period'], hlTasks: ['前后的任务', 'Nalozi oko tog perioda', 'Tasks around the period'], hlCards: ['本设备的经验卡', 'Kartice iskustva', 'Experience cards'], hlSame: ['同类异常的历史', 'Ranija ista odstupanja', 'Earlier cases of the same kind'], hlNothing: ['没有', 'nema', 'none'],
+    hlValues: ['实时值和历史正常范围', 'Trenutne vrednosti i normalni opseg', 'Live values and normal range'], hlItem: ['项目', 'Stavka', 'Item'], hlNow: ['现在', 'Sada', 'Now'], hlHour: ['上一小时', 'Prethodni sat', 'Last hour'], hlRange: ['同工况正常范围', 'Normalni opseg', 'Normal range'], hlDev: ['偏差', 'Odstupanje', 'Deviation'], hlData: ['数据', 'Podaci', 'Data'], hlOk: ['正常', 'u redu', 'ok'], hlNoRange: ['样本不足', 'premalo uzoraka', 'too few samples'], hlNotSet: ['未配置', 'Nije podešeno', 'Not set'], hlUnset: ['还没配置的项：{x}', 'Nepodešene stavke: {x}', 'Not configured: {x}'],
+    q_nodata: ['3 小时没数据', '3 h bez podataka', 'no data for 3 h'], q_stuck: ['数值卡住', 'vrednost stoji', 'value stuck'], q_range: ['超出量程，检查倍率和点位', 'van opsega: proverite faktor i tačku', 'out of range: check scale and point'], q_unit: ['单位和模板不一致', 'jedinica se ne slaže', 'unit differs'], q_name: ['备注未核对', 'komentar neproveren', 'comment unverified'], q_unlinked: ['点已停用或取消关联', 'tačka isključena ili odvojena', 'point disabled or unlinked'], q_unchecked: ['绑定未核对', 'veza neproverena', 'binding unverified'],
+    d_stator_spread: ['定子各相温差', 'Razlika temperatura faza', 'Stator phase spread'], d_bearing_diff: ['两端轴承温差（进料 − 出料）', 'Razlika ležajeva (ulaz − izlaz)', 'Bearing difference (feed − discharge)'], d_motor_diff: ['电机两端温差（驱动 − 非驱动）', 'Razlika ležajeva motora', 'Motor bearing difference (DE − NDE)'], d_cool_dt: ['冷却水进出口温差', 'Razlika temperature vode (izlaz − ulaz)', 'Cooling water temperature rise'],
+    d1: ['24 小时', '24 h', '24 h'], d7: ['7 天', '7 dana', '7 days'], d30: ['30 天', '30 dana', '30 days'], hlTrend: ['趋势', 'Trend', 'Trend'], hlBand: ['虚线 = 正常范围', 'isprekidano = normalni opseg', 'dashed = normal range'], hlLo: ['下限', 'donja', 'low'], hlHi: ['上限', 'gornja', 'high'],
+    hlBases: ['基线版本', 'Verzije osnove', 'Baseline versions'], hlBaseNote: ['判断时取同工况的历史小时，默认滚动 30 天、不含最近 3 天。「固定」后一直用那一天以前的数据，直到取消固定。', 'Poredi se sa satima pri istim uslovima: poslednjih 30 dana bez poslednja 3. „Zaključaj” koristi podatke pre tog dana dok se ne otključa.', 'Compared with hours at similar conditions: the last 30 days excluding the latest 3. “Pin” keeps using data before that day until unpinned.'], hlPin: ['固定', 'Zaključaj', 'Pin'], hlUnpin: ['取消固定', 'Otključaj', 'Unpin'], hlPinned: ['已固定', 'Zaključano', 'Pinned'], hlUntil: ['截至', 'Do', 'Until'], hlSamples: ['样本小时', 'Sati uzoraka', 'Sample hours'], hlMedian: ['中位数', 'Medijana', 'Median'], hlMean: ['平均', 'Prosek', 'Mean'], hlStd: ['标准差', 'St. devijacija', 'Std dev'], hlShow: ['查看', 'Prikaži', 'Show'],
+    hlEnabled: ['启用', 'Uključeno', 'Enabled'], hlPause: ['暂停判断和基线更新', 'Pauziraj procenu i osnovu', 'Pause checks and baseline'], hlAuto: ['按备注自动匹配', 'Poveži po komentarima', 'Match by comments'], hlAutoDone: ['匹配了 {x} 项，请逐项核对', 'Povezano stavki: {x}; proverite svaku', 'Matched {x} items, verify each'],
+    hlSetNote: ['只能选这台设备已经关联的测点。模板是推荐项，现场没有的留空。倍率 = 读数乘多少才是工程值。改了点位、倍率或参数，没复核过的异常卡会重算。', 'Biraju se samo tačke povezane sa ovom opremom. Ono čega nema ostavite prazno. Faktor = kojim se množi očitana vrednost. Posle izmena neproverene kartice se računaju ponovo.', 'Only points linked to this equipment can be chosen. Leave missing items empty. Scale multiplies the raw reading. Changing points, scale or parameters recalculates unreviewed cases.'],
+    hlAddPoint: ['加测点…', 'Dodaj tačku…', 'Add point…'], hlScale: ['倍率', 'Faktor', 'Scale'], hlChecked: ['已核对', 'Provereno', 'Verified'], hlParams: ['判断参数（试点值，需现场确认；不代替厂家和 WinCC 保护限值）', 'Parametri procene (probni; ne zamenjuju zaštitne granice)', 'Check parameters (pilot values; they do not replace protection limits)'], hlBit: ['位', 'bit', 'bit'],
+    p_min_samples: ['最少样本小时', 'Najmanje sati uzoraka', 'Minimum sample hours'], p_coverage: ['一小时最低覆盖率 %', 'Pokrivenost sata %', 'Hourly coverage %'], p_hold_hours: ['持续多少小时才报', 'Koliko sati mora trajati', 'Hours before a case'], p_gap_hours: ['相隔多少小时内并成一条', 'Spajanje u razmaku (h)', 'Merge within (h)'], p_window_days: ['历史天数', 'Dana istorije', 'History days'], p_lag_days: ['历史不含最近几天', 'Izostavi poslednjih dana', 'Exclude latest days'], p_temp_delta: ['温度偏高 ℃', 'Povišenje temperature ℃', 'Temperature rise ℃'], p_diff_delta: ['温差扩大 ℃', 'Razlika ℃', 'Difference ℃'], p_cool_delta: ['水温差变化 ℃', 'Razlika temperature vode ℃', 'Water ΔT change ℃'], p_vib_pct: ['振动增大 %', 'Porast vibracija %', 'Vibration increase %'], p_press_pct: ['压力 / 液位偏差 %', 'Pritisak / nivo %', 'Pressure / level %'], p_flow_pct: ['流量下降 %', 'Pad protoka %', 'Flow drop %'], p_load_pct: ['负载偏差 %', 'Odstupanje opterećenja %', 'Load deviation %'], p_power_tol: ['工况相近：功率 ±%', 'Slični uslovi: snaga ±%', 'Similar: power ±%'], p_speed_tol: ['工况相近：转速 ±%', 'Slični uslovi: brzina ±%', 'Similar: speed ±%'],
+    hlAllVerdicts: ['全部结论', 'Svi zaključci', 'All conclusions'], hlNoRecords: ['还没有记录', 'Još nema zapisa', 'No records yet'], hlWhen: ['时间', 'Vreme', 'Time'], hlWhat: ['异常', 'Odstupanje', 'Anomaly'],
+  });
+
+  let M = null, current = null, tab = 'device', chartDays = 1, shown = null;
+  const say = o => o ? (o[A.code()] || o.zh || o.en || o.sr || '') : '';
+  /** 中文用全角标点，塞语和英语用半角 */
+  const zh = () => A.code() === 'zh', lead = x => x + (zh() ? '：' : ': '), paren = x => zh() ? `（${x}）` : ` (${x})`;
+  const num = (v, d) => v == null ? '—' : v.toLocaleString(A.locale(), { maximumFractionDigits: d ?? (Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2) });
+  const slotOf = k => M.slots.find(s => s.key === k);
+  const label = k => slotOf(k) ? say(slotOf(k).names) : t('d_' + k);
+  const unitOf = k => slotOf(k)?.unit ?? (k === 'stator_spread' || k.endsWith('diff') || k === 'cool_dt' ? '℃' : '');
+  const vu = (v, k) => v == null ? '—' : `${num(v)} ${unitOf(k)}`.trim();
+  const when = ms => new Date(ms).toLocaleString(A.locale(), { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  const kindOf = c => c.rule === 'bearing_temp' ? (c.evidence.signals[0].series === 'bearing_diff' ? 'bearing_temp_diff' : 'bearing_temp_high') : c.rule;
+  const title = c => t('r_' + kindOf(c));
+  const advice = c => t({ bearing_temp: 'a_bearing', bearing_vib: 'a_vib', motor_vib: 'a_vib', stator_temp: 'a_motor', motor_temp: 'a_motor', load: 'a_load', lub: 'a_lub', cool: 'a_cool' }[c.rule]);
+  const evidence = c => {
+    const s = c.evidence.signals;
+    return h('ul', { class: 'hlEv' }, s.map(x => h('li', {}, `${lead(label(x.series))}${vu(x.value, x.series)}${zh() ? '，' : '; '}${t('hlEvidence')} ${t(x.dev >= 0 ? 'hlUp' : 'hlDown', { x: vu(Math.abs(x.dev), x.series) })}${paren(`${t('hlRange')} ${num(x.p5)} ~ ${vu(x.p95, x.series)}`)}`)),
+      h('li', {}, [t('hlFor', { x: c.evidence.hours }), c.evidence.rising && t('hlRising'), c.evidence.daily.length > 1 && `${t('hlDaily')} ${c.evidence.daily.map(v => num(v)).join(' → ')}`].filter(Boolean).join(zh() ? '；' : '; ')));
+  };
+  const pill = (text, cls) => h('span', { class: 'pill ' + (cls || '') }, text);
+  const vpill = c => pill(t('v_' + c.verdict), c.verdict === '' ? 'warnP' : c.verdict === 'real' ? 'badP' : '');
+
+  /** 在 canvas 上画一项的曲线；lo / hi 是正常范围 */
+  function curve(series, got, lo, hi) {
+    const cv = h('canvas', { class: 'hlChart', role: 'img', 'aria-label': label(series) });
+    const times = got.t, view = { start: times[0], end: times.at(-1) || times[0] + 1, hover: null };
+    const lane = { canvas: cv, series: { t: times, avg: got.avg, min: [], max: [] }, lo, hi, loName: t('hlLo'), hiName: t('hlHi'), fmt: v => vu(v, series), empty: t('noData') };
+    const tip = h('span', { class: 'muted hlTip' });
+    const draw = () => CHART.draw(lane, view, A.locale());
+    cv.onmousemove = e => { view.hover = CHART.timeAt(cv, e, view); const i = CHART.near(times, view.hover); tip.textContent = `${when(times[i])} · ${vu(got.avg[i], series)}`; draw(); };
+    cv.onmouseleave = () => { view.hover = null; tip.textContent = ''; draw(); };
+    new ResizeObserver(draw).observe(cv);
+    return h('div', { class: 'hlCurve' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, `${label(series)}${unitOf(series) ? paren(unitOf(series)) : ''}`), tip), cv);
+  }
+
+  /* ---- 复核一张卡 ---- */
+  async function openCase(id, done) {
+    const d = await A.call('/health/cases/' + id), c = d.case, edit = A.meta.can_edit;
+    let verdict = c.verdict;
+    const verdicts = h('div', { class: 'row', role: 'group', 'aria-label': t('hlResult') }, ['real', 'false', 'normal', 'unsure', 'sensor'].map(v => h('button', { type: 'button', disabled: !edit, 'data-v': v, 'aria-pressed': String(verdict === v), class: verdict === v ? 'primary' : '', onclick: () => { verdict = verdict === v ? '' : v; for (const b of verdicts.children) { const on = b.dataset.v === verdict; b.className = on ? 'primary' : ''; b.setAttribute('aria-pressed', String(on)); } } }, t('v_' + v))));
+    const area = (key, text) => { const x = h('textarea', { rows: 2, maxLength: 2000, disabled: !edit, value: c[key] }); return [h('label', { class: 'hlField' }, h('span', {}, t(text)), x), x]; };
+    const [causeL, cause] = area('cause', 'hlCause'), [actL, action] = area('action', 'hlAction'), [effL, effect] = area('effect', 'hlEffect');
+    const taskText = x => `${x.date} · ${say(x.text).slice(0, 40)}`;
+    const task = h('select', { disabled: !edit }, h('option', { value: '' }, t('hlNoTask')), d.tasks.map(x => h('option', { value: x.id }, taskText(x))), c.task_id && !d.tasks.some(x => x.id === c.task_id) && h('option', { value: c.task_id }, '#' + c.task_id));
+    task.value = c.task_id || '';
+    const list = (key, items) => h('details', {}, h('summary', {}, `${t(key)}${paren(items.length)}`), items.length ? h('ul', { class: 'hlEv' }, items.map(x => h('li', {}, x))) : h('p', { class: 'muted' }, t('hlNothing')));
+    const body = h('div', { class: 'hlCase' },
+      h('p', {}, `${when(c.start)} – ${when(c.end)}`, c.last_seen > c.end && c.verdict ? ` · ${t('hlStill')} → ${when(c.last_seen)}` : ''),
+      h('p', { class: 'hlWarn' }, t('hlSuspect')), evidence(c), h('p', {}, h('b', {}, lead(t('hlAdvice'))), advice(c)),
+      d.curves.map(x => curve(x.series, x, x.lo, x.hi)), h('p', { class: 'muted' }, t('hlBand')),
+      list('hlAlarms', d.alarms.map(a => `${when(a.at)} · ${say(a.point) || a.item_id}${a.value == null ? '' : ' · ' + num(a.value)}`)),
+      list('hlTasks', d.tasks.map(taskText)),
+      list('hlCards', d.cards.map(x => [x.date, ...['phenomenon', 'cause', 'action', 'result'].map(k => { const f = x.fields?.[k]; return typeof f === 'string' ? f : f?.[A.code()] || f?.zh || f?.sr || f?.en; })].filter(Boolean).join(' · '))),
+      list('hlSame', d.history.map(x => `${when(x.start)} · ${t('v_' + x.verdict)}`)),
+      h('h3', {}, t('hlResult')), verdicts, h('p', { class: 'muted' }, t('hlVerdictNote')), causeL, actL, effL,
+      h('label', { class: 'hlField' }, h('span', {}, t('hlTask')), task), c.reviewer && h('p', { class: 'muted' }, `${lead(t('hlReviewer'))}${c.reviewer} · ${when(c.reviewed_at * 1000)}`));
+    const dlg = A.dialog(title(c), body, [[t('cancel'), '', null], ...(edit ? [[t('save'), 'primary', async () => {
+      if (!verdict && !c.verdict) { A.toast(t('hlNeedVerdict')); return false; }
+      await A.call('/health/cases/' + id, { method: 'POST', body: { verdict, cause: cause.value.trim(), action: action.value.trim(), effect: effect.value.trim(), task_id: task.value ? +task.value : null, seen: c.verdict } });
+      A.toast(t('saved')); done();
+    }]] : [])]);
+    dlg.classList.add('wide');
+  }
+
+  /* ---- 设置：模板项绑测点、参数 ---- */
+  function openSettings(d, done) {
+    const setup = d.setup || { rev: 0, enabled: true, paused: false, slots: {}, params: Object.fromEntries(Object.entries(M.params).map(([k, v]) => [k, v.default])), baseline_until: null };
+    const slots = {}; for (const [k, v] of Object.entries(setup.slots)) slots[k] = { points: [...v.points], scale: v.scale ?? 1, checked: !!v.checked, bit: v.bit };
+    const byId = new Map(d.points.map(p => [p.id, p])), pname = p => say(p.names) ? say(p.names) + paren(p.item_id) : p.item_id;
+    const enabled = h('input', { type: 'checkbox', checked: setup.enabled }), paused = h('input', { type: 'checkbox', checked: setup.paused });
+    const box = h('div');
+    const draw = () => {
+      const used = new Set(Object.values(slots).flatMap(v => v.points));
+      box.replaceChildren(...['motor', 'bearing', 'lub', 'cool', 'work', 'state'].map(g => h('details', { class: 'hlGroup', open: M.slots.some(s => s.group === g && slots[s.key]?.points.length) }, h('summary', {}, t('g_' + g)),
+        M.slots.filter(s => s.group === g).map(s => {
+          const v = slots[s.key] ||= { points: [], scale: 1, checked: false };
+          const fits = d.points.filter(p => !used.has(p.id) && (s.kind === 'bool' ? p.kind === 'bool' : !['bool', 'string'].includes(p.kind)));
+          const add = fits.length && (s.multi || !v.points.length) ? h('select', { 'aria-label': `${say(s.names)} · ${t('hlAddPoint')}`, onchange: e => { if (e.target.value) { v.points.push(+e.target.value); v.checked = false; draw(); } } }, h('option', { value: '' }, t('hlAddPoint')), fits.map(p => h('option', { value: p.id }, pname(p)))) : null;
+          return h('div', { class: 'hlSlot' }, h('div', { class: 'hlSlotName' }, say(s.names), s.unit && h('small', {}, ` ${s.unit}`)),
+            h('div', { class: 'chips' }, v.points.map(i => h('span', { class: 'chip' }, byId.has(i) ? pname(byId.get(i)) : '#' + i, h('button', { type: 'button', 'aria-label': t('unbind'), onclick: () => { v.points = v.points.filter(x => x !== i); v.checked = false; draw(); } }, '×'))), add, !v.points.length && !add && h('span', { class: 'muted' }, t('hlNotSet'))),
+            h('div', { class: 'hlSlotOpts' }, v.points.length ? [s.kind !== 'bool' && h('label', { class: 'check' }, t('hlScale'), h('input', { type: 'number', step: 'any', min: '0.000001', class: 'hlNum', value: v.scale, onchange: e => { v.scale = +e.target.value || 1; v.checked = false; draw(); } })),
+              h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v.checked, onchange: e => { v.checked = e.target.checked; } }), t('hlChecked'))] : null));
+        }))));
+    };
+    const auto = () => { const used = new Set(Object.values(slots).flatMap(v => v.points)); let n = 0; for (const [k, ids] of Object.entries(d.suggest)) { if (slots[k]?.points.length) continue; const free = ids.filter(i => !used.has(i)); if (!free.length) continue; slots[k] = { points: free, scale: 1, checked: false }; free.forEach(i => used.add(i)); n++; } draw(); A.toast(t('hlAutoDone', { x: n }), 5000); };
+    const params = {}; const paramBox = h('details', {}, h('summary', {}, t('hlParams')), h('div', { class: 'hlParams' }, Object.entries(M.params).map(([k, v]) => { params[k] = h('input', { type: 'number', step: 'any', min: v.min, max: v.max, value: setup.params[k] ?? v.default }); return h('label', {}, h('span', {}, t('p_' + k)), params[k]); })));
+    draw();
+    const body = h('div', {}, h('div', { class: 'row gap' }, h('label', { class: 'check' }, enabled, t('hlEnabled')), h('label', { class: 'check' }, paused, t('hlPause')), h('span', { class: 'grow' }), h('button', { type: 'button', onclick: auto }, t('hlAuto'))), h('p', { class: 'muted' }, t('hlSetNote')), box, paramBox);
+    A.dialog(`${t('hlSet')} · ${d.code} ${say(d.names)}`, body, [[t('cancel'), '', null], [t('save'), 'primary', async () => {
+      const out = {}; for (const [k, v] of Object.entries(slots)) if (v.points.length) out[k] = { points: v.points, scale: v.scale, checked: v.checked, ...(v.bit != null ? { bit: v.bit } : {}) };
+      await A.call('/health/' + d.equipment_id, { method: 'PUT', slow: true, body: { rev: setup.rev, enabled: enabled.checked, paused: paused.checked, slots: out, baseline_until: setup.baseline_until, params: Object.fromEntries(Object.entries(params).map(([k, x]) => [k, x.value === '' ? M.params[k].default : +x.value])) } });
+      A.toast(t('saved')); done();
+    }]]).classList.add('wide');
+  }
+
+  /* ---- 设备健康页 ---- */
+  async function device(box, here) {
+    if (!current || !(M.items.some(x => x.equipment_id === current) || M.candidates.some(x => x.equipment_id === current))) current = (M.items.find(x => x.enabled) || M.items[0])?.equipment_id ?? null;
+    const head = h('div', { class: 'row gap' }), main = h('div');
+    const pick = h('select', { 'aria-label': t('hlPick'), onchange: () => { current = +pick.value; load(); } }, M.items.map(x => h('option', { value: x.equipment_id }, `${x.code} ${say(x.names)}${x.pending ? ` · ${t('gs_review')} ${x.pending}` : ''}`)));
+    const add = M.candidates.length > 0 && h('select', { 'aria-label': t('hlAdd'), onchange: () => { const id = +add.value; add.value = ''; if (id) A.call('/health/' + id).then(d => openSettings(d, async () => { current = id; await A.go('health'); })).catch(A.fail); } }, h('option', { value: '' }, t('hlAdd')), M.candidates.map(x => h('option', { value: x.equipment_id }, `${x.code} ${say(x.names)}`)));
+    box.replaceChildren(head, main);
+    const bar = (...extra) => head.replaceChildren(...[M.items.length > 0 && pick, ...extra, h('span', { class: 'grow' }), add].filter(Boolean));
+    let turn = 0;
+    async function load() {
+      const mine = ++turn, ok = () => here() && mine === turn && box.isConnected;
+      if (!current) { bar(); main.replaceChildren(h('div', { class: 'empty' }, t('hlNone'))); return; }
+      pick.value = current;
+      const d = await A.call('/health/' + current, { slow: true }); if (!ok()) return;
+      shown = d;
+      bar(d.can_edit && d.setup && h('button', { onclick: () => openSettings(d, () => load().catch(A.fail)) }, t('hlSet')),
+        d.can_edit && d.setup?.enabled && !d.setup.paused && h('button', { onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await A.call(`/health/${current}/recompute`, { method: 'POST', slow: true }); A.toast(t('hlRecalcDone')); await load(); } catch (x) { A.fail(x); b.disabled = false; } } }, t('hlRecalc')));
+      if (!d.setup) { main.replaceChildren(h('div', { class: 'empty' }, t('hlNone'))); return; }
+      const bad = d.quality.filter(q => q.issues.some(x => x !== 'name'));
+      const notice = !d.signals.run.length ? t('hlNoRun') : !d.setup.enabled ? t('hlOff') : d.setup.paused ? t('hlPaused') : '';
+      const status = h('div', { class: 'row gap hlState' }, pill(t('st_' + d.state), d.state === 'run' ? 'good' : d.state == null ? 'warnP' : ''), h('span', {}, `${t('hlDataAt')} ${when(d.hour + 3600000)}`), h('span', {}, t('hlStable', { x: d.stable_day })), h('span', { class: bad.length ? 'hlWarn' : 'muted' }, bad.length ? t('hlIssues', { x: bad.length }) : t('hlNoIssues')));
+      const groups = h('div', { class: 'hlCards' }, Object.entries(d.groups).map(([g, s]) => h('div', { class: 'hlStat ' + s }, h('span', {}, t('g_' + g)), h('b', {}, t('gs_' + s)))));
+      const open = d.cases.filter(c => !c.verdict), reload = () => load().catch(A.fail);
+      const cards = h('section', {}, h('h2', {}, t('hlOpen') + paren(open.length)), open.length ? open.map(c => h('div', { class: 'card hlOpenCard' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, title(c)), pill(t('lv' + c.level), c.level === 2 ? 'badP' : 'warnP'), h('span', { class: 'muted' }, `${when(c.start)} – ${when(c.last_seen)}`)),
+        evidence(c), h('p', {}, h('b', {}, lead(t('hlAdvice'))), advice(c)), h('div', { class: 'row' }, h('span', { class: 'hlWarn grow' }, t('hlSuspect')), h('button', { class: 'primary', onclick: () => openCase(c.id, reload).catch(A.fail) }, t('hlReview'))))) : h('p', { class: 'muted' }, t('hlNoOpen')));
+      main.replaceChildren(...[notice && h('p', { class: 'hlWarn' }, notice), status, groups, cards, values(d), baselines(d, reload)].filter(Boolean));
+      A.onLive(); }
+    A.onLive = () => { if (!shown) return; for (const cell of main.querySelectorAll('[data-live]')) { const v = shown.setup.slots[cell.dataset.live]; if (!v) continue; const got = v.points.map(i => A.now(i)); const fresh = got.filter(x => x.fresh); const bool = slotOf(cell.dataset.live).kind === 'bool';
+      cell.textContent = !fresh.length ? '—' : bool ? t(fresh.some(x => x.v >= .5) ? 'onT' : 'offT') : vu(Math.max(...fresh.map(x => x.v * v.scale)), cell.dataset.live); } };
+    await load();
+  }
+
+  function values(d) {
+    const now = new Map(d.now.map(x => [x.series, x])), issues = {};
+    for (const q of d.quality) { const list = issues[q.slot] ||= new Set(); q.issues.forEach(x => list.add(x)); }
+    for (const [k, v] of Object.entries(d.setup.slots)) if (!v.checked) (issues[k] ||= new Set()).add('unchecked');
+    const chart = h('div', { class: 'hlTrend' }); let picked = null;
+    const show = async key => {
+      picked = key; const got = await A.call(`/health/${d.equipment_id}/series?key=${key}&days=${chartDays}`, { slow: true }); if (picked !== key || !chart.isConnected) return;
+      const n = now.get(key);
+      chart.replaceChildren(h('div', { class: 'row gap' }, h('h2', { class: 'grow' }, t('hlTrend')), [1, 7, 30].map(x => h('button', { type: 'button', class: chartDays === x ? 'primary' : '', 'aria-pressed': String(chartDays === x), onclick: () => { chartDays = x; show(key).catch(A.fail); } }, t('d' + x)))), curve(key, got, n?.p5 ?? null, n?.p95 ?? null), h('p', { class: 'muted' }, t('hlBand')));
+    };
+    const keys = [...M.slots.map(s => s.key), 'stator_spread', 'bearing_diff', 'motor_diff', 'cool_dt'].filter(k => d.setup.slots[k] || now.has(k));
+    const rows = keys.map(k => {
+      const n = now.get(k), bool = slotOf(k)?.kind === 'bool', list = [...issues[k] || []];
+      return h('tr', {}, h('td', {}, bool ? label(k) : h('button', { type: 'button', class: 'hlLink', onclick: () => show(k).catch(A.fail) }, label(k))),
+        h('td', { class: 'num', ...(slotOf(k) ? { 'data-live': k } : {}) }, '—'), h('td', { class: 'num' }, bool ? '' : vu(n?.value, k)), h('td', {}, bool ? '' : n?.median != null ? `${num(n.p5)} ~ ${vu(n.p95, k)}` : h('span', { class: 'muted' }, t('hlNoRange'))),
+        h('td', { class: 'num' + (n?.dev != null && (n.value < n.p5 || n.value > n.p95) ? ' out' : '') }, n?.dev == null ? '' : (n.dev > 0 ? '+' : '') + num(n.dev)), h('td', {}, list.length ? list.map(x => pill(t('q_' + x), x === 'name' || x === 'unchecked' ? '' : 'warnP')) : h('span', { class: 'muted' }, t('hlOk'))));
+    });
+    const missing = M.slots.filter(s => !d.setup.slots[s.key]).map(s => say(s.names));
+    return h('section', {}, h('h2', {}, t('hlValues')), h('div', { class: 'hlScroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['hlItem', 'hlNow', 'hlHour', 'hlRange', 'hlDev', 'hlData'].map(x => h('th', {}, t(x))))), h('tbody', {}, rows))),
+      missing.length > 0 && h('p', { class: 'muted' }, t('hlUnset', { x: missing.join(zh() ? '、' : ', ') })), chart);
+  }
+
+  function baselines(d, reload) {
+    const pinned = d.setup.baseline_until;
+    const pin = async until => { const s = d.setup; await A.call('/health/' + d.equipment_id, { method: 'PUT', body: { rev: s.rev, enabled: s.enabled, paused: s.paused, slots: s.slots, params: s.params, baseline_until: until } }); A.toast(t('saved')); reload(); };
+    const look = b => A.dialog(`${t('hlBases')} · ${new Date(b.until * 1000).toLocaleDateString(A.locale())}`, h('div', { class: 'hlScroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['hlItem', 'hlSamples', 'hlMean', 'hlMedian', 'hlRange', 'hlStd'].map(x => h('th', {}, t(x))))), h('tbody', {}, Object.entries(b.series).map(([k, v]) => h('tr', {}, h('td', {}, label(k)), h('td', { class: 'num' }, v.n), h('td', { class: 'num' }, num(v.mean)), h('td', { class: 'num' }, num(v.median)), h('td', {}, `${num(v.p5)} ~ ${vu(v.p95, k)}`), h('td', { class: 'num' }, num(v.std))))))), [[t('ok'), 'primary', null]]).classList.add('wide');
+    return h('details', { class: 'card', open: pinned != null }, h('summary', {}, t('hlBases') + paren(d.baselines.length)), h('p', { class: 'muted' }, t('hlBaseNote')),
+      d.baselines.map(b => h('div', { class: 'row hlBase' }, h('span', { class: 'grow' }, `${t('hlUntil')} ${new Date(b.until * 1000).toLocaleDateString(A.locale())} · ${t('hlSamples')} ${b.hours}`), pinned === b.until && pill(t('hlPinned'), 'good'), h('button', { type: 'button', onclick: () => look(b) }, t('hlShow')), d.can_edit && h('button', { type: 'button', onclick: () => pin(pinned === b.until ? null : b.until).catch(A.fail) }, t(pinned === b.until ? 'hlUnpin' : 'hlPin')))));
+  }
+
+  /* ---- 异常记录页 ---- */
+  async function records(box, here) {
+    const lists = await Promise.all(M.items.map(x => A.call('/health/' + x.equipment_id, { slow: true }).then(d => d.cases.map(c => ({ ...c, code: x.code, names: x.names }))))); if (!here()) return;
+    const all = lists.flat().sort((a, b) => b.last_seen - a.last_seen), table = h('div');
+    const sel = h('select', { 'aria-label': t('hlResult'), onchange: () => draw() }, h('option', { value: '*' }, t('hlAllVerdicts')), ['', 'real', 'false', 'normal', 'unsure', 'sensor'].map(v => h('option', { value: v }, t('v_' + v))));
+    const draw = () => { const rows = all.filter(c => sel.value === '*' || c.verdict === sel.value); table.replaceChildren(rows.length ? h('div', { class: 'hlScroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['hlWhen', 'hlPick', 'hlWhat', 'hlResult', 'hlCause'].map(x => h('th', {}, t(x))), h('th'))), h('tbody', {}, rows.map(c => h('tr', {}, h('td', {}, `${when(c.start)} – ${when(c.last_seen)}`), h('td', {}, `${c.code} ${say(c.names)}`), h('td', {}, title(c)), h('td', {}, vpill(c)), h('td', {}, c.cause), h('td', {}, h('button', { type: 'button', onclick: () => openCase(c.id, () => A.go('health')).catch(A.fail) }, t('hlShow')))))))) : h('div', { class: 'empty' }, t('hlNoRecords'))); };
+    box.replaceChildren(h('div', { class: 'row gap' }, sel), table); draw();
+  }
+
+  A.pages.health = async (v, _, here) => {
+    const got = await A.call('/health'); if (!here()) return; M = got; v.className = 'hlPage';
+    const box = h('div'); let turn = 0; shown = null;
+    const btns = ['device', 'records'].map(k => h('button', { role: 'tab', type: 'button', onclick: () => show(k) }, t(k === 'device' ? 'hlDevice' : 'hlRecords')));
+    async function show(k) {
+      tab = k; const mine = ++turn; A.onLive = null; btns.forEach((b, i) => { const on = (i === 0) === (k === 'device'); b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); }); box.replaceChildren(h('div', { class: 'empty' }, t('loading')));
+      const inner = h('div'), ok = () => here() && mine === turn;
+      try { await (k === 'device' ? (box.replaceChildren(inner), device(inner, ok)) : records(inner, ok).then(() => ok() && box.replaceChildren(inner))); } catch (e) { if (ok()) box.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: () => show(k) }, t('retry'))))); }
+    }
+    v.replaceChildren(h('div', { class: 'row gap', role: 'tablist' }, btns), box); await show(tab);
+  };
+})();

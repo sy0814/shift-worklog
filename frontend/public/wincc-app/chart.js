@@ -32,7 +32,7 @@ const CHART = (() => {
     if (empty) { g.font = '13px system-ui,"Microsoft YaHei",sans-serif'; g.fillText(lane.empty, L + (w - L) / 2, (h - B) / 2); return; }
     // 限值：虚线，标上数
     g.setLineDash([6, 4]); g.lineWidth = 1.5; g.strokeStyle = css('--ink2'); g.textAlign = 'right';
-    for (const [v, n] of [[lane.lo, lane.loName], [lane.hi, lane.hiName]]) if (!lane.bool && v != null && v >= lo && v <= hi) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - Rr, Y(v)); g.stroke(); g.fillText(`${n} ${lane.fmt(v)}`, w - Rr - 4, Y(v) + (Y(v) < 22 ? 9 : -8)); }
+    for (const [v, n] of [[lane.lo, lane.loName], [lane.hi, lane.hiName]]) if (!lane.bool && v != null && v >= lo && v <= hi) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - Rr, Y(v)); g.stroke(); const under = v === lane.lo && lane.hi != null && Math.abs(Y(v) - Y(lane.hi)) < 14 && Y(v) < h - B - 14; /* 两条线挨着：下限的字写到线下面 */ g.fillText(`${n} ${lane.fmt(v)}`, w - Rr - 4, Y(v) + (under || Y(v) < 22 ? 9 : -8)); }
     g.setLineDash([]);
     // 最低～最高的浅色带，平均值的线；没有数据的地方断开
     const blue = css('--curve'), from = s.live ?? Infinity; let run = [];

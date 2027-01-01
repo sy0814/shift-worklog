@@ -1685,6 +1685,61 @@ class WinccAnomaly(Base):
     verdict: Mapped[str] = mapped_column(String(5), default="", server_default="")  # 空 / real / false
 
 
+class HealthSetup(Base):
+    """设备健康监测试点（0106）：只有在这里启用的设备才判断。config：模板项绑哪些点、倍率、参数、固定的基线。"""
+
+    __tablename__ = "health_setups"
+
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id", ondelete="CASCADE"), primary_key=True)
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
+    enabled: Mapped[bool] = mapped_column(server_default=false())
+    paused: Mapped[bool] = mapped_column(server_default=false())  # 暂停判断和基线更新
+    config: Mapped[dict] = mapped_column(JSON, server_default="{}")
+    rev: Mapped[int] = mapped_column(server_default="1")
+    mark: Mapped[int | None] = mapped_column(BigInteger)  # 已经算到哪个小时（UTC 秒）
+
+
+class HealthBaseline(Base):
+    """每天一版基线统计，保留历史。"""
+
+    __tablename__ = "health_baselines"
+    __table_args__ = (UniqueConstraint("equipment_id", "until"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id", ondelete="CASCADE"))
+    until: Mapped[int] = mapped_column(BigInteger)  # 样本截止时刻（UTC 日界）
+    version: Mapped[int]  # 判定规则版本
+    data: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[int] = mapped_column(BigInteger)
+
+
+class HealthCase(Base):
+    """健康异常卡：一段持续超限。程序只说「疑似」，结论由人填。"""
+
+    __tablename__ = "health_cases"
+    __table_args__ = (Index("ix_health_cases_device", "equipment_id", "rule", "start"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id", ondelete="CASCADE"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
+    rule: Mapped[str] = mapped_column(String(20))
+    grp: Mapped[str] = mapped_column(String(10))
+    level: Mapped[int]  # 1 关注，2 偏离达到限值两倍
+    score: Mapped[float] = mapped_column(Float)  # 偏离是限值的几倍
+    start: Mapped[int] = mapped_column(BigInteger)
+    end: Mapped[int] = mapped_column(BigInteger)  # 复核时看到的范围
+    last_seen: Mapped[int] = mapped_column(BigInteger)  # 复核后还在持续就往后挪
+    evidence: Mapped[dict] = mapped_column(JSON)
+    rule_version: Mapped[int]
+    verdict: Mapped[str] = mapped_column(String(7), server_default="")  # 空 / real / false / normal / unsure / sensor
+    cause: Mapped[str] = mapped_column(Text, default="", server_default="")
+    action: Mapped[str] = mapped_column(Text, default="", server_default="")
+    effect: Mapped[str] = mapped_column(Text, default="", server_default="")
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"), index=True)
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[int | None] = mapped_column(BigInteger)
+
+
 class WinccEvent(Base):
     __tablename__ = "wincc_events"
 
