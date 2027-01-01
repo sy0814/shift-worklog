@@ -76,23 +76,28 @@
     const lines = rows.map(r => { const its = list.filter(i => at(i) === r), cells = cols.map(c => its.find(i => sig(i) && (i.col ?? 0) === c) || null), text = its.find(i => i.type === 'text' && (i.col ?? 0) === 0); return { items: its, cells, row: r, note: !cells.some(Boolean), name: text || its.find(i => sig(i) && label(i)) || (names ? null : cells.find(Boolean)) || its[0] }; });
     return { list, grid: true, cols, heads, names, lines };
   }
-  /** 按新的行序写回：行号、画布上的位置、在 items 里的先后都跟着换 */
+  /** 写回。没换过顺序：原有的内容一点不动，只去掉删了的、接上新加的；换过顺序才按新行序调行号、画布位置和先后 */
   function apply(data, m0, lines) {
-    const all = lines.flatMap(l => l.items), slot = l => ({ x: Math.min(...l.items.map(i => i.x)), y: Math.min(...l.items.map(i => i.y)) });
-    const old = m0.lines.map(slot).sort((a, b) => a.y - b.y || a.x - b.x), nums = m0.grid ? m0.lines.map(l => l.row) : [];
-    let last = old.at(-1), row = nums.length ? nums.at(-1) : 0, bottom = 0;
-    lines.forEach((l, k) => {
-      const to = old[k] || (last = { x: last?.x ?? 40, y: (last?.y ?? 20) + (Math.max(...l.items.map(i => i.h)) + 6) }), was = slot(l);
-      if (m0.grid) { const n = nums[k] ?? ++row; for (const i of l.items) i.row = n; }
-      for (const i of l.items) { if (m0.grid) i.y += to.y - was.y; else { i.x = to.x; i.y = to.y; } bottom = Math.max(bottom, i.y + i.h); }
-    });
-    const first = data.items.findIndex(i => m0.list.includes(i)), rest = data.items.filter(i => !m0.list.includes(i)), keep = [...m0.list.filter(i => !m0.lines.some(l => l.items.includes(i))), ...all]; // 表头原样留着
-    rest.splice(first < 0 ? rest.length : data.items.slice(0, first).filter(i => !m0.list.includes(i)).length, 0, ...keep);
-    data.items = rest; if (bottom + 20 > data.h) data.h = Math.min(6000, Math.ceil(bottom + 20));
+    const kept = lines.filter(l => !l.fresh), moved = kept.some((l, i) => i && kept[i - 1].order > l.order) || lines.some((l, i) => l.fresh && lines.slice(i + 1).some(x => !x.fresh));
+    const slot = l => ({ x: Math.min(...l.items.map(i => i.x)), y: Math.min(...l.items.map(i => i.y)) }), dropped = new Set(m0.lines.filter(o => !kept.some(l => l.order === o.order)).flatMap(o => o.items));
+    const added = lines.flatMap(l => l.items).filter(i => !m0.list.includes(i));
+    let row = m0.grid ? Math.max(0, ...m0.list.map(i => i.row ?? 0)) : 0;
+    if (moved) {
+      const old = m0.lines.map(slot), nums = m0.lines.map(l => l.row); let last = old.at(-1);
+      lines.forEach((l, k) => {
+        const to = old[k] || (last = { x: last?.x ?? 40, y: (last?.y ?? 20) + (Math.max(...l.items.map(i => i.h)) + 6) }), was = slot(l);
+        if (m0.grid) { const n = nums[k] ?? ++row; for (const i of l.items) i.row = n; }
+        for (const i of l.items) { if (m0.grid) i.y += to.y - was.y; else { i.x = to.x; i.y = to.y; } }
+      });
+    } else if (m0.grid) for (const l of lines) if (l.fresh) { row++; for (const i of l.items) i.row = row; }
+    const mine = new Set(m0.list), all = lines.flatMap(l => l.items), heads = m0.list.filter(i => !m0.lines.some(l => l.items.includes(i))); // 表头原样留着
+    if (moved) { const at = data.items.findIndex(i => mine.has(i)), rest = data.items.filter(i => !mine.has(i)); rest.splice(data.items.slice(0, Math.max(0, at)).filter(i => !mine.has(i)).length, 0, ...heads, ...all); data.items = rest; }
+    else data.items = [...data.items.filter(i => !dropped.has(i)), ...added];
+    const bottom = Math.max(0, ...added.map(i => i.y + i.h)); if (bottom + 20 > data.h) data.h = Math.min(6000, Math.ceil(bottom + 20));
   }
   /** 一组的变量表：添加、批量添加、上下换序、拾取、删除。onOk 拿到改过的 data（没改不调用） */
   P.editRows = (src, gid, onOk) => {
-    const data = structuredClone(src), m0 = model(data.items, gid), before = JSON.stringify(data), code = A.code(), lines = m0.lines.map(l => ({ ...l }));
+    const data = structuredClone(src), m0 = model(data.items, gid), before = JSON.stringify(data), code = A.code(), lines = m0.lines.map((l, order) => ({ ...l, order: l.order = order, items: [...l.items], cells: [...l.cells] }));
     const single = m0.cols.length === 1, box = h('div', { class: 'varTable pnRowsEdit' }), foot = [];
     const rename = (o, x) => { for (const k of LANGS) delete o['label_' + k]; if (x) o['label_' + code] = x; };
     const point = i => i.bind?.[bindKey(i)] ?? null, waiting = i => i.wait?.[bindKey(i)];
