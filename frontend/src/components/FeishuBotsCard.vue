@@ -19,7 +19,7 @@ import SharedNote from './SharedNote.vue'
 const { t, locale } = useI18n()
 const route = useRoute()
 const auth = useAuth()
-const TOPICS = ['daily', 'weekly', 'monthly', 'wincc_report', 'wincc_anomaly']
+const TOPICS = ['daily', 'weekly', 'monthly', 'wincc_report', 'wincc_anomaly', 'analysis_shift', 'analysis_daily', 'analysis_severe']
 const KINDS = ['limit', 'offline', 'disk']
 
 const data = ref(null)
@@ -34,7 +34,7 @@ const form = reactive({ plant_id: undefined, plant_ids: [], name: '', enabled: t
 const nameOf = (b) => b.name || t('fsb.shared')
 const plantName = (id) => id === null ? t('fsb.company') : localName(auth.plants.find((p) => p.id === id))
 const needsPlant = computed(() => form.plant_id === null && !form.plant_ids.length
-  && (form.kinds.some((k) => k !== 'disk') || form.topics.some((k) => k === 'manual' || k.startsWith('wincc_'))))
+  && (form.kinds.some((k) => k !== 'disk') || form.topics.some((k) => k === 'manual' || k.startsWith('wincc_') || k.startsWith('analysis_'))))
 function changeOwner(value) {
   form.plant_id = value === 'company' ? null : value
   // 换归属后要重新勾选，不沿用另一厂的订阅
@@ -52,7 +52,7 @@ const sourceCodes = computed(() => {
   return [...new Set([...codes, ...form.sources])]
 })
 const sourceText = (b) => (b.sources.length ? b.sources.map(sourceName).join(' / ') : t('fsb.allSources'))
-const inactive = (b) => b.topics.filter((k) => k !== 'manual' && k !== 'wincc_anomaly' && !data.value.active_bots[b.id].includes(k)).map((k) => t(`fsb.topic.${k}`)).join(' / ')
+const inactive = (b) => b.topics.filter((k) => k !== 'manual' && k !== 'wincc_anomaly' && !k.startsWith('analysis_') && !data.value.active_bots[b.id].includes(k)).map((k) => t(`fsb.topic.${k}`)).join(' / ')
 const ready = computed(() => form.plant_id !== undefined && !needsPlant.value && (editing.value?.shared || form.name.trim())
   && (editing.value?.url_hint || form.url.trim()) && (form.topics.length || form.kinds.length))
 
