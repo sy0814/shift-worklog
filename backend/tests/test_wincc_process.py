@@ -95,3 +95,19 @@ def test_circuit_samples_and_permissions(client, rollback_case, admin_h):
     assert got.status_code == 200 and got.json()["belt"] is None
     assert client.put("/api/wincc/process", json=body | dict(id=cid, rev=0), headers=admin_h).status_code == 409
     assert client.get("/api/wincc/process").status_code == 401
+
+
+def test_tonnage_needs_proof_that_mes_wrote_this_hour():
+    from types import SimpleNamespace
+    from app.config import get_settings
+    t = 1_798_761_600
+    slots = {__import__("datetime").datetime.fromtimestamp(t, get_settings().tz).hour: (1, 2)}
+    def data(before, after):
+        rows = {p: {t - process.HOUR: (before[p - 1],) * 3, t + 2 * process.HOUR: (after[p - 1],) * 3} for p in (1, 2)}
+        return SimpleNamespace(rows=rows, avg=lambda p, x: rows[p].get(x, (None,))[0])
+    assert process.tonnage(data((500, 8000), (600, 8600)), slots, t) == 600
+    assert process.tonnage(data((600, 8000), (600, 8000)), slots, t) is None  # 没变 = 还是昨天的
+    assert process.tonnage(data((600, 8000), (600, 0)), slots, t) is None  # 累计清零、重量还没写
+    assert process.tonnage(data((None, None), (600, 8600)), slots, t) is None  # 之前缺数据，比不出来
+    one = {k: (1, None) for k in slots}
+    assert process.tonnage(data((600, 0), (600, 0)), one, t) is None

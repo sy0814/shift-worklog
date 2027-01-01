@@ -75,9 +75,12 @@ def tonnage(data, slots, t):
     row = data.rows.get(weight, {}).get(t + 2 * HOUR)
     if row is None or row[2] - row[1] > max(1, abs(row[0]) * 0.005) or row[0] < 0:
         return None
-    # 重量和累计都和这一小时之前一模一样 = MES 没写进来，面板上还是昨天的数
-    same = [data.avg(p, t + 2 * HOUR) == data.avg(p, t - HOUR) for p in (weight, total) if p is not None]
-    return None if total is not None and all(same) else row[0]
+    # 和整点报表同一个原则：要看得出 MES 在这一小时写进来过，看不出就算缺测
+    keys = [p for p in pair if p is not None]
+    old, new = ([data.avg(p, x) for p in keys] for x in (t - HOUR, t + 2 * HOUR))
+    if None in old or None in new or new == old or (total is not None and not new[-1]):  # 累计清零 = 还没写
+        return None
+    return row[0]
 
 
 def hours(db, setup, start, end):
@@ -95,8 +98,8 @@ def hours(db, setup, start, end):
     for t in range(start // HOUR * HOUR, end, HOUR):
         row = dict(t=t, run=states.state(runs, t) == "run" if states else None, ton=tonnage(data, slots, t))
         for key, v in bound.items():
-            got = [x * v.get("scale", 1) for i in v["points"] if (x := data.avg(i, t)) is not None]
-            row[key] = sum(got) if got else None  # 多个点 = 相加（几路给水、几台泵）
+            got = [data.avg(i, t) for i in v["points"]]  # 多个点 = 相加（几路给水、几台泵），缺一路就不算总量
+            row[key] = None if not got or None in got else sum(got) * v.get("scale", 1)
         out.append(row)
     return out
 
