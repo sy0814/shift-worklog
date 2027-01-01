@@ -6,11 +6,13 @@ import { ElAlert, ElButton, ElDialog, ElMessage, ElPagination, ElRadioButton, El
 import api, { download } from '../api'
 import { confirmBox } from '../confirm'
 import { requireStockOnline } from '../spareUi'
+import { useNarrow } from '../rowActions'
 
 const PAGE = 50
 const visible = defineModel({ type: Boolean })
 const emit = defineEmits(['saved'])
 const { t, locale } = useI18n()
+const narrow = useNarrow() // 手机上备件并到编码那一列，问题原因不用横着滑就能看到
 const file = ref(null), fileInput = ref(), preview = ref(null), busy = ref(false), page = ref(1), show = ref('all')
 const counts = computed(() => preview.value?.counts || {})
 const rows = computed(() => (preview.value?.rows || []).filter(r => show.value === 'all' || r.action === 'error'))
@@ -35,7 +37,8 @@ async function inspect() {
   try {
     const fd = new FormData()
     fd.append('file', file.value)
-    preview.value = (await api.post('/spares/recode/preview', fd, { params: { lang: locale.value }, timeout: 120000 })).data
+    fd.append('lang', locale.value)
+    preview.value = (await api.post('/spares/recode/preview', fd, { timeout: 120000 })).data
     if (counts.value.error) show.value = 'error'
   } catch { /* api.js 已提示 */ } finally { busy.value = false }
 }
@@ -86,14 +89,15 @@ const nameOf = r => r.name?.[locale.value] || Object.values(r.name || {}).find(B
           <span>{{ t('recode.counts', counts) }}</span>
         </div>
         <el-table :data="shown" size="small" border max-height="380" row-key="row">
-          <el-table-column prop="row" :label="t('spare.row')" width="62" />
-          <el-table-column :label="t('recode.oldCode') + ' → ' + t('recode.newCode')" min-width="190">
-            <template #default="{ row }">{{ row.old_code || '—' }}<div v-if="row.action !== 'skip'"><b>→ {{ row.new_code || '—' }}</b></div></template>
+          <el-table-column prop="row" :label="t('spare.row')" :width="narrow ? 46 : 62" />
+          <el-table-column :label="t('recode.oldCode') + ' → ' + t('recode.newCode')" :min-width="narrow ? 120 : 190">
+            <template #default="{ row }">{{ row.old_code || '—' }}<div v-if="row.action !== 'skip'"><b>→ {{ row.new_code || '—' }}</b></div>
+              <div v-if="narrow" class="srd-hint">{{ nameOf(row) }} {{ row.model }}</div></template>
           </el-table-column>
-          <el-table-column :label="t('recode.part')" min-width="170">
+          <el-table-column v-if="!narrow" :label="t('recode.part')" min-width="170">
             <template #default="{ row }">{{ nameOf(row) }}<div class="srd-hint">{{ row.model }}</div></template>
           </el-table-column>
-          <el-table-column :label="t('recode.result')" min-width="190">
+          <el-table-column :label="t('recode.result')" :min-width="narrow ? 130 : 190">
             <template #default="{ row }">
               <span :class="'srd-' + row.action">{{ row.errors.length ? row.errors.join(' · ') : t('recode.' + row.action) }}</span>
             </template>

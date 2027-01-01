@@ -230,3 +230,141 @@ def test_stale_and_failed_transaction(client, spare_workshop, monkeypatch):
             commit(client, w, plan)
     assert not history(w) and [api_stock(client, w, p)["code"] for p in (a, b)] == ["A1", "B1"]
     assert commit(client, w, plan) == {"changed": 2}
+
+
+def test_history_search_import_guards_and_undo(client, spare_workshop):
+    w = spare_workshop
+    old = "PAST_%01"
+    a = api_part(client, w, code=old)
+    b = api_part(client, w, code="OTHER")
+    issue = client.post(BASE + "/issues", headers=w["h"], json={
+        "origin": "import", "spare_id": a["id"], "problem": "核对虚构参数", "raw": {"code": old}}).json()
+    catalog = imports.preview(client, w, [["备件编码", "型号"], [old, "Old preview"]])
+    change, saved = edit(client, w, a, code="COMPANY-1")
+    assert saved["previous_codes"] == [old] and search(client, w, old) == [a["id"]]
+    assert imports.commit(client, w, catalog).status_code == 409
+    r = client.get(BASE + "/export", headers=w["h"], params={"q": old})
+    assert [r[0] for r in list(load_workbook(BytesIO(r.content)).active.values)[1:]] == ["COMPANY-1"]
+    found = client.get(BASE + "/issues", headers=w["h"], params={"q": old}).json()["items"]
+    assert len(found) == 1 and found[0]["id"] == issue["id"] and found[0]["spare"]["code"] == "COMPANY-1"
+    assert found[0]["raw"] == {"code": old}
+    assert client.get(BASE + "/issues", headers=w["h"], params={"q": "AST_%0"}).json()["total"] == 1
+    with SessionLocal() as db:
+        ctx = SimpleNamespace(db=db, who=permissions.who(db, db.get(User, history(w)[0].user_id)),
+                              dept=w["id"], lang="zh")
+        assert [p["code"] for p in assistant.tool_search_spares(ctx, old)["items"]] == ["COMPANY-1"]
+    assert client.post(BASE, headers=w["h"], json={"code": old, "name": {"zh": "虚构重复"}}).status_code == 409
+    assert client.patch(f"{BASE}/{b['id']}", headers=w["h"], json={"code": old}).status_code == 409
+    assert not preview(client, w, [b["code"], old])["can_commit"]
+    for mode, fields, values, lang, msg in [
+        ("catalog", ["名称", "型号"], ["虚构件", "M"], "zh", "该编码已更换为 COMPANY-1"),
+        ("initial", ["库位", "数量"], ["BIN", 3], "sr", "Šifra je promenjena u COMPANY-1"),
+        ("count", ["库位", "实盘数量", "库存版本", "差异原因"], ["BIN", 0, 0, "demo"], "en", "replaced by COMPANY-1"),
+    ]:
+        plan = imports.preview(client, w, [["备件编码", *fields], [old, *values]], mode=mode, lang=lang)
+        assert not plan["valid"] and msg in str(plan["rows"][0]["errors"])
+        assert imports.commit(client, w, plan).status_code == 400
+    assert undo(client, w["h"], "spare", a["id"], change).status_code == 200
+    assert not history(w) and api_stock(client, w, a)["previous_codes"] == []
+    assert not search(client, w, "COMPANY-1")
+    api_part(client, w, code="COMPANY-1")
+
+
+def test_repeated_codes_and_undo_restore_exact_previous_history(client, spare_workshop):
+    w = spare_workshop
+    a = api_part(client, w, code="BACK-A")
+    recode(client, w, ["BACK-A", "BACK-B"])
+    recode(client, w, ["BACK-B", "BACK-A"])
+    _, saved = edit(client, w, a, code="BACK-B")
+    assert saved["previous_codes"] == ["BACK-A"]
+    change, saved = edit(client, w, a, code="BACK-A")
+    assert saved["previous_codes"] == ["BACK-B"]
+    assert [h.old_code for h in history(w)] == ["BACK-A", "BACK-B", "BACK-A", "BACK-B"]
+    assert undo(client, w["h"], "spare", a["id"], change).status_code == 200
+    assert [h.old_code for h in history(w)] == ["BACK-A", "BACK-B", "BACK-A"]
+    recode(client, w, ["BACK-B", "BACK-C"])
+    assert api_stock(client, w, a)["previous_codes"] == ["BACK-B", "BACK-A"]
+    assert client.delete(f"{BASE}/{a['id']}", headers=w["h"]).status_code == 204
+    assert not history(w)
+    found = client.get("/api/audit", headers=w["h"], params={"q": "BACK-A", "entity": "spare_part"}).json()
+    assert found["items"][0]["action"] == "delete"
+    api_part(client, w, code="BACK-A")
+
+
+def test_merge_transfers_history_and_archived_codes_stay_reserved(client, spare_workshop):
+    w = spare_workshop
+    keep, other = [api_part(client, w, code=c) for c in ("PRIMARY", "OLD-OTHER")]
+    check(client, w)
+    pair, = pairs(client, w)
+    pending_merge = inspect(client, w, pair, keep)
+    recode(client, w, ["OLD-OTHER", "ARCHIVED"])
+    assert apply(client, w, pending_merge).status_code == 409
+    by_old = client.get(BASE + "/issues", headers=w["h"], params={"q": "OLD-OTHER", "duplicates_only": True}).json()
+    assert by_old["total"] == 1
+    pending_change = preview(client, w, ["ARCHIVED", "AFTER"])
+    proposal = inspect(client, w, pair, keep)
+    assert proposal["source"]["code"] == "ARCHIVED"
+    assert apply(client, w, proposal).status_code == 200
+    assert commit(client, w, pending_change, 409)["detail"] == STALE
+    recode(client, w, ["PRIMARY", "MAIN"])
+    saved = api_stock(client, w, keep)
+    assert saved["previous_codes"] == ["PRIMARY", "OLD-OTHER"] and saved["merged_codes"] == ["ARCHIVED"]
+    assert all(h.spare_id == keep["id"] for h in history(w))
+    assert search(client, w, other["code"]) == search(client, w, "ARCHIVED") == [keep["id"]]
+    for row in (["ARCHIVED", "X"], ["MAIN", "ARCHIVED"]):
+        plan = preview(client, w, row)
+        assert not plan["can_commit"] and "主编码 MAIN" in str(plan["rows"][0]["errors"])
+    plan = imports.preview(client, w, [["备件编码", "名称", "型号"], ["OLD-OTHER", "虚构", "MODEL"]])
+    assert not plan["valid"] and "已更换为 MAIN" in str(plan["errors"])
+    assert client.delete(f"{BASE}/{keep['id']}", headers=w["h"]).status_code == 409
+
+
+def test_permissions_workshop_and_mode_isolation(client, spare_workshop, admin_h):
+    w = spare_workshop
+    a = api_part(client, w, code="LOCAL")
+    foreign = client.post("/api/departments", headers=admin_h, json={"name_zh": "虚构车间" + uuid4().hex[:6]}).json()
+    other = {"h": admin_h | {"X-Department": str(foreign["id"])}, "equipment": w["equipment"]}
+    same_code = api_part(client, other, code="LOCAL", equipment_ids=[])
+    api_part(client, other, code="FOREIGN", equipment_ids=[])
+    plan = preview(client, w, ["LOCAL", "FOREIGN"])
+    assert plan["can_commit"] and not preview(client, w, ["FOREIGN", "OTHER"])["can_commit"]
+    commit(client, other, plan, 404)
+    assert imports.commit(client, w, plan).status_code == 404
+    regular = imports.preview(client, w, [["备件编码", "型号"], ["LOCAL", "test"]])
+    commit(client, w, regular, 404)
+    for actions in (["import"], ["manage"], ["import", "manage"]):
+        role = custom(client, admin_h, **{"spare.view": "dept", **{"spare." + k: "dept" for k in actions}})
+        _, _, h = person(client, w["h"], role, w["team"])
+        actor = {"h": h}
+        assert client.get(URL + "/template", headers=h).status_code == (200 if "import" in actions else 403)
+        if len(actions) == 1:
+            preview(client, actor, ["LOCAL", "TEST"], status=403)
+            commit(client, actor, plan, 403)
+        else:
+            commit(client, actor, plan, 404)
+            assert preview(client, actor, ["LOCAL", "TEST"])["can_commit"]
+    assert commit(client, w, plan) == {"changed": 1}
+    assert api_stock(client, w, a)["code"] == "FOREIGN"
+    assert api_stock(client, other, same_code)["code"] == "LOCAL"
+    assert search(client, w, "LOCAL") == [a["id"]] and search(client, other, "LOCAL") == [same_code["id"]]
+    assert imports.preview(client, other, [["备件编码", "型号"], ["LOCAL", "valid"]])["valid"]
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_uncoded_upload_replay_follows_id_even_after_swap(client, spare_workshop, legacy):
+    w = spare_workshop
+    content = imports.workbook([["名称", "规格型号"], ["虚构旧件", "REPLAY-M"]])
+    first = imports.preview(client, w, data=content)
+    code = first["rows"][0]["code"]
+    assert imports.commit(client, w, first).status_code == 200
+    if legacy:
+        with SessionLocal.begin() as db:
+            batch = db.get(SpareImportBatch, first["token"])
+            batch.payload = {k: v for k, v in batch.payload.items() if k != "created_ids"}
+    api_part(client, w, code="REPLAY-NEW", model="different")
+    recode(client, w, [code, "REPLAY-NEW"], ["REPLAY-NEW", code])
+    again = imports.preview(client, w, data=content)
+    assert again["valid"] and again["rows"][0]["code"] == "REPLAY-NEW"
+    assert again["rows"][0]["action"] == "unchanged"
+    assert imports.commit(client, w, first).status_code == 200
+    assert imports.commit(client, w, again).status_code == 200
