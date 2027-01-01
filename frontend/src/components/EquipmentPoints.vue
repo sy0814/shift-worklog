@@ -41,13 +41,14 @@ const text = (p) => [p.item_id, p.alias, p.name.zh, p.name.sr, p.name.en].join('
 const found = computed(() => {
   const words = q.value.toLowerCase().split(/\s+/).filter(Boolean)
   const has = (p) => links.value.has(p.id)
-  const inView = { chosen: has, hint: (p) => p.match && (p.usable || has(p)), pick: (p) => p.usable || p.linked || has(p) }[view.value]
+  const inView = { chosen: has, hint: (p) => p.match && (p.usable || p.linked || has(p)), pick: (p) => p.usable || p.linked || has(p) }[view.value]
   return items.value.filter((p) => inView(p)
     && words.every((w) => text(p).includes(w)))
 })
 const shown = computed(() => found.value.slice(0, MAX))
-const suggestions = computed(() => items.value.filter((p) => p.quick && p.usable && !links.value.has(p.id)))
-const hints = computed(() => items.value.filter((p) => p.match && (p.usable || links.value.has(p.id))).length)
+// 只勾眼前列出来的：搜索筛掉的、不在「可能相关」里的都不算
+const suggestions = computed(() => found.value.filter((p) => p.quick && p.usable && !links.value.has(p.id)))
+const hints = computed(() => items.value.filter((p) => p.match && (p.usable || p.linked || links.value.has(p.id))).length)
 const noArea = computed(() => !Object.values(props.equipment?.area || {}).some((v) => typeof v === 'string' && v.trim()))
 const state = () => JSON.stringify([...links.value].sort((a, b) => a[0] - b[0]).map(([id, l]) => [id, l.part_id, l.role, l.run_bit, l.fault_bit]))
 const dirty = computed(() => state() !== saved)
@@ -101,8 +102,10 @@ function setRole(p, v) {
 const noBits = computed(() => [...links.value.values()].some((l) => l.word && l.run_bit == null && l.fault_bit == null))
 const full = computed(() => links.value.size >= LIMIT)
 const addable = computed(() => Math.min(suggestions.value.length, LIMIT - links.value.size))
-// 搜到的里面还没选的；超过上限的部分不选。累计值关联后异常预警会误报，只能单独勾
-const unpicked = computed(() => (q.value.trim() ? found.value.filter((p) => !links.value.has(p.id) && p.quantity !== 'total') : []))
+// 累计值关联后异常预警会误报；状态字要核对位；有冲突、别的设备也关联了的要看清楚：这些只能单独勾
+const single = (p) => p.quantity === 'total' || p.quantity === 'status' || p.conflict || p.others.length > 0
+// 搜到的里面还没选的；超过上限的部分不选
+const unpicked = computed(() => (q.value.trim() ? found.value.filter((p) => !links.value.has(p.id) && !single(p)) : []))
 const takable = computed(() => Math.min(unpicked.value.length, LIMIT - links.value.size))
 const list = ref(null)
 // 勾完按钮变灰、光标会丢，移到列表里，接着能按方向键和 Ctrl + 回车
@@ -162,7 +165,7 @@ const cancel = () => beforeClose(() => { open.value = false })
     <p class="epts-muted epts-hint">{{ t('epts.hint') }}</p>
     <div class="epts-bar">
       <el-radio-group v-model="view" size="small">
-        <el-radio-button value="chosen">{{ t('epts.chosen', { n: links.size }) }}</el-radio-button>
+        <el-radio-button value="chosen"><span class="epts-n"><span>{{ t('epts.chosen', { n: links.size }) }}</span><span aria-hidden="true">{{ t('epts.chosen', { n: LIMIT }) }}</span></span></el-radio-button>
         <el-radio-button value="hint">{{ t('epts.hints', { n: hints }) }}</el-radio-button>
         <el-radio-button value="pick">{{ t('epts.pick') }}</el-radio-button>
       </el-radio-group>
@@ -176,7 +179,7 @@ const cancel = () => beforeClose(() => { open.value = false })
       </template>
       <span v-else class="epts-muted">{{ t('epts.roleHint') }}</span>
     </div>
-    <div ref="list" v-loading="loading" class="epts-list" :key="view" @keydown.ctrl.enter.capture="quickSave">
+    <div ref="list" v-rove v-loading="loading" class="epts-list" :key="view" @keydown.ctrl.enter.capture="quickSave">
       <template v-if="data">
         <div v-for="p in shown" :key="p.id" class="epts-row">
           <el-checkbox v-if="view !== 'chosen'" :model-value="links.has(p.id)" :disabled="saving || (full && !links.has(p.id))" class="epts-check" @change="(v) => toggle(p, v)">
@@ -186,6 +189,7 @@ const cancel = () => beforeClose(() => { open.value = false })
           <div class="epts-muted epts-sub">
             <el-tag v-if="p.match" size="small" :type="p.match === 'high' ? 'success' : 'warning'">{{ t('epts.' + p.match) }}</el-tag>
             <el-tag v-if="p.quantity === 'total'" size="small" type="info">{{ t('eptb.q_total') }}</el-tag>
+            <el-tag v-if="p.quantity === 'status'" size="small" type="info">{{ t('eptb.q_status') }}</el-tag>
             <el-tag v-if="!p.usable" size="small" type="info">{{ t('epts.off') }}</el-tag>
             {{ [`${p.source_name} · ${p.item_id}`, p.unit, p.others.length && t('epts.also', { c: p.others.join(', ') })].filter(Boolean).join(' · ') }}
             <div v-if="p.match">{{ t('epts.why', { s: p.why.map((w) => t('eptb.why_' + w)).join(t('epts.sep')) }) }}<b v-if="p.conflict" class="epts-conflict">{{ t('epts.conflict') }}</b></div>
@@ -219,6 +223,9 @@ const cancel = () => beforeClose(() => { open.value = false })
 .epts-muted { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
 .epts-hint { margin: 0 0 8px; }
 .epts-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.epts-n { display: inline-grid; } /* 按三位数占宽，数字变了标签不换行 */
+.epts-n > * { grid-area: 1 / 1; }
+.epts-n > [aria-hidden] { visibility: hidden; }
 .epts-q { flex: 1; min-width: 180px; }
 .epts-line { min-height: 40px; display: flex; align-items: center; }
 .epts-full { margin-left: 8px; }
@@ -232,5 +239,5 @@ const cancel = () => beforeClose(() => { open.value = false })
 .epts-sel { width: 180px; }
 .epts-sum { margin-right: 12px; }
 .epts-bits { flex-basis: 100%; }
-@media (max-width: 767px) { .epts-line { min-height: 48px; } .epts-sel { width: 100%; } }
+@media (max-width: 767px) { .epts-line { min-height: 48px; } .epts-sel { width: 100%; } .epts-bar :deep(.el-radio-button__inner) { padding-inline: 8px; } }
 </style>
