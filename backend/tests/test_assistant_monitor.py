@@ -79,3 +79,31 @@ def test_focus_points_come_first_when_there_are_many(client, monkeypatch):
                                      focus=["给矿"])
         assert len(out["points"]) == monitor.MAX_POINTS and names["P1"] == "演示给矿量"
         assert out["note"].startswith("24 of 42")
+
+
+def test_past_cases_follow_permission_and_show_review(client, monkeypatch):
+    import time
+
+    from app import permissions
+    from app.models import HealthCase
+    from app.routers import transfers
+    with SessionLocal() as db:
+        device, _ = _setup(db, "C")
+        now = int(time.time())
+        db.add(HealthCase(equipment_id=device.id, plant_id=device.plant_id, rule="bearing_temp", grp="bearing",
+                          start=now - 7200, end=now - 3600, last_seen=now - 3600, level=1, score=1.5, rule_version=1,
+                          verdict="real", cause="虚构原因：滤芯堵塞", action="虚构处理：更换滤芯",
+                          evidence=dict(signals=[dict(series="feed_temp", value=65, median=58, dev=7)])))
+        db.commit()
+        monkeypatch.setattr(transfers, "can_view", lambda *a: True)
+        user = db.query(User).first()
+        ctx = assistant.Ctx(db=db, user=user, who=permissions.who(db, user), dept=1, lang="zh")
+        got = assistant.tool_past_cases(ctx, device.code, "轴承")
+        case, = got["anomaly_cases"]
+        assert case["review"] == "confirmed fault" and case["cause"].endswith("滤芯堵塞")
+        assert "note" in assistant.tool_past_cases(ctx, device.code, "皮带跑偏")
+        monkeypatch.setattr(transfers, "can_view", lambda *a: False)
+        assert "anomaly_cases" not in assistant.tool_past_cases(ctx, device.code) or \
+            not assistant.tool_past_cases(ctx, device.code)["anomaly_cases"]
+        db.query(HealthCase).filter(HealthCase.equipment_id == device.id).delete()
+        db.commit()
