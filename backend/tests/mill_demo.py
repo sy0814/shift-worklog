@@ -73,6 +73,8 @@ def fill(store, points, last_hour, change=None, source="M", hours=HISTORY):
                 rows.append(dict(t=t, pid=points[name], v=float(value), lo=float(value) - wobble,
                                  hi=float(value) + wobble))
     with store.engine.begin() as c:
+        for day in sorted({r["t"] // DAY for r in rows}):
+            store._partition(c, day * DAY)  # PostgreSQL 按天分区
         c.execute(text(f"DELETE FROM {store.prefix}hour WHERE t=:t AND pid=:pid"), rows)
         c.execute(text(f"""INSERT INTO {store.prefix}hour(t,pid,avg,min,max,last,n,bad,starts,head,tail)
                            VALUES (:t,:pid,:v,:lo,:hi,:v,360,0,0,:v,:v)"""), rows)
