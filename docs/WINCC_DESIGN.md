@@ -199,7 +199,9 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 
 报表两率范围 0～1，无应收样本时均为 null。旧 completeness 保留到达率语义，无应收时为 0。quality_status 为 ok、missing、bad、mixed（两者都有）或 none（无应收）。analysis_allowed 只在应收大于零且有效率至少 80%（暂定）时为真。低于阈值的本期点不外发，上期不足省略 before。全部跳过时不调模型。实时 /live 口径不变。
 
-设备健康监测（`/api/wincc/health`）：`GET ""`、`GET|PUT /{设备}`、`POST /{设备}/recompute`、`GET /{设备}/series?key=&days=`、`GET|POST /cases/{卡}`。主库三张表 `health_setups`、`health_baselines`、`health_cases`（随每日备份）；接收服务在异常预警之后计算。
+设备健康监测（`/api/wincc/health`）：`GET ""`、`GET|PUT /{设备}`、`POST /{设备}/recompute`、`POST /{设备}/backtest`、`GET /{设备}/series?key=&days=`、`GET|POST /cases/{卡}`。主库三张表 `health_setups`、`health_baselines`、`health_cases`（随每日备份）；接收服务在异常预警之后计算。
+
+磨矿工艺分析（`/api/wincc/process`）：`GET ""`、`PUT ""`、`GET /{回路}/analysis?days=`、`GET|POST /{回路}/samples`、`DELETE /{回路}/samples/{条}`。主库两张表 `process_circuits`、`process_samples`；打开页面时现算，无定时任务。
 
 ### 4.1 流程图部件库（用户 2026-12-28，迁移 0081）
 

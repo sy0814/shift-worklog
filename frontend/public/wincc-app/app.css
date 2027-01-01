@@ -220,3 +220,5 @@ dialog.chBox { width:min(640px,96vw); height:min(640px,92vh); } dialog.chBox[ope
 .hlParams { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; padding-top:8px; } .hlParams label { display:flex; flex-direction:column; justify-content:space-between; }
 .hlBase { padding:4px 0; border-top:1px solid var(--line); }
 @media (max-width:700px) { .hlSlot { grid-template-columns:1fr; } .hlSlotOpts { justify-content:flex-start; } }
+.hlVersion { display: flex; gap: .6rem; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.hlVersion small { display: block; opacity: .75; }

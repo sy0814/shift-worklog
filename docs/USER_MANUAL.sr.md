@@ -716,6 +716,8 @@ Ako je izabrana pogrešna datoteka (knjiga šifara, izvoz iz WinCC-a, datoteka s
 
 Pragovi su probni i mora ih potvrditi pogon; ne zamenjuju zaštitne granice proizvođača i WinCC-a ni obilazak.
 
+**Provera unazad i verzije**: na strani stanja opreme kliknite „Provera unazad i verzije”, promenite parametre i „Proveri”. Vidi se, za poslednjih 7 / 30 / 90 dana, koliko kartica daju sadašnji i probni parametri, koliko potvrđenih kvarova nalaze i koliko lažnih uzbuna ponavljaju. Provera ništa ne menja. „Primeni probne” ili „Vrati ovu verziju” čuva parametre; nepregledane kartice se računaju ponovo.
+
 **Analiza procesa (mlevenje)**: „Analiza → Analiza procesa”.
 
 1. „Novi krug”: izaberite mlin (njegov signal rada), traku za dovod (podrazumevano MES težine po satima sa panela trake 7), procesne tačke koje postoje (snaga, brzina, voda, gustina, pritisak ciklona, nivo koša), cilj i granicu P80.
