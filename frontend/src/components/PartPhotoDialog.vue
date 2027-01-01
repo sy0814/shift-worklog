@@ -107,10 +107,7 @@ function recheck(r) {
   if (r.target || (norm(r.model) && known.value.some(x => norm(x.model) === norm(r.model)))) {
     r.use = false
     r.tip = 'pai.recheck'
-  } else if (r.tip === 'pai.recheck') {
-    r.tip = ''
-    r.use = true
-  }
+  } // 取消后不自动勾回，由人自己勾（重复项自动勾回会建两条）
 }
 
 async function settle(photo, parts, signal) {
