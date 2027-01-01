@@ -3,8 +3,13 @@ import io
 from uuid import uuid4
 
 from PIL import Image
+from sqlalchemy import event, insert
 
-from .test_spares import BASE, api_part, spare_workshop  # noqa: F401
+from app.db import SessionLocal
+from app.models import SparePart
+
+from .test_spares import BASE, api_part, api_receive, spare_workshop  # noqa: F401
+from .test_spare_issue_permissions import role_headers, workshop
 from .test_spare_issues import check, issues
 
 
@@ -31,6 +36,64 @@ def parts(client, w):
 def codes(client, w):
     return {(r["raw"].get("object_type"), r["raw"].get("object_id"), r["raw"].get("check_code")): r
             for r in issues(client, w) if r["origin"] == "self_check" and r["status"] == "open"}
+
+
+def test_same_model_filters_and_scope(client, spare_workshop, admin_h):  # noqa: F811
+    w = spare_workshop
+    target = "Tß-\t2 3"
+    b = api_part(client, w, code="B", model="tSS-\u00a02\n3", manufacturer="Maker B", minimum_qty=3)["id"]
+    stocked = api_part(client, w, code="A", model="Tß-2\u30003", equipment_ids=[])
+    api_receive(client, w, stocked)
+    a = stocked["id"]
+    c = api_part(client, w, code="C", model=target, is_active=False)["id"]
+    api_part(client, w, code="D", model="TSS-230")
+    api_part(client, w, code="E", model="TSS.23")
+    api_part(client, w, code="F", model="N/A")
+    api_part(client, workshop(client, admin_h), model=target)
+
+    def matches(**params):
+        response = client.get(BASE, headers=w["h"], params={"same_model": target, **params})
+        assert response.status_code == 200, response.text
+        data = response.json()
+        return data["total"], [row["id"] for row in data["items"]]
+
+    assert matches() == (2, [a, b])
+    assert matches(page=2, page_size=1) == (2, [b])
+    assert matches(page=3, page_size=1) == (2, [])
+    assert matches(include_inactive=True) == (3, [a, b, c])
+    assert matches(q="Maker B", equipment_id=w["equipment"]["id"], stock_status="low") == (1, [b])
+    assert matches(incomplete="manufacturer", stock_status="in_stock") == (1, [a])
+    assert matches(equipment_id=w["equipment"]["id"], stock_status="in_stock") == (0, [])
+    for value in ("", " \t", "-", "—", " N/a ", "未知", "待确认", "未填写"):
+        assert matches(same_model=value) == (0, [])
+    assert client.get(BASE, headers=w["h"]).json()["total"] == 5
+    assert matches(same_model="a" * 200) == (0, [])
+    assert client.get(BASE, headers=w["h"], params={"same_model": "a" * 201}).status_code == 422
+    denied = role_headers(client, w, admin_h, **{"spare.view": "none"})
+    for value in (target, "-"):
+        assert client.get(BASE, headers=denied, params={"same_model": value}).status_code == 403
+
+
+def test_same_model_scans_past_first_batch_but_loads_only_current_page(client, spare_workshop):  # noqa: F811
+    w = spare_workshop
+    uid = client.get("/api/auth/me", headers=w["h"]).json()["id"]
+    with SessionLocal.begin() as db:
+        db.execute(insert(SparePart), [
+            dict(department_id=w["id"], code=f"Z{i:04}", name_zh="虚构备件", created_by=uid, updated_by=uid,
+                 model="AB 123" if i in (0, 1001, 1002) else "AB 123-X") for i in range(1003)])
+    loaded = []
+
+    def record(part, _context):
+        loaded.append(part.code)
+
+    event.listen(SparePart, "load", record)
+    try:
+        response = client.get(BASE, headers=w["h"], params={"same_model": "ab123", "page_size": 1, "page": 2})
+    finally:
+        event.remove(SparePart, "load", record)
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == 3
+    assert [row["code"] for row in response.json()["items"]] == loaded == ["Z1001"]
 
 
 def test_match_by_model_and_manufacturer_and_share_photo(client, spare_workshop):

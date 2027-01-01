@@ -124,3 +124,17 @@ def test_external_qa_is_open_by_default_and_can_be_closed(client, admin_h, monke
     r = client.post("/api/assistant/ask", headers=admin_h, json={"question": "x", "company": True})
     assert r.status_code == 403 and not calls
     client.put(url, headers=admin_h, json={"allowed": True})
+
+
+def test_multimodal_text_is_masked_without_touching_images():
+    image = {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,EMP-7788"}}
+    body = {"messages": [
+        {"role": "system", "content": [{"type": "text", "text": "Petar Testic"}]},
+        {"role": "user", "content": [image, {"type": "text", "text": "王测试 / 10.20.30.40"}]},
+    ]}
+    masked = _red().body(body)["messages"]
+    assert "NAME_X" in masked[0]["content"][0]["text"]
+    assert "IP_X" in masked[1]["content"][1]["text"]
+    assert "王测试" not in str(masked) and masked[1]["content"][0] == image
+    assert len(body["messages"][0]["content"]) == 1
+    assert body["messages"][1]["content"][1]["text"].startswith("王测试")

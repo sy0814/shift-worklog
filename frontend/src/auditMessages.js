@@ -28,6 +28,7 @@ const VERB = [
   ['segment', '修改了工作时段：', 'je izmenio vreme rada:', 'changed the work periods of'],
   ['backup', '执行了备份：', 'je pokrenuo rezervnu kopiju:', 'ran a backup:'],
   ['archive', '归档了原图：', 'je arhivirao originalne fotografije:', 'archived original photos:'],
+  ['ai_recognize', '用 AI 识别了照片：', 'je AI-jem pročitao sliku:', 'used AI to read a photo of'],
   ['restore_item', '恢复了', 'je vratio', 'restored'],
 ]
 const FIELD = [

@@ -17,7 +17,7 @@ from .security import require_ops
 from .routers import exam_mine, exam_papers, exam_results, exam_scores, exams, team_preview
 from .routers import work_planning, spares, spares_excel, spare_issues, spare_issue_explain, change_undo
 from .routers import document_reviews, equipment_docs, assistant as assistant_router, topology as topology_router, camera_topology, dashboard, feedback
-from .routers import equipment_point_groups, equipment_points, experience, fault_snapshots, feishu, transfers
+from .routers import equipment_point_groups, equipment_points, experience, fault_snapshots, feishu, part_recognition, transfers
 from .routers import wincc, wincc_out, wincc_out_admin, wincc_view
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"  # 前端构建产物
@@ -75,6 +75,7 @@ app.include_router(spare_issues.router)
 app.include_router(spare_issue_explain.router)
 app.include_router(spares.router)
 app.include_router(change_undo.router)
+app.include_router(part_recognition.router)
 app.include_router(equipment_docs.router)  # 在 equipment 前面：/api/equipment/docs/...
 app.include_router(equipment.router)
 app.include_router(equipment_points.router)

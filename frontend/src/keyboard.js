@@ -146,7 +146,7 @@ export const vRove = {
     })
     roves.set(box, { ...opt, observer })
     mark(box)
-    observer.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] })
+    observer.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'disabled'] }) // disabled：禁用的格子又能用了，也要重新只留一个 Tab 停靠点
     box.addEventListener('keydown', roveKey)
     box.addEventListener('keydown', roveEsc, true)
     box.addEventListener('focusin', roveFocus)
