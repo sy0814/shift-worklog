@@ -67,6 +67,27 @@ def test_migrations_match_models(engine):
         assert migrate.schema_diff(c) == []
 
 
+def test_0104_equipment_part_parameters(engine):
+    cfg = migrate.alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "0103")
+        c.execute(text("INSERT INTO users (id, username, password_hash, full_name, role, lang, is_active, created_at) "
+                       "VALUES (1, 'demo', 'h', 'Demo', 'staff', 'zh', true, CURRENT_TIMESTAMP)"))
+        c.execute(text("INSERT INTO equipment (id, code, source_lang, translation_status, plant_id, "
+                       "created_by, updated_by, created_at, updated_at) SELECT 1, 'TEST-104', 'zh', 'done', "
+                       "id, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM plants WHERE code='concentrator'"))
+        c.execute(text("INSERT INTO equipment_parts (id, equipment_id, name_en, model, quantity) "
+                       "VALUES (1, 1, 'Pump', 'P-104', 2)"))
+        command.upgrade(cfg, "0104")
+        assert c.execute(text("SELECT model, quantity, technical_parameters FROM equipment_parts")).one() == (
+            "P-104", 2, "")
+        c.execute(text("UPDATE equipment_parts SET technical_parameters='24 V'"))
+        command.downgrade(cfg, "0103")
+        assert c.execute(text("SELECT name_en, model, quantity FROM equipment_parts")).one() == ("Pump", "P-104", 2)
+        assert "technical_parameters" not in {col["name"] for col in inspect(c).get_columns("equipment_parts")}
+
+
 def test_0103_equipment_point_bits(engine):
     cfg = migrate.alembic_config()
     with engine.begin() as c:

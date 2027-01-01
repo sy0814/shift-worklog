@@ -402,6 +402,7 @@ class EquipmentPart(Base):
     name_en: Mapped[str | None] = mapped_column(String(200))
     model: Mapped[str | None] = mapped_column(String(200))  # 型号规格（原样，不翻译）
     manufacturer: Mapped[str | None] = mapped_column(String(200))  # 厂家；和型号一起找对应的备件（app/part_match.py）
+    technical_parameters: Mapped[str] = mapped_column(Text, default="", server_default="")
     no_spare: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 不需要备件：自检不报「没有对应备件」
     photo_path: Mapped[str | None] = mapped_column(String(300))  # 上传目录下的图片，例如 parts/xxx.jpg
     sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
