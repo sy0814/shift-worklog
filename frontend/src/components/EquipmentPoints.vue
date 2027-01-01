@@ -1,6 +1,7 @@
 <script setup>
-// 设备关联 WinCC 测点（用户 2026-12-27，docs/LEARNING_DESIGN.md）：程序按设备编号给建议，人勾选、保存后才算。
-// 分「已选」「全部测点」两页：勾选时行高不变，用途和部件只在「已选」里填。
+// 设备关联 WinCC 测点（用户 2026-12-27，docs/LEARNING_DESIGN.md）：程序给建议（和批量关联同一套匹配），人勾选、保存后才算。
+// 分「已选」「可能相关」「全部测点」三页：勾选时行高不变，用途和部件只在「已选」里填。
+// 「高把握」能一键勾；「可能是」要逐条看，累计值、状态字、多台共用的点后端也不放进一键勾选（quick）。
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -39,11 +40,15 @@ const partName = (p) => p.name[locale.value] || p.name.zh || p.name.sr || p.name
 const text = (p) => [p.item_id, p.alias, p.name.zh, p.name.sr, p.name.en].join(' ').toLowerCase()
 const found = computed(() => {
   const words = q.value.toLowerCase().split(/\s+/).filter(Boolean)
-  return items.value.filter((p) => (view.value === 'pick' ? p.usable || p.linked || links.value.has(p.id) : links.value.has(p.id))
+  const has = (p) => links.value.has(p.id)
+  const inView = { chosen: has, hint: (p) => p.match && (p.usable || has(p)), pick: (p) => p.usable || p.linked || has(p) }[view.value]
+  return items.value.filter((p) => inView(p)
     && words.every((w) => text(p).includes(w)))
 })
 const shown = computed(() => found.value.slice(0, MAX))
-const suggestions = computed(() => items.value.filter((p) => p.suggested && p.usable && !links.value.has(p.id)))
+const suggestions = computed(() => items.value.filter((p) => p.quick && p.usable && !links.value.has(p.id)))
+const hints = computed(() => items.value.filter((p) => p.match && (p.usable || links.value.has(p.id))).length)
+const noArea = computed(() => !Object.values(props.equipment?.area || {}).some((v) => typeof v === 'string' && v.trim()))
 const state = () => JSON.stringify([...links.value].sort((a, b) => a[0] - b[0]).map(([id, l]) => [id, l.part_id, l.role, l.run_bit, l.fault_bit]))
 const dirty = computed(() => state() !== saved)
 
@@ -69,7 +74,7 @@ watch(open, async (v) => {
     const r = await api.get(`/equipment/${props.equipment.id}/wincc-points`, { params })
     if (mine !== request) return
     fill(r.data)
-    view.value = links.value.size ? 'chosen' : 'pick'
+    view.value = links.value.size ? 'chosen' : 'hint'
   } catch { if (mine === request) open.value = false } finally {
     if (mine === request) loading.value = false
   }
@@ -96,8 +101,8 @@ function setRole(p, v) {
 const noBits = computed(() => [...links.value.values()].some((l) => l.word && l.run_bit == null && l.fault_bit == null))
 const full = computed(() => links.value.size >= LIMIT)
 const addable = computed(() => Math.min(suggestions.value.length, LIMIT - links.value.size))
-// 搜到的里面还没选的；超过上限的部分不选
-const unpicked = computed(() => (q.value.trim() ? found.value.filter((p) => !links.value.has(p.id)) : []))
+// 搜到的里面还没选的；超过上限的部分不选。累计值关联后异常预警会误报，只能单独勾
+const unpicked = computed(() => (q.value.trim() ? found.value.filter((p) => !links.value.has(p.id) && p.quantity !== 'total') : []))
 const takable = computed(() => Math.min(unpicked.value.length, LIMIT - links.value.size))
 function addFound() {
   for (const p of unpicked.value.slice(0, takable.value)) toggle(p, true)
@@ -153,14 +158,15 @@ const cancel = () => beforeClose(() => { open.value = false })
     <div class="epts-bar">
       <el-radio-group v-model="view" size="small">
         <el-radio-button value="chosen">{{ t('epts.chosen', { n: links.size }) }}</el-radio-button>
+        <el-radio-button value="hint">{{ t('epts.hints', { n: hints }) }}</el-radio-button>
         <el-radio-button value="pick">{{ t('epts.pick') }}</el-radio-button>
       </el-radio-group>
       <el-input v-model="q" class="epts-q" size="small" clearable :placeholder="t('epts.search')" />
     </div>
     <div class="epts-line">
-      <template v-if="view === 'pick'">
-        <el-button size="small" :disabled="!suggestions.length || full || saving" @click="addAll">{{ t('epts.addAll', { n: addable }) }}</el-button>
-        <el-button size="small" :disabled="!takable || saving" @click="addFound">{{ t('epts.addFound', { n: takable }) }}</el-button>
+      <template v-if="view !== 'chosen'">
+        <el-button v-if="view === 'hint'" size="small" :disabled="!suggestions.length || full || saving" @click="addAll">{{ t('epts.addAll', { n: addable }) }}</el-button>
+        <el-button v-else size="small" :disabled="!takable || saving" @click="addFound">{{ t('epts.addFound', { n: takable }) }}</el-button>
         <span v-if="full" class="epts-muted epts-full">{{ t('epts.full', { n: LIMIT }) }}</span>
       </template>
       <span v-else class="epts-muted">{{ t('epts.roleHint') }}</span>
@@ -168,14 +174,16 @@ const cancel = () => beforeClose(() => { open.value = false })
     <div v-loading="loading" class="epts-list" :key="view" @keydown.ctrl.enter.capture="quickSave">
       <template v-if="data">
         <div v-for="p in shown" :key="p.id" class="epts-row">
-          <el-checkbox v-if="view === 'pick'" :model-value="links.has(p.id)" :disabled="saving || (full && !links.has(p.id))" class="epts-check" @change="(v) => toggle(p, v)">
+          <el-checkbox v-if="view !== 'chosen'" :model-value="links.has(p.id)" :disabled="saving || (full && !links.has(p.id))" class="epts-check" @change="(v) => toggle(p, v)">
             <span class="epts-name">{{ pointName(p) }}</span>
           </el-checkbox>
           <div v-else class="epts-name"><b>{{ pointName(p) }}</b></div>
           <div class="epts-muted epts-sub">
-            <el-tag v-if="p.suggested" size="small" type="success">{{ t('epts.suggested') }}</el-tag>
+            <el-tag v-if="p.match" size="small" :type="p.match === 'high' ? 'success' : 'warning'">{{ t('epts.' + p.match) }}</el-tag>
+            <el-tag v-if="p.quantity === 'total'" size="small" type="info">{{ t('eptb.q_total') }}</el-tag>
             <el-tag v-if="!p.usable" size="small" type="info">{{ t('epts.off') }}</el-tag>
             {{ [`${p.source_name} · ${p.item_id}`, p.unit, p.others.length && t('epts.also', { c: p.others.join(', ') })].filter(Boolean).join(' · ') }}
+            <div v-if="p.match">{{ t('epts.why', { s: p.why.map((w) => t('eptb.why_' + w)).join(t('epts.sep')) }) }}<b v-if="p.conflict" class="epts-conflict">{{ t('epts.conflict') }}</b></div>
           </div>
           <div v-if="view === 'chosen' && links.has(p.id)" class="epts-set">
             <el-select :model-value="links.get(p.id).word ? 'word' : links.get(p.id).role" size="small" :disabled="saving" :aria-label="t('epts.role')" class="epts-sel" @change="(v) => setRole(p, v)">
@@ -189,7 +197,8 @@ const cancel = () => beforeClose(() => { open.value = false })
             <StatusBits v-if="links.get(p.id).word" v-model:run="links.get(p.id).run_bit" v-model:fault="links.get(p.id).fault_bit" class="epts-bits" :value="p.value" :bits="p.bits" :disabled="saving" />
           </div>
         </div>
-        <p v-if="!shown.length" class="epts-muted">{{ t(q ? 'epts.empty' : view === 'chosen' ? 'epts.none' : 'epts.nopts') }}</p>
+        <p v-if="!shown.length" class="epts-muted">{{ t(q ? 'epts.empty' : view === 'chosen' ? 'epts.none' : view === 'hint' && items.length ? 'epts.noHints' : 'epts.nopts') }}</p>
+        <p v-if="view === 'hint' && items.length && noArea" class="epts-muted">{{ t('epts.noArea') }}</p>
         <p v-if="found.length > MAX" class="epts-muted">{{ t('epts.more', { n: MAX }) }}</p>
       </template>
     </div>
@@ -213,6 +222,7 @@ const cancel = () => beforeClose(() => { open.value = false })
 .epts-check { height: auto; min-height: 24px; white-space: normal; margin: 0; max-width: 100%; }
 .epts-name { overflow-wrap: anywhere; line-height: 1.4; }
 .epts-sub { overflow-wrap: anywhere; }
+.epts-conflict { margin-left: 8px; color: var(--el-color-warning); }
 .epts-set { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
 .epts-sel { width: 180px; }
 .epts-sum { margin-right: 12px; }
