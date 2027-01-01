@@ -76,11 +76,12 @@
     const okItem = i => DRAW.TYPES.includes(i.type) || A.parts.is(i.type) /* 停用、库里没有的部件也留着 */ || (i.type === 'html' && typeof i.el === 'string' && BACK.WID.test(i.el));
     const arr = a => Array.isArray(a) ? a.filter(x => x && typeof x === 'object') : [];
     const variable = v => { const o = { id: typeof v.id === 'string' && /^[\w-]{1,40}$/.test(v.id) ? v.id : newId() }; if (v.two === true) o.two = true; for (const c of ['zh', 'sr', 'en']) if (typeof v['label_' + c] === 'string' && v['label_' + c]) o['label_' + c] = v['label_' + c].slice(0, 80); if (Number.isInteger(v.point)) o.point = v.point; else if (Array.isArray(v.wait) && v.wait.length === 2 && /^[A-Z]$/.test(v.wait[0]) && typeof v.wait[1] === 'string' && v.wait[1] && v.wait[1].length <= 1024) o.wait = [v.wait[0], v.wait[1]]; if (typeof v.unit === 'string' && v.unit) o.unit = v.unit.slice(0, 20); if (Number.isInteger(v.dec) && v.dec >= 0 && v.dec <= 6) o.dec = v.dec; if (Number.isFinite(v.mul)) o.mul = v.mul; if (v.show === true) o.show = true; if (Number.isFinite(v.pos) && v.pos >= 0 && v.pos <= 100) o.pos = v.pos; return o; };
-    const extra = i => ({ ...styleOf(i), ...(['start', 'middle', 'end'].includes(i.twoAlign) ? { twoAlign: i.twoAlign } : {}), ...(arr(i.vars).length ? { vars: arr(i.vars).slice(0, MAX_VARS).map(variable) } : {}), ...(Number.isFinite(i.card?.dx) && Number.isFinite(i.card?.dy) ? { card: { dx: num(i.card.dx, 0), dy: num(i.card.dy, 0) } } : {}) });
+    const held = i => ({ ...(typeof i.grp === 'string' && /^[\w-]{1,40}$/.test(i.grp) ? { grp: i.grp } : {}), ...(i.lock === true ? { lock: true } : {}) });
+    const extra = i => ({ ...styleOf(i), ...held(i), ...(['start', 'middle', 'end'].includes(i.twoAlign) ? { twoAlign: i.twoAlign } : {}), ...(arr(i.vars).length ? { vars: arr(i.vars).slice(0, MAX_VARS).map(variable) } : {}), ...(Number.isFinite(i.card?.dx) && Number.isFinite(i.card?.dy) ? { card: { dx: num(i.card.dx, 0), dy: num(i.card.dy, 0) } } : {}) });
     const key = v => typeof v === 'string' && A.panel.KEY.test(v), nth = v => Number.isInteger(v) && v >= 0 && v <= 200;
     return tidy({ w: num(d?.w, 1500, 300, 6000), h: num(d?.h, 800, 200, 6000), ...(key(d?.panel) ? { panel: d.panel, ...(d.hidden === true ? { hidden: true } : {}) } : {}),
       items: arr(d?.items).filter(okItem).map(i => { const [w, hh] = DRAW.size(i.type), min = i.type === 'html' ? 1 : 20, max = i.type === 'html' ? 6000 : MAX_SIZE, o = { id: id(i.id), type: i.type, x: num(i.x, 0), y: num(i.y, 0), w: num(i.w, w, min, max), h: num(i.h, hh, min, max), bind: bind(i.bind), ...wait(i.bind, i.wait), ...extra(i) }; if (i.type === 'html') o.el = i.el; for (const c of ['zh', 'sr', 'en']) if (typeof i['label_' + c] === 'string') o['label_' + c] = i['label_' + c].slice(0, i.type === 'text' ? 200 : 80); /* 说明文字可以长一点、分几行 */ if (i.type === 'text') { if (i.align === 'middle' || i.align === 'end') o.align = i.align; if (i.bold === true) o.bold = true; } if (typeof i.g === 'string' && /^[\w-]{1,40}$/.test(i.g)) o.g = i.g; for (const k of ['row', 'col']) if (nth(i[k])) o[k] = i[k]; if (typeof i.unit === 'string' && i.unit) o.unit = i.unit.slice(0, 20); if (Number.isInteger(i.dec) && i.dec >= 0 && i.dec <= 6) o.dec = i.dec; if (i.tab === true) o.tab = true; if (key(i.open)) o.open = i.open; if (num(i.rot)) o.rot = num(i.rot, 0, -360, 360); if (num(i.size)) o.size = num(i.size, 13, 8, 80); for (const k of ['flip', 'rev']) if (i[k] === true) o[k] = true; if (i.neat === true && o.rot) o.neat = true; if (isPile(i)) { for (const k of ['rot', 'neat', 'flip', 'rev']) delete o[k]; /* 不能转、不能镜像 */ if (num(i.high)) o.high = num(i.high, 9, .1, 10000); if (Number.isFinite(i.drop)) o.drop = num(i.drop, DROP, 5, 95); if (Number.isFinite(i.span)) o.span = num(i.span, 24, .5, 1000); if (Number.isFinite(i.angle)) o.angle = num(i.angle, 37, 10, 60); } if (DRAW.COLOR.test(i.liquid || '') && typeof i.liquid === 'string') o.liquid = i.liquid.toLowerCase(); return o; }),
-      pipes: arr(d?.pipes).map(p => ({ id: id(p.id), pts: arr(p.pts).filter(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)).map(q => [num(q[0]), num(q[1])]), medium: MEDIA.includes(p.medium) ? p.medium : 'slurry', thick: num(p.thick, 8, 2, 40), bind: bind(p.bind), ...wait(p.bind, p.wait) })).filter(p => p.pts.length > 1) });
+      pipes: arr(d?.pipes).map(p => ({ id: id(p.id), ...held(p), pts: arr(p.pts).filter(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)).map(q => [num(q[0]), num(q[1])]), medium: MEDIA.includes(p.medium) ? p.medium : 'slurry', thick: num(p.thick, 8, 2, 40), bind: bind(p.bind), ...wait(p.bind, p.wait) })).filter(p => p.pts.length > 1) });
   }
   /** 数据面板只有三层：标签页 → 分组 → 读数。放错的、指向不存在分组的一律移到最外层，读数不能因此消失 */
   function tidy(d) {
@@ -479,23 +480,58 @@
     const chosen = () => many.length ? objs() : [get()].filter(o => o && o.type !== 'html');
     const moveBy = (o, dx, dy) => { if (o.pts) o.pts = o.pts.map(p => [p[0] + dx, p[1] + dy]); else { o.x += dx; o.y += dy; } };
     function select(ids) { cand = null; cardSel = false; if (ids.length > 1) { sel = null; many = ids; } else { many = []; sel = ids[0] || null; } marks(); props(); }
-    const toggle = id => { if (find(id)?.type === 'html') return; const now = chosen().map(o => o.id); select(now.includes(id) ? now.filter(x => x !== id) : [...now, id]); };
+    // ---- 组：grp 相同的一起选、一起挪；锁定（lock）的挪不动、改不了大小 ----
+    const everything = () => [...data.items, ...data.pipes];
+    const expand = ids => { const gs = new Set(ids.map(id => find(id)?.grp).filter(Boolean)); return gs.size ? [...new Set([...ids, ...everything().filter(o => gs.has(o.grp)).map(o => o.id)])] : ids; };
+    const locked = list => list.some(o => o.lock), sayLocked = () => A.toast(t('lockedMove'), 3000);
+    const toggle = id => { if (find(id)?.type === 'html') return; const now = chosen().map(o => o.id), both = expand([id]); select(now.includes(id) ? now.filter(x => !both.includes(x)) : [...new Set([...now, ...both])]); };
+    /** 点中一个：在组里就选整组 */
+    const pickG = id => { const ids = id && find(id)?.grp ? expand([id]) : null; if (!ids || ids.length < 2) { pick(id); return; } cardSel = false; if (many.length !== ids.length || !ids.every(x => many.includes(x))) select(ids); };
+    function group() { const list = chosen(); if (list.length < 2) return; const id = newId(); for (const o of list) o.grp = id; changed(); props(); }
+    function ungroup() { for (const o of chosen()) delete o.grp; changed(); props(); }
+    /** 只剩一个成员的组不算组 */
+    function loneGroups() { const n = new Map(); for (const o of everything()) if (o.grp) n.set(o.grp, (n.get(o.grp) || 0) + 1); for (const o of everything()) if (o.grp && n.get(o.grp) < 2) delete o.grp; }
+    function setLock(list) { const on = !list.every(o => o.lock); for (const o of list) if (on) o.lock = true; else delete o.lock; changed(); props(); }
+    const bounds = rs => { const x = Math.min(...rs.map(r => r.x)), y = Math.min(...rs.map(r => r.y)); return { x, y, w: Math.max(...rs.map(r => r.x + r.w)) - x, h: Math.max(...rs.map(r => r.y + r.h)) - y }; };
+    /** 对齐、分布时一个组当一个整体 */
+    const units = list => { const m = new Map(); for (const o of list) { const k = o.grp || o.id; if (!m.has(k)) m.set(k, []); m.get(k).push(o); } return [...m.values()].map(l => ({ list: l, lock: locked(l), r: bounds(l.map(o => c.rect(o))) })); };
+    /** 文字放到图形正中：每段文字配最近的一个图形（一个图形只配一段）。选中里有图形就只配选中的 */
+    function centerText() {
+      const list = chosen(), texts = list.filter(o => o.type === 'text' && !o.lock), shape = i => !i.pts && !['text', 'html'].includes(i.type);
+      let targets = list.filter(shape); if (!targets.length) targets = data.items.filter(i => shape(i) && i.type !== 'frame');
+      const was = new Map(texts.map(o => [o, { x: o.x, y: o.y, w: o.w, h: o.h }])), pairs = [];
+      for (const o of texts) { hug(o, true); for (const q of targets) { const d = Math.hypot(o.x + o.w / 2 - q.x - q.w / 2, o.y + o.h / 2 - q.y - q.h / 2); if (d <= 1.5 * Math.max(q.w, q.h)) pairs.push({ d, o, q }); } }
+      const done = new Set(), used = new Set();
+      for (const { o, q } of pairs.sort((a, b) => a.d - b.d)) { if (done.has(o) || used.has(q)) continue; done.add(o); used.add(q); o.x = q.x + q.w / 2 - o.w / 2; o.y = q.y + q.h / 2 - o.h / 2; o.align = 'middle'; }
+      for (const o of texts) if (!done.has(o)) Object.assign(o, was.get(o)); // 附近没有图形的不动
+      changed(); props(); A.toast(t('centered', { x: done.size }) + (texts.length > done.size ? t('centerSkip', { x: texts.length - done.size }) : ''), 4000);
+    }
+    /** 拖动时中心快对上就吸过去，画出参考线 */
+    const NEAR = 6;
+    /** 看得见的外框：文字按字本身算（框常比字宽，靠左时框中心不是字中心） */
+    const seen = o => { const b = o.type === 'text' && !(o.neat && o.rot) && c.els.get(o.id)?.querySelector('.cap.free')?.getBBox(); return b && b.width ? { x: o.x + b.x, y: o.y + b.y, w: b.width, h: b.height } : c.rect(o); };
+    function snapTo(moving, rest) { // rest = 鼠标实际位置和按网格取整后的差：按实际位置判断，网格才不会挡住对齐
+      const ids = new Set(moving.map(o => o.id)), r = bounds(moving.map(seen)), at = [r.x + r.w / 2, r.y + r.h / 2], best = [null, null];
+      for (const i of data.items) { if (ids.has(i.id) || i.type === 'html' || i.type === 'frame') continue; const q = seen(i); [q.x + q.w / 2, q.y + q.h / 2].forEach((v, k) => { const d = v - at[k]; if (Math.abs(d - rest[k]) <= NEAR && (!best[k] || Math.abs(d - rest[k]) < Math.abs(best[k].d - rest[k]))) best[k] = { d, v }; }); }
+      for (const o of moving) moveBy(o, best[0]?.d || 0, best[1]?.d || 0);
+      return (best[0] ? `<path class="sel guide" d="M${best[0].v} 0V${data.h}"/>` : '') + (best[1] ? `<path class="sel guide" d="M0 ${best[1].v}H${data.w}"/>` : '');
+    }
     const selectAll = () => select([...data.items, ...data.pipes].filter(o => o.type !== 'html').map(o => o.id));
     /** 对齐到选中内容整体的边或中线（按看到的外框，转过的图形和管线也算） */
     function align(how) {
-      const list = objs(), boxes = list.map(o => c.rect(o)), x1 = Math.min(...boxes.map(r => r.x)), x2 = Math.max(...boxes.map(r => r.x + r.w)), y1 = Math.min(...boxes.map(r => r.y)), y2 = Math.max(...boxes.map(r => r.y + r.h));
-      list.forEach((o, i) => { const r = boxes[i], dx = { left: x1 - r.x, center: (x1 + x2 - r.w) / 2 - r.x, right: x2 - r.w - r.x }[how] ?? 0, dy = { top: y1 - r.y, middle: (y1 + y2 - r.h) / 2 - r.y, bottom: y2 - r.h - r.y }[how] ?? 0; moveBy(o, Math.round(dx), Math.round(dy)); });
+      const list = units(objs()), fixed = list.filter(u => u.lock), boxes = (fixed.length ? fixed : list).map(u => u.r), x1 = Math.min(...boxes.map(r => r.x)), x2 = Math.max(...boxes.map(r => r.x + r.w)), y1 = Math.min(...boxes.map(r => r.y)), y2 = Math.max(...boxes.map(r => r.y + r.h));
+      for (const u of list) { if (u.lock) continue; const r = u.r, dx = { left: x1 - r.x, center: (x1 + x2 - r.w) / 2 - r.x, right: x2 - r.w - r.x }[how] ?? 0, dy = { top: y1 - r.y, middle: (y1 + y2 - r.h) / 2 - r.y, bottom: y2 - r.h - r.y }[how] ?? 0; for (const o of u.list) moveBy(o, Math.round(dx), Math.round(dy)); }
       changed();
     }
     /** 均匀分布：两头的不动，中间的挪到间隙相等 */
     function spread(axis) {
-      const size = axis === 'x' ? 'w' : 'h', list = objs().map(o => ({ o, r: c.rect(o) })).sort((a, b) => a.r[axis] + a.r[size] / 2 - b.r[axis] - b.r[size] / 2); if (list.length < 3) return;
+      const size = axis === 'x' ? 'w' : 'h', list = units(objs()).sort((a, b) => a.r[axis] + a.r[size] / 2 - b.r[axis] - b.r[size] / 2); if (list.length < 3) return;
       const first = list[0].r, last_ = list.at(-1).r, gap = (last_[axis] + last_[size] - first[axis] - list.reduce((n, q) => n + q.r[size], 0)) / (list.length - 1); let at = first[axis] + first[size] + gap;
-      for (const { o, r } of list.slice(1, -1)) { const d = Math.round(at - r[axis]); moveBy(o, axis === 'x' ? d : 0, axis === 'y' ? d : 0); at += r[size] + gap; }
+      for (const { list: l, lock, r } of list.slice(1, -1)) { const d = Math.round(at - r[axis]); if (!lock) for (const o of l) moveBy(o, axis === 'x' ? d : 0, axis === 'y' ? d : 0); at += r[size] + gap; }
       changed();
     }
     /** 和第一个选中的图形一样宽 / 高（中心不动） */
-    function same(k) { const [ref, ...rest] = objs().filter(o => !o.pts); for (const o of rest) { const d = ref[k] - o[k]; o[k] = ref[k]; o[k === 'w' ? 'x' : 'y'] -= Math.round(d / 2); } changed(); props(); }
+    function same(k) { const [ref, ...rest] = objs().filter(o => !o.pts); for (const o of rest.filter(o => !o.lock)) { const d = ref[k] - o[k]; o[k] = ref[k]; o[k === 'w' ? 'x' : 'y'] -= Math.round(d / 2); } changed(); props(); }
     /** 数据面板：同一组里粘贴的几项整块往下（放不下就往上）挪到空行，相互位置不变；放不下返回 false，画面不动 */
     function freeRows(made, src) {
       const placed = [];
@@ -509,7 +545,8 @@
     function paste(from = clipboard) {
       if (!from.length) return; const ids = new Map(from.map(o => [o.id, newId()])), made = structuredClone(from);
       const src = new Map(made.map(o => [o, o.g])); // 原来在哪一组：从两组粘过来的要分开排，不能落在同一格
-      for (const o of made) { o.id = ids.get(o.id); if (ids.has(o.g)) o.g = ids.get(o.g); else if (o.g != null && !data.items.some(i => i.type === 'frame' && i.id === o.g)) delete o.g; /* 从别的画面粘来的分组这里没有 */ moveBy(o, 20, 20); }
+      const groups = new Map(); for (const o of made) if (o.grp) groups.set(o.grp, (groups.get(o.grp) || 0) + 1); const renamed = new Map([...groups].filter(([, n]) => n > 1).map(([g]) => [g, newId()]));
+      for (const o of made) { delete o.lock; if (renamed.has(o.grp)) o.grp = renamed.get(o.grp); else delete o.grp; o.id = ids.get(o.id); if (ids.has(o.g)) o.g = ids.get(o.g); else if (o.g != null && !data.items.some(i => i.type === 'frame' && i.id === o.g)) delete o.g; /* 从别的画面粘来的分组这里没有 */ moveBy(o, 20, 20); }
       if (data.panel && !freeRows(made, src)) { A.toast(t('pnFull'), 5000); return; }
       for (const o of made) (o.pts ? data.pipes : data.items).push(o);
       sel = null; many = made.map(o => o.id); if (made.length === 1) { sel = many[0]; many = []; } changed(); props();
@@ -565,10 +602,12 @@
       }
       const chute = !adding && !many.length && e.target.closest('.chute'); if (chute) { pick(hitId()); const n = get(); drag = { chute: n, x, old: n.drop, from: n.drop ?? DROP, id: e.pointerId }; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ } return; }
       const card = !adding && e.target.closest('.vcard'); if (card) { pick(card.dataset.id); cardSel = true; marks(); props(); const n = get(); drag = { card: n, x, y, from: { ...cardAt(n) }, id: e.pointerId }; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ } return; }
-      if (many.length && many.includes(hitId())) drag = { group: objs().map(q => ({ q, from: structuredClone(q) })), hit: hitId(), x, y };
+      const holdGroup = () => locked(objs()) ? { stuck: true, x, y } : { group: objs().map(q => ({ q, from: structuredClone(q) })), hit: hitId(), x, y };
+      if (many.length && many.includes(hitId()) && !e.altKey) drag = holdGroup();
+      else if ((d.size || d.pt) && o.lock) drag = { stuck: true, x, y };
       else if (d.size) drag = { o, size: true, x, y, w: o.w, h: o.h, cx: o.x + o.w / 2, cy: o.y + o.h / 2 };
       else if (d.pt) drag = { o, pt: +d.pt };
-      else { pick(hitId() || null); const n = get(); if (n?.type === 'html') return; if (n) drag = n.pts ? { o: n, x, y, all: structuredClone(n.pts) } : { o: n, x, y, ox: n.x, oy: n.y }; else if (e.pointerType === 'touch') { c.down(e); return; } else drag = { box: true, plain: true, x, y, x2: x, y2: y, sx: e.clientX, sy: e.clientY }; }
+      else { if (e.altKey) pick(hitId() || null); /* Alt：只选组里这一个 */ else pickG(hitId() || null); const n = get(); if (n?.type === 'html') return; if (many.length) drag = holdGroup(); else if (n?.lock) drag = { stuck: true, x, y }; else if (n) drag = n.pts ? { o: n, x, y, all: structuredClone(n.pts) } : { o: n, x, y, ox: n.x, oy: n.y }; else if (e.pointerType === 'touch') { c.down(e); return; } else drag = { box: true, plain: true, x, y, x2: x, y2: y, sx: e.clientX, sy: e.clientY }; }
       drag.id = e.pointerId; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ }
     };
     c.svg.onpointermove = e => {
@@ -578,9 +617,10 @@
       if (!drag) { c.move(e); return; }
       if (e.pointerId !== drag.id) return;
       if (drag.box) { drag.x2 = x; drag.y2 = y; marks(); over.insertAdjacentHTML('beforeend', `<rect class="sel box" x="${Math.min(x, drag.x)}" y="${Math.min(y, drag.y)}" width="${Math.abs(x - drag.x)}" height="${Math.abs(y - drag.y)}"/>`); return; }
+      if (drag.stuck) { if (!drag.told && Math.hypot(x - drag.x, y - drag.y) > 4) { drag.told = true; sayLocked(); } return; }
       if (drag.chute) { const n = drag.chute, to = dropTo(drag.from + (x - drag.x) / n.w * 100); if (!drag.moved && Math.abs(x - drag.x) < 3) return; drag.moved = true; n.drop = to; c.refresh(); return; }
       if (drag.card) { const dx = round(x - drag.x), dy = round(y - drag.y); if (!drag.moved && !dx && !dy) return; drag.moved = true; drag.card.card = { dx: drag.from.dx + dx, dy: drag.from.dy + dy }; paint(); return; }
-      if (drag.group) { const dx = round(x - drag.x), dy = round(y - drag.y); if (!drag.moved && !dx && !dy) return; drag.moved = true; for (const { q, from } of drag.group) { if (q.pts) q.pts = from.pts; else { q.x = from.x; q.y = from.y; } moveBy(q, dx, dy); } paint(); return; }
+      if (drag.group) { const dx = round(x - drag.x), dy = round(y - drag.y); if (!drag.moved && !dx && !dy) return; drag.moved = true; for (const { q, from } of drag.group) { if (q.pts) q.pts = from.pts; else { q.x = from.x; q.y = from.y; } moveBy(q, dx, dy); } const lines = e.altKey ? '' : snapTo(drag.group.map(g => g.q), [x - drag.x - dx, y - drag.y - dy]); paint(); over.insertAdjacentHTML('beforeend', lines); return; }
       const o = drag.o;
       if (drag.size) { // 按图形自己的方向算宽高；转过的图形改大小时，它的左上角留在原地
         const dx = x - drag.x, dy = y - drag.y, [ux, uy] = turn(o.rot, dx, dy, -1), [ax, ay] = turn(o.rot, -drag.w / 2, -drag.h / 2), px = drag.cx + ax, py = drag.cy + ay, side = n => Math.min(MAX_SIZE, Math.max(20, round(n)));
@@ -589,7 +629,7 @@
       }
       else if (drag.pt != null) o.pts[drag.pt] = [round(x), round(y)];
       else if (drag.all) { const dx = round(x - drag.x), dy = round(y - drag.y); o.pts = drag.all.map(p => [p[0] + dx, p[1] + dy]); }
-      else { o.x = drag.ox + round(x - drag.x); o.y = drag.oy + round(y - drag.y); }
+      else { o.x = drag.ox + round(x - drag.x); o.y = drag.oy + round(y - drag.y); if (!e.altKey && (o.x !== drag.ox || o.y !== drag.oy)) { const lines = snapTo([o], [x - drag.x - (o.x - drag.ox), y - drag.y - (o.y - drag.oy)]); paint(); over.insertAdjacentHTML('beforeend', lines); return; } }
       paint();
     };
     c.svg.onpointerup = c.svg.onpointercancel = e => { if (second(e)) { c.up(e); return; } if (drag) { if (e.pointerId !== drag.id) return; const done = drag; drag = null;
@@ -597,18 +637,19 @@
       if (done.box) { // 整个框进去的才算选中
         const [x1, x2] = [done.x, done.x2].sort((a, b) => a - b), [y1, y2] = [done.y, done.y2].sort((a, b) => a - b);
         const inside = [...data.items, ...data.pipes].filter(o => { if (o.type === 'html') return false; const r = c.rect(o); return r.x >= x1 && r.y >= y1 && r.x + r.w <= x2 && r.y + r.h <= y2; }).map(o => o.id);
-        select([...new Set([...chosen().map(o => o.id), ...inside])]); return;
+        select([...new Set([...chosen().map(o => o.id), ...expand(inside)])]); return;
       }
       if (done.chute && e.type === 'pointercancel') { if (done.old == null) delete done.chute.drop; else done.chute.drop = done.old; c.refresh(); return; } // 系统打断的（来电、切走）不算数
       if (done.chute && !done.moved) return;
-      if (done.group && !done.moved) { pick(done.hit); return; } // 只点一下其中一个：改成单选
-      changed(); props(); return; } const click = c.back && !sel && !pipe && !c.moved && e.type === 'pointerup' && !e.button; c.up(e); if (click) pickEl(c.back.at(...c.at(e))); };
+      if (done.stuck) return;
+      if (done.group && !done.moved) { pickG(done.hit); return; } // 只点一下其中一个：改成单选
+      paint(); /* 擦掉参考线 */ changed(); props(); return; } const click = c.back && !sel && !pipe && !c.moved && e.type === 'pointerup' && !e.button; c.up(e); if (click) pickEl(c.back.at(...c.at(e))); };
     const ortho = (a, x, y) => Math.abs(x - a[0]) > Math.abs(y - a[1]) ? [round(x), a[1]] : [a[0], round(y)]; // 管线横平竖直
     function addPt(x, y) { const p = pipe.length ? ortho(pipe.at(-1), x, y) : [round(x), round(y)], q = pipe.at(-1); if (!q || q[0] !== p[0] || q[1] !== p[1]) pipe.push(p); marks(); }
     function endPipe(keep) { const p = pipe; pipe = null; pipeBtn.classList.remove('on'); hint.textContent = t('addHint'); if (keep && p.length > 1) { const n = { id: newId(), pts: p, medium: 'slurry', thick: 8, bind: {} }; data.pipes.push(n); sel = n.id; changed(); props(); } else marks(); }
     function add(type) { const [w, hh] = DRAW.size(type), [x, y, bw, bh] = c.box, n = { id: newId(), type, x: round(x + bw / 2 - w / 2), y: round(y + bh / 2 - hh / 2), w, h: hh, bind: {} }; const base = TXT['t_' + type]; if (!['value', 'lamp', 'frame', 'button'].includes(type)) [n.label_zh, n.label_sr, n.label_en] = base; if (type === 'button' && A.panel.all().length === 1) n.open = A.panel.all()[0].data.panel; while (data.items.some(i => i.x === n.x && i.y === n.y)) { n.x += 20; n.y += 20; } data.items.push(n); sel = n.id; changed(); props(); }
-    function remove() { const gone = new Set(many.length ? many : [sel]); if (!sel && !many.length) return; cand = null; for (const i of data.items) if (gone.has(i.g)) delete i.g; data.items = data.items.filter(i => !gone.has(i.id)); data.pipes = data.pipes.filter(i => !gone.has(i.id)); sel = null; many = []; changed(); props(); }
-    function dup() { const o = structuredClone(get()); o.id = newId(); if (o.pts) { o.pts = o.pts.map(p => [p[0] + 20, p[1] + 20]); data.pipes.push(o); } else { o.x += 20; o.y += 20; if (o.row != null) { const used = new Set(data.items.filter(i => i.g === o.g && (i.col ?? 0) === (o.col ?? 0)).map(i => i.row ?? 0)); let r = Math.min(200, Math.max(...used) + 1); while (r > 0 && used.has(r)) r--; if (used.has(r)) { A.toast(t('pnFull'), 5000); return; } o.row = r; } /* 表格里另找空行，不和原来的挤一格 */ data.items.push(o); } sel = o.id; changed(); props(); }
+    function remove() { const gone = new Set(many.length ? many : [sel]); if (!sel && !many.length) return; cand = null; for (const i of data.items) if (gone.has(i.g)) delete i.g; data.items = data.items.filter(i => !gone.has(i.id)); data.pipes = data.pipes.filter(i => !gone.has(i.id)); loneGroups(); sel = null; many = []; changed(); props(); }
+    function dup() { const o = structuredClone(get()); o.id = newId(); delete o.grp; delete o.lock; if (o.pts) { o.pts = o.pts.map(p => [p[0] + 20, p[1] + 20]); data.pipes.push(o); } else { o.x += 20; o.y += 20; if (o.row != null) { const used = new Set(data.items.filter(i => i.g === o.g && (i.col ?? 0) === (o.col ?? 0)).map(i => i.row ?? 0)); let r = Math.min(200, Math.max(...used) + 1); while (r > 0 && used.has(r)) r--; if (used.has(r)) { A.toast(t('pnFull'), 5000); return; } o.row = r; } /* 表格里另找空行，不和原来的挤一格 */ data.items.push(o); } sel = o.id; changed(); props(); }
     function order(front) { const move = new Set(many.length ? many : [sel]); for (const k of ['items', 'pipes']) { const hit = data[k].filter(o => move.has(o.id)), rest = data[k].filter(o => !move.has(o.id)); data[k] = front ? [...rest, ...hit] : [...hit, ...rest]; } changed(); }
 
     async function importBack() {
@@ -658,9 +699,11 @@
     const autoNote = o => { const a = [['nZh', 'zh'], ['nSr', 'sr'], ['nEn', 'en']].map(([k, c]) => [k, A.texts.source(o, 'label_', c), A.texts.pick(o, 'label_', c)]).filter(([, own, now]) => own != null && now !== own); return note = h('p', { class: 'muted' }, a.length > 0 && t('txAuto'), a.flatMap(([k, , now]) => [h('br'), `${t(k)}: ${now}`])); };
     function multiProps() {
       const list = objs(), shapes = list.filter(o => !o.pts), turnable = list.filter(canTurn), btn = (k, fn, off) => h('button', { onclick: fn, disabled: off }, t(k));
-      side.replaceChildren(h('h3', {}, t('multiN', { x: list.length })),
-        h('h3', {}, t('alignH')), h('div', { class: 'alignGrid' }, btn('alLeft', () => align('left')), btn('alCenter', () => align('center')), btn('alRight', () => align('right')), btn('alTop', () => align('top')), btn('alMiddle', () => align('middle')), btn('alBottom', () => align('bottom'))),
-        h('h3', {}, t('spreadH')), h('div', { class: 'row' }, btn('spreadX', () => spread('x'), list.length < 3), btn('spreadY', () => spread('y'), list.length < 3)),
+      const one = list[0].grp && list.every(o => o.grp === list[0].grp), n = units(list).length, allLocked = list.every(o => o.lock);
+      side.replaceChildren(h('h3', {}, t(one ? 'groupN' : 'multiN', { x: list.length })),
+        h('div', { class: 'row' }, one ? btn('ungrp', ungroup) : btn('grp', group), btn(allLocked ? 'unlockPos' : 'lockPos', () => setLock(list)), list.some(o => o.type === 'text') && btn('centerText', centerText)),
+        h('h3', {}, t('alignH')), h('div', { class: 'alignGrid' }, btn('alLeft', () => align('left'), n < 2), btn('alCenter', () => align('center'), n < 2), btn('alRight', () => align('right'), n < 2), btn('alTop', () => align('top'), n < 2), btn('alMiddle', () => align('middle'), n < 2), btn('alBottom', () => align('bottom'), n < 2)),
+        h('h3', {}, t('spreadH')), h('div', { class: 'row' }, btn('spreadX', () => spread('x'), n < 3), btn('spreadY', () => spread('y'), n < 3)),
         h('h3', {}, t('sameH')), h('div', { class: 'row' }, btn('sameW', () => same('w'), shapes.length < 2), btn('sameHt', () => same('h'), shapes.length < 2)),
         ...(turnable.length ? [h('h3', {}, t('rotH')), angles(turnable)] : []),
         h('div', { class: 'form', style: 'margin-top:14px' }, h('label', {}, t('fontSize')), A.number(shapes.every(o => o.size === shapes[0]?.size) ? shapes[0]?.size : null, x => { for (const o of shapes) if (x == null) delete o.size; else o.size = x; changed(); }, { min: 8, max: 80 }), ...(shapes.length ? colorField(shapes) : []), ...(shapes.some(o => o.type === 'text') ? [h('label', {}, t('textAlign'), sel_(ALIGNS(), shapes.filter(o => o.type === 'text').every((o, i, a) => o.align === a[0].align) ? shapes.find(o => o.type === 'text').align || '' : '', x => setAlign(shapes.filter(o => o.type === 'text'), x)))] : [])),
@@ -676,7 +719,10 @@
         !data.panel && h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { onclick: absorb }, t('absorb'))),
         h('h3', {}, t('bg')), h('p', { class: 'muted' }, html || A.meta.can_import ? t(html ? 'bgPick' : 'bgHint') : ''), h('div', { class: 'row', style: 'margin-top:8px' }, A.meta.can_import && h('button', { onclick: () => importBack().catch(A.fail) }, t(html ? 'bgChange' : 'bgImport')), html && h('button', { class: 'danger', onclick: dropBack }, t('bgDrop'))),
         h('h3', {}, ' '), h('div', { class: 'row' }, A.meta.can_export && h('button', { onclick: () => exportFile() }, t('exportData')), A.meta.can_import && h('button', { onclick: importFile }, t('importData')), h('button', { class: 'danger', onclick: delScreen }, t('del')))); return; }
-      const tools = h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { onclick: dup }, t('copy')), h('button', { onclick: () => order(true) }, t('front')), h('button', { onclick: () => order(false) }, t('back')), h('button', { class: 'danger', onclick: remove }, t('del')));
+      const held_ = o.type !== 'html' && h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: () => setLock([o]) }, t(o.lock ? 'unlockPos' : 'lockPos')), o.type === 'text' && h('button', { onclick: centerText, disabled: o.lock }, t('centerText')), o.grp && h('button', { onclick: () => { delete o.grp; loneGroups(); changed(); props(); } }, t('outGroup')));
+      if (o.grp) cardNote.push(h('p', { class: 'muted' }, t('inGroup')));
+      const tools = h('div', {}, held_, h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { onclick: dup }, t('copy')), h('button', { onclick: () => order(true) }, t('front')), h('button', { onclick: () => order(false) }, t('back')), h('button', { class: 'danger', onclick: remove }, t('del'))));
+      if (o.lock) queueMicrotask(() => side.querySelectorAll('.two input').forEach(x => { x.disabled = true; }));
       const word = k => o.bind[k] != null && A.byId.get(o.bind[k])?.kind !== 'bool', bit = k => field('bitNo', num(o.bind, k + 'Bit', null, { min: 0, max: 31, int: true }));
       const runBox = [bind(o, 'run', 'bRun'), o.bind.run != null && [word('run') && [bit('run'), field('on', num(o.bind, 'on', .5))], check(o.bind, 'inv', 'inv')]], faultBox = [bind(o, 'fault', 'bFault'), o.bind.fault != null && [word('fault') && bit('fault'), check(o.bind, 'invF', 'invF')]];
       const valueBox = [bind(o, 'value', 'bValue'), word('value') && field('mul', num(o.bind, 'mul', 1))];
@@ -828,8 +874,9 @@
       else if (cardSel && get() && !many.length && !off && (a || e.key === 'Delete' || e.key === 'Backspace')) { // 只挪数值框，不动设备
         if (a) { const n = get(), at = cardAt(n), m = e.shiftKey ? 1 : SNAP; n.card = { dx: at.dx + a[0] * m, dy: at.dy + a[1] * m }; changed(); } else A.toast(t('cardDel'), 4000);
       }
+      else if (ctrl && k === 'g' && !pipe) { if (e.shiftKey) ungroup(); else group(); }
       else if (ctrl && k === 'a' && !pipe) selectAll(); else if (ctrl && k === 'c' && !pipe && list.length && !String(getSelection())) copy(); else if (ctrl && k === 'v' && !pipe) paste(); else if (ctrl && k === 'd' && !pipe && list.length) { if (many.length) paste(structuredClone(list)); else dup(); }
-      else if (!off && (get() || many.length) && (e.key === 'Delete' || e.key === 'Backspace')) remove(); else if (!off && list.length && a) { const m = e.shiftKey ? 1 : SNAP; for (const o of list) moveBy(o, a[0] * m, a[1] * m); changed(); } else return; e.preventDefault();
+      else if (!off && (get() || many.length) && (e.key === 'Delete' || e.key === 'Backspace')) remove(); else if (!off && list.length && a && locked(list)) sayLocked(); else if (!off && list.length && a) { const m = e.shiftKey ? 1 : SNAP; for (const o of list) moveBy(o, a[0] * m, a[1] * m); changed(); } else return; e.preventDefault();
     };
     const unload = e => { if (dirty) e.preventDefault(); };
     addEventListener('keydown', keys); addEventListener('beforeunload', unload);
