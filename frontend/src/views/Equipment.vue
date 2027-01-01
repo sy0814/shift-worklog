@@ -279,7 +279,7 @@ const fileInput = ref(null)
       <el-form label-position="top" @submit.prevent>
         <el-form-item :label="t('eq.code')" required><el-input v-model="form.code" maxlength="60" /></el-form-item>
         <el-form-item :label="t('eq.name')" required><TriNames v-model="form" prefix="name_" :maxlength="200" /></el-form-item>
-        <el-form-item :label="t('eq.area')"><TriNames v-model="form" prefix="area_" :maxlength="200" /></el-form-item>
+        <el-form-item :label="t('eq.area')"><TriNames v-model="form" prefix="area_" :maxlength="200" /><p v-if="canLink" class="muted small share-hint">{{ t('eq.areaHint') }}</p></el-form-item>
         <el-form-item :label="t('eq.model')"><el-input v-model="form.model" maxlength="200" /></el-form-item>
         <el-form-item :label="t('eq.note')"><TriNames v-model="form" prefix="note_" :maxlength="1000" /></el-form-item>
         <el-form-item v-if="editing"><el-checkbox v-model="form.is_active" :disabled="!editing.can_retire">{{ t('eq.active') }}</el-checkbox></el-form-item>
