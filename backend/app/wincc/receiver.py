@@ -31,6 +31,7 @@ FIREWALL_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-fire
 REPORT_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-reports")
 # 异常预警单独一个线程：算得慢也不挡定时报表
 ANOMALY_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-anomalies")
+DIGEST_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-digest")
 OFFLINE_MS = 15000
 FOLLOWUP_MS = 180000
 SKEW_MS = 5000  # 采集周期和包到达先后的误差
@@ -839,7 +840,7 @@ def _status(value):
 def run(stop):
     receiver = Receiver()
     rules = Firewall()
-    sock = bound = job = watch = None
+    sock = bound = job = watch = push = None
     reload_at = publish_at = maintenance_at = 0
     try:
         while not stop.is_set():
@@ -876,7 +877,9 @@ def run(stop):
                 if not job or job.done():
                     job = REPORT_POOL.submit(reports.run_due)
                 if not watch or watch.done():
-                    watch = ANOMALY_POOL.submit(lambda: (anomalies.run_due(), health.run_due(), digest.run_due()))  # 先补运行位
+                    watch = ANOMALY_POOL.submit(lambda: (anomalies.run_due(), health.run_due()))  # 先补运行位
+                if not push or push.done():
+                    push = DIGEST_POOL.submit(digest.run_due)  # 飞书慢或超时不拖住计算
                 maintenance_at = now + 60000
             try:
                 raw, address = sock.recvfrom(65535)

@@ -29,6 +29,7 @@ T = {
     "day": ("白班", "prva smena", "day shift"), "swing": ("中班", "druga smena", "afternoon shift"),
     "night": ("晚班", "noćna smena", "night shift"),
     "health": ("设备健康", "Stanje opreme", "Equipment health"), "process": ("工艺", "Proces", "Process"),
+    "pending": ("计算未完成", "proračun nije završen", "calculation not finished"),
     "partial": ("部分项目数据不足，其余未见异常", "deo podataka nedostaje, ostalo bez odstupanja",
                 "some items lack data, the rest show no deviation"),
     "normal": ("正常", "normalno", "normal"), "nodata": ("数据不足，无法判断", "nema dovoljno podataka", "not enough data"),
@@ -96,16 +97,17 @@ def _case_line(db, c, lang):
             f"{t('severe' if c.level == 2 else 'light', lang)}{detail} · {_at(c.start)}{rising}")
 
 
-def _state_of(db, setup):
-    """和健康页面同一套判断条件：只看绑了测点的项目，全部能判断才说正常。"""
-    from ..routers.wincc_health import _data, _status  # 只在发摘要时用
-    bound = set(health.bound(setup.config))
-    groups = {g for _, g, signals, _ in health.RULES if any(series in bound for series, _, _ in signals)}
-    data, stable, _, base, hour = _data(db, setup)
-    got = [_status(db, setup, data, stable, base, hour)[g] for g in groups]
-    if got and all(x == "normal" for x in got):
-        return "normal"
-    return "partial" if "normal" in got else "nodata"
+def _state_of(db, setup, end):
+    """按时段结束时的数据逐项看：绑了测点的指标全部能判断才说正常。"""
+    from ..routers.wincc_health import _data  # 只在发摘要时用
+    data, stable, _, base, _ = _data(db, setup, min(end // HOUR * HOUR - HOUR, health.last_hour()))
+    recent = [x for x in stable if end - DAY <= x < end]
+    wanted = {(series, keys) for _, _, signals, keys in health.RULES for series, _, _ in signals if series in data.series}
+    if not recent or not wanted:
+        return "nodata"
+    latest, cache = max(recent), {}
+    got = [latest in data.series[series] and base.of(series, keys, latest, cache) is not None for series, keys in wanted]
+    return "normal" if all(got) else "partial" if any(got) else "nodata"
 
 
 def _health_lines(db, plant_id, end, lang):
@@ -119,13 +121,16 @@ def _health_lines(db, plant_id, end, lang):
             HealthCase.verdict.in_(("", "real"))).order_by(HealthCase.level.desc(), HealthCase.last_seen.desc())).all()
         ids = sorted({i for ids, _ in health.bound(setup.config).values() for i in ids})
         recent = {r.pid for r in store.history().rows("hour", ids, end - 3 * HOUR, end) if r.n}
+        behind = (setup.mark or 0) < end - HOUR  # 没算完：有没有异常卡都要说明
         if cases:
             review = sum(not c.verdict for c in cases)
             out.append(f"{_name(device, lang)}：{t('cards', lang, review, len(cases) - review)}")
             out += [_case_line(db, c, lang) for c in cases[:4]]
+            if behind:
+                out.append(f"  {t('pending', lang)}")
         else:
             # 没有新数据、基线样本不够都不能说正常
-            out.append(f"{_name(device, lang)}：{t(_state_of(db, setup) if recent else 'nodata', lang)}")
+            out.append(f"{_name(device, lang)}：{t('pending' if behind else _state_of(db, setup, end) if recent else 'nodata', lang)}")
         if missing := len(set(ids) - recent):
             out.append(f"  {t('quality', lang, missing)}")
     return out
@@ -179,7 +184,8 @@ def summary(db, plant_id, start, end, lang, now):
 def _send(bot, title, lines):
     lang = bot.lang
     # 不附链接（服务器地址多半是内网 IP）；设备名称是手填的，发出前整条再过一遍
-    body = [outbound.scrub(x)[0] for x in (*lines, t("disclaimer", lang), t("where", lang))]
+    scrub = outbound.scrubber()  # 一份消息只查一次人员名单
+    body = [scrub(x)[0] for x in (*lines, t("disclaimer", lang), t("where", lang))]
     rows = [[dict(tag="text", text=x)] for x in body]
 
     def send(config):
@@ -223,12 +229,21 @@ def _record(bot, plant_id, topic, period, error):
         db.commit()
 
 
+def _behind(db, plant_id, end):
+    marks = db.scalars(select(HealthSetup.mark).where(HealthSetup.plant_id == plant_id, HealthSetup.enabled,
+                                                      HealthSetup.paused.is_(False)))
+    return any((m or 0) < end - HOUR for m in marks)
+
+
 def _push(db, plant_id, now):
     shift, day = periods(now)
     for topic, key, period in (("analysis_shift", "shift", shift), ("analysis_daily", "daily", day)):
         for bot in feishu.targets(db, topic, plant_id):
             # 发过就不再算：这个函数每分钟跑一次
             if _state(db).get(f"{bot.id}:{plant_id}:{key}") == period[0]:
+                continue
+            # 健康计算还没算到时段末（停机后补算）就下一分钟再看；三小时还没算出来也照发
+            if now < period[2] + DELAY + 3 * HOUR and _behind(db, plant_id, period[2]):
                 continue
             lines = summary(db, plant_id, period[1], period[2], bot.lang, now)
             db.commit()  # 等飞书时不占业务库连接

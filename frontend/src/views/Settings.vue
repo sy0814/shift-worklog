@@ -7,6 +7,7 @@ import api, { SLOW } from '../api'
 import { useSystemAlerts } from '../systemAlerts'
 import AiSettings from '../components/AiSettings.vue'
 import FeishuBotsCard from '../components/FeishuBotsCard.vue'
+import FeishuChatCard from '../components/FeishuChatCard.vue'
 import SharedNote from '../components/SharedNote.vue'
 import TriNames from '../components/TriNames.vue'
 import RepairCardSetting from '../components/RepairCardSetting.vue'
@@ -149,6 +150,7 @@ onMounted(async () => {
     <AiSettings v-if="auth.isOps" v-model="llm" />
     <RepairCardSetting v-if="auth.isCompanyAdmin && (llm || !auth.isOps)" :ai="llm" />
     <FeishuBotsCard v-if="auth.isOps" />
+    <FeishuChatCard v-if="auth.isOps" />
 
     <el-card v-if="auth.isCompanyAdmin" shadow="never">
       <template #header><b>{{ t('overdue.settings') }}</b></template>
