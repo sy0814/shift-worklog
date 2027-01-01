@@ -366,12 +366,16 @@ def _run(inbox: Inbox) -> None:
 
 def _answer(inbox: Inbox) -> None:
     while not _stop.is_set():
-        if inbox.queue.empty():
-            _stop.wait(.5)
-        elif creds := _current():
-            inbox.work(creds)
-        else:
-            inbox.queue.get()
+        try:
+            if inbox.queue.empty():
+                _stop.wait(.5)
+            elif creds := _current():
+                inbox.work(creds)
+            else:
+                inbox.queue.get()
+        except Exception as e:  # 数据库一时读不了也不能让回答线程退出
+            log.warning("飞书问答线程出错：%s", type(e).__name__)
+            _stop.wait(5)
 
 
 def start() -> None:
