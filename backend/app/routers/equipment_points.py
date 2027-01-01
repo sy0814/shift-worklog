@@ -18,13 +18,20 @@ from .. import audit, equipment_parts, permissions
 from .. import equipment_access as access
 from ..db import begin_sqlite_write, get_db
 from ..equipment_point_match import code_pattern, guess_role
-from ..models import Equipment, EquipmentPart, EquipmentPoint, User, WinccPoint, WinccSource
-from ..security import get_current_user
+from ..models import Equipment, EquipmentPart, EquipmentPoint, WinccPoint, WinccSource
+from ..wincc import scope
 from . import wincc
 
 router = APIRouter(prefix="/api/equipment", tags=["equipment"])
 DB = Annotated[Session, Depends(get_db)]
-Current = Annotated[User, Depends(get_current_user)]
+
+
+def _linker(w: wincc.Who, pid: wincc.Target):
+    permissions.require(w.plant_ok("wincc.link", pid))
+    return w
+
+
+Linker = Annotated[permissions.Who, Depends(_linker)]
 
 
 class Link(BaseModel):
@@ -39,19 +46,20 @@ class LinksIn(BaseModel):
 
 
 def _equipment(db: Session, who: permissions.Who, eid: int, lock=False) -> Equipment:
-    permissions.require(who.has("wincc.link"))
     if lock:
         begin_sqlite_write(db)
     e = db.get(Equipment, eid, with_for_update=lock)
-    if e is None:
+    if e is None or not (e.company_shared or who.plant_ok("wincc.link", e.plant_id)):
         raise HTTPException(404, "equipment not found")
     access.require_visible(db, who, eid)
     permissions.require(access.allowed(who, "equipment.manage", e), "no permission to manage equipment")
     return e
 
 
-def _links(db: Session, eid: int) -> dict[int, EquipmentPoint]:
-    return {r.point_id: r for r in db.scalars(select(EquipmentPoint).where(EquipmentPoint.equipment_id == eid))}
+def _links(db: Session, eid: int, plant_id: int) -> dict[int, EquipmentPoint]:
+    query = select(EquipmentPoint).where(EquipmentPoint.equipment_id == eid,
+                                         EquipmentPoint.point_id.in_(scope.point_ids(db, plant_id)))
+    return {r.point_id: r for r in db.scalars(query)}
 
 
 def _rev(links: dict[int, EquipmentPoint]) -> str:
@@ -59,18 +67,19 @@ def _rev(links: dict[int, EquipmentPoint]) -> str:
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:16]
 
 
-def _out(db: Session, e: Equipment, who: permissions.Who) -> dict:
-    links = _links(db, e.id)
+def _out(db: Session, e: Equipment, who: permissions.Who, plant_id: int) -> dict:
+    links = _links(db, e.id, plant_id)
     others: dict[int, list[str]] = {}
     for pid, code in db.execute(select(EquipmentPoint.point_id, Equipment.code).join(
             Equipment, Equipment.id == EquipmentPoint.equipment_id).where(EquipmentPoint.equipment_id != e.id, access.visible(who),
-                (Equipment.plant_id == e.plant_id) | Equipment.company_shared.is_(True))
+                (Equipment.plant_id == plant_id) | Equipment.company_shared.is_(True))
             .order_by(Equipment.code)):
         others.setdefault(pid, []).append(code)
     pattern = code_pattern(e.code)
     items = []
     query = (select(WinccPoint, WinccSource)
              .outerjoin(WinccSource, WinccSource.code == WinccPoint.source)
+             .where(scope.source_in(db, plant_id))
              .order_by(WinccPoint.source, WinccPoint.item_id))
     for p, src in db.execute(query):
         link = links.get(p.id)
@@ -93,12 +102,14 @@ def _out(db: Session, e: Equipment, who: permissions.Who) -> dict:
 
 
 @router.get("/{eid}/wincc-points")
-def get_points(eid: int, db: DB, user: Current):
-    who = permissions.who(db, user)
-    return _out(db, _equipment(db, who, eid), who)
+def get_points(eid: int, db: DB, who: Linker, pid: wincc.Target):
+    e = _equipment(db, who, eid)
+    if not e.company_shared and e.plant_id != pid:
+        raise HTTPException(404, "equipment not found")
+    return _out(db, e, who, pid)
 
 
-def _lock_targets(db, eid, before, after):
+def _lock_targets(db, eid, before, after, plant_id):
     """设备已锁定。只读写差异涉及的点和部件，旧值也要用于审计。"""
     added = after.keys() - before.keys()
     if added and db.get_bind().dialect.name == "postgresql":
@@ -110,12 +121,11 @@ def _lock_targets(db, eid, before, after):
     ids = before.keys() | after.keys()
     query = select(WinccPoint).where(WinccPoint.id.in_(ids)).order_by(WinccPoint.id)
     points = {p.id: p for p in db.scalars(query.with_for_update())}
-    available = {}
     if added:
         codes = {points[pid].source for pid in added if pid in points}
-        sources = (select(WinccSource).where(WinccSource.code.in_(codes))
+        sources = (select(WinccSource).where(WinccSource.plant_id == plant_id, WinccSource.code.in_(codes))
                    .order_by(WinccSource.code).with_for_update(read=True))
-        available = {s.code: s.plant_id for s in db.scalars(sources) if not s.deleted}
+        available = {s.code for s in db.scalars(sources) if not s.deleted}
         for pid in added:
             point = points.get(pid)
             if point is None or not point.active or point.source not in available:
@@ -127,12 +137,12 @@ def _lock_targets(db, eid, before, after):
         query = (select(EquipmentPart).where(EquipmentPart.equipment_id == eid, EquipmentPart.id.in_(part_ids))
                  .order_by(EquipmentPart.id).with_for_update())
         parts = {p.id: p for p in db.scalars(query)}
-    return points, parts, available
+    return points, parts
 
 
-def _apply_changes(db, user, eid, before, after, *, targets=None):
+def _apply_changes(db, user, eid, before, after, plant_id, *, targets=None):
     # 批量新增时已统一按点、来源顺序加锁，不能逐台重新开始锁点。
-    points, parts, _ = targets or _lock_targets(db, eid, before, after)
+    points, parts = targets or _lock_targets(db, eid, before, after, plant_id)
     for pid, item in after.items():
         old = before.get(pid)
         if item.role != "other" and (not old or old.role != item.role) and points[pid].kind != "bool":
@@ -148,7 +158,8 @@ def _apply_changes(db, user, eid, before, after, *, targets=None):
                     part=equipment_parts.name(part, "zh") if part else None)
 
     audit.log(db, user_id=user.id, action="update", entity="equipment", entity_id=eid,
-              field="wincc_points", old=[brief(r) for r in before.values()], new=[brief(r) for r in after.values()])
+              field="wincc_points", extra={"plant_id": plant_id},
+              old=[brief(r) for r in before.values()], new=[brief(r) for r in after.values()])
     for pid, row in before.items():
         if pid not in after:
             db.delete(row)
@@ -160,11 +171,12 @@ def _apply_changes(db, user, eid, before, after, *, targets=None):
 
 
 @router.put("/{eid}/wincc-points")
-def put_points(eid: int, body: LinksIn, db: DB, user: Current):
+def put_points(eid: int, body: LinksIn, db: DB, who: Linker, pid: wincc.Target):
     """整份替换。未改的关联跳过校验，点、来源或部件停用后仍可原样保存。"""
-    who = permissions.who(db, user)
     e = _equipment(db, who, eid, lock=True)
-    old = _links(db, eid)
+    if not e.company_shared and e.plant_id != pid:
+        raise HTTPException(404, "equipment not found")
+    old = _links(db, eid, pid)
     if body.rev != _rev(old):
         raise HTTPException(409, "equipment points were changed by someone else")
     new = {item.point_id: item for item in body.items}
@@ -176,6 +188,6 @@ def put_points(eid: int, body: LinksIn, db: DB, user: Current):
     before = {pid: row for pid, row in old.items() if pid not in unchanged}
     after = {pid: item for pid, item in new.items() if pid not in unchanged}
     if before or after:
-        _apply_changes(db, user, eid, before, after)
+        _apply_changes(db, who.user, eid, before, after, pid)
     db.commit()
-    return _out(db, e, who)
+    return _out(db, e, who, pid)

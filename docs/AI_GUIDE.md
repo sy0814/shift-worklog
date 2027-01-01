@@ -248,11 +248,17 @@ deploy/Caddyfile, deploy/install/install.html
    - 范围从小到大 none / self / team / dept / plant（本厂）/ all（全公司）。不要直接写 `== "all"`、`in ("dept", "all")`，用 `team_ok` / `dept_ok` / `teams_in`；非写不可时把 `plant` 一起想清楚：不能漏成全公司，也不能比 dept 小。
 
    **3B 的厂归属（0098）**
-   - `departments.page_plant` 先查 `single_plant`。仅选矿厂在用时按 `plants.code='concentrator'` 定厂，忽略单位头，旧请求可以不传厂号，显式传其他厂返回 409。其他厂有单位（含停用）或厂部、车间直属人员时按多厂处理。多厂带 `X-Department` 时核对单位和 `target_plant`，独立选厂时不传无关的单位头。写请求带页面显示的 `plant_id`，查询参数和正文同时传时必须相同。前端用 `auth.currentPlant`、`auth.multiPlant`，保存用读取时的厂号。
+   - `departments.page_plant` 先查 `single_plant`。仅选矿厂在用时按 `plants.code='concentrator'` 定厂，忽略单位头，旧请求可以不传厂号，显式传其他厂返回 409。其他厂已启用、有单位（含停用）或有厂部、车间直属人员时按多厂处理。多厂带 `X-Department` 时核对单位和 `target_plant`，独立选厂时不传无关的单位头。写请求带页面显示的 `plant_id`，查询参数和正文同时传时必须相同。前端用 `auth.currentPlant`、`auth.multiPlant`，保存用读取时的厂号。
    - `routers/transfers.map_plant`、`Who.plant_ok` 逐图核权。`topology_ledger`、`camera_topology` 以厂号唯一，历史主键为 `(plant_id, version)`，旧 `id=1` 只在退回 0097 时使用。首次保存先锁厂。`camera_photos` 主键为 `(plant_id, id)`，`camera_texts` 唯一键为 `(plant_id, source)`。同厂所有照片都保留，未提交的草稿也会引用。照片地址绑定厂和用户，静态页带当前登录头按浏览器默认缓存策略读成 Blob。原图、缩略图返回 `private, max-age=43200`，单厂仍支持旧网页的 `img` 和未过期的旧签名。两张图的 `host.js` 比较令牌的 `sub`，同账号重新登录后用新令牌。身份和权限由后端验证。换厂重建 iframe，`legacy_plant` 为真才使用旧草稿键。
    - `assistant.Ctx.plant_id` 由页面和单位确定，模型参数不能换厂。`ai_questions.plant_id` 记录提问单位的厂，`topology_plant_id` 记录查过的图。历史和评分走 `_visible`。单厂的公司直属人员能读取本人归选矿厂和旧的无厂号问答。`history` 中上一轮回答的 `id` 只在后端核对，不发给模型。追问也继承原回答的拓扑权限。`ai_changes` 确认时核对身份、厂和查看、编辑权限，锁定最新台账后运行 `topology_edit.plan`。只有新清单与原清单完全一致才调用 `topology_store.store`，无关修改不阻止确认。
    - `plant_settings.report_schedule` 只保存该厂的计划，`app_settings.company_report_schedule` 单独控制公司汇总。`AiReport.company` 为真才是公司汇总，不能靠空厂号判断。`analysis.lock` 用 SQLite 写事务或 PostgreSQL 事务级咨询锁，`run_due` 锁内按单位、类型、期次复查，提交待执行行后释放锁再调模型。历史按报告的 `plant_id` 判，生成和失败重试还要查 `same_scope`。
    - `feishu.Bot.accepts` 根据收件范围筛选。`feishu.targets` 校验订阅，`report_schedule.send` 再取指定群的交集。`wincc/reports.py` 发送前核对来源所属厂，报警入队后按机器人快照复核。`post_message` 沿用原消息正文及内网报告链接，失败不附上游错误原文。外部 AI 的 `outbound._things` 读取各厂 `sheets.devices.rows` 和旧 `devices` 结构。禁止将地址或密钥写进操作记录。
+
+   **3C 的厂归属和启用（0099）**
+   - `routers/wincc.py` 的 `Target` 走 `page_plant`，`View`、`Edit`、`Linker` 等依赖用 `Who.plant_ok` 核权。多厂写入和导入导出授权显式带 `plant_id`，数组正文也能走查询参数。静态页面统一用 `A.url` 带厂号，切厂重建 iframe。对外取数仍由密钥确定客户端和所属厂。
+   - `wincc/scope.py` 按来源筛点。报表、曲线组、异常预警、输出、画面及其底图、现场核对都先按厂查。共用设备关联和快照还要核对设备、测点和相应任务。部件定义共用，引用检查和用量按画面所属厂，删除前检查所有厂的引用。`plant_settings` 存 `wincc_view`、`wincc_view_rev`、`wincc_reports_rev`，接收和存储的共用设置仍在 `app_settings`。接收进程按原间隔重读启用厂的来源，不改采集协议和历史库。
+   - `plants.enabled` 默认假。HTTP 会话在 `get_db` 中注册 `before_flush`，`plant_owner` 先填归属，`plant_scope.check_business` 再按实际记录的厂、单位、班组、人员、模板检查。新增业务类型应在这里补分支。批量 SQL、独立会话和定时任务不能依赖这个钩子，查询时按 `enabled_departments()` 或 `Plant.enabled` 限定。组织、名册、账号、班组和设置允许准备期间维护。
+   - 运营总览按 `overview.view` 的范围取本人所属厂或全公司，`plant` 看本厂班次和数字。页面只给 `all` 显示公司标题和合计。
 
 2. **所有修改写留痕**：`audit.log()` / `audit.log_changes()`。`audit_log` 由数据库触发器禁止 UPDATE / DELETE。系统自动的操作 `user_id=None`。留痕里不记密码、API Key。
 3. **改了 `models.py` 必须写迁移**（`backend/migrations/versions/00NN_*.py`，revision 用四位数字串 `"0017"`，down_revision 指上一个）。新增非空列给 `server_default`；布尔用 `sa.true()/sa.false()`；SQLite 改表用 `op.batch_alter_table`。`tests/test_migrations.py` 会比对模型和迁移。
@@ -264,7 +270,7 @@ deploy/Caddyfile, deploy/install/install.html
    - 用户可能看到的服务器错误，在 `apiErrors.js` 加正则 → 三语提示。
 5. **时间**：库里存 UTC（`DateTime(timezone=True)`），SQLite 读出来没有时区要按 UTC 补；排班计算用工厂本地 naive 时间（`local_now()`、`shift_window`）；给前端的本地时间要带时区。
 6. **排班引擎保持纯函数**，数据库读取放 `schedule_service.py`。成员默认出勤用 `team_entry` / `worker_entry`，不要用 `shift_of`。
-   **班次时间、节假日每个厂各一份**：`load_schedule(db)` 之后，凡是问「现在什么班、几点上下班、是不是节假日」都先 `.for_dept(单位)` 或 `.for_team(班组, 单位)`；公司级页面写 `.for_dept(None)`（按选矿厂）。各厂设置不同时漏写会直接报错，不会悄悄用别的厂的。改本厂设置的接口用 `departments.target_plant`；警示用 `app_settings.thresholds` 按任务的 `plant_id` 取；设备编号只经 `equipment_codes`、按编号找设备加 `equipment_access.code_scope`。
+   **班次时间、节假日每个厂各一份**：`load_schedule(db)` 之后，凡是问「现在什么班、几点上下班、是不是节假日」都先 `.for_dept(单位)`、`.for_team(班组, 单位)` 或 `.for_plant(厂号)`（WinCC 等按厂业务）；公司级页面写 `.for_dept(None)`（按选矿厂）。各厂设置不同时漏写会直接报错，不会悄悄用别的厂的。改本厂设置的接口用 `departments.target_plant`；警示用 `app_settings.thresholds` 按任务的 `plant_id` 取；设备编号只经 `equipment_codes`、按编号找设备加 `equipment_access.code_scope`。
 7. **调模型只在三处**：翻译 `translator.py`、AI 分析 `analysis.call_model`、AI 问答 `assistant._post`（地址 / Key 从 `llm_config.current()`，模型和思考参数从它的 `.use(功能)`，功能清单 `llm_config.FEATURES`，客户端 `translation_service.client_factory()`）；别处要用模型先问用户。**翻译只经过 `translator.py`**；业务代码调 `translation_service.enqueue*`，不要在请求里同步调接口（名称类和 `/api/translate` 除外）。单进程部署（进程内锁）。
 8. **API Key / 密钥不进代码和仓库**：.env 的 `DEEPSEEK_API_KEY`，或页面设置里加密存库（`secretbox`，用 SECRET_KEY 派生）。
 9. **Windows 脚本**：`.ps1` 必须 **UTF-8 带 BOM + CRLF**，只用 PowerShell 5.1 语法；传给外部程序的参数里不要带双引号；调外部程序时局部 `$ErrorActionPreference='Continue'` 只看 `$LASTEXITCODE`（用 `Invoke-Native`）；icacls 用 SID；`alembic.ini` 必须纯 ASCII。改了脚本提示、步骤或网页菜单名，**同步改三份部署指南**。
@@ -341,6 +347,8 @@ npm run build    # 输出到 backend/static
 
 | 领域 | 接口 |
 |---|---|
+| 厂部启用 | `GET /departments` 的 `plants` 和厂部接口返回 `enabled`。仅系统管理员能用 `GET /plants/{id}/checklist`（`roles, shifts, shift_reviewed, departments, teams`）、`POST /plants/{id}/enable`（重复调用不再写入）。查看准备中厂的班次配置后调 `POST /shifts/config/review?plant_id=…`，保存班次也算看过。只记第一次。 |
+| 运营总览 | `GET /dashboard` 返回 `{shift_kind,units}`，没有按传入厂号切换范围的入口。 |
 | WinCC 部件库 | `/wincc/parts` 列表、新建、按 uid 改删，`/images/{sha256}`、`/{uid}/versions`、`/{uid}/restore`、`/import`。权限同画面，写操作只留定义大小和图片数等摘要。画面 type = `part_` + 12 位小写字母数字，缺失保留占位。格式见 [WINCC_DESIGN.md §4.1](WINCC_DESIGN.md)。 |
 | WinCC 画面 | `/wincc/screens` 下批量导入 `POST /import`（预览不写库）、排序 `PUT /order`、现场核对 `GET /checks` 和 `PUT /{id}/checks`。读和整页一样（`wincc.view` 或 `wincc.edit`），写和预览要 `wincc.edit`。见 [接口表](WINCC_DESIGN.md#4-网页接口-apiwincc) |
 | 车间 | `GET /departments`（导航页，不需要登录，含此刻在班班组、`default_fault_category`）、`POST/PUT/DELETE /departments/{id}`（系统管理员；`default_fault_category` 不传 = 不改，null = 清空） |
@@ -364,7 +372,7 @@ npm run build    # 输出到 backend/static
 | 定期报表 | 管理员 `GET /analysis/schedule?plant_id=...` 或 `?company=true`，返回 `reports`、可选 `bots`（含 `enabled`）和范围。PUT 在正文同层传 `plant_id` 或 `company:true`、`daily/weekly/monthly`，各含 `enabled/time/lang/feishu`，可选 `bot_ids`（省略跟随订阅，空列表不发）。已选群暂停后保留选择，发送时排除。旧单厂请求没带厂和选群字段时保留原选择。`mask_names` 全公司共用，没传不改。单厂兼容 `PUT /analysis/feishu` 和 `POST /analysis/feishu/test`。 |
 | AI 问答 | `POST /assistant/ask`（`{question, lang, history, plant_id, company?}`，`history` 项为 `{id?,role,content}`）、`GET /assistant/history?all_users&only_bad`、`POST /assistant/{id}/proposal`（`{accept, plant_id}`：确认 / 取消 AI 提出的改动，只有提问的人能点）、`POST /assistant/{id}/rating` |
 | 网络拓扑 | `GET/PUT /topology?plant_id=...`（PUT `{plant_id, base_version, data, template?}`，不是最新版 409）、`POST /topology/cable-numbers/preview`（topology.edit，传 `{plant_id, data, naming}`，naming 为 null 时沿用台账规则并补默认词。只算草稿，按 _id 返回 links / checks，can_apply 为真才可应用，保存仍走 PUT）、`GET /topology/template`、`GET /topology/versions[/{v}]`，模板和历史都带厂 |
-| 导入导出授权 | `POST /transfers` `{kind, plant_id}`（WinCC 仍只传 `kind`） → 204：在浏览器里生成或读取文件之前先调，核对权限并写操作记录；种类和所需权限在 `routers/transfers.py`。新的导入导出入口都要接上 |
+| 导入导出授权 | `POST /transfers` `{kind, plant_id}`（也可在查询参数里传厂号） → 204：在浏览器里生成或读取文件之前先调，核对权限并写操作记录；种类和所需权限在 `routers/transfers.py`。新的导入导出入口都要接上 |
 | 监控视频拓扑 | `GET/PUT /camera-topology`（传 `plant_id` 和 `base_version`，不是最新版 409；`separate` = 导入 / 恢复单独留一条历史）、`GET /camera-topology/versions[/{v}]`、`POST /camera-topology/translate`、`PUT/GET /camera-topology/photos/{id}`（上传、翻译、历史均需同厂，GET 用签名地址和当前账号的登录头，单厂兼容旧网页直接取图） |
 | 设备资料 | `GET/POST /equipment/{id}/docs`（multipart：file、title、kind）、`GET /equipment/docs/{doc_id}/file`、`DELETE /equipment/docs/{doc_id}`；译文 `GET/POST /equipment/docs/{doc_id}/translation`（PDF）、`POST /equipment/docs/{doc_id}/texts`（CAD），`preview` / `file` 加 `?lang=en|sr` 取译文文件 |
 | 推荐人员 | `GET /dispatch/recommend?task_id|team_id&team_chosen&shift_date&shift_kind&equipment_id&part_id&kind&text` |
@@ -385,7 +393,7 @@ npm run build    # 输出到 backend/static
 | 定期巡查派发 | 每分钟 |
 | 自动预订激活（`task_plan_service.activate_due`）：按最新排班重新归属主班组、清除 `plan_auto`，系统留痕 `auto_update` | 每分钟 |
 | 项目子项目下班后自动移交；「当班自己加小项目」的空项目下班 30 分钟后关闭为「本班无」 | 每分钟 |
-| 员工班组变更到日子生效（`_sync_workers`） | 每分钟 |
+| 员工班组变更到日子生效（`_sync_workers`，跳过准备中的厂） | 每分钟 |
 | 原图归档 | 每天 02:50 |
 | 数据库备份 | Windows 计划任务每天 03:40（`backup.ps1`，不在程序里） |
 | 从备份恢复 | `restore.ps1`（网页触发：计划任务 `WorkRecordRestore` 以 SYSTEM 跑 `-FromFile`）：先跑 backup.ps1 做安全备份（失败就不恢复）→ 暂停看门狗、停服务 → `ALTER SCHEMA public RENAME TO public_before_restore; CREATE SCHEMA public` → `pg_restore --single-transaction --exit-on-error --no-owner` → 成功删旧 schema / 失败改名回来 → robocopy 照片（只补不删）→ 启动服务、`Wait-Health`、开看门狗。`-NewServer` 另外恢复 caddy-pki 和 `.env` 里的 SECRET_KEY（不覆盖 DATABASE_URL）。留下 `public_before_restore`（上次中途断了）时拒绝继续，不能自动删 |

@@ -51,7 +51,7 @@ const deps = computed(() => {
   return plant.value === 'concentrator' ? active.value.filter((d) => !d.workshop_id) : []
 })
 const shopLink = (w) => ({ name: route.name, params: route.params, query: { w: w.id } })
-const overview = computed(() => !!auth.user && auth.can('overview.view'))
+const overview = computed(() => auth.plantOk('overview.view', plant.value))
 const liveUnits = computed(() => active.value.filter((d) => shops.value.some((w) => w.id === d.workshop_id)
   || (plant.value === 'concentrator' && !d.workshop_id)).map((d) => d.id))
 const KPIS = { mining: ['oreOut'], concentrator: ['ore', 'cuGrade', 'cuRec', 'auRec', 'conc'], market: ['cuSale', 'auSale'] }
@@ -74,7 +74,7 @@ async function enter(d) {
 <template>
   <div class="dash-page">
   <MicaHeader />
-  <ShopRow v-if="rowShops.length || plant === 'concentrator'" :plant="plant" :active="shop ? shop.id : 'all'" />
+  <ShopRow v-if="rowShops.length || plant === 'concentrator' || auth.multiPlant" :plant="plant" :active="shop ? shop.id : 'all'" />
   <main>
     <div class="dash-card head">
       <h1>{{ plantName }}</h1>

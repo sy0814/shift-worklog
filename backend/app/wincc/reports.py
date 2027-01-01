@@ -14,9 +14,9 @@ from sqlalchemy import select, update
 from .. import audit, departments, feishu, report_schedule, schedule_service
 from ..config import get_settings
 from ..db import SessionLocal
-from ..models import WinccPoint, WinccReport, WinccScreen, WinccSource
+from ..models import Plant, WinccPoint, WinccReport, WinccScreen, WinccSource
 from ..shifts import NIGHT
-from . import ai
+from . import ai, scope
 from .store import Summary, expected, history, periods
 
 log = logging.getLogger("wincc")
@@ -60,7 +60,8 @@ def _epoch(local):
 
 
 def period(db, report, now, scheduled=False):
-    sched = schedule_service.load_schedule(db).for_dept(None)  # 选矿厂，3C 再按来源分厂
+    pid = getattr(report, "plant_id", None) or departments.legacy_plant(db)
+    sched = schedule_service.load_schedule(db).for_plant(pid)
     if report.kind == "hourly":
         # 本班开始到最近一个满的小时；刚交班、本班还没满一小时就是整个上一班
         # 定时发送看 5 分钟前（等 MES 把上一小时写进来），班次也按这个时刻定。
@@ -166,12 +167,24 @@ def belts(screens):
     return found
 
 
+def plant_belts(db, pid, screens=None):
+    query = select(WinccScreen) if screens is None else screens
+    if pid is not None:
+        query = query.where(WinccScreen.plant_id == pid)
+    panels = belts(db.scalars(query.order_by(WinccScreen.sort, WinccScreen.id)))
+    if not panels or pid is None or departments.single_plant(db) == pid:
+        return panels
+    # 第二个读数（累计点）不在报表选点里，也必须属于本厂。
+    ids = set(db.scalars(scope.point_ids(db, pid)))
+    return [(s, slots) for s, slots in panels
+            if all(p in ids for pair in slots.values() for p in pair if p is not None)]
+
+
 def _chosen(db, report, screens=None):
     """报表里选的皮带面板，按选的先后。面板的重量点全部在报表里才算选了它；同样的一组点只出一次。"""
     order = {pid: n for n, pid in enumerate(report.point_ids)}
-    query = select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id) if screens is None else screens
     picked = {}
-    for screen, slots in belts(db.scalars(query)):
+    for screen, slots in plant_belts(db, getattr(report, "plant_id", None), screens):
         weights = frozenset(weight for weight, _ in slots.values())
         if weights <= order.keys():
             picked.setdefault(weights, (min(order[w] for w in weights), screen, slots))
@@ -257,6 +270,8 @@ def _hourly(db, report, start, end, screens=None):
 def _stats(db, report, window):
     start, end, label = window
     query = select(WinccPoint).where(WinccPoint.active, WinccPoint.id.in_(report.point_ids))
+    if pid := getattr(report, "plant_id", None):
+        query = query.where(scope.source_in(db, pid))
     points = {p.id: p for p in db.scalars(query)}
     # 保留上一段末秒，统计恰好在交班时启动的设备。
     previous = {r.pid: r.tail for r in history().rows("minute", points, start - 60, start)}
@@ -355,7 +370,7 @@ def ai_input(db, report, body):
 
 
 def _targets(db, report):
-    """只限制发送，原画面、来源和报表的读写权限不变。小时报表还可能用到面板上的累计点。"""
+    """发送前再查各测点的来源。小时报表还可能用到面板上的累计点。"""
     pid = report.plant_id
     if pid is None:
         return []
@@ -424,12 +439,12 @@ def send(db, report, user_id, window=None, *, failed_names=None):
     return result
 
 
-def _missed_shift(db, kind, last, window, lang):
+def _missed_shift(db, kind, last, window, lang, plant_id=None):
     """每小时报表：停机跨过了交班，上一班的最后一份（整班）没发出去 → 补这一份。
     更早的不补；本班内漏的几个小时下一份本来就带着。"""
     if kind != "hourly" or last is None:
         return None
-    sched = schedule_service.load_schedule(db).for_dept(None)  # 选矿厂，3C 再按来源分厂
+    sched = schedule_service.load_schedule(db).for_plant(plant_id or departments.legacy_plant(db))
     day, shift = sched.shift_at(datetime.fromtimestamp(window[0], get_settings().tz).replace(tzinfo=None))
     day, shift = sched.prev_shift(day, shift)
     start, end = map(_epoch, sched.shift_window(day, shift))
@@ -442,7 +457,7 @@ def run_due(now=None):
     now = now or schedule_service.local_now()
     with SessionLocal() as db:
         enabled = (WinccReport.enabled.is_(True), WinccReport.feishu.is_(True))
-        for r in db.scalars(select(WinccReport).where(*enabled)).all():
+        for r in db.scalars(select(WinccReport).join(Plant).where(Plant.enabled, *enabled)).all():
             try:
                 # 最后一分钟在结束后约 10 秒入库。
                 window = period(db, r, now - timedelta(seconds=15) if r.kind == "shift" else now, True)
@@ -455,11 +470,11 @@ def run_due(now=None):
                 last = r.last_period
                 claimed = db.execute(
                     update(WinccReport)
-                    .where(WinccReport.id == r.id, *enabled, WinccReport.last_period == r.last_period)
+                    .where(WinccReport.id == r.id, WinccReport.plant_id == r.plant_id, *enabled, WinccReport.last_period == r.last_period)
                     .values(last_period=end)
                 ).rowcount
                 if claimed:
-                    missed = _missed_shift(db, r.kind, last, window, r.lang)
+                    missed = _missed_shift(db, r.kind, last, window, r.lang, r.plant_id)
                     db.commit()
                     if missed:
                         send(db, r, None, missed)
@@ -562,12 +577,16 @@ def _alarm_line(e, lang, points, sources):
 def notify(events, cfg):
     jobs = []
     with SessionLocal() as db:
+        active = set(db.scalars(select(Plant.id).where(Plant.enabled)))
         sources, owners = {}, {}
-        for code, name, pid in db.execute(select(WinccSource.code, WinccSource.name, WinccSource.plant_id)):
+        for code, name, pid in db.execute(select(WinccSource.code, WinccSource.name, WinccSource.plant_id)
+                                          .where(WinccSource.plant_id.in_(active))):
             sources[code], owners[code] = name, pid
         ids = {e["point_id"] for e in events if e.get("point_id")}
         points = {p.id: p for p in db.scalars(select(WinccPoint).where(WinccPoint.id.in_(ids)))}
         for bot in feishu.enabled_bots(db, cfg):
+            if bot.plant_id is not None and bot.plant_id not in active:
+                continue
             lines = [_alarm_line(e, bot.lang, points, sources) for e in events if _matches(bot, e, owners, points)]
             if lines:
                 jobs.append((bot.id, bot.config, lines, bot))

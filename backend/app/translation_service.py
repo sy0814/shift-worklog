@@ -703,10 +703,13 @@ def enqueue_translations(after: int = 0) -> None:
     _queue.put(("translations", after))
 
 
-def fill_point_names(texts, before):
+def fill_point_names(texts, before, *, plant_id=None):
     # 译文已提交，测点回填失败不能中断后续批次。
     try:
-        screen_texts.fill_points(texts, before)
+        if plant_id is None:
+            screen_texts.fill_points(texts, before)
+        else:
+            screen_texts.fill_points(texts, before, plant_id=plant_id)
     except Exception:
         log.exception("回填 WinCC 测点备注失败")
 

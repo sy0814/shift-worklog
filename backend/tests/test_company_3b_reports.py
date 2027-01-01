@@ -270,10 +270,11 @@ def test_wincc_sources_and_alarms(client, admin_h, factory, sent, monkeypatch):
     assert alarms["A"] == alarms["C"] == ["X · Connection lost"]
     assert alarms["B"] == ["Y · Connection lost"]
     path = f"/api/wincc/reports/{mixed.id}/send"
-    assert client.post(path, headers=admin_h).status_code == 400 and sent == []
+    assert client.post(path, headers=admin_h).status_code == 409 and sent == []
+    assert client.post(path, headers=admin_h, params={"plant_id": a.plant}).status_code == 400 and sent == []
     with SessionLocal.begin() as db:
         db.get(WinccReport, mixed.id).plant_id = other.plant
-    ok(client.post(path, headers=admin_h))
+    ok(client.post(path, headers=admin_h, params={"plant_id": other.plant}))
     assert sent == ["B"]
 
 

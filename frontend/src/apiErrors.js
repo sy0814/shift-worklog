@@ -1,5 +1,7 @@
 // 把服务器返回的英文错误说明翻译成界面语言（只翻用户操作会碰到的；其他的原样显示）
 const T = {
+  plant_pending: ['厂部还在准备中，启用后才能录入业务数据', 'Celina je još u pripremi. Poslovne podatke možete unositi tek nakon aktivacije.', 'This division is being set up. You can enter business records once it is enabled.'],
+  plant_status: ['请在「系统管理 → 厂部」启用。已启用的厂部不能改回准备中。', 'Aktivirajte celinu u „Upravljanje sistemom → Celine preduzeća”. Aktivna celina se ne može vratiti u pripremu.', 'Activate the division under “System → Divisions”. An active division cannot return to preparation.'],
   plant_reload: ['请选择厂部后重新打开页面', 'Izaberite celinu i ponovo otvorite stranicu', 'Choose a division and reopen the page'],
   role_plant_used: ['厂外还有人使用这个角色，请先给他们换角色', 'Ovu ulogu koriste i zaposleni izvan izabrane celine. Prvo im promenite ulogu.', 'People outside this division still use this role. Change their roles first.'],
   role_missing: ['这个角色不存在或不适用于调入位置', 'Uloga ne postoji ili ne važi za izabranu jedinicu', 'This role is missing or unavailable in the destination unit'],
@@ -435,6 +437,8 @@ const RULES = [
   [/^review file missing or changed$/, 'review_8'],
   [/^record changed by others$/, 'undo_conflict'],
   [/^choose a plant and reload the page$/, 'plant_reload'],
+  [/^plant is not enabled for business records$/, 'plant_pending'],
+  [/^plant status cannot be changed here$/, 'plant_status'],
   [/^role used outside this plant$/, 'role_plant_used'],
   [/^role not found$/, 'role_missing'],
   [/^invalid report recipients$/, 'report_groups'],

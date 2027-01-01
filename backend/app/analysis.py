@@ -58,7 +58,7 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
     units = {}
     if company:
         units = {d.id: f"{getattr(p, 'name_' + lang)} · {getattr(d, 'name_' + lang)}"
-                 for d, p in db.execute(select(Department, Plant).join(Plant).where(Department.is_active))}
+                 for d, p in db.execute(select(Department, Plant).join(Plant).where(Plant.enabled, Department.is_active))}
         tq = tq.where(Team.department_id.in_(units))
     elif dept_id is not None and not team_id:
         tq = tq.where(Team.department_id == dept_id)

@@ -33,13 +33,13 @@ const actW = useActionsWidth(() => [...(canManage.value ? [t('common.edit'), t('
 const router = useRouter()
 function openSpares(row) { router.push({ name: 'spares', query: { equipment_id: row.id } }) }
 function rowActions(row) { return [...(row.can_manage ? [{ label: t('common.edit'), type: 'primary', onClick: () => openEdit(row) }, { label: t('parts.title'), onClick: () => openParts(row) }] : []), { label: t('docs.title'), onClick: () => openDocs(row) }, ...(auth.can('spare.view') ? [{ label: t('spare.seeParts'), onClick: () => openSpares(row) }] : []),
-  ...(row.can_manage && canLink.value ? [{ label: t('epts.title'), onClick: () => { pointsEquipment.value = row; pointsOpen.value = true } }] : []),
+  ...(row.can_manage && canLink.value && (row.company_shared || row.plant_id === auth.currentPlant?.id) ? [{ label: t('epts.title'), onClick: () => { pointsEquipment.value = row; pointsOpen.value = true } }] : []),
   // 只有「停用、删除」没有「修改」的人：不开修改窗口，直接给两个操作
   ...(!row.can_manage && row.can_retire ? [{ label: t(row.is_active ? 'eq.retire' : 'eq.restore'), onClick: () => toggleActive(row) },
     ...(row.tasks_total ? [] : [{ label: t('common.delete'), type: 'danger', onClick: () => { editing.value = row; remove() } }])] : [])] }
 const auth = useAuth()
 const canManage = computed(() => auth.can('equipment.manage'))
-const canLink = computed(() => canManage.value && auth.can('wincc.link')) // 关联 WinCC 测点（用户 2026-12-27）
+const canLink = computed(() => canManage.value && auth.plantOk('wincc.link', auth.currentPlant?.code)) // 关联 WinCC 测点（用户 2026-12-27）
 const pointsOpen = ref(false)
 const bulkOpen = ref(false)
 const pointsEquipment = ref(null)

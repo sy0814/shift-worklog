@@ -89,6 +89,7 @@ def test_0098_refuses_unsafe_downgrade(engine):
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn
         command.upgrade(cfg, "head")
+        command.downgrade(cfg, "0098")  # 在 0098 造数据，逐项验证这一版的退回保护。
         _seed(conn)
         other = conn.scalar(text("SELECT id FROM plants WHERE code='mining'"))
         for sql, reason in [

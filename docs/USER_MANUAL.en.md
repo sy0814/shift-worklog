@@ -629,7 +629,11 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 The exported files (the downloaded HTML too) contain real IP addresses and site photos. Do not share them publicly.
 
 ### 10.5 MPP MES (formerly WinCC monitoring)
-"MPP MES", in the top row of the "Concentrator" page, and an item in the top menu of your team group (on a phone, under "More"). The collector sends WinCC data to this server in one direction only, and you view it on this page. **You can only look; equipment cannot be controlled from here.** At first only the system administrator sees it. Give other roles access under "Roles & permissions → MPP MES".
+Open "MPP MES" from the top row of your division’s page, such as "Concentrator". You can also find it in your team group’s top menu (on a phone, under "More"). The collector sends WinCC data to this server in one direction only, and you view it on this page. **This page is read-only. You cannot control equipment from here.** At first only the system administrator sees it. Give other roles access under "Roles & permissions → MPP MES".
+
+If you can view several divisions, select one at the top and save your changes before switching. Each division has its own diagrams, points, trend groups, alarm history and reports. Equipment links and fault snapshots use points from that division. Changes to the shared parts library can affect diagrams in other divisions. Each source letter must be unique across the company.
+
+Shift reports and alarm counts use the shift times of the division that owns the source. When setting up data output or alarms for a division’s bot, leave the source list empty to include all sources in that division. Sources added to other divisions stay out. Existing addresses and access keys still work.
 
 - **Top right** shows the state of each source and how much data arrived in the last hour. When it says "Offline" or "Data not updating", the equipment fades and values show "—". Old values are never shown as current.
 - **Process diagram**: green is running (and moves), grey is stopped, blinking red is a fault, faded means no data. Zoom with the wheel or two fingers, drag to move (you can zoom out only as far as the whole diagram, and cannot drag past its edges). Click a machine for its values, then "Show trend"; **double-click a machine to open its trend directly**. "Full screen" keeps just the diagram and the row for switching diagrams; on a phone it turns to landscape by itself (hold the phone sideways). Return with "Exit full screen" or the back key. The numbers next to "Running", "Stopped" and "Fault" count the devices on this diagram; click to jump to one, click again for the next. A ⚠ after a diagram name shows how many faults it has. "‹" and "›" change the diagram. On a computer, tablet or unfolded foldable phone, full screen (when there is more than one diagram) lists all diagrams as buttons above the diagram; click one to switch to it, and the red number is its fault count. Buttons with a dashed border are data panels and open in a window.
@@ -756,7 +760,7 @@ Scopes:
   - **"own workshop"**: all teams in the person's workshop.
   - **"own division"**: all workshops of the person's own division. People with "View tasks" at this scope (for example, a plant manager) can switch between them in the top bar.
   - **"whole company"** (previously "whole plant"): all workshops of every division. People with "View tasks" at this scope can switch to any workshop.
-  - System administrators can click "Company-wide permissions" at the top right to see which roles have permissions at this scope, and choose "Keep company-wide" or "Own division only" for each. You can limit viewing, editing, importing and exporting both maps to the person’s own division. MPP MES and the overview still cover the whole company. Nothing is changed automatically.
+  - System administrators can click "Company-wide permissions" at the top right to see which roles have permissions at this scope, and choose "Keep company-wide" or "Own division only" for each. You can limit permissions for both maps, MPP MES and the operations overview to the person’s own division. Nothing is changed automatically.
 
 - Use "Search permissions" or tick "Allowed only" to shorten the list.
 - **"Name & settings"**: the role name, the sign-in method ("Management account (username + password)" / "Personal account (photo + personal password)") and "Show on its own on home page", which lists the role separately at the top of the shift's people list. Roles you created are also deleted here.
@@ -890,7 +894,15 @@ Inside a team group of their area, division and workshop admins have the same ri
 
 The fixed buttons in the top row and workshop row (overview, System, MPP MES, whole plant) can be renamed, hidden and moved by the system administrator under “System → Divisions”, card “Fixed buttons” (“System” cannot be hidden).
 
-The system administrator can add, rename and delete divisions and workshops under “System settings”, and reorder them with “Up” and “Down”. A division with workshops or a workshop with team groups cannot be deleted; the concentrator always stays.
+With “Own division” access, **Operations overview** shows only the units and figures for your division. The company heading and totals require company-wide access.
+
+System administrators manage divisions under “System → Divisions” and workshops under “Division management”. You cannot delete a division with workshops, a workshop with team groups or the concentrator.
+
+**Activating a division** (system administrators only)
+
+1. A new division starts as “In preparation”. Set up its units, staff list, accounts and teams. Open its shift settings to check the start times. Task, project, attendance and stock entries are blocked, and automatic inspections are on hold.
+2. Under “System → Divisions”, find the division and select “Activate”. Check any roles still awaiting review for company-wide access, whether shift times have been reviewed and how many active units and teams there are. These are reminders. You can go back or confirm now.
+3. Once the status is “Active”, staff can enter business records. Activation cannot be reversed. The concentrator is always active. Divisions with units or data before the upgrade are already active.
 
 ### 12.1 Workshops (system administrators)
 Open "Settings" → "Workshops". Add a workshop (enter its name in one language and the system translates it), rename, disable or delete it.

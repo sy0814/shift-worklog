@@ -41,6 +41,8 @@ class Plant(Base):
 
     __tablename__ = "plants"
 
+    enabled: Mapped[bool] = mapped_column(default=False, server_default=false())
+
     # 仅预留。空值表示 APP_TIMEZONE，当前不接接口，所有计算仍统一使用 APP_TIMEZONE。
     timezone: Mapped[str | None] = mapped_column(String(64))
 
@@ -1424,7 +1426,7 @@ class WinccOutSelection:
 class WinccOutClient(WinccOutSelection, Base):
     __tablename__ = "wincc_out_clients"
     __table_args__ = {"sqlite_autoincrement": True}
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     digest: Mapped[str] = mapped_column(String(64), unique=True)
     hint: Mapped[str] = mapped_column(String(4))
@@ -1439,7 +1441,7 @@ class WinccOutClient(WinccOutSelection, Base):
 class WinccOutPush(WinccOutSelection, Base):
     __tablename__ = "wincc_out_pushes"
     __table_args__ = {"sqlite_autoincrement": True}
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     url_enc: Mapped[str] = mapped_column(Text)
     secret_enc: Mapped[str | None] = mapped_column(Text)
@@ -1451,7 +1453,7 @@ class WinccOutPush(WinccOutSelection, Base):
 
 class WinccSource(Base):
     __tablename__ = "wincc_sources"
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     deleted: Mapped[bool] = mapped_column(default=False, server_default=false())
 
@@ -1541,7 +1543,7 @@ class WinccPartImage(Base):
 
 class WinccScreen(Base):
     __tablename__ = "wincc_screens"
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     html: Mapped[str | None] = mapped_column(Text, deferred=True)
 
@@ -1569,7 +1571,9 @@ class WinccScreenCheck(Base):
 
 class WinccTrendGroup(Base):
     __tablename__ = "wincc_trend_groups"
-    __table_args__ = (UniqueConstraint("user_id", "name"),)
+    __table_args__ = (UniqueConstraint("user_id", "plant_id", "name"),)
+
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -1580,7 +1584,7 @@ class WinccTrendGroup(Base):
 
 class WinccReport(Base):
     __tablename__ = "wincc_reports"
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(Text)
@@ -1602,6 +1606,7 @@ class WinccAnomaly(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id", ondelete="CASCADE"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))  # 停机没有单个点，记下运行信号所属厂
     point_id: Mapped[int | None]  # 空 = 整台设备（停机）
     kind: Mapped[str] = mapped_column(String(5))  # low / high / stop
     start: Mapped[int] = mapped_column(BigInteger, index=True)  # UTC 秒，整点

@@ -580,7 +580,7 @@ function histText(h) {
         <TaskDevices :rows="task.devices" :kind="task.kind" :readonly="!canFillDevices"
                      :default-category="auth.defaultFaultCategory(task.team_id)" @change="saveDevice" />
       </section>
-      <FaultSnapshots v-if="task.devices?.length && auth.can('wincc.snapshot')" :task-id="task.id" :version="task.updated_at" />
+      <FaultSnapshots v-if="task.devices?.length && auth.plantOk('wincc.snapshot', auth.currentPlant?.code)" :task-id="task.id" :version="task.updated_at" />
       <RepairCards v-if="task.devices?.length" :task-id="task.id" :version="task.updated_at" @open-task="goTo" @changed="emit('changed')" />
 
       <h4>{{ t('photo.title') }} ({{ task.attachments.length }})</h4>

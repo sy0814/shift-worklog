@@ -9,7 +9,7 @@ from app import permissions
 from app.db import SessionLocal, begin_sqlite_write
 from app.equipment_point_groups import build_groups, initials, parse_name, quantity, split
 from app.models import (
-    AppSetting, AuditLog, Department, Equipment, EquipmentPart, EquipmentPoint, Plant,
+    AppSetting, AuditLog, Department, Equipment, EquipmentPart, EquipmentPoint, Plant, PlantSetting,
     Role, User, WinccPoint, WinccScreen, WinccSource,
 )
 from app.routers.equipment_point_groups import ABBR
@@ -222,7 +222,8 @@ def test_groups_access_and_screens(client, leader_h, admin_h, demo):
     assert amps["quantity"] == "current" and amps["role"] == "other"
     _grant(**{"wincc.view": "all"})
     with SessionLocal.begin() as db:
-        db.merge(AppSetting(key="wincc_view", value={"default": {"screens": []}}))
+        pid = db.get(WinccSource, "Y").plant_id
+        db.merge(PlantSetting(plant_id=pid, key="wincc_view", value={"default": {"screens": []}}))
     assert client.get(URL + "/groups", headers=leader_h).json()["groups"] == [group]
     result = client.get(URL + "/groups", headers=admin_h).json()
     assert d["retired"] not in {e["id"] for e in result["equipment"]}

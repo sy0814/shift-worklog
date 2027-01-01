@@ -227,7 +227,8 @@ def single_plant(db: Session) -> int | None:
     """兼容旧页面只限选矿厂。别厂即便只有直属人员或已经停用的单位，也不能混用。"""
     from .app_settings import plant_for
     plant = plant_for(db, None)
-    other = select(Department.id).where(Department.plant_id != plant).union_all(
+    other = select(Plant.id).where(Plant.enabled, Plant.id != plant).union_all(
+        select(Department.id).where(Department.plant_id != plant),
         select(Worker.id).outerjoin(Workshop, Workshop.id == Worker.workshop_id)
         .where((Worker.plant_id != plant) | (Workshop.plant != "concentrator")))
     return plant if db.scalar(other.limit(1)) is None else None

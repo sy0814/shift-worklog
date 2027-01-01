@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from .. import ai_terms, analysis, llm_config
 from ..models import WinccEvent, WinccPoint, WinccScreen
 from ..translator import to_latin
+from . import scope
 
 log = logging.getLogger("wincc")
 
@@ -88,10 +89,13 @@ def describe(point, shape=None):
     return tuple(device), tuple(quantity), UNITS.get((point.unit or "").strip().lower(), "")
 
 
-def _shapes(db):
+def _shapes(db, plant_id=None):
     """画面上绑了这个点的图形：名称里认不出类型时用它"""
     found = {}
-    for data in db.scalars(select(WinccScreen.data)):
+    query = select(WinccScreen.data)
+    if plant_id is not None:
+        query = query.where(WinccScreen.plant_id == plant_id)
+    for data in db.scalars(query):
         for item in data.get("items") or []:
             for pid in [*(item.get("bind") or {}).values(), *(v.get("point") for v in item.get("vars") or [])]:
                 if type(pid) is int:
@@ -107,11 +111,16 @@ def _stats(row):
 
 def payload(db, report, body, before):
     """返回 (发给模型的内容, {代号: 本机名称})"""
-    points = {p.id: p for p in db.scalars(select(WinccPoint).where(WinccPoint.id.in_(report.point_ids)))}
-    shapes = _shapes(db)
+    pid = getattr(report, "plant_id", None)
+    query = select(WinccPoint).where(WinccPoint.id.in_(report.point_ids))
+    if pid is not None:
+        query = query.where(scope.source_in(db, pid))
+    points = {p.id: p for p in db.scalars(query)}
+    shapes = _shapes(db, pid) if pid is not None else _shapes(db)
     over = dict(
         db.execute(
             select(WinccEvent.point_id, func.count())
+            .join(WinccPoint, (WinccPoint.id == WinccEvent.point_id) & (WinccPoint.source == WinccEvent.source))
             .where(
                 WinccEvent.at >= body["start"],
                 WinccEvent.at < body["end"],
@@ -125,7 +134,7 @@ def payload(db, report, body, before):
     i = ("zh", "sr", "en").index(report.lang)
     items, names = [], {}
     for row in body["rows"]:
-        if not row["analysis_allowed"]:
+        if not row["analysis_allowed"] or row["point_id"] not in points:
             continue
         n = len(items) + 1
         p = points[row["point_id"]]

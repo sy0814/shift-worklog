@@ -18,7 +18,7 @@
 | [docs/SPARE_PARTS_DESIGN.md](docs/SPARE_PARTS_DESIGN.md) | 备件模块设计 |
 | [docs/WINCC_DESIGN.md](docs/WINCC_DESIGN.md) | WinCC 监控：组成、UDP 协议、存储、接口（采集端说明在 `collector/README.md`） |
 | [docs/LEARNING_DESIGN.md](docs/LEARNING_DESIGN.md) | 从现场数据里学习：四步路线、第一步方案：测点关联设备、故障快照（都已做，等现场试点）；第二步维修经验卡（已做）见 [docs/EXPERIENCE_DESIGN.md](docs/EXPERIENCE_DESIGN.md) |
-| [docs/COMPANY_DESIGN.md](docs/COMPANY_DESIGN.md) | 扩展到公司级（多厂）：「本厂」权限、数据归属、各厂设置、跨厂确认、分步顺序（第 1 步「数据归属」已做） |
+| [docs/COMPANY_DESIGN.md](docs/COMPANY_DESIGN.md) | 扩展到公司级（多厂）：「本厂」权限、数据归属、各厂设置、跨厂确认、分步顺序（第 1～3 步已做） |
 | `deploy/windows/README*.md` | 三语部署指南（面向初学者） |
 
 **改完东西要同步的地方：**
@@ -103,6 +103,7 @@
 - 重复备件只能人工核对后合并（`spare_merge.py`，要 `spare.manage` + `spare.adjust`，没有撤销）；自检只记异常。
 
 ### WinCC 监控
+- 按厂核权，来源字母全公司唯一。测点和历史跟来源，空来源限所属厂。部件定义共用，画面里的测点仍按厂核对。准备中的厂只做配置，接收和定时任务跳过。
 - 协议、接口、存储以 `docs/WINCC_DESIGN.md` 为准，采集端（C#）和接收端（Python）用同一份测试向量，改协议要两边一起改。
 - 只看不控制，采集端没有写值代码；断线、坏质量不显示旧值，缺的数据不补 0。历史数据不进每日整库备份。
 - 报警要持续够设定的秒数才报，由接收端判定；删除来源 = 隐藏，代号不重用；导入的底图 HTML 不可信，iframe 不能开 `allow-scripts`。

@@ -6,7 +6,9 @@ from itertools import chain, islice
 
 from sqlalchemy import select
 
+from .. import departments
 from ..models import WinccPoint, WinccScreenCheck
+from . import scope
 
 PARAMS = {
     "run": ("runBit", "on", "inv"),
@@ -35,18 +37,37 @@ def prune_checks(db, screen_id, data):
             db.delete(check)
 
 
-def point_ids(db):
+def point_ids(db, plant_id):
     # 停用、隐藏都不撤销点的身份。不要按当前可见性筛选。
     p = WinccPoint
-    return {(src, tag): pid for src, tag, pid in db.execute(select(p.source, p.item_id, p.id))}
+    query = select(p.source, p.item_id, p.id).where(scope.source_in(db, plant_id))
+    return {(src, tag): pid for src, tag, pid in db.execute(query)}
 
 
-def point_tags(db, ids=None):
+def point_tags(db, plant_id, ids=None):
     p = WinccPoint
-    query = select(p.source, p.item_id, p.id)
+    query = select(p.source, p.item_id, p.id).where(scope.source_in(db, plant_id))
     if ids is not None:
         query = query.where(p.id.in_(ids))
     return {pid: (src, tag) for src, tag, pid in db.execute(query)}
+
+
+def check_signals(db, pid, layouts, codes=()):
+    # 导入时先把文件编号按 tags 换成本库编号。单厂旧图允许还没登记的信号。
+    if departments.single_plant(db) == pid:
+        return
+    ids, sources = set(), set(codes)
+    for data in layouts:
+        for shape in shapes(data):
+            ids.update(v for k, v in shape.get("bind", {}).items() if k in PARAMS)
+            sources.update(tag[0] for tag in shape.get("wait", {}).values())
+            for var in shape.get("vars", []):
+                if var.get("point") is not None:
+                    ids.add(var["point"])
+                if var.get("wait"):
+                    sources.add(var["wait"][0])
+    scope.check_sources(db, pid, sources)
+    scope.check_points(db, pid, ids)
 
 
 def resolve(data, points, tags=None):

@@ -87,11 +87,11 @@ async function openTimeline(row, refresh = false) {
   if (timeline.status === 'fulfilled') tl.value = timeline.value.data
   if (parts.status === 'fulfilled') breakdown.value = parts.value.data
   tlLoading.value = false
-  if (!auth.can('wincc.snapshot')) return
+  if (!auth.plantOk('wincc.snapshot', auth.currentPlant?.code)) return
   const roots = tl.value.filter((c) => c.fault).map((c) => c.task_id)
   const found = new Map()
   for (let i = 0; i < roots.length; i += 200) {
-    const r = await api.get('/fault-snapshots', { params: { equipment_id: row.equipment.id, roots: roots.slice(i, i + 200).join(',') } }).catch(() => null)
+    const r = await api.get('/fault-snapshots', { params: { plant_id: auth.currentPlant?.id, equipment_id: row.equipment.id, roots: roots.slice(i, i + 200).join(',') } }).catch(() => null)
     if (request !== timelineRequest) return
     for (const s of r?.data.items || []) found.set(s.task_id, s)
   }

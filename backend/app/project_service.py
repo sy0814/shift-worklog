@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, contains_eager
 from . import attendance_service as att
 from . import audit, departments, planning_service, translation_service
 from .db import SessionLocal
-from .models import Project, Task, Worker, utcnow
+from .models import Plant, Project, Task, Worker, utcnow
 from .schedule_service import load_schedule, local_now
 from .schemas import TakeoverInfo
 from .shifts import Schedule
@@ -252,6 +252,7 @@ def due_for_auto_handover(db: Session, now_local: datetime, *, sched: Schedule |
 
     now = to_utc(now_local)
     rows = db.scalars(select(Task).join(Task.project).options(contains_eager(Task.project)).where(
+        Task.plant_id.in_(select(Plant.id).where(Plant.enabled)),
         Task.status.in_(OPEN), Project.transferable.is_(True), Task.transferable.is_(True),
         visible_now(now))).all()
     if not rows:
@@ -282,7 +283,7 @@ def close_empty_open_projects(db: Session, now_local: datetime | None = None) ->
     """「小项目由当班自己添加」的项目：所属的班下班 AUTO_GRACE 以后一个小项目都没有 → 关闭为「本班无」。"""
     now_local = now_local or local_now()
     sched = load_schedule(db)
-    rows = db.scalars(select(Project).where(Project.open_items.is_(True), Project.closed_at.is_(None),
+    rows = db.scalars(select(Project).join(Plant).where(Plant.enabled, Project.open_items.is_(True), Project.closed_at.is_(None),
                                             Project.shift_date.is_not(None))).all()
     prog = progress(db, [p.id for p in rows])
     out = []

@@ -6,12 +6,12 @@ from sqlalchemy.orm import Session
 from . import equipment_codes
 from .models import (
     AiReport, CameraTopology, CameraTopologyVersion, Department, Equipment, Plant, Project, Role,
-    SpareMovement, Task, Team, TopologyLedger, TopologyVersion, WinccBot, WinccOutClient,
-    WinccOutPush, WinccReport, WinccScreen, WinccSource, Worker, Workshop,
+    SpareMovement, Task, Team, TopologyLedger, TopologyVersion, WinccAnomaly, WinccBot, WinccOutClient,
+    WinccOutPush, WinccReport, WinccScreen, WinccSource, WinccTrendGroup, Worker, Workshop,
 )
 
-_SCOPED = (TopologyLedger, TopologyVersion, CameraTopology, CameraTopologyVersion, WinccBot)
-_SHARED = (WinccSource, WinccScreen, WinccReport, WinccOutClient, WinccOutPush)
+_SCOPED = (TopologyLedger, TopologyVersion, CameraTopology, CameraTopologyVersion, WinccBot,
+           WinccSource, WinccScreen, WinccReport, WinccOutClient, WinccOutPush, WinccTrendGroup, WinccAnomaly)
 
 
 def _key(obj):
@@ -71,8 +71,6 @@ def _sync_plant(session: Session, _ctx, _instances):
             # 旧入口未指定厂；机器人显式传空表示全公司。
             from .departments import legacy_plant
             obj.plant_id = legacy_plant(session)
-        elif new and isinstance(obj, _SHARED) and obj.plant_id is None:
-            shared.append(obj)
 
     if not (devices or moved or deps or shared or by_team or by_dept):
         return

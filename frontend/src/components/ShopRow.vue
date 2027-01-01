@@ -1,5 +1,5 @@
 <script setup>
-// 选矿厂页面最上面一排：「全厂」和 MPP MES 两个固定按钮。各车间在页面的标题卡片里（用户 2026-12-31）。
+// 厂部页面最上面一排：「全厂」和 MPP MES 两个固定按钮。各车间在页面的标题卡片里。
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { fixedName, navRow } from '../navRow'
@@ -12,14 +12,19 @@ const props = defineProps({
 })
 const { t, locale } = useI18n()
 const auth = useAuth()
-const mes = computed(() => props.plant === 'concentrator' && (auth.can('wincc.view') || auth.can('wincc.edit')) && !!auth.user)
+const mes = computed(() => (auth.multiPlant || props.plant === 'concentrator' || auth.user?.home_plant === props.plant)
+  && ['wincc.view', 'wincc.edit'].some((k) => auth.plantOk(k, props.plant)))
+const mesLink = computed(() => auth.multiPlant || props.plant !== 'concentrator'
+  ? { name: 'wincc', query: { plant_id: auth.plants.find((p) => p.code === props.plant)?.id } }
+  : { name: 'wincc' })
 const to = (query) => ({ name: 'plant', params: { plant: props.plant }, query })
 const chips = computed(() => navRow(
   [], ['mes', 'whole'], auth.fixed,
 ).flatMap((x) => {
   if (auth.fixed[x.key]?.hidden || (x.key === 'mes' && !mes.value)) return []
-  const label = fixedName(auth.fixed, x.key, locale.value) || (x.key === 'mes' ? 'MPP MES' : t('plant.allPlant'))
-  return [{ key: x.key, label, to: x.key === 'mes' ? { name: 'wincc' } : to({}) }]
+  const whole = props.plant === 'concentrator' || !auth.multiPlant ? t('plant.allPlant') : t('roster.allUnits')
+  const label = fixedName(auth.fixed, x.key, locale.value) || (x.key === 'mes' ? 'MPP MES' : whole)
+  return [{ key: x.key, label, to: x.key === 'mes' ? mesLink.value : to({}) }]
 }))
 const isOn = (key) => props.active === (key === 'whole' ? 'all' : key)
 </script>

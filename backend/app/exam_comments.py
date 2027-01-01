@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from . import ai_terms, analysis, exam_grading as grading, exam_papers as papers, llm_config
+from . import ai_terms, analysis, exam_grading as grading, exam_papers as papers, llm_config, plant_scope
 from .db import SessionLocal
 from .exam_bank import LANGS
 from .models import AppSetting, Exam, ExamAssignment, ExamComment
@@ -147,7 +147,8 @@ def _due(now):
     queued = (c.status == "queued") & (c.next_at.is_(None) | (c.next_at <= now))
     stale = (c.status == "running") & (c.updated_at < now - timedelta(minutes=15))
     return (select(a.exam_id, a.id).join(Exam).outerjoin(c, c.assignment_id == a.id)
-            .where(grading.closed(now), grading.submitted(now), c.manual.is_(None), c.assignment_id.is_(None) | queued | stale)
+            .where(Exam.department_id.in_(plant_scope.enabled_departments()),
+                   grading.closed(now), grading.submitted(now), c.manual.is_(None), c.assignment_id.is_(None) | queued | stale)
             .order_by(a.exam_id, a.id))
 
 

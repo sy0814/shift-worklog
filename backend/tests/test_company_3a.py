@@ -50,6 +50,7 @@ def test_0097_data_roundtrip(engine):
         db.execute(PlantSetting.__table__.update().where(PlantSetting.plant_id == home).values(value=19))
         assert str(db.scalar(text("SELECT value FROM app_settings WHERE key='overdue_hours'"))) == "17"
         db.execute(text("UPDATE holidays SET name='选矿' WHERE plant_id=:pid"), dict(pid=home))
+        command.downgrade(cfg, "0097")  # 在被测版本造跨厂重码，避免先触发 0099 的退回保护。
         db.execute(text("""INSERT INTO equipment (code, source_lang, translation_status, created_by,
             updated_by, created_at, updated_at, plant_id)
             SELECT 'E97','zh','done',1,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,id FROM plants WHERE code='mining'"""))

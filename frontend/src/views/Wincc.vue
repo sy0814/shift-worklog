@@ -1,21 +1,32 @@
 <script setup>
 // WinCC 监控：嵌入纯 HTML 页面 public/wincc-app/（也能单独全屏打开），数据走 /api/wincc。
-// 这一层只管：跟着系统切语言、离开前问一下没保存的画面、登录过期。
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
+// 切厂重建 iframe，未完成的请求、撤销和重做都留在原来的窗口。
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { ElAlert, ElOption, ElSelect } from 'element-plus'
 import api from '../api'
+import { translateError } from '../apiErrors'
+import { localName } from '../i18n'
 import { menuName } from '../branding'
 import { confirmBox } from '../confirm'
 import { useAuth } from '../stores/auth'
 
 const { t, locale } = useI18n()
+const emit = defineEmits(['plant'])
+const route = useRoute()
+const router = useRouter()
 const auth = useAuth()
 const frame = ref(null)
 const app = () => frame.value?.contentWindow?.winccApp
-const query = new URLSearchParams({ lang: locale.value })
-if (auth.currentPlant) query.set('plant_id', auth.currentPlant.id)
-const src = `/wincc-app/index.html?${query}` // 之后换语言直接调里面的函数，不重新加载
+const choices = computed(() => auth.plants.filter((p) =>
+  (auth.multiPlant || p.code === 'concentrator' || p.code === auth.user?.home_plant)
+  && (auth.plantOk('wincc.view', p.code) || auth.plantOk('wincc.edit', p.code))))
+const selected = ref(Number(route.query.plant_id) || (choices.value.length === 1 ? choices.value[0].id : auth.currentPlant?.id))
+const plant = computed(() => choices.value.find((p) => p.id === selected.value))
+watch(() => plant.value?.code, (code) => emit('plant', code), { immediate: true })
+const lang = locale.value // 之后换语言直接调里面的函数，不重新加载
+const src = computed(() => plant.value && `/wincc-app/index.html?lang=${lang}&plant_id=${plant.value.id}`)
 
 // 占满顶栏（手机还有底部标签栏）以外的空间
 const box = ref(null)
@@ -46,7 +57,7 @@ function onPop() {
 
 watch(locale, (l) => app()?.setLang(l))
 
-onBeforeRouteLeave(async () => {
+async function mayLeave() {
   if (!auth.user || !app()?.dirty()) return true
   try {
     await confirmBox(t('wincc.leave'), menuName('wincc'), {
@@ -56,7 +67,19 @@ onBeforeRouteLeave(async () => {
   } catch {
     return false
   }
-})
+}
+onBeforeRouteLeave(mayLeave)
+async function switchPlant(id) {
+  if (id === selected.value) return true
+  if (!choices.value.some((p) => p.id === id) || !await mayLeave()) return false
+  selected.value = id
+  return true
+}
+onBeforeRouteUpdate((to) => switchPlant(Number(to.query.plant_id) || selected.value))
+function selectPlant(id) {
+  if (route.name === 'wincc') router.replace({ query: { plant_id: id } })
+  else switchPlant(id)
+}
 // 在里面点、按键也算有人在用：共用手机的「30 分钟没操作自动退出」听的是外层窗口
 function onLoad() {
   app()?.setLang(locale.value)
@@ -86,12 +109,23 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="box" class="wincc-page" :class="{ full, turn }" :style="full ? null : { height: height + 'px' }">
-    <iframe ref="frame" :src="src" :title="menuName('wincc')" allow="fullscreen; clipboard-write" @load="onLoad" />
+    <div v-if="!full && (auth.multiPlant || choices.length > 1)" class="scope">
+      <span>{{ t('plant.of') }}</span>
+      <el-select v-if="choices.length > 1" :model-value="plant?.id" :aria-label="t('plant.of')" @change="selectPlant">
+        <el-option v-for="p in choices" :key="p.id" :value="p.id" :label="localName(p)" />
+      </el-select>
+      <strong v-else-if="plant">{{ localName(plant) }}</strong>
+    </div>
+    <el-alert v-if="selected && !plant" type="error" :closable="false" :title="translateError('permission denied', locale, t)" />
+    <iframe v-if="src" :key="plant.id" ref="frame" :src="src" :title="menuName('wincc')" allow="fullscreen; clipboard-write" @load="onLoad" />
   </div>
 </template>
 
 <style scoped>
-.wincc-page iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--page-bg); }
+.wincc-page { display: flex; flex-direction: column; }
+.scope { display: flex; align-items: center; gap: 10px; padding: 6px 12px; font-size: 14px; }
+.scope .el-select { flex: 1; min-width: 0; max-width: 300px; }
+.wincc-page iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--page-bg); }
 .wincc-page.full { position: fixed; inset: 0; z-index: 1999; background: var(--page-bg); box-sizing: border-box;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); /* 让开手机状态栏 */ }
 /* 手机竖着、锁不了横屏时：整个画面转 90°（里面的点按、拖动由浏览器换算好） */

@@ -48,6 +48,9 @@ def site(client, admin_h, plant):
     dept = ok(client.post("/api/departments", headers=admin_h, json=names("班组", workshop_id=shop)))["id"]
     h = admin_h | {"X-Department": str(dept)}
     team = ok(client.post("/api/teams", headers=h, json=names("1班", kind="cycle", pattern=["day"], cycle_start=DAY, is_main=True)))["id"]
+    # 这些用例模拟已投用的厂。新厂只建好组织时还不能录业务。
+    pid = next(p["id"] for p in ok(client.get("/api/departments"))["plants"] if p["code"] == plant)
+    ok(client.post(f"/api/plants/{pid}/enable", headers=admin_h))
     return SimpleNamespace(dept=dept, h=h, team=team)
 
 

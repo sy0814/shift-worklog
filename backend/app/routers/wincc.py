@@ -6,24 +6,25 @@ import io
 import json
 import math
 import secrets
+import string
 from copy import deepcopy
 from datetime import datetime
 from ipaddress import IPv4Address
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import (
     BaseModel, Field, FiniteFloat, StrictBool, StrictInt, StringConstraints, ValidationError, field_validator, model_validator,
 )
-from sqlalchemy import func, or_, select, text, tuple_, update
+from sqlalchemy import case, func, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
-from .. import analysis, audit, departments, equipment_access, feishu, llm_config, permissions, report_schedule, secretbox, translation_service, translations, translator
+from .. import analysis, audit, departments, equipment_access, feishu, llm_config, permissions, plant_scope, report_schedule, secretbox, translation_service, translations, translator
 from ..config import get_settings
 from ..db import begin_sqlite_write, get_db
 from ..models import (
-    AppSetting,
+    PlantSetting,
     Department,
     Plant,
     User,
@@ -37,6 +38,7 @@ from ..models import (
     WinccPartImage,
     WinccPartVersion,
     WinccPoint,
+    WinccPointTable,
     WinccReport,
     WinccScreen,
     WinccScreenCheck,
@@ -44,7 +46,7 @@ from ..models import (
     WinccTrendGroup,
 )
 from ..security import get_current_user, require_admin
-from ..wincc import ai, anomalies, parts, protocol, reports, screens as drawings, store, texts, views
+from ..wincc import ai, anomalies, parts, protocol, reports, screens as drawings, scope, store, texts, views
 from ..wincc.views import revision as _revision
 from ..wincc.receiver import millis, source_version, state
 from . import transfers, translation
@@ -55,35 +57,70 @@ Admin = Annotated[User, Depends(require_admin)]
 Language = Literal["zh", "sr", "en"]
 
 
-def viewer(db: DB, user: User = Depends(get_current_user)):
-    w = permissions.who(db, user)
-    permissions.require(transfers.can_view(w, "wincc"))
+def _who(db: DB, user: User = Depends(get_current_user)):
+    return permissions.who(db, user)
+
+
+Who = Annotated[permissions.Who, Depends(_who)]
+
+
+async def _shown(request: Request, plant_id: int | None = None):
+    # 旧版 /points 正文是数组。统一支持查询参数，整份保存还要核对正文和各行上的厂号。
+    if request.method in ("PUT", "POST") and await request.body():
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(422) from None
+        if isinstance(body, dict):
+            shown = body.get("plant_id")
+            if shown is not None:
+                if type(shown) is not int or (plant_id is not None and plant_id != shown):
+                    raise HTTPException(409, "record changed by others")
+                plant_id = shown
+            body = body.get("items", body.get("sources"))
+        if isinstance(body, list) and any(isinstance(row, dict) and "plant_id" in row
+                                         and row["plant_id"] != plant_id for row in body):
+            raise HTTPException(409, "record changed by others")
+    return plant_id
+
+
+def _plant(request: Request, db: DB, w: Who, shown: int | None = Depends(_shown)):
+    return departments.page_plant(db, w, shown, write=request.method != "GET")
+
+
+Target = Annotated[int, Depends(_plant)]
+
+
+def viewer(w: Who, pid: Target):
+    permissions.require(transfers.can_view(w, "wincc", pid))
     return w
 
 
 View = Annotated[permissions.Who, Depends(viewer)]
 
 
-def editor(w: View):
-    permissions.require(w.has("wincc.edit"))
+def editor(w: View, pid: Target):
+    permissions.require(w.plant_ok("wincc.edit", pid))
     return w.user.id
 
 
 Edit = Annotated[int, Depends(editor)]
 
 
-def importer(w: View):
-    permissions.require(transfers.can_import(w, "wincc"))
+def importer(w: View, pid: Target):
+    permissions.require(transfers.can_import(w, "wincc", pid))
     return w.user.id
 
 
 Import = Annotated[int, Depends(importer)]
 
 
-def _get(db, model, ident, lock=False):
+def _get(db, model, ident, pid, lock=False):
     if lock:
         begin_sqlite_write(db)
-    obj = db.get(model, ident, with_for_update=lock)
+    key = WinccSource.code if model is WinccSource else model.id
+    query = select(model).where(key == ident, model.plant_id == pid)
+    obj = db.scalar(query.with_for_update() if lock else query)
     if obj is None:
         if model is WinccScreen:
             raise HTTPException(404, "wincc screen not found")
@@ -93,31 +130,34 @@ def _get(db, model, ident, lock=False):
     return obj
 
 
-def _sources(db):
-    return db.scalars(select(WinccSource).where(~WinccSource.deleted).order_by(WinccSource.code)).all()
+def _sources(db, pid):
+    return db.scalars(select(WinccSource).where(WinccSource.plant_id == pid, ~WinccSource.deleted).order_by(WinccSource.code)).all()
 
 
 @router.get("/meta")
-def meta(db: DB, w: View):
+def meta(db: DB, w: View, pid: Target):
     bot_plants = []
-    if w.is_admin and departments.single_plant(db) is None:
+    multi = departments.single_plant(db) is None
+    if w.is_admin and multi:  # 旧网页的机器人选择框
         bot_plants = db.execute(select(Plant.id, Plant.name_zh, Plant.name_sr, Plant.name_en).where(
             Plant.id.in_(select(Department.plant_id))).order_by(Plant.sort_order, Plant.id)).mappings().all()
     return dict(
-        can_edit=w.has("wincc.edit"),
-        can_export=transfers.can_export(w, "wincc"),
-        can_import=transfers.can_import(w, "wincc"),
+        plant_id=pid,
+        multi_plant=multi,
+        can_edit=w.plant_ok("wincc.edit", pid),
+        can_export=transfers.can_export(w, "wincc", pid),
+        can_import=transfers.can_import(w, "wincc", pid),
         is_admin=w.is_admin,
         now=millis(),
-        sources=[dict(code=s.code, name=s.name) for s in _sources(db)],
+        sources=[dict(code=s.code, name=s.name) for s in _sources(db, pid)],
         bot_plants=bot_plants,
-        feishu_ready=any("wincc_report" in b.topics and (b.plant_id or b.plant_ids) for b in feishu.enabled_bots(db)),
+        feishu_ready=bool(feishu.targets(db, "wincc_report", pid)),
         ai_ready=llm_config.current().configured,
     )
 
 
-def _retired(db):
-    return set(db.scalars(select(WinccSource.code).where(WinccSource.deleted)))
+def _retired(db, pid):
+    return set(db.scalars(select(WinccSource.code).where(WinccSource.plant_id == pid, WinccSource.deleted)))
 
 
 def _point(row, retired):
@@ -127,9 +167,10 @@ def _point(row, retired):
 
 
 @router.get("/points")
-def points(db: DB, w: View):
-    retired = _retired(db)
-    return [_point(p, retired) for p in db.scalars(select(WinccPoint).order_by(WinccPoint.id))]
+def points(db: DB, w: View, pid: Target):
+    retired = _retired(db, pid)
+    query = select(WinccPoint).where(scope.source_in(db, pid)).order_by(WinccPoint.id)
+    return [_point(p, retired) for p in db.scalars(query)]
 
 
 class Names(BaseModel):
@@ -158,6 +199,7 @@ class PointFields(Names):
 
 
 class PointPatch(PointFields):
+    source: str | None = Field(None, exclude=True)
     alias: str = Field("", max_length=1024)
 
 
@@ -184,6 +226,7 @@ class ImportPoint(PointFields, extra="forbid"):
 
 
 class ImportPoints(BaseModel, extra="forbid"):
+    plant_id: int | None = None
     items: list[ImportPoint] = Field(min_length=1, max_length=5000)
 
     @field_validator("items")
@@ -194,21 +237,24 @@ class ImportPoints(BaseModel, extra="forbid"):
         return items
 
 
-def _lock_points(db, body):
+def _lock_points(db, pid, body):
     begin_sqlite_write(db)
     ids = {p.id for p in body}
-    query = select(WinccPoint).where(WinccPoint.id.in_(ids)).order_by(WinccPoint.id).with_for_update()
+    query = select(WinccPoint).where(WinccPoint.id.in_(ids), scope.source_in(db, pid)).order_by(WinccPoint.id).with_for_update()
     rows = {p.id: p for p in db.scalars(query)}
     if len(rows) != len(ids):
         raise HTTPException(404)
-    retired = _retired(db)
+    if any(isinstance(p, PointPatch) and p.source is not None and rows[p.id].source != p.source for p in body):
+        raise HTTPException(404, "wincc point not found")
+    retired = _retired(db, pid)
     if any(p.source in retired for p in rows.values()):
         raise HTTPException(409, "wincc point source is retired")
     return rows, retired
 
 
-def _update_point(db, uid, row, changes):
-    changed = audit.log_changes(db, row, changes, user_id=uid, entity="wincc_point", entity_id=row.id)
+def _update_point(db, uid, pid, row, changes):
+    changed = audit.log_changes(db, row, changes, user_id=uid, entity="wincc_point", entity_id=row.id,
+                                extra={"plant_id": pid})
     if changes.keys() & {"lo", "hi", "alarm"}:
         if row.lo is not None and row.hi is not None and row.lo >= row.hi:
             raise HTTPException(422, "wincc low limit must be below high limit")
@@ -217,19 +263,19 @@ def _update_point(db, uid, row, changes):
     return changed
 
 
-def _save_points(db, named):
+def _save_points(db, pid, named):
     pending = {text for row in named if (text := texts.point_source(row))}
     translations.register_wincc(db, pending, wincc=False)
     db.commit()
     if pending:
         # 和翻译队列各自提交后都查一次，谁先提交都能补上。
-        translation_service.fill_point_names(pending, {p.id: texts.point_names(p) for p in named})
+        translation_service.fill_point_names(pending, {p.id: texts.point_names(p) for p in named}, plant_id=pid)
         translation_service.enqueue_translations()
 
 
 @router.post("/points/import")
-def import_points(body: ImportPoints, db: DB, uid: Import):
-    rows, _ = _lock_points(db, body.items)
+def import_points(body: ImportPoints, db: DB, uid: Import, pid: Target):
+    rows, _ = _lock_points(db, pid, body.items)
     named, updated = [], 0
     for item in body.items:
         row = rows[item.id]
@@ -246,10 +292,10 @@ def import_points(body: ImportPoints, db: DB, uid: Import):
                 names = {k: changes.get(k, getattr(row, k)) for k in Names.model_fields}
                 original = next((v for v in names.values() if v.strip()), "")
                 changes.update({k: v if v.strip() else original for k, v in names.items()})
-        updated += _update_point(db, uid, row, changes)
+        updated += _update_point(db, uid, pid, row, changes)
     audit.log(db, user_id=uid, action="import", entity="wincc", entity_id="wincc_points",
-              extra={"count": len(body.items), "updated": updated})
-    _save_points(db, named)
+              extra={"plant_id": pid, "count": len(body.items), "updated": updated})
+    _save_points(db, pid, named)
     return {"updated": updated}
 
 
@@ -266,18 +312,19 @@ def _fill_point_names(fields, saved):
 
 
 @router.put("/points")
-def put_points(body: list[PointPatch], db: DB, uid: Edit):
+def put_points(body: list[PointPatch], db: DB, uid: Edit, pid: Target):
     # 翻译会单独写共用表，不能占着测点的写锁等模型。
     changesets = [p.model_dump(exclude_unset=True, exclude={"id"}) for p in body]
     named = [p.id for p in body if p.model_fields_set.intersection(Names.model_fields)]
     if named:
+        scope.check_points(db, pid, (p.id for p in body))
         saved = {r.id: {k: getattr(r, k) for k in Names.model_fields}
                  for r in db.scalars(select(WinccPoint).where(WinccPoint.id.in_(named)))}
         db.rollback()
         for patch, fields in zip(body, changesets):
             if patch.id in saved:
                 _fill_point_names(fields, saved[patch.id])
-    rows, retired = _lock_points(db, body)
+    rows, retired = _lock_points(db, pid, body)
     retry = []
     for patch, changes in zip(body, changesets):
         row = rows[patch.id]
@@ -285,10 +332,10 @@ def put_points(body: list[PointPatch], db: DB, uid: Edit):
             if getattr(row, key) != saved[patch.id][key]:
                 del changes[key]  # 等翻译期间有人填过了
         old = texts.point_names(row)
-        _update_point(db, uid, row, changes)
+        _update_point(db, uid, pid, row, changes)
         if row.name_zh and row.name_zh == row.name_sr == row.name_en and old != texts.point_names(row):
             retry.append(row)
-    _save_points(db, retry)
+    _save_points(db, pid, retry)
     if retry:
         # 命中已有译文时，回填在另一个事务里完成，返回前一起刷新。
         query = select(WinccPoint).where(WinccPoint.id.in_([p.id for p in retry]))
@@ -297,11 +344,17 @@ def put_points(body: list[PointPatch], db: DB, uid: Edit):
 
 
 @router.get("/live")
-def live(db: DB, w: View):
+def live(db: DB, w: View, pid: Target):
     now, sources, values = millis(), [], {}
     alarms = {}
     data = store.history().live()
-    configured = _sources(db)
+    configured = _sources(db, pid)
+    # 接收服务独立重载。多厂再按在用点表核对旧实时文件，不能只信快照的外层来源代号。
+    owners = None
+    if departments.single_plant(db) is None:
+        rows = select(WinccPoint.id, WinccPoint.source).where(
+            WinccPoint.active, WinccPoint.source.in_([s.code for s in configured]))
+        owners = {str(i): code for i, code in db.execute(rows)}
     statuses = []
     for s in configured:
         item = data.get(s.code, {}) if s.enabled and s.key_enc else {}
@@ -326,12 +379,14 @@ def live(db: DB, w: View):
                 completeness=item.get("completeness", 0) if now - item.get("last_at", 0) < 3600000 else 0,
             )
         )
-        values.update(item.get("values", {}))
-        alarms.update({k: v for k, v in item.get("alarms", {}).items() if v in ("lo", "hi")})
+        values.update((k, v) for k, v in item.get("values", {}).items() if owners is None or owners.get(k) == s.code)
+        alarms.update((k, v) for k, v in item.get("alarms", {}).items()
+                      if v in ("lo", "hi") and (owners is None or owners.get(k) == s.code))
     # 接收进程尚未重载或已停止时，也不能展示停用点的旧值。
-    for pid in db.scalars(select(WinccPoint.id).where(~WinccPoint.active)):
-        values.pop(str(pid), None)
-        alarms.pop(str(pid), None)
+    if owners is None:
+        for ident in db.scalars(select(WinccPoint.id).where(~WinccPoint.active)):
+            values.pop(str(ident), None)
+            alarms.pop(str(ident), None)
     total, latest = _current_faults(db, configured, 1)
     faults = dict(total=total, latest=latest[0] if latest else None, sources=statuses)
     return dict(now=now, sources=sources, values=values, alarms=alarms, faults=faults)
@@ -359,14 +414,14 @@ def _current_faults(db, sources, limit):
 
 
 @router.get("/faults")
-def faults(db: DB, w: View):
-    total, items = _current_faults(db, _sources(db), 500)
+def faults(db: DB, w: View, pid: Target):
+    total, items = _current_faults(db, _sources(db, pid), 500)
     return dict(now=millis(), total=total, items=items)
 
 
 @router.get("/faults/history")
 def fault_history(
-    db: DB, w: View,
+    db: DB, w: View, pid: Target,
     source: str = Query("", pattern="^[A-Z]?$"),
     q: str = Query("", pattern=r"^[^\x00]*$"),
     kind: Literal["", "in", "out", "ack", "event"] = "",
@@ -376,7 +431,7 @@ def fault_history(
     limit: int = Query(100, ge=1, le=200),
 ):
     h = WinccAlarmLog
-    query = select(h)
+    query = select(h).where(scope.source_in(db, pid, h.source))
     if source:
         query = query.where(h.source == source)
     if kind:
@@ -419,12 +474,14 @@ def _diagnosis(source, has_key, item, status, now, receiver_at):
 
 
 @router.get("/sources/diagnostics")
-def diagnostics(db: DB, admin: Admin):
+def diagnostics(db: DB, admin: Admin, pid: Target):
     now = millis()
     data = store.history().live()
-    receiver_at = max((v["receiver_at"] for v in data.values() if "receiver_at" in v), default=None)
+    sources = _sources(db, pid)
+    local = {"", *(s.code for s in sources)}
+    receiver_at = max((v["receiver_at"] for c, v in data.items() if c in local and "receiver_at" in v), default=None)
     result = []
-    for source in _sources(db):
+    for source in sources:
         item = data.get(source.code, {})
         if "version" in item and item["version"] != source_version(source):
             item = {}
@@ -471,10 +528,13 @@ def _group(row):
 
 
 @router.get("/trend-groups")
-def trend_groups(db: DB, w: View):
-    query = select(WinccTrendGroup).where(WinccTrendGroup.user_id == w.user.id).order_by(WinccTrendGroup.name)
+def trend_groups(db: DB, w: View, pid: Target):
+    query = select(WinccTrendGroup).where(WinccTrendGroup.user_id == w.user.id, WinccTrendGroup.plant_id == pid).order_by(WinccTrendGroup.name)
+    rows = db.scalars(query).all()
+    if rows and departments.single_plant(db) is None:
+        scope.check_points(db, pid, (i for row in rows for i in row.point_ids))
     last, groups = None, []
-    for row in db.scalars(query):
+    for row in rows:
         if row.name:
             groups.append(_group(row))
         else:
@@ -482,11 +542,11 @@ def trend_groups(db: DB, w: View):
     return dict(last=last, groups=groups)
 
 
-def _locked_groups(db, uid):
+def _locked_groups(db, uid, pid):
     # 锁账号，首次保存和检查数量上限时也能串行。
     begin_sqlite_write(db)
     db.scalar(select(User.id).where(User.id == uid).with_for_update())
-    return db.scalars(select(WinccTrendGroup).where(WinccTrendGroup.user_id == uid)).all()
+    return db.scalars(select(WinccTrendGroup).where(WinccTrendGroup.user_id == uid, WinccTrendGroup.plant_id == pid)).all()
 
 
 def _named_group(rows, ident):
@@ -496,8 +556,8 @@ def _named_group(rows, ident):
     raise HTTPException(404, "wincc trend group not found")
 
 
-def _save_group(db, uid, body, ident=None):
-    rows = _locked_groups(db, uid)
+def _save_group(db, uid, pid, body, ident=None):
+    rows = _locked_groups(db, uid, pid)
     by_name = {r.name: r for r in rows}
     name = getattr(body, "name", "")
     if name:
@@ -512,52 +572,54 @@ def _save_group(db, uid, body, ident=None):
         ids = row.point_ids
     else:
         ids = list(dict.fromkeys(body.point_ids))
-        known = select(WinccPoint.id).where(WinccPoint.id.in_(ids))
-        if any(i < 1 or i > 2147483647 for i in ids) or set(ids) != set(db.scalars(known)):
-            raise HTTPException(404, "wincc point not found")
+        scope.check_points(db, pid, ids)
     fields = dict(name=name, point_ids=ids, span=body.span or row.span)
     if row is None:
-        row = WinccTrendGroup(user_id=uid, **fields)
+        row = WinccTrendGroup(user_id=uid, plant_id=pid, **fields)
         db.add(row)
         db.flush()
-        audit.log(db, user_id=uid, action="create", entity="wincc_trend_group", entity_id=row.id, new=fields)
-    elif not audit.log_changes(db, row, fields, user_id=uid, entity="wincc_trend_group", entity_id=row.id):
+        audit.log(db, user_id=uid, action="create", entity="wincc_trend_group", entity_id=row.id,
+                  new=fields, extra={"plant_id": pid})
+    elif not audit.log_changes(db, row, fields, user_id=uid, entity="wincc_trend_group", entity_id=row.id,
+                               extra={"plant_id": pid}):
         return _group(row)
     db.commit()
     return _group(row)
 
 
 @router.put("/trend-groups/last")
-def put_last(body: TrendLast, db: DB, w: View):
-    return _save_group(db, w.user.id, body)
+def put_last(body: TrendLast, db: DB, w: View, pid: Target):
+    return _save_group(db, w.user.id, pid, body)
 
 
 @router.post("/trend-groups")
-def create_group(body: TrendGroup, db: DB, w: View):
-    return _save_group(db, w.user.id, body)
+def create_group(body: TrendGroup, db: DB, w: View, pid: Target):
+    return _save_group(db, w.user.id, pid, body)
 
 
 @router.put("/trend-groups/{ident}")
-def put_group(ident: int, body: TrendPatch, db: DB, w: View):
-    return _save_group(db, w.user.id, body, ident)
+def put_group(ident: int, body: TrendPatch, db: DB, w: View, pid: Target):
+    return _save_group(db, w.user.id, pid, body, ident)
 
 
 @router.delete("/trend-groups/{ident}", status_code=204)
-def delete_group(ident: int, db: DB, w: View):
+def delete_group(ident: int, db: DB, w: View, pid: Target):
     uid = w.user.id
-    row = _named_group(_locked_groups(db, uid), ident)
-    audit.log(db, user_id=uid, action="delete", entity="wincc_trend_group", entity_id=row.id, old=_group(row))
+    row = _named_group(_locked_groups(db, uid, pid), ident)
+    audit.log(db, user_id=uid, action="delete", entity="wincc_trend_group", entity_id=row.id,
+              old=_group(row), extra={"plant_id": pid})
     db.delete(row)
     db.commit()
 
 
-def _range(db, points, start, end, limit, step=None, *, max_samples=None):
+def _range(db, points, start, end, limit, step=None, *, plant_id, max_samples=None):
     try:
         ids = list(dict.fromkeys(map(int, points.split(","))))
     except ValueError:
         raise HTTPException(422) from None
     if not 1 <= len(ids) <= 8 or any(i <= 0 or i > 2147483647 for i in ids) or not 0 <= start < end <= 253402300799999:
         raise HTTPException(422)
+    scope.check_points(db, plant_id, ids)
     start, end = (start + 999) // 1000, (end + 999) // 1000
     cfg = store.settings(db)
     age = millis() // 1000 - start
@@ -589,8 +651,8 @@ def _range(db, points, start, end, limit, step=None, *, max_samples=None):
 
 
 @router.get("/trend")
-def trend(db: DB, w: View, points: str, start: int, end: int, max: int = Query(1500, ge=1, le=10000)):
-    return _range(db, points, start, end, max)
+def trend(db: DB, w: View, pid: Target, points: str, start: int, end: int, max: int = Query(1500, ge=1, le=10000)):
+    return _range(db, points, start, end, max, plant_id=pid)
 
 
 def _safe(text):
@@ -598,9 +660,9 @@ def _safe(text):
 
 
 @router.get("/export.csv")
-def export(db: DB, w: View, points: str, start: int, end: int, step: int = Query(ge=1)):
-    permissions.require(transfers.can_export(w, "wincc"))
-    result = _range(db, points, start, end, 100000, step)
+def export(db: DB, w: View, pid: Target, points: str, start: int, end: int, step: int = Query(ge=1)):
+    permissions.require(transfers.can_export(w, "wincc", pid))
+    result = _range(db, points, start, end, 100000, step, plant_id=pid)
     ids = [s["id"] for s in result["series"]]
     tags = {p.id: p for p in db.scalars(select(WinccPoint).where(WinccPoint.id.in_(ids)))}
     # 每块最多约 64 KiB，避免长位号重复几十万次形成巨大的字符串。
@@ -630,6 +692,7 @@ def export(db: DB, w: View, points: str, start: int, end: int, step: int = Query
         action="export",
         entity="wincc_history",
         entity_id=0,
+        extra={"plant_id": pid},
         new=dict(points=ids, start=start, end=end, step=step),
     )
     db.commit()
@@ -778,8 +841,8 @@ class Update(Screen):
 
 
 @router.get("/parts")
-def list_parts(db: DB, w: View):
-    used = parts.usage(db)
+def list_parts(db: DB, w: View, pid: Target):
+    used = parts.usage(db, views.screen_ids(db, w, pid))
     return [parts.present(row, used) for row in db.scalars(select(WinccPart).order_by(WinccPart.id))]
 
 
@@ -796,8 +859,8 @@ def part_image(sha256: str, db: DB, w: View):
 
 
 @router.post("/parts")
-def create_part(body: dict, db: DB, user_id: Edit):
-    parts.fields(body, "def", "name_zh name_sr name_en")
+def create_part(body: dict, db: DB, user_id: Edit, pid: Target):
+    parts.fields(body, "def", "name_zh name_sr name_en plant_id")
     uploads, refs = {}, set()
     data = parts.content(body, uploads, refs)
     parts.lock(db)
@@ -810,12 +873,12 @@ def create_part(body: dict, db: DB, user_id: Edit):
     row = WinccPart(uid=uid, active=True)
     parts.save(db, row, data, user_id, "create")
     parts.finish(db)
-    return parts.present(row, parts.usage(db))
+    return parts.present(row, parts.usage(db, select(WinccScreen.id).where(WinccScreen.plant_id == pid)))
 
 
 @router.put("/parts/{uid}")
-def update_part(uid: str, body: dict, db: DB, user_id: Edit):
-    parts.fields(body, "def base_version active", "name_zh name_sr name_en")
+def update_part(uid: str, body: dict, db: DB, user_id: Edit, pid: Target):
+    parts.fields(body, "def base_version active", "name_zh name_sr name_en plant_id")
     parts.check(type(body["active"]) is bool and type(body["base_version"]) is int)
     uploads, refs = {}, set()
     data = parts.content(body, uploads, refs)
@@ -825,22 +888,32 @@ def update_part(uid: str, body: dict, db: DB, user_id: Edit):
     row.active = body["active"]
     parts.save(db, row, data, user_id, "update")
     parts.finish(db)
-    return parts.present(row, parts.usage(db))
+    return parts.present(row, parts.usage(db, select(WinccScreen.id).where(WinccScreen.plant_id == pid)))
+
+
+def _author(db, w):
+    name = func.coalesce(func.nullif(User.full_name, ""), User.username)
+    if plant_scope.company_people(w) or departments.single_plant(db) is not None:
+        return name
+    # 部件库共用，不能借版本和核对记录读到别厂的人员名单。
+    people = plant_scope.worker_plants().subquery()
+    local = select(people.c.id).where(people.c.plant == w.home_plant)
+    return case(((User.id == w.user.id) | User.worker_id.in_(local), name), else_="")
 
 
 @router.get("/parts/{uid}/versions")
 def part_versions(uid: str, db: DB, w: View):
     row = parts.get(db, uid)
     v = WinccPartVersion
-    query = (select(v, User.full_name, User.username).join(User, User.id == v.user_id)
+    query = (select(v, _author(db, w)).join(User, User.id == v.user_id)
              .where(v.part_id == row.id).order_by(v.version.desc()))
-    return [dict(**parts.describe(item), at=item.updated_at, by=name or username)
-            for item, name, username in db.execute(query)]
+    return [dict(**parts.describe(item), at=item.updated_at, by=name)
+            for item, name in db.execute(query)]
 
 
 @router.post("/parts/{uid}/restore")
-def restore_part(uid: str, body: dict, db: DB, user_id: Edit):
-    parts.fields(body, "version base_version")
+def restore_part(uid: str, body: dict, db: DB, user_id: Edit, pid: Target):
+    parts.fields(body, "version base_version", "plant_id")
     parts.check(type(body["base_version"]) is int and type(body["version"]) is int
                 and 1 <= body["version"] <= 2147483647)
     parts.lock(db)
@@ -851,7 +924,7 @@ def restore_part(uid: str, body: dict, db: DB, user_id: Edit):
     data = {k: getattr(old, k) for k in (*parts.NAMES, "definition")}
     parts.save(db, row, data, user_id, "update", restored=old.version)
     parts.finish(db)
-    return parts.present(row, parts.usage(db))
+    return parts.present(row, parts.usage(db, select(WinccScreen.id).where(WinccScreen.plant_id == pid)))
 
 
 @router.delete("/parts/{uid}")
@@ -870,7 +943,7 @@ def delete_part(uid: str, db: DB, user_id: Edit, base_version: int | None = None
 
 @router.post("/parts/import")
 def import_parts(body: dict, db: DB, user_id: Import):
-    parts.fields(body, "items replace")
+    parts.fields(body, "items replace", "plant_id")
     items = body["items"]
     parts.check(type(body["replace"]) is bool and isinstance(items, list) and 1 <= len(items) <= 50)
     uploads, refs, incoming = {}, set(), {}
@@ -908,30 +981,30 @@ def import_parts(body: dict, db: DB, user_id: Import):
 
 
 @router.get("/texts")
-def list_texts(db: DB, w: View):
-    return views.filter_texts(db, w, translation.list_rows(db, wincc=True))
+def list_texts(db: DB, w: View, pid: Target):
+    return translation.list_rows(db, wincc=True, used=views.text_scope(db, w, pid))
 
 
 @router.put("/texts/{id}")
-def edit_text(id: int, body: translation.TextEdit, db: DB, uid: Edit):
-    return translation.edit_row(db, id, body, uid, wincc=True)
+def edit_text(id: int, body: translation.TextEdit, db: DB, uid: Edit, w: View, pid: Target):
+    return translation.edit_row(db, id, body, uid, wincc=True, used=views.text_scope(db, w, pid))
 
 
 @router.post("/texts/retry")
-def retry_texts(db: DB, uid: Edit):
-    return translation.retry_rows(db, uid, wincc=True)
+def retry_texts(db: DB, uid: Edit, w: View, pid: Target):
+    return translation.retry_rows(db, uid, wincc=True, used=views.text_scope(db, w, pid))
 
 
 @router.get("/screens")
-def screens(db: DB, w: View):
+def screens(db: DB, w: View, pid: Target):
     query = select(WinccScreen, WinccScreen.html.is_not(None)).order_by(WinccScreen.sort, WinccScreen.id)
-    query = views.visible(db, w, query, WinccScreen.id)
+    query = query.where(WinccScreen.id.in_(views.screen_ids(db, w, pid)))
     result = [_screen(row, present) for row, present in db.execute(query)]
     points = None
     for screen in result:
         if drawings.waiting(screen["data"]):
             if points is None:
-                points = drawings.point_ids(db)
+                points = drawings.point_ids(db, pid)
             screen["data"] = deepcopy(screen["data"])
             drawings.resolve(screen["data"], points)
     return result
@@ -948,9 +1021,9 @@ def _html_info(old, new):
 
 
 @router.get("/screens/{id}/html")
-def screen_html(id: int, db: DB, w: View):
+def screen_html(id: int, db: DB, w: View, pid: Target):
     query = select(WinccScreen.version, WinccScreen.html).where(WinccScreen.id == id)
-    row = db.execute(views.visible(db, w, query, WinccScreen.id)).first()
+    row = db.execute(query.where(WinccScreen.id.in_(views.screen_ids(db, w, pid)))).first()
     if not row:
         raise HTTPException(404, "wincc screen not found")
     return dict(id=id, version=row.version, html=row.html or "")
@@ -989,10 +1062,11 @@ def _save_screens(db, rows):
 
 
 @router.post("/screens")
-def create_screen(body: Screen, db: DB, uid: Edit):
+def create_screen(body: Screen, db: DB, uid: Edit, pid: Target):
     data = body.model_dump()
     data["html"] = body.html or None
-    row = WinccScreen(**data)
+    drawings.check_signals(db, pid, [body.data])
+    row = WinccScreen(plant_id=pid, **data)
     db.add(row)
     db.flush()
     audit.log(
@@ -1002,7 +1076,7 @@ def create_screen(body: Screen, db: DB, uid: Edit):
         entity="wincc_screen",
         entity_id=row.id,
         new={k: v for k, v in data.items() if k.startswith("name_")},
-        extra=_screen_counts({}, row.data) | _html_info(None, row.html),
+        extra={"plant_id": pid} | _screen_counts({}, row.data) | _html_info(None, row.html),
     )
     _save_screens(db, [row])
     return _screen(row, bool(row.html))
@@ -1052,8 +1126,8 @@ def _check_version(row, version):
 
 
 @router.post("/screens/import")
-def import_screens(body: ScreenImport, db: DB, uid: Import):
-    points = drawings.point_ids(db)
+def import_screens(body: ScreenImport, db: DB, uid: Import, pid: Target):
+    points = drawings.point_ids(db, pid)
     results = []
     for item in body.items:
         counts = drawings.resolve(item.data, points, item.tags)
@@ -1064,16 +1138,18 @@ def import_screens(body: ScreenImport, db: DB, uid: Import):
             raise HTTPException(422)
         results.append(counts)
 
+    drawings.check_signals(db, pid, (item.data for item in body.items),
+                           (tag[0] for item in body.items for tag in item.tags.values()))
     saved = []
     if not body.dry_run:
         _lock_screens(db)
     ids = [i.target_id for i in body.items if i.target_id is not None]
     targets = {}
     if ids:
-        targets = {r.id: r for r in db.scalars(select(WinccScreen).where(WinccScreen.id.in_(ids)))}
+        targets = {r.id: r for r in db.scalars(select(WinccScreen).where(WinccScreen.plant_id == pid, WinccScreen.id.in_(ids)))}
         if len(targets) != len(ids):
             raise HTTPException(404, "wincc screen not found")
-    last = db.scalar(select(func.max(WinccScreen.sort))) or 0
+    last = db.scalar(select(func.max(WinccScreen.sort)).where(WinccScreen.plant_id == pid)) or 0
     for item, counts in zip(body.items, results):
         row = targets.get(item.target_id)
         if row is not None:
@@ -1081,7 +1157,7 @@ def import_screens(body: ScreenImport, db: DB, uid: Import):
         if not body.dry_run:
             if row is None:
                 last += 1
-                row = WinccScreen(sort=last)
+                row = WinccScreen(plant_id=pid, sort=last)
                 db.add(row)
             else:
                 row.version += 1
@@ -1093,7 +1169,7 @@ def import_screens(body: ScreenImport, db: DB, uid: Import):
             row.html = item.html or None
             db.flush()
             audit.log(db, user_id=uid, action="import", entity="wincc_screen", entity_id=row.id,
-                      new=names, extra=counts | {"waiting": len(counts["waiting"]), "html_bytes": len((item.html or "").encode())})
+                      new=names, extra=counts | {"plant_id": pid, "waiting": len(counts["waiting"]), "html_bytes": len((item.html or "").encode())})
             saved.append(row)
         counts.update(id=row.id if row else None, version=row.version if row else None)
     if not body.dry_run:
@@ -1106,14 +1182,15 @@ class ScreenOrder(BaseModel):
 
 
 @router.put("/screens/order")
-def order_screens(body: ScreenOrder, db: DB, uid: Edit):
+def order_screens(body: ScreenOrder, db: DB, uid: Edit, pid: Target):
     _lock_screens(db)
-    ids = set(db.scalars(select(WinccScreen.id)))
+    ids = set(db.scalars(select(WinccScreen.id).where(WinccScreen.plant_id == pid)))
     if len(body.ids) != len(ids) or set(body.ids) != ids:
         raise HTTPException(409, "wincc screen was changed by someone else")
     if ids:
         db.execute(update(WinccScreen), [dict(id=i, sort=n) for n, i in enumerate(body.ids, 1)])
-    audit.log(db, user_id=uid, action="order", entity="wincc_screen", entity_id=0, extra={"count": len(ids)})
+    audit.log(db, user_id=uid, action="order", entity="wincc_screen", entity_id=0,
+              extra={"plant_id": pid, "count": len(ids)})
     db.commit()
     return {"ok": True}
 
@@ -1126,27 +1203,27 @@ class ScreenCheck(BaseModel):
 
 
 @router.get("/screens/checks")
-def screen_checks(db: DB, w: View):
+def screen_checks(db: DB, w: View, pid: Target):
     c = WinccScreenCheck
-    query = select(c, User.full_name, User.username).join(User, c.user_id == User.id).order_by(c.screen_id, c.item_id)
-    rows = db.execute(views.visible(db, w, query, c.screen_id)).all()
+    query = select(c, _author(db, w)).join(User, c.user_id == User.id).order_by(c.screen_id, c.item_id)
+    rows = db.execute(query.where(c.screen_id.in_(views.screen_ids(db, w, pid)))).all()
     result = []
     if rows:
-        points = drawings.point_tags(db)
-        query = select(WinccScreen.id, WinccScreen.data).where(WinccScreen.id.in_({r.screen_id for r, _, _ in rows}))
+        points = drawings.point_tags(db, pid)
+        query = select(WinccScreen.id, WinccScreen.data).where(WinccScreen.id.in_({r.screen_id for r, _ in rows}))
         shapes = {sid: drawings.indexed(data) for sid, data in db.execute(query)}
-        for check, name, username in rows:
+        for check, name in rows:
             shape = shapes.get(check.screen_id, {}).get(check.item_id)
             if shape is not None:
                 result.append(dict(screen_id=check.screen_id, item_id=check.item_id, result=check.result,
-                                   note=check.note, by=name or username, at=check.at,
+                                   note=check.note, by=name, at=check.at,
                                    stale=check.sig != drawings.signature(shape, points)))
     return result
 
 
 @router.put("/screens/{id}/checks")
-def set_screen_check(id: int, body: ScreenCheck, db: DB, uid: Edit):
-    screen = _get(db, WinccScreen, id, True)
+def set_screen_check(id: int, body: ScreenCheck, db: DB, uid: Edit, pid: Target):
+    screen = _get(db, WinccScreen, id, pid, True)
     _check_version(screen, body.version)
     shape = drawings.indexed(screen.data).get(body.item_id)
     if shape is None:
@@ -1162,28 +1239,29 @@ def set_screen_check(id: int, body: ScreenCheck, db: DB, uid: Edit):
             db.add(check)
         ids = [v for k, v in shape.get("bind", {}).items() if k in drawings.PARAMS]
         ids.extend(v["point"] for v in drawings.orebin_meters(shape) if v.get("point") is not None)
-        check.sig = drawings.signature(shape, drawings.point_tags(db, ids) if ids else {})
+        check.sig = drawings.signature(shape, drawings.point_tags(db, pid, ids) if ids else {})
         check.result = body.result
         check.note = body.note
         check.user_id = uid
         check.at = millis()
     audit.log(db, user_id=uid, action="delete" if body.result is None else "update",
               entity="wincc_screen_check", entity_id=id, old=old, new=body.result,
-              extra={"item_id": body.item_id})
+              extra={"plant_id": pid, "item_id": body.item_id})
     db.commit()
     return {"ok": True}
 
 
 @router.put("/screens/{id}")
-def update_screen(id: int, body: Update, db: DB, uid: Edit):
-    row = _get(db, WinccScreen, id, True)
+def update_screen(id: int, body: Update, db: DB, uid: Edit, pid: Target):
+    row = _get(db, WinccScreen, id, pid, True)
     _check_version(row, body.base_version)
     data = body.model_dump(exclude={"base_version"}, exclude_unset=True)
     layout = data.pop("data")
-    info = {}
+    drawings.check_signals(db, pid, [layout])
+    info = {} if departments.single_plant(db) == pid else {"plant_id": pid}
     if "html" in data:
         html = data.pop("html") or None
-        info = _html_info(row.html, html)
+        info.update(_html_info(row.html, html))
         row.html = html
     row.sort = data.pop("sort", row.sort)
     changed = {k: v for k, v in data.items() if getattr(row, k) != v}
@@ -1213,8 +1291,8 @@ def update_screen(id: int, body: Update, db: DB, uid: Edit):
 
 
 @router.delete("/screens/{id}")
-def delete_screen(id: int, db: DB, uid: Edit):
-    row = _get(db, WinccScreen, id, True)
+def delete_screen(id: int, db: DB, uid: Edit, pid: Target):
+    row = _get(db, WinccScreen, id, pid, True)
     audit.log(
         db,
         user_id=uid,
@@ -1222,32 +1300,42 @@ def delete_screen(id: int, db: DB, uid: Edit):
         entity="wincc_screen",
         entity_id=id,
         old=_screen(row, bool(row.html)),
-        extra=_html_info(row.html, None),
+        extra={"plant_id": pid} | _html_info(row.html, None),
     )
-    views.discard(db, uid, screen=id)
+    views.discard(db, uid, pid, screen=id)
     db.delete(row)
     db.commit()
     return {"ok": True}
 
 
 @router.get("/events")
-def events(db: DB, w: View, limit: int = Query(200, ge=1, le=10000)):
-    return db.scalars(select(WinccEvent).order_by(WinccEvent.at.desc(), WinccEvent.id.desc()).limit(limit)).all()
+def events(db: DB, w: View, pid: Target, limit: int = Query(200, ge=1, le=10000)):
+    e = WinccEvent
+    query = select(e).where(scope.source_in(db, pid, e.source))
+    if departments.single_plant(db) is None:
+        point = select(WinccPoint.id).where(WinccPoint.id == e.point_id, WinccPoint.source == e.source)
+        query = query.where(or_(e.point_id.is_(None), point.exists()))
+    return db.scalars(query.order_by(e.at.desc(), e.id.desc()).limit(limit)).all()
+
+
+def _anomalies(db, w, pid):
+    a = WinccAnomaly
+    ids = equipment_access.ids(w).where((Equipment.plant_id == pid) | Equipment.company_shared)
+    return select(a).where(a.plant_id == pid, a.equipment_id.in_(ids),
+                           or_(a.point_id.is_(None), a.point_id.in_(scope.point_ids(db, pid))))
 
 
 @router.get("/anomalies")
-def anomaly_list(db: DB, w: View):
+def anomaly_list(db: DB, w: View, pid: Target):
     """异常预警（试运行）：最近的记录和每台设备学到哪了。"""
-    query = select(WinccAnomaly).order_by(WinccAnomaly.start.desc(), WinccAnomaly.id.desc())
-    # 看不见的设备（别的厂的）不列
-    query = query.where(WinccAnomaly.equipment_id.in_(equipment_access.ids(w)))
+    query = _anomalies(db, w, pid).order_by(WinccAnomaly.start.desc(), WinccAnomaly.id.desc())
     rows = db.scalars(query.limit(200)).all()
     names = dict(db.execute(select(Equipment.id, Equipment.code)
                             .where(Equipment.id.in_({r.equipment_id for r in rows}))).all())
     items = [dict(id=r.id, equipment_id=r.equipment_id, code=names.get(r.equipment_id), point_id=r.point_id,
                   kind=r.kind, start=r.start * 1000, end=r.end * 1000, value=r.value, lo=r.lo, hi=r.hi,
                   verdict=r.verdict) for r in rows]
-    return dict(items=items, equipment=anomalies.learning(db, visible=equipment_access.visible(w)))
+    return dict(items=items, equipment=anomalies.learning(db, visible=equipment_access.visible(w), plant_id=pid))
 
 
 class Verdict(BaseModel):
@@ -1255,14 +1343,15 @@ class Verdict(BaseModel):
 
 
 @router.post("/anomalies/{id}")
-def anomaly_verdict(id: int, body: Verdict, db: DB, w: View, uid: Edit):
+def anomaly_verdict(id: int, body: Verdict, db: DB, w: View, uid: Edit, pid: Target):
     """人标「确实异常 / 误报」，以后据此调整判断。"""
-    row = _get(db, WinccAnomaly, id, lock=True)
-    if equipment_access.hidden_ids(db, w, [row.equipment_id]):
+    begin_sqlite_write(db)
+    row = db.scalar(_anomalies(db, w, pid).where(WinccAnomaly.id == id).with_for_update())
+    if row is None:
         raise HTTPException(404)
     if row.verdict != body.verdict:
         audit.log(db, user_id=uid, entity="wincc_anomaly", entity_id=row.id, action="update",
-                  field="verdict", old=row.verdict, new=body.verdict)
+                  field="verdict", old=row.verdict, new=body.verdict, extra={"plant_id": pid})
         row.verdict = body.verdict
     db.commit()
     return {"ok": True}
@@ -1286,18 +1375,23 @@ class ReportList(BaseModel):
 
 
 @router.get("/reports", response_model=ReportList)
-def list_reports(db: DB, w: View):
-    rev = _revision(db, "wincc_reports_rev")
-    return dict(rev=rev, items=db.scalars(select(WinccReport).order_by(WinccReport.id)).all())
+def list_reports(db: DB, w: View, pid: Target):
+    rev = _revision(db, "wincc_reports_rev", plant_id=pid)
+    query = select(WinccReport).where(WinccReport.plant_id == pid).order_by(WinccReport.id)
+    rows = db.scalars(query).all()
+    if rows and departments.single_plant(db) is None:
+        scope.check_points(db, pid, (i for row in rows for i in row.point_ids))
+    return dict(rev=rev, items=rows)
 
 
 @router.put("/reports", response_model=ReportList)
-def put_reports(body: ReportList, db: DB, uid: Edit):
-    if _revision(db, "wincc_reports_rev", lock=True) != body.rev:
+def put_reports(body: ReportList, db: DB, uid: Edit, pid: Target):
+    if _revision(db, "wincc_reports_rev", lock=True, plant_id=pid) != body.rev:
         raise HTTPException(409, "wincc reports were changed by someone else")
-    db.merge(AppSetting(key="wincc_reports_rev", value=body.rev + 1))
-    remaining = {r.id: r for r in db.scalars(select(WinccReport).with_for_update())}
-    points = set(db.scalars(select(WinccPoint.id)))
+    db.merge(PlantSetting(plant_id=pid, key="wincc_reports_rev", value=body.rev + 1))
+    query = select(WinccReport).where(WinccReport.plant_id == pid).with_for_update()
+    remaining = {r.id: r for r in db.scalars(query)}
+    points = set(db.scalars(scope.point_ids(db, pid)))
     result = []
     for item in body.items:
         if not set(item.point_ids) <= points:
@@ -1311,12 +1405,12 @@ def put_reports(body: ReportList, db: DB, uid: Edit):
                 raise HTTPException(404)
             if row.kind != item.kind:
                 fields["last_period"] = None
-            audit.log_changes(db, row, fields, user_id=uid, entity="wincc_report", entity_id=row.id)
+            audit.log_changes(db, row, fields, user_id=uid, entity="wincc_report", entity_id=row.id, extra={"plant_id": pid})
         else:
-            row = WinccReport(**fields)
+            row = WinccReport(plant_id=pid, **fields)
             db.add(row)
             db.flush()
-            audit.log(db, user_id=uid, action="create", entity="wincc_report", entity_id=row.id, new=fields)
+            audit.log(db, user_id=uid, action="create", entity="wincc_report", entity_id=row.id, new=fields, extra={"plant_id": pid})
         result.append(row)
     for row in remaining.values():
         audit.log(
@@ -1325,7 +1419,7 @@ def put_reports(body: ReportList, db: DB, uid: Edit):
             action="delete",
             entity="wincc_report",
             entity_id=row.id,
-            old=Report.model_validate(row, from_attributes=True).model_dump(),
+            old=Report.model_validate(row, from_attributes=True).model_dump(), extra={"plant_id": pid},
         )
         db.delete(row)
     db.commit()
@@ -1333,25 +1427,26 @@ def put_reports(body: ReportList, db: DB, uid: Edit):
 
 
 @router.get("/reports/belts")
-def report_belts(db: DB, w: View):
+def report_belts(db: DB, w: View, pid: Target):
     """每小时报表能选的皮带面板（行名是“7-8时…”的数据面板）。"""
-    query = views.visible(db, w, select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id), WinccScreen.id)
+    query = select(WinccScreen).where(WinccScreen.id.in_(views.screen_ids(db, w, pid)))
     return [dict(id=s.id, names={x: getattr(s, "name_" + x) for x in ("zh", "sr", "en")},
-                 point_ids=[weight for weight, _ in slots.values()]) for s, slots in reports.belts(db.scalars(query))]
+                 point_ids=[weight for weight, _ in slots.values()]) for s, slots in reports.plant_belts(db, pid, query)]
 
 
 @router.get("/reports/{id}/preview")
-def preview(id: int, db: DB, w: View):
-    query = select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id)
-    return reports.preview(db, _get(db, WinccReport, id), screens=views.visible(db, w, query, WinccScreen.id))
+def preview(id: int, db: DB, w: View, pid: Target):
+    query = select(WinccScreen).where(WinccScreen.id.in_(views.screen_ids(db, w, pid)))
+    return reports.preview(db, _get(db, WinccReport, id, pid), screens=query)
 
 
 @router.post("/reports/{id}/ai")
-def ai_summary(id: int, db: DB, uid: Edit):
+def ai_summary(id: int, db: DB, uid: Edit, pid: Target):
     """预览里试写一段 AI 总结。sent = 实际发给 AI 的内容，页面上能看到"""
+    report = _get(db, WinccReport, id, pid)
+    plant_scope.require_enabled(db, [pid])
     if not llm_config.current().configured:
         raise HTTPException(400, "AI API not configured")
-    report = _get(db, WinccReport, id)
     body = reports.preview(db, report)
     content, names = reports.ai_input(db, report, body)
     skipped = len(body["rows"]) - len(names)
@@ -1367,9 +1462,11 @@ def ai_summary(id: int, db: DB, uid: Edit):
 
 
 @router.post("/reports/{id}/send")
-def send(id: int, db: DB, uid: Edit):
+def send(id: int, db: DB, uid: Edit, pid: Target):
     failed = []
-    result = reports.send(db, _get(db, WinccReport, id), uid, failed_names=failed)
+    report = _get(db, WinccReport, id, pid)
+    plant_scope.require_enabled(db, [pid])
+    result = reports.send(db, report, uid, failed_names=failed)
     if result == "partial":
         raise HTTPException(502, f"feishu: some bots failed: {', '.join(failed)}")
     if result == "empty":
@@ -1410,15 +1507,26 @@ class Settings(BaseModel):
     restore_codes: list[str] = []
 
 
+def _taken_codes(db, pid):
+    codes = select(WinccSource.code)
+    if db.get(Plant, pid).code != "concentrator":
+        # 旧库可能先有点表或记录，后补来源。不能让别厂登记这个字母，接走原有历史。
+        codes = codes.union(*(select(m.source) for m in (
+            WinccPoint, WinccPointTable, WinccEvent, WinccAlarm, WinccAlarmLog)))
+    return set(db.scalars(codes))
+
+
 @router.get("/settings")
-def settings(db: DB, admin: Admin):
+def settings(db: DB, admin: Admin, pid: Target):
     rev = _revision(db, "wincc_settings_rev")
+    taken = _taken_codes(db, pid)
     return store.settings(db) | dict(
         rev=rev,
+        free_codes=[c for c in string.ascii_uppercase if c not in taken],
         usage=store.history().usage(),
         retired_sources=[
             dict(code=s.code, name=s.name)
-            for s in db.scalars(select(WinccSource).where(WinccSource.deleted).order_by(WinccSource.code))
+            for s in db.scalars(select(WinccSource).where(WinccSource.plant_id == pid, WinccSource.deleted).order_by(WinccSource.code))
         ],
         sources=[
             dict(
@@ -1428,30 +1536,32 @@ def settings(db: DB, admin: Admin):
                 enabled=s.enabled,
                 has_key=bool(s.key_enc and secretbox.decrypt(s.key_enc)),
             )
-            for s in _sources(db)
+            for s in _sources(db, pid)
         ],
     )
 
 
 @router.put("/settings")
-def put_settings(body: Settings, db: DB, admin: Admin):
+def put_settings(body: Settings, db: DB, admin: Admin, pid: Target):
     if len({s.code for s in body.sources}) != len(body.sources):
         raise HTTPException(422, "duplicate wincc source code")
     if _revision(db, "wincc_settings_rev", lock=True) != body.rev:
         raise HTTPException(409, "wincc settings were changed by someone else")
     old = store.settings(db)
-    new = body.model_dump(exclude={"sources", "rev", "restore_codes"})
-    if "alarm_days" not in body.model_fields_set:
-        new["alarm_days"] = old["alarm_days"]
+    new = old | body.model_dump(exclude={"sources", "rev", "restore_codes"}, exclude_unset=True)
     if any(new[k] != old[k] for k in ("alarm_feishu", "alarm_lang")):
         # 原来的共用机器人只能在单厂时从这里改。多厂的报警选择和归属在同一处保存。
         departments.legacy_plant(db)
         feishu.bump_revision(db)
     store.save_settings(db, admin.id, body.rev, old, new)
-    remaining = {s.code: s for s in db.scalars(select(WinccSource).with_for_update())}
+    query = select(WinccSource).where(WinccSource.plant_id == pid).with_for_update()
+    remaining = {s.code: s for s in db.scalars(query)}
     restore = set(body.restore_codes)
     retired = {c for c, r in remaining.items() if r.deleted}
     requested = {s.code for s in body.sources}
+    new_codes = requested - remaining.keys()
+    if new_codes and new_codes & _taken_codes(db, pid):
+        raise HTTPException(422, "duplicate wincc source code")
     if len(restore) != len(body.restore_codes) or not restore <= retired & requested:
         raise HTTPException(422, "invalid wincc source restore")
     if (retired & requested) - restore:
@@ -1462,14 +1572,17 @@ def put_settings(body: Settings, db: DB, admin: Admin):
             if row.deleted:
                 row.key_enc = None
                 row.deleted = False
-                audit.log(db, user_id=admin.id, action="restore", entity="wincc_source", entity_id=row.code)
+                audit.log(db, user_id=admin.id, action="restore", entity="wincc_source", entity_id=row.code,
+                          extra={"plant_id": pid})
             audit.log_changes(
-                db, row, src.model_dump(exclude={"code"}), user_id=admin.id, entity="wincc_source", entity_id=src.code
+                db, row, src.model_dump(exclude={"code"}), user_id=admin.id, entity="wincc_source", entity_id=src.code,
+                extra={"plant_id": pid}
             )
         else:
-            db.add(WinccSource(**src.model_dump()))
+            db.add(WinccSource(plant_id=pid, **src.model_dump()))
             audit.log(
-                db, user_id=admin.id, action="create", entity="wincc_source", entity_id=src.code, new=src.model_dump()
+                db, user_id=admin.id, action="create", entity="wincc_source", entity_id=src.code,
+                new=src.model_dump(), extra={"plant_id": pid}
             )
     for row in remaining.values():
         if row.deleted:
@@ -1480,21 +1593,22 @@ def put_settings(body: Settings, db: DB, admin: Admin):
             action="delete",
             entity="wincc_source",
             entity_id=row.code,
-            old=Source.model_validate(row, from_attributes=True).model_dump(),
+            old=Source.model_validate(row, from_attributes=True).model_dump(), extra={"plant_id": pid},
         )
         row.deleted, row.enabled, row.key_enc = True, False, None
     db.commit()
-    return settings(db, admin)
+    return settings(db, admin, pid)
 
 
 @router.post("/sources/{code}/key")
-def key(code: str, db: DB, admin: Admin, response: Response):
-    row = _get(db, WinccSource, code, True)
+def key(code: str, db: DB, admin: Admin, response: Response, pid: Target):
+    row = _get(db, WinccSource, code, pid, True)
     if row.deleted:
         raise HTTPException(404, "wincc source not found")
     value = base64.b64encode(secrets.token_bytes(32)).decode()
     row.key_enc = secretbox.encrypt(value)
-    audit.log(db, user_id=admin.id, action="rotate", entity="wincc_source", entity_id=code)
+    audit.log(db, user_id=admin.id, action="rotate", entity="wincc_source", entity_id=code,
+              extra={"plant_id": pid})
     db.commit()
     response.headers["Cache-Control"] = "no-store"
     return {"key": value}
@@ -1540,8 +1654,7 @@ def _bot(row):
 
 
 @router.get("/bots")
-def bots(db: DB, admin: Admin, plant_id: int | None = None):
-    pid = departments.page_plant(db, permissions.who(db, admin), plant_id)
+def bots(db: DB, admin: Admin, pid: Target):
     rev = _revision(db, feishu.REV)
     rows = db.scalars(select(WinccBot).where(WinccBot.plant_id == pid).order_by(WinccBot.id))
     return dict(rev=rev, plant_id=pid, items=[_bot(r) for r in rows],
@@ -1549,11 +1662,7 @@ def bots(db: DB, admin: Admin, plant_id: int | None = None):
 
 
 @router.put("/bots")
-def put_bots(body: Bots, db: DB, admin: Admin, plant_id: int | None = None):
-    if plant_id is not None and body.plant_id is not None and plant_id != body.plant_id:
-        raise HTTPException(409, "record changed by others")
-    pid = departments.page_plant(db, permissions.who(db, admin),
-                                 body.plant_id if body.plant_id is not None else plant_id, write=True)
+def put_bots(body: Bots, db: DB, admin: Admin, pid: Target):
     if feishu.bump_revision(db) != body.rev:
         raise HTTPException(409, "wincc bots were changed by someone else")
     other = db.scalar(select(func.count()).select_from(WinccBot).where(WinccBot.plant_id.is_distinct_from(pid)))
@@ -1605,8 +1714,7 @@ def put_bots(body: Bots, db: DB, admin: Admin, plant_id: int | None = None):
 
 
 @router.post("/bots/{id}/test")
-def test_bot(id: int, db: DB, admin: Admin, plant_id: int | None = None):
-    pid = departments.page_plant(db, permissions.who(db, admin), plant_id, write=True)
+def test_bot(id: int, db: DB, admin: Admin, pid: Target):
     row = db.get(WinccBot, id)
     if row is None or row.plant_id != pid:
         raise HTTPException(404, "wincc bot not found")

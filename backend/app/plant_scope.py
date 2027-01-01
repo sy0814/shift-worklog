@@ -1,10 +1,14 @@
 """跨厂协作需先确认。比较业务两端的厂，不以操作人的权限或当前代管身份代替。"""
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select, union_all
 from sqlalchemy.orm import Session
 
-from .models import Department, Plant, Team, Worker, Workshop
+from .models import (
+    AiReport, Attendance, Department, Equipment, Exam, ExamImportBatch, ExamQuestion, InspectionRun,
+    InspectionTemplate, MaintenanceWindow, Overtime, Plant, Project, SpareImportBatch, SpareIssue,
+    SpareMovement, SparePart, SpareUsage, Task, Team, Worker, Workshop, WorkPlan,
+)
 from .permissions import Who
 
 
@@ -55,3 +59,65 @@ def company_people(w: Who) -> bool:
         "worker.manage", "worker.account", "worker.assign_role", "worker.schedule", "worker.avatar",
         "worker.pin", "team.manage", "attendance.edit", "overtime.edit", "schedule.team_shift", "schedule.why",
     ))
+
+
+def enabled_departments():
+    return select(Department.id).join(Plant).where(Plant.enabled)
+
+
+def require_enabled(db, plants):
+    ids = set(plants) - {None}
+    if ids and db.scalar(select(Plant.id).where(Plant.id.in_(ids), ~Plant.enabled)) is not None:
+        raise HTTPException(409, "plant is not enabled for business records")
+
+
+_UNIT_RECORDS = (WorkPlan, MaintenanceWindow, SparePart, SpareUsage, SpareImportBatch, SpareIssue,
+                 Exam, ExamQuestion, ExamImportBatch)
+
+
+def _has_business(db, row):
+    # 整体调厂也不能把已有业务带进准备中的厂。设备随单位改厂，走下方同一个写入检查。
+    rows = []
+    if isinstance(row, Department):
+        teams = select(Team.id).where(Team.department_id == row.id)
+        workers = select(Worker.id).where(Worker.department_id == row.id)
+        templates = select(InspectionTemplate.id).where(InspectionTemplate.department_id == row.id)
+        rows.extend(select(1).where(m.department_id == row.id) for m in (*_UNIT_RECORDS, SpareMovement, AiReport))
+        rows.append(select(1).where(InspectionRun.template_id.in_(templates)))
+    else:
+        teams = [row.id]
+        workers = select(Worker.id).where(Worker.team_id == row.id)
+    rows.extend(select(1).where(m.team_id.in_(teams)) for m in (Task, Project, InspectionRun, AiReport))
+    rows.extend(select(1).where(m.worker_id.in_(workers) | m.team_id.in_(teams)) for m in (Attendance, Overtime))
+    return db.scalar(union_all(*rows).limit(1)) is not None
+
+
+def check_business(db, _ctx, _instances):
+    """按实际写入的记录检查，不信任当前单位头。建组织、名册和设置（含巡查模板）不受限。"""
+    plants, units, teams, workers, templates = set(), set(), set(), set(), set()
+    for row in [*db.new, *db.dirty, *db.deleted]:
+        if isinstance(row, (Task, Project, Equipment, SpareMovement, AiReport)):
+            plants.add(row.plant_id)
+        elif isinstance(row, _UNIT_RECORDS):
+            units.add(row.department_id)
+        elif isinstance(row, (Attendance, Overtime)):
+            workers.add(row.worker_id)
+            teams.add(row.team_id)
+        elif isinstance(row, InspectionRun):
+            templates.add(row.template_id)
+            teams.add(row.team_id)
+        elif isinstance(row, (Department, Team)) and row not in db.new:
+            field = "plant_id" if isinstance(row, Department) else "department_id"
+            if inspect(row).attrs[field].history.has_changes():
+                pid = row.plant_id if isinstance(row, Department) else db.get(Department, row.department_id).plant_id
+                if not db.get(Plant, pid).enabled and _has_business(db, row):
+                    plants.add(pid)
+    if templates:
+        units.update(db.scalars(select(InspectionTemplate.department_id).where(InspectionTemplate.id.in_(templates))))
+    if units:
+        plants.update(db.scalars(select(Department.plant_id).where(Department.id.in_(units))))
+    if teams - {None}:
+        plants.update(team_plants(db, teams).values())
+    if workers - {None}:
+        plants.update(p for _, p in db.execute(worker_plants().where(Worker.id.in_(workers))))
+    require_enabled(db, plants)

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import ai_changes, ai_terms, app_settings, assistant, departments, dispatch, llm_config, outbound, permissions, task_service
+from .. import ai_changes, ai_terms, app_settings, assistant, departments, dispatch, llm_config, outbound, permissions, plant_scope, task_service
 from ..db import begin_sqlite_write, get_db
 from ..departments import get_dept
 from ..models import AiQuestion, Plant, User, Worker, utcnow
@@ -85,6 +85,7 @@ def ask(body: AskIn, db: Session = Depends(get_db), user: User = Depends(get_cur
         pid = departments.page_plant(db, w, body.plant_id)
         if dept is not None and app_settings.plant_for(db, dept) != pid:
             raise HTTPException(409, "record changed by others")
+        plant_scope.require_enabled(db, [pid])
     recent = db.scalar(select(func.count()).select_from(AiQuestion).where(
         AiQuestion.user_id == user.id, AiQuestion.created_at >= utcnow() - timedelta(hours=1)))
     if recent >= PER_HOUR:
