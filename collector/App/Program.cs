@@ -6,7 +6,8 @@ using System.Text.Json;
 namespace MicaCollector;
 
 internal record WorkerStatus(int Pid, Progress Progress, int Points, long SendFailures, long Oldest, string LastError,
-    long Blocked = 0, string BlockedError = "", long LastSent = 0);
+    long Blocked = 0, string BlockedError = "",
+    long BlockedAt = 0, long SentBefore = 0);
 
 internal static class Program
 {
@@ -261,7 +262,8 @@ internal static class Worker
                 try
                 {
                     Settings.AtomicJson(Program.Status(s.Code), new WorkerStatus(Environment.ProcessId,
-                        p, s.Tags.Length, sender.Failures, archive.Oldest, Volatile.Read(ref lastError), sender.Blocked, sender.BlockedError, sender.LastSent));
+                        p, s.Tags.Length, sender.Failures, archive.Oldest, Volatile.Read(ref lastError), sender.Blocked, sender.BlockedError,
+                        sender.BlockedAt, sender.SentBefore));
                 }
                 catch (Exception ex) { Error("状态更新失败 " + ex.Message); }
                 await Task.Delay(5000);
@@ -313,9 +315,7 @@ internal sealed class CollectorService : ServiceBase
                 // 上一个子进程留下的状态不算。
                 if (beat == null || seen is not { } s || s.Pid != pid) return;
                 if (reporter != pid) (reporter, blocked) = (pid, 0);
-                // 先说发成功过，再说失败：唤醒后恢复过又断，才算另一次中断。
-                beat.SendWorked(s.LastSent);
-                if (s.Blocked > blocked) beat.SendFailed(s.BlockedError);
+                if (s.Blocked > blocked) beat.SendFailed(s.BlockedError, s.BlockedAt, s.SentBefore);
                 blocked = s.Blocked;
                 beat.WorkerError(s.LastError);
             }

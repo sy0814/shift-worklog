@@ -112,11 +112,11 @@ public class ServiceBeatTests : IDisposable
         var beat = Start();
         Run(beat, 5);
         broken = "网络不可达";
-        beat.SendFailed("网络不可达");
+        beat.SendFailed("网络不可达", now, now - 1000);
         for (int i = 0; i < 36; i++)
         {
             Run(beat, 5);
-            beat.SendFailed("网络不可达");
+            beat.SendFailed("网络不可达", now, now - 1000);
         }
         broken = null;
         Run(beat, 70);
@@ -136,7 +136,7 @@ public class ServiceBeatTests : IDisposable
         now += 600_000;
         broken = "网卡还没好";
         beat.Tick();
-        beat.SendFailed("网卡还没好");
+        beat.SendFailed("网卡还没好", now, now - 1000);
         Run(beat, 20);
         broken = null;
         Run(beat, 15);
@@ -164,7 +164,7 @@ public class ServiceBeatTests : IDisposable
             sent.Clear();
             beat.WorkerError(text);
             beat.WorkerExited("hung", int.MinValue);
-            beat.SendFailed(text);
+            beat.SendFailed(text, now, now - 1000);
             Run(beat, 60);
             Assert.NotEmpty(sent);
             Assert.NotEmpty(Last("error").GetString()!);
@@ -199,7 +199,7 @@ public class ServiceBeatTests : IDisposable
             {
                 beat.WorkerStarted();
                 beat.WorkerError(null);
-                beat.SendFailed(null);
+                beat.SendFailed(null, now, now - 1000);
                 beat.WorkerExited("exit", 1);
             }).WaitAsync(TimeSpan.FromSeconds(5));
         }
@@ -239,13 +239,11 @@ public class ServiceBeatTests : IDisposable
         broken = "断开";
         beat.Tick();
         Run(beat, 8);
-        beat.SendWorked(now - 20_000); // 睡眠前发的不算
-        beat.SendFailed("网卡还没好");
-        beat.SendWorked(now - 1000);
+        long worked = now;
         for (int i = 0; i < 20; i++)
         {
             Run(beat, 1);
-            beat.SendFailed("断开");
+            beat.SendFailed("断开", now, worked);
         }
         broken = null;
         Run(beat, 60);
@@ -263,12 +261,13 @@ public class ServiceBeatTests : IDisposable
         for (int i = 0; i < 27; i++)
         {
             beat.Tick();
-            beat.SendWorked(before);
-            beat.SendFailed("网卡还没好");
+            beat.SendFailed("网卡还没好", now, before);
             now += 1000;
         }
         broken = null;
         Run(beat, 15);
+        beat.SendFailed("网卡还没好", now - 15_000, before); // 恢复以后才读到的旧失败
+        Run(beat, 60);
         Assert.Equal("sleep", Last("gap").GetProperty("kind").GetString());
     }
 
@@ -308,7 +307,7 @@ public class ServiceBeatTests : IDisposable
         Run(beat, 45);
         for (int i = 0; i < 5; i++)
         {
-            beat.SendFailed("断开");
+            beat.SendFailed("断开", now, now - 1000);
             Run(beat, 5);
         }
         Run(beat, 60);
@@ -321,7 +320,8 @@ public class ServiceBeatTests : IDisposable
         var sender = new Delivery(Demo with { Tags = [new("DEMO_A")] }, _ => throw new IOException("断开"), _ => { });
         sender.Post(V4.Table([new Tag("DEMO_A")]));
         sender.Step(0);
-        Assert.Equal((1, "断开", 0), (sender.Blocked, sender.BlockedError, sender.LastSent));
+        Assert.Equal((1, "断开", 0), (sender.Blocked, sender.BlockedError, sender.SentBefore));
+        Assert.True(sender.BlockedAt > 0);
         sender.Post(Enumerable.Repeat(V4.Pulse(0, new("da", "running", "", 1, 1, 1000, 0)), 17000));
         Assert.True(sender.Failures > 1);
         Assert.Equal(1, sender.Blocked);

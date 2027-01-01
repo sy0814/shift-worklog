@@ -18,7 +18,7 @@ public sealed class ServiceBeat
 {
     public const int EverySeconds = 60;
     // 超过 15 秒没有数据就算断线，睡眠的门槛要比它低。
-    const int RetryMs = 10_000, SleepMs = 10_000, MergeMs = 30_000, WakeMinMs = 15_000, WakeMs = 120_000;
+    const int RetryMs = 10_000, SleepMs = 10_000, MergeMs = 30_000, WakeMs = 120_000;
     sealed record Saved(string End, ulong Session);
     sealed record Gap(string Kind, long From, long To, string Error);
 
@@ -36,12 +36,12 @@ public sealed class ServiceBeat
     ulong session, sequence;
     string lastEnd = "first";
     bool opened, failing, closed;
-    long next, last, ticked;
+    long next, last, ticked, sentAt;
 
     // 只在 gate 里用
     string worker = "stopped", error = "", pending = "start";
     int restarts, exits;
-    bool started, waking;
+    bool started;
     (string Why, int? Code, long At)? exit;
     Gap? gap;
 
@@ -119,27 +119,20 @@ public sealed class ServiceBeat
         lock (gate) error = Cut(text);
     }
 
-    /// <summary>本机发不出去。数据每秒都发，子进程比每分钟一次的心跳先发现</summary>
-    public void SendFailed(string? text)
-    {
-        lock (gate) Note("send", uptime(), text);
-    }
-
-    /// <summary>子进程最近一次真正发出去的时间。唤醒以后发出去过，保护就到此为止</summary>
-    public void SendWorked(long at)
+    /// <summary>
+    /// 本机发不出去。数据每秒都发，子进程比每分钟一次的心跳先发现。
+    /// at = 失败的时间，sentBefore = 那之前最后一次发出去的时间，都是 Windows 已运行的毫秒数。
+    /// </summary>
+    public void SendFailed(string? text, long at, long sentBefore)
     {
         lock (gate)
-            if (gap is { Kind: "sleep" } g && at > g.To) waking = false;
-    }
-
-    void Note(string kind, long from, string? text)
-    {
-        long now = uptime();
-        // 刚唤醒时网卡还没好，发不出去是睡眠的后果，不另算。发得出去以后再断就是另一回事。
-        if (kind == "send" && gap is { Kind: "sleep" } && now - gap.To < (waking ? WakeMs : WakeMinMs)) return;
-        // 连着的发送失败算一次，两次睡眠各算各的。
-        gap = kind == "send" && gap is { Kind: "send" } g && now - g.To <= MergeMs
-            ? g with { To = now, Error = Cut(text) } : new Gap(kind, from, now, Cut(text));
+        {
+            // 唤醒后还没发出去过，是网卡没准备好，算睡眠的后果。发出去过又断，才是另一次中断。
+            if (gap is { Kind: "sleep" } sleep && sentBefore <= sleep.To && at - sleep.To < WakeMs) return;
+            // 连着的发送失败算一次。
+            gap = gap is { Kind: "send" } g && at - g.To <= MergeMs
+                ? g with { To = Math.Max(g.To, at), Error = Cut(text) } : new Gap("send", at, at, Cut(text));
+        }
     }
 
     /// <summary>每秒调用一次，到时间才发</summary>
@@ -156,8 +149,7 @@ public sealed class ServiceBeat
             {
                 if (slept > SleepMs)
                 {
-                    Note("sleep", ticked, "");
-                    waking = true;
+                    gap = new Gap("sleep", ticked, now, "");
                     next = now;
                 }
                 (name, told) = (pending, exits);
@@ -172,7 +164,6 @@ public sealed class ServiceBeat
                     {
                         // 发的时候又退出了一次，下次再说。
                         if (exits == told) pending = "";
-                        waking = false;
                     }
                 next = now + (sent ? EverySeconds * 1000 : RetryMs);
                 last = now;
@@ -212,11 +203,12 @@ public sealed class ServiceBeat
         {
             if (!failing) log("服务心跳发送失败 " + ex.Message);
             failing = true;
-            SendFailed(ex.Message);
+            SendFailed(ex.Message, uptime(), sentAt);
             return false;
         }
         if (failing) log("服务心跳恢复发送");
         failing = false;
+        sentAt = uptime();
         return true;
     }
 
