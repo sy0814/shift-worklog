@@ -210,6 +210,9 @@ def _push(db, plant_id, now):
     shift, day = periods(now)
     for topic, key, period in (("analysis_shift", "shift", shift), ("analysis_daily", "daily", day)):
         for bot in feishu.targets(db, topic, plant_id):
+            # 发过就不再算：这个函数每分钟跑一次
+            if _state(db).get(f"{bot.id}:{plant_id}:{key}") == period[0]:
+                continue
             lines = summary(db, plant_id, period[1], period[2], bot.lang, now)
             db.commit()  # 等飞书时不占业务库连接
             if lines and _claim(bot, plant_id, key, period[0]):
