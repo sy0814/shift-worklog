@@ -1739,6 +1739,41 @@ class HealthCase(Base):
     reviewed_at: Mapped[int | None] = mapped_column(BigInteger)
 
 
+class ProcessCircuit(Base):
+    """磨矿回路（0106）：磨机设备、给矿皮带面板、工艺测点和目标。"""
+
+    __tablename__ = "process_circuits"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    equipment_id: Mapped[int | None] = mapped_column(ForeignKey("equipment.id"), index=True)
+    config: Mapped[dict] = mapped_column(JSON, server_default="{}")
+    rev: Mapped[int] = mapped_column(server_default="1")
+
+
+class ProcessSample(Base):
+    """人工录入或导入的化验粒度、矿石性质和补球记录。删除只打标记。"""
+
+    __tablename__ = "process_samples"
+    __table_args__ = (Index("ix_process_samples_time", "circuit_id", "sampled_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    circuit_id: Mapped[int] = mapped_column(ForeignKey("process_circuits.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(5))  # lab / balls
+    sampled_at: Mapped[int] = mapped_column(BigInteger)  # UTC 秒
+    result_at: Mapped[int | None] = mapped_column(BigInteger)
+    p80: Mapped[float | None] = mapped_column(Float)  # μm
+    f80: Mapped[float | None] = mapped_column(Float)  # μm
+    solids: Mapped[float | None] = mapped_column(Float)  # 矿浆浓度 %
+    ore: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    balls_kg: Mapped[float | None] = mapped_column(Float)
+    note: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    source: Mapped[str] = mapped_column(String(6), server_default="manual")
+    deleted: Mapped[bool] = mapped_column(default=False, server_default=false())
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+
 class WinccEvent(Base):
     __tablename__ = "wincc_events"
 

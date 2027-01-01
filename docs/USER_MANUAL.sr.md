@@ -716,6 +716,13 @@ Ako je izabrana pogrešna datoteka (knjiga šifara, izvoz iz WinCC-a, datoteka s
 
 Pragovi su probni i mora ih potvrditi pogon; ne zamenjuju zaštitne granice proizvođača i WinCC-a ni obilazak.
 
+**Analiza procesa (mlevenje)**: „Analiza → Analiza procesa”.
+
+1. „Novi krug”: izaberite mlin (njegov signal rada), traku za dovod (podrazumevano MES težine po satima sa panela trake 7), procesne tačke koje postoje (snaga, brzina, voda, gustina, pritisak ciklona, nivo koša), cilj i granicu P80.
+2. „Dodaj zapis” ili „Uvezi CSV”: analize (vreme uzorka i rezultata, P80, F80, gustina, ruda) i dodavanje kugli.
+3. Po smenama: sati rada, količina, t/h, kWh/t, odnos voda/ruda, P80 i trendovi, uz poređenje sa boljim sličnim smenama.
+4. **Bez dovoljno P80 podataka nema predloga**, samo poređenje. Predlozi su za tehnologa; sistem ne menja ništa na pogonu. Količina se računa oko dva sata pošto je MES upiše.
+
 **Izveštaji u Feishu**: „Izveštaji → Novi izveštaj”, izaberite svakog sata / svaku smenu / dnevno / nedeljno / mesečno, vreme, jezik i tačke. „Pregled” prikazuje poslednji period, „Pošalji sada” šalje odmah. „Svakog sata” služi za tonažu traka: umesto tačaka birate panele traka (redovi nazvani npr. „7-8”, prva vrednost je težina za taj sat), a brojevi su satne težine koje MES već prikuplja. Čim MES upiše vrednost posle svakog sata, šalju se sati od početka smene i njihov prosek; poslednja poruka obuhvata celu smenu, računaju se samo vrednosti osvežene posle tog sata (panel ih čuva jedan dan), inače „—” (najkasnije pet minuta pre sledećeg sata poruka se ipak šalje), bez AI rezimea. Feishu bot jednom podešava osoba zadužena za održavanje sistema.
 
 **Tačke i nazivi u izveštajima**: i izveštaj „svakog sata” može da sadrži bilo koje tačke (prosek, min i maks za protekli sat); paneli traka su opcioni. „Dodaj ceo panel / šemu” dodaje sve tačke odjednom; promena učestalosti ne briše izbor; „Kopiraj” pravi novi izveštaj po postojećem. Tačka bez naziva dobija ime sa šema i panela; za statusne reči koje se čitaju po bitovima izveštaj navodi aktivne signale. Neprepoznate tačke imaju isprekidan okvir — kliknite na ime da ih nazovete.

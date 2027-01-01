@@ -714,6 +714,13 @@ If you chose the wrong file (password book, raw WinCC export, a file that still 
 
 Thresholds are pilot values to be confirmed on site; they do not replace manufacturer or WinCC protection limits or inspection rounds.
 
+**Analysis: process (grinding)**: “Analysis → Process analysis”.
+
+1. “New circuit”: choose the mill (its running signal), the feed belt (by default the hourly MES weights on the belt 7 panel), the process points you have (power, speed, water, density, cyclone pressure, sump level), the goal and the P80 limit.
+2. “Add record” or “Import CSV” for lab results (sample and result time, P80, F80, solids, ore type) and ball additions.
+3. Shows run hours, tonnes, t/h, kWh/t, water ratio and P80 per shift with trends, compared with the better shifts at similar conditions.
+4. **Without enough P80 data there is no advice**, only the comparison. Advice is for process engineers to review; nothing on site is changed. Tonnage counts about two hours after MES writes it.
+
 **Reports to Feishu**: "Reports → New report", then choose every hour / every shift / daily / weekly / monthly, the time, language and points. "Preview" shows the latest period and "Send now" sends it at once. "Every hour" is for belt tonnage: instead of points you choose belt data panels (rows named like "7-8", the first value being that hour's weight), and the numbers are the hourly weights the MES already collects. As soon as the MES writes the value after each hour, it posts the hours of the shift so far and their average; the last one covers the whole shift, only values refreshed after that hour count (the panel keeps them for a day), otherwise "—" (sent anyway five minutes before the next hour), and no AI summary is added. A system operator sets up the Feishu bot once.
 
 **Points and names in reports**: an hourly report may also include any points (average, min and max of the past hour); belt panels are optional. “Add a whole panel / diagram” adds all its points at once; changing “How often” keeps your selection; “Copy” starts a new report from an existing one. A point without a name is called what the diagrams and data panels call it; for status words read bit by bit the report lists the signals that are active. Points that cannot be identified are dashed — click the name to name them.
