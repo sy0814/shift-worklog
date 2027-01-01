@@ -125,10 +125,11 @@ public sealed class ServiceBeat
         lock (gate) Note("send", uptime(), text);
     }
 
-    /// <summary>子进程又发得出去了，唤醒后的保护到此为止</summary>
-    public void SendWorked()
+    /// <summary>子进程最近一次真正发出去的时间。唤醒以后发出去过，保护就到此为止</summary>
+    public void SendWorked(long at)
     {
-        lock (gate) waking = false;
+        lock (gate)
+            if (gap is { Kind: "sleep" } g && at > g.To) waking = false;
     }
 
     void Note(string kind, long from, string? text)

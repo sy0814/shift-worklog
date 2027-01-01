@@ -44,6 +44,9 @@ public sealed class Delivery
     /// <summary>本机发不出去的次数（网线、网卡、路由），不含队列满</summary>
     public long Blocked => Interlocked.Read(ref blocked);
     public string BlockedError => blockedError;
+    long lastSent;
+    /// <summary>最近一次真正发出去是 Windows 运行多少毫秒时（各进程通用），0 = 还没有</summary>
+    public long LastSent => Interlocked.Read(ref lastSent);
 
     public Delivery(Source source, Action<byte[]> send, Action<string> log, TimeProvider? clock = null, ulong after = 0)
     {
@@ -94,6 +97,7 @@ public sealed class Delivery
         try
         {
             send(V4.Encode(p, source.Code, flags, session, seq, clock.GetUtcNow().ToUnixTimeMilliseconds(), seal));
+            Interlocked.Exchange(ref lastSent, Environment.TickCount64);
         }
         catch (Exception e)
         {

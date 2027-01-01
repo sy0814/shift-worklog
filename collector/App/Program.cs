@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace MicaCollector;
 
 internal record WorkerStatus(int Pid, Progress Progress, int Points, long SendFailures, long Oldest, string LastError,
-    long Blocked = 0, string BlockedError = "");
+    long Blocked = 0, string BlockedError = "", long LastSent = 0);
 
 internal static class Program
 {
@@ -261,7 +261,7 @@ internal static class Worker
                 try
                 {
                     Settings.AtomicJson(Program.Status(s.Code), new WorkerStatus(Environment.ProcessId,
-                        p, s.Tags.Length, sender.Failures, archive.Oldest, Volatile.Read(ref lastError), sender.Blocked, sender.BlockedError));
+                        p, s.Tags.Length, sender.Failures, archive.Oldest, Volatile.Read(ref lastError), sender.Blocked, sender.BlockedError, sender.LastSent));
                 }
                 catch (Exception ex) { Error("状态更新失败 " + ex.Message); }
                 await Task.Delay(5000);
@@ -307,16 +307,16 @@ internal sealed class CollectorService : ServiceBase
             }
             WorkerStatus? seen = null;
             int reporter = 0;
-            long blocked = 0, sequence = 0;
+            long blocked = 0;
             void Observe(int pid)
             {
                 // 上一个子进程留下的状态不算。
                 if (beat == null || seen is not { } s || s.Pid != pid) return;
-                if (reporter != pid) (reporter, blocked, sequence) = (pid, 0, 0);
+                if (reporter != pid) (reporter, blocked) = (pid, 0);
+                // 先说发成功过，再说失败：唤醒后恢复过又断，才算另一次中断。
+                beat.SendWorked(s.LastSent);
                 if (s.Blocked > blocked) beat.SendFailed(s.BlockedError);
-                // 状态每 5 秒写一次，这期间一定发过包。次数没涨就是发得出去。
-                else if (s.Progress.Sequence != sequence) beat.SendWorked();
-                (blocked, sequence) = (s.Blocked, s.Progress.Sequence);
+                blocked = s.Blocked;
                 beat.WorkerError(s.LastError);
             }
             tasks.Add(Task.Run(() => Watch(code.ToString(), ["--worker", code.ToString()], () =>
@@ -423,7 +423,12 @@ internal sealed class CollectorService : ServiceBase
         stop.Cancel();
         try { Task.WhenAll(all).WaitAsync(TimeSpan.FromSeconds(12)).GetAwaiter().GetResult(); }
         catch (OperationCanceledException) { }
-        catch (System.TimeoutException) { Task.Run(() => Program.Log("service", "12 秒内没有全部停下，直接退出")).Wait(1000); }
+        catch (System.TimeoutException) 
+        {
+            // 时间已经用完，日志能写就写，不再等。
+            _ = Task.Run(() => Program.Log("service", "12 秒内没有全部停下，直接退出"));
+            return;
+        }
         Program.Log("service", "服务已停止");
     }
     protected override void OnShutdown() => Finish("shutdown");
