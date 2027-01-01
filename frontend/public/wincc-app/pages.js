@@ -138,10 +138,11 @@
     A.cleanup = () => { turn++; stop?.(); }; await pick(tab, true);
   };
   async function own(v, here) {
-    const rows = await A.call('/events?limit=200'); if (!here()) return;
+    let rows = await A.call('/events?limit=200'); if (!here()) return;
     if (A.meta.is_admin) v.append(h('div', { class: 'row gap' }, h('button', { onclick: () => A.go('settings', 'bots') }, t('botsBtn'))));
-    if (!rows.length) { v.append(h('div', { class: 'empty' }, t('noEvents'))); return; }
-    v.append(h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, [t('time'), t('event'), t('name'), t('value'), t('limit'), t('lasted')].map((x, i) => h('th', { class: i > 2 ? 'num' : '' }, x)))), h('tbody', {}, rows.map(e => { const p = A.byId.get(e.point_id); return h('tr', {}, h('td', { class: 'nw' }, A.time(e.at)), h('td', {}, h('span', { class: 'pill ' + (['online', 'normal'].includes(e.kind) ? 'good' : 'bad') }, t('e_' + e.kind))), h('td', {}, p ? A.pname(p) : srcName(e.source), e.cause && h('div', { class: 'muted why' }, t('ec_' + e.cause) + (e.detail ? ' · ' + e.detail : ''))), h('td', { class: 'num' }, e.value == null ? '' : A.fmt(e.value, p)), h('td', { class: 'num' }, e.limit == null ? '' : A.fmt(e.limit, p)), h('td', { class: 'num' }, e.duration_s == null ? '' : t('nSec', { x: e.duration_s }))); })))));
+    const box = h('div'), draw = () => box.replaceChildren(!rows.length ? h('div', { class: 'empty' }, t('noEvents')) : h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, [t('time'), t('event'), t('name'), t('value'), t('limit'), t('lasted')].map((x, i) => h('th', { class: i > 2 ? 'num' : '' }, x)))), h('tbody', {}, rows.map(e => { const p = A.byId.get(e.point_id); return h('tr', {}, h('td', { class: 'nw' }, A.time(e.at)), h('td', {}, h('span', { class: 'pill ' + (['online', 'normal'].includes(e.kind) ? 'good' : 'bad') }, t('e_' + e.kind))), h('td', {}, p ? A.pname(p) : srcName(e.source), e.cause && h('div', { class: 'muted why' }, t('ec_' + e.cause) + (e.detail ? ' · ' + e.detail : ''))), h('td', { class: 'num' }, e.value == null ? '' : A.fmt(e.value, p)), h('td', { class: 'num' }, e.limit == null ? '' : A.fmt(e.limit, p)), h('td', { class: 'num' }, e.duration_s == null ? '' : t('nSec', { x: e.duration_s }))); }))))); v.append(box); draw();
+    /* 断线的原因要恢复后才补上，开着页面也要看得到。每 30 秒看一次，没变就不动 */
+    const again = async () => { if (!box.isConnected || !here()) return; if (!document.hidden) try { const got = await A.call('/events?limit=200'); if (!box.isConnected || !here()) return; if (JSON.stringify(got) !== JSON.stringify(rows)) { const at = box.firstChild?.scrollLeft; rows = got; draw(); if (at) box.firstChild.scrollLeft = at; } } catch { /* 下次再看 */ } setTimeout(again, 30000); }; setTimeout(again, 30000);
   }
 
   // 异常预警（试运行）：学到哪了 + 记录下来的异常；不发通知
@@ -220,7 +221,7 @@
     function fillDiag() {
       for (const [code, c] of diagRows) {
         const d = diag.find(x => x.code === code), r = d?.reason; if (diagBad || !d) { c.key = ''; c.replaceChildren(h('div', {}, diagBad ? t('dg_fail') : '')); continue; }
-        const text = !r ? t('dg_ok', { x: A.time(d.last_at) }) + ' · ' + (d.service ? t('dgSince', { v: d.service.app, x: A.time(d.service.at - d.service.up_ms) }) : t('dgNoBeat')) : t('dg_' + r, { x: d.detail || '', c: code, i: saved(code)?.allowed_ip || '', p: old.port }), key = r + text; if (c.key === key) continue; c.key = key;
+        const text = !r ? t('dg_ok', { x: A.time(d.last_at) }) + ' · ' + (d.service && d.receiver_at - d.service.at < 180000 ? t('dgSince', { v: d.service.app, x: A.time(d.service.at - d.service.up_ms) }) : t('dgNoBeat')) : t('dg_' + r, { x: d.detail || '', c: code, i: saved(code)?.allowed_ip || '', p: old.port }), key = r + text; if (c.key === key) continue; c.key = key;
         c.replaceChildren(h('div', {}, h('span', { class: 'pill ' + (!r ? 'good' : WARN.includes(r) ? 'warn' : 'bad') }, t(!r ? 'dgGood' : WARN.includes(r) ? 'dgOff' : 'dgBad')), ' ', h('span', {}, text)));
       }
     }

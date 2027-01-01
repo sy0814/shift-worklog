@@ -20,6 +20,10 @@ internal static class ServiceTests
     static void WaitUntil(Func<bool> ready, string message, int seconds = 35) =>
         Check(SpinWait.SpinUntil(ready, TimeSpan.FromSeconds(seconds)), message);
 
+    /// <summary>启动失败也会写状态文件，所以要看采集循环真的在走、进程还在</summary>
+    static bool Collecting() => Program.ReadStatus('A') is { Progress.Sequence: > 0 } s &&
+        Process.GetProcessesByName(Program.ServiceName).Any(p => p.Id == s.Pid);
+
     static void CheckStartBlocked(string expected)
     {
         try { ServiceSetup.Control("启动"); }
@@ -247,7 +251,7 @@ internal static class ServiceTests
             File.Delete(Program.Status('A'));
             Program.Config.Save([source with { Protocol = "da", Address = "127.0.0.1", ProgId = "DEMO.Missing" }]);
             ServiceSetup.Control("启动", exe);
-            WaitUntil(() => Program.ReadStatus('A') != null, "服务能启动 OPC DA 采集子进程");
+            WaitUntil(Collecting, "服务能启动 OPC DA 采集子进程");
             ServiceSetup.Control("停止");
             Check(File.ReadAllText(Program.ServiceState('A')).Contains("\"stop\""), "停服务时记下是正常停止");
             // 没有报警服务器：故障消息子进程不能退出，要报错并一直重试，数值采集不受影响。
@@ -261,7 +265,7 @@ internal static class ServiceTests
             Program.Config.Save([source]);
             File.Delete(Program.Status('A'));
             ServiceSetup.Control("启动", exe);
-            WaitUntil(() => Program.ReadStatus('A') != null, "覆盖程序后服务能启动并采集");
+            WaitUntil(Collecting, "覆盖程序后服务能启动并采集");
             using var worker = Process.GetProcessById(Program.ReadStatus('A')!.Pid);
             using var parent = Process.GetProcessesByName(Program.ServiceName).Single(p => p.Id != worker.Id);
             parent.Kill();

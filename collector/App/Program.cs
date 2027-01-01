@@ -301,18 +301,20 @@ internal sealed class CollectorService : ServiceBase
                 beats.Add(beat);
                 tasks.Add(Task.Run(() => beat.RunAsync(stop.Token)));
             }
+            WorkerStatus? seen = null;
             int reporter = 0;
             long blocked = 0;
-            tasks.Add(Task.Run(() => Watch(code.ToString(), ["--worker", code.ToString()], () =>
+            void Observe(int pid)
             {
-                if (Program.ReadStatus(code) is not { } s) return null;
-                // 上一个子进程留下的状态里，次数不能和新的比。
-                if (s.Pid != reporter) (reporter, blocked) = (s.Pid, s.Blocked);
-                if (s.Blocked > blocked) beat?.SendFailed(s.BlockedError);
+                // 上一个子进程留下的状态不算。
+                if (beat == null || seen is not { } s || s.Pid != pid) return;
+                if (reporter != pid) (reporter, blocked) = (pid, 0);
+                if (s.Blocked > blocked) beat.SendFailed(s.BlockedError);
                 blocked = s.Blocked;
-                beat?.WorkerError(s.LastError);
-                return (s.Pid, s.Progress.Sequence);
-            }, stop.Token, beat)));
+                beat.WorkerError(s.LastError);
+            }
+            tasks.Add(Task.Run(() => Watch(code.ToString(), ["--worker", code.ToString()], () =>
+                (seen = Program.ReadStatus(code)) is { } s ? (s.Pid, s.Progress.Sequence) : null, stop.Token, beat, Observe)));
         }
         foreach (var code in Program.Config.AlarmCodes())
             tasks.Add(Task.Run(() => Watch(code + " 故障消息", ["--alarms", code.ToString()], () =>
@@ -340,7 +342,8 @@ internal sealed class CollectorService : ServiceBase
         }
     }
 
-    static async Task Watch(string code, string[] arguments, Func<(int Pid, long Sequence)?> progress, CancellationToken token, ServiceBeat? beat = null)
+    static async Task Watch(string code, string[] arguments, Func<(int Pid, long Sequence)?> progress, CancellationToken token,
+        ServiceBeat? beat = null, Action<int>? observe = null)
     {
         int rapidFailures = 0;
         while (!token.IsCancellationRequested)
@@ -348,6 +351,7 @@ internal sealed class CollectorService : ServiceBase
             var lifetime = Stopwatch.StartNew();
             bool hung = false;
             int? exitCode = null;
+            int pid = 0;
             try
             {
                 var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, RedirectStandardInput = arguments[0] == "--alarms" };
@@ -357,6 +361,7 @@ internal sealed class CollectorService : ServiceBase
                 foreach (var argument in arguments) info.ArgumentList.Add(argument);
                 using var child = Process.Start(info)!;
                 Program.Log("service", $"{code} 已启动，进程号 {child.Id}");
+                pid = child.Id;
                 beat?.WorkerStarted();
                 var timer = Stopwatch.StartNew();
                 var watchdog = new WorkerWatchdog(child.Id);
@@ -366,6 +371,7 @@ internal sealed class CollectorService : ServiceBase
                     {
                         await Task.Delay(1000, token);
                         var state = progress();
+                        observe?.Invoke(pid);
                         if (watchdog.TimedOut(timer.ElapsedMilliseconds, state?.Pid, state?.Sequence))
                         {
                             hung = true;
@@ -392,7 +398,9 @@ internal sealed class CollectorService : ServiceBase
                 // 只对连续快速退出退避，正常运行或看门狗超时仍在 3 秒后恢复。
                 rapidFailures = lifetime.ElapsedMilliseconds < 30000 ? rapidFailures + 1 : 0;
                 int delay = WorkerWatchdog.RestartDelay(rapidFailures);
-                try { progress(); } catch (Exception) { /* 只为带上它退出前写下的错误。 */ }
+                // 带上它退出前写下的错误。
+                progress();
+                observe?.Invoke(pid);
                 beat?.WorkerExited(hung ? "hung" : "exit", exitCode);
                 Program.Log("service", $"{code} 子进程退出（退出码 {exitCode?.ToString() ?? "无"}），{delay} 秒后重启");
                 await Task.Delay(delay * 1000, token);
@@ -404,11 +412,12 @@ internal sealed class CollectorService : ServiceBase
 
     void Finish(string how)
     {
-        // 先说一声再停。各来源同时发，不拖慢停止。
-        Parallel.ForEach(beats, beat => beat.End(how));
+        // 说一声和停子进程同时进行，共用 12 秒。心跳卡住也照样停。
+        var all = beats.Select(beat => Task.Run(() => beat.End(how))).Concat(tasks).ToArray();
         stop.Cancel();
-        try { Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(12)).GetAwaiter().GetResult(); }
+        try { Task.WhenAll(all).WaitAsync(TimeSpan.FromSeconds(12)).GetAwaiter().GetResult(); }
         catch (OperationCanceledException) { }
+        catch (System.TimeoutException) { Program.Log("service", "12 秒内没有全部停下，直接退出"); }
         Program.Log("service", "服务已停止");
     }
     protected override void OnShutdown() => Finish("shutdown");

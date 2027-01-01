@@ -102,7 +102,7 @@ public class ServiceBeatTests : IDisposable
             Run(beat, 1);
         }
         Assert.InRange(sent.Count, 4, 5);
-        Assert.InRange(Last("restarts").GetInt32(), 20, 31);
+        Assert.InRange(Last("restarts").GetInt32(), 20, 30);
         Assert.Equal(JsonValueKind.Null, Last("exit").GetProperty("code").ValueKind);
     }
 
@@ -159,12 +159,79 @@ public class ServiceBeatTests : IDisposable
     public void LargestPacketFits()
     {
         var beat = Start();
-        var text = new string('错', 200);
-        beat.WorkerError(text);
-        beat.WorkerExited("hung", int.MinValue);
-        beat.SendFailed(text);
+        foreach (var text in new[] { new string('错', 200), new string('\u2028', 200), string.Concat(Enumerable.Repeat("😀", 100)) })
+        {
+            sent.Clear();
+            beat.WorkerError(text);
+            beat.WorkerExited("hung", int.MinValue);
+            beat.SendFailed(text);
+            Run(beat, 60);
+            Assert.NotEmpty(sent);
+            Assert.NotEmpty(Last("error").GetString()!);
+        }
+    }
+
+    [Fact]
+    public void FirstExitIsNotARestart()
+    {
+        var beat = Start();
+        beat.WorkerStarted();
+        beat.WorkerExited("exit", 1);
         Run(beat, 1);
-        Assert.Single(sent);
+        Assert.Equal(0, Last("restarts").GetInt32());
+        beat.WorkerStarted();
+        Run(beat, 60);
+        Assert.Equal(1, Last("restarts").GetInt32());
+    }
+
+    /// <summary>发包卡住时，看门狗调用的方法必须立刻返回，否则卡死的子进程没人回收</summary>
+    [Fact]
+    public async Task StuckSendDoesNotBlockWatchdog()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var beat = new ServiceBeat(Demo, StatePath, _ => { entered.Set(); release.Wait(); }, _ => { }, () => now);
+        var sending = Task.Run(beat.Tick);
+        Assert.True(entered.Wait(5000));
+        try
+        {
+            await Task.Run(() =>
+            {
+                beat.WorkerStarted();
+                beat.WorkerError(null);
+                beat.SendFailed(null);
+                beat.WorkerExited("exit", 1);
+            }).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { release.Set(); }
+        await sending;
+    }
+
+    [Fact]
+    public void ShortSleepIsNoticed()
+    {
+        var beat = Start();
+        Run(beat, 5);
+        now += 20_000;
+        beat.Tick();
+        Assert.Equal("sleep", Last("gap").GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public void SendFailureAfterWakingIsKept()
+    {
+        var beat = Start();
+        Run(beat, 5);
+        now += 600_000;
+        beat.Tick();
+        Run(beat, 45);
+        for (int i = 0; i < 5; i++)
+        {
+            beat.SendFailed("断开");
+            Run(beat, 5);
+        }
+        Run(beat, 60);
+        Assert.Equal("send", Last("gap").GetProperty("kind").GetString());
     }
 
     [Fact]

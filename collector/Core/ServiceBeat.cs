@@ -10,17 +10,19 @@ public record ServiceStatus(string app, string @event, int every_s, long up_ms, 
 
 /// <summary>
 /// 服务主进程自己发的心跳，每分钟一个包。采集子进程崩溃、卡死时照样发，
-/// 恢复以后还说得出断线期间发生过什么。任何失败都不能影响采集。
+/// 恢复以后还说得出断线期间发生过什么。任何失败都不能影响采集：
+/// 看门狗只碰 gate（只改内存），发包、写文件、写日志都在 io 里做，卡住也挡不到它。
 /// uptime = Windows 已运行的毫秒数，包含睡眠的时间，不受改系统时间影响。
 /// </summary>
 public sealed class ServiceBeat
 {
     public const int EverySeconds = 60;
-    const int RetryMs = 10_000, SleepMs = 30_000, MergeMs = 30_000, WakeMs = 120_000;
+    // 超过 15 秒没有数据就算断线，睡眠的门槛要比它低。
+    const int RetryMs = 10_000, SleepMs = 10_000, MergeMs = 30_000, WakeMinMs = 15_000, WakeMs = 120_000;
     sealed record Saved(string End, ulong Session);
     sealed record Gap(string Kind, long From, long To, string Error);
 
-    readonly Lock gate = new();
+    readonly Lock gate = new(), io = new();
     readonly Source source;
     readonly string path;
     readonly Action<byte[]> send;
@@ -28,16 +30,20 @@ public sealed class ServiceBeat
     readonly Func<long> uptime;
     readonly TimeProvider clock;
     readonly Sealer seal;
-    readonly ulong session;
     readonly long began;
-    readonly string lastEnd;
-    ulong sequence;
+
+    // 只在 io 里用
+    ulong session, sequence;
+    string lastEnd = "first";
+    bool opened, failing, closed;
+    long next, last, ticked;
+
+    // 只在 gate 里用
     string worker = "stopped", error = "", pending = "start";
     int restarts;
+    bool started, waking;
     (string Why, int? Code, long At)? exit;
     Gap? gap;
-    long next, last, ticked;
-    bool failing, ended;
 
     public ServiceBeat(Source source, string path, Action<byte[]> send, Action<string> log,
         Func<long>? uptime = null, TimeProvider? clock = null)
@@ -49,15 +55,21 @@ public sealed class ServiceBeat
         this.uptime = uptime ?? (() => Environment.TickCount64);
         this.clock = clock ?? TimeProvider.System;
         seal = new Sealer(Convert.FromBase64String(source.Key), source.Code);
+        began = next = ticked = this.uptime();
+        last = began - RetryMs;
+    }
+
+    // 读写状态文件可能慢，不放在构造函数里，免得推迟采集启动。
+    void Open()
+    {
+        if (opened) return;
+        opened = true;
         Saved? saved = null;
         try { if (File.Exists(path)) saved = JsonSerializer.Deserialize<Saved>(File.ReadAllBytes(path)); }
         catch (Exception e) { log("上次的服务状态无法读取 " + e.Message); }
         // 上次没有写下「正常结束」，说明是断电、死机或进程被结束。
         lastEnd = saved?.End switch { null => "first", "stop" => "stop", "shutdown" => "shutdown", _ => "crash" };
-        session = Math.Max((ulong)this.clock.GetUtcNow().ToUnixTimeMilliseconds(), (saved?.Session ?? 0) + 1);
-        began = ticked = this.uptime();
-        next = began;
-        last = began - RetryMs;
+        session = Math.Max((ulong)clock.GetUtcNow().ToUnixTimeMilliseconds(), (saved?.Session ?? 0) + 1);
         Save("running");
         log(lastEnd switch
         {
@@ -74,12 +86,18 @@ public sealed class ServiceBeat
         catch (Exception e) { log("服务状态写入失败 " + e.Message); }
     }
 
-    static string Cut(string text) => text.Length <= 120 ? text
-        : text[..(char.IsHighSurrogate(text[119]) ? 119 : 120)];
+    // 状态文件可能是手工改过或写坏的，文字可能为空。
+    static string Cut(string? text, int length = 120) => text == null ? "" : text.Length <= length ? text
+        : text[..(length > 0 && char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
 
     public void WorkerStarted()
     {
-        lock (gate) worker = "running";
+        lock (gate)
+        {
+            worker = "running";
+            if (started) restarts++;
+            started = true;
+        }
     }
 
     /// <summary>why：exit = 自己退出，hung = 超过 60 秒没有进展被结束</summary>
@@ -87,30 +105,28 @@ public sealed class ServiceBeat
     {
         lock (gate)
         {
-            if (ended) return;
             worker = "stopped";
-            restarts++;
             exit = (why, code, uptime());
             pending = "exit";
         }
     }
 
-    public void WorkerError(string text)
+    public void WorkerError(string? text)
     {
         lock (gate) error = Cut(text);
     }
 
     /// <summary>本机发不出去。数据每秒都发，子进程比每分钟一次的心跳先发现</summary>
-    public void SendFailed(string text)
+    public void SendFailed(string? text)
     {
         lock (gate) Note("send", uptime(), text);
     }
 
-    void Note(string kind, long from, string text)
+    void Note(string kind, long from, string? text)
     {
         long now = uptime();
-        // 刚唤醒时网卡还没好，发不出去是睡眠的后果，不另算。
-        if (kind == "send" && gap is { Kind: "sleep" } && now - gap.To < WakeMs) return;
+        // 刚唤醒时网卡还没好，发不出去是睡眠的后果，不另算。发得出去以后再断就是另一回事。
+        if (kind == "send" && gap is { Kind: "sleep" } && now - gap.To < (waking ? WakeMs : WakeMinMs)) return;
         gap = gap is { } g && g.Kind == kind && now - g.To <= MergeMs
             ? g with { To = now, Error = Cut(text) } : new Gap(kind, from, now, Cut(text));
     }
@@ -118,64 +134,94 @@ public sealed class ServiceBeat
     /// <summary>每秒调用一次，到时间才发</summary>
     public void Tick()
     {
+        lock (io)
+        {
+            if (closed) return;
+            Open();
+            long now = uptime(), slept = now - ticked;
+            string name;
+            lock (gate)
+            {
+                if (slept > SleepMs)
+                {
+                    Note("sleep", ticked, "");
+                    waking = true;
+                    next = now;
+                }
+                name = pending;
+            }
+            if (slept > SleepMs) log($"电脑睡眠或卡住了 {slept / 1000} 秒");
+            // 子进程反复退出时，最多每 10 秒说一次。
+            if (now >= next || (name != "" && !failing && now - last >= RetryMs))
+            {
+                bool sent = Emit(name == "" ? "beat" : name);
+                if (sent)
+                    lock (gate)
+                    {
+                        // 发的时候又退出了一次，下次再说。
+                        if (pending == name && !(name == "exit" && exit?.At > now)) pending = "";
+                        waking = false;
+                    }
+                next = now + (sent ? EverySeconds * 1000 : RetryMs);
+                last = now;
+            }
+            // 自己发包、写日志花的时间不算睡眠。
+            ticked = uptime();
+        }
+    }
+
+    Packet Body(string name)
+    {
+        ServiceStatus status;
         lock (gate)
         {
-            if (ended) return;
             long now = uptime();
-            if (now - ticked > SleepMs)
+            status = new ServiceStatus(V4.App, name, EverySeconds, now - began, now, lastEnd, worker, restarts,
+                exit is { } e ? new(e.Why, e.Code, now - e.At) : null,
+                gap is { } g ? new(g.Kind, now - g.To, g.To - g.From, g.Error) : null, error);
+        }
+        // 有的字写成 JSON 要 6 到 12 字节。太长就缩短错误文字，其余内容一定要发出去。
+        for (int length = 120; ; length -= 20)
+        {
+            var packet = V4.Service(status with
             {
-                Note("sleep", ticked, "");
-                log($"电脑睡眠或卡住了 {(now - ticked) / 1000} 秒");
-                next = now;
-            }
-            ticked = now;
-            // 子进程反复退出时，最多每 10 秒说一次。
-            if (now < next && (pending == "" || failing || now - last < RetryMs)) return;
-            string name = pending == "" ? "beat" : pending;
-            if (Emit(name))
-            {
-                pending = "";
-                next = now + EverySeconds * 1000;
-            }
-            else next = now + RetryMs;
-            last = now;
+                error = Cut(status.error, length),
+                gap = status.gap == null ? null : status.gap with { error = Cut(status.gap.error, length) }
+            });
+            if (packet.Body.Length <= V4.MaxBody || length == 0) return packet;
         }
     }
 
     bool Emit(string name)
     {
-        long now = uptime();
-        var body = new ServiceStatus(V4.App, name, EverySeconds, now - began, now, lastEnd, worker, restarts,
-            exit is { } e ? new(e.Why, e.Code, now - e.At) : null,
-            gap is { } g ? new(g.Kind, now - g.To, g.To - g.From, g.Error) : null, error);
-        try
-        {
-            send(V4.Encode(V4.Service(body), source.Code, 0, session, ++sequence, clock.GetUtcNow().ToUnixTimeMilliseconds(), seal));
-            if (failing) log("服务心跳恢复发送");
-            failing = false;
-            return true;
-        }
+        var raw = V4.Encode(Body(name), source.Code, 0, session, ++sequence, clock.GetUtcNow().ToUnixTimeMilliseconds(), seal);
+        try { send(raw); }
         catch (Exception ex)
         {
             if (!failing) log("服务心跳发送失败 " + ex.Message);
             failing = true;
-            Note("send", now, ex.Message);
+            SendFailed(ex.Message);
             return false;
         }
+        if (failing) log("服务心跳恢复发送");
+        failing = false;
+        return true;
     }
 
-    /// <summary>停服务（stop）或关机（shutdown）前调用。UDP 可能丢，连发 3 次</summary>
+    /// <summary>停服务（stop）或关机（shutdown）时调用。UDP 可能丢，连发 3 次。调用的一方要限时等待</summary>
     public void End(string how)
     {
-        lock (gate)
+        lock (io)
         {
-            if (ended) return;
-            ended = true;
+            if (closed) return;
+            Open();
+            closed = true;
             Save(how);
             for (int i = 0; i < 3; i++)
             {
                 if (i > 0) Thread.Sleep(100);
-                Emit(how);
+                try { Emit(how); }
+                catch (Exception e) { log("服务心跳异常 " + e.Message); }
             }
         }
     }
