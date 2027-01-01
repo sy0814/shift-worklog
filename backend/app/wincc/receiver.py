@@ -34,6 +34,8 @@ ANOMALY_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wincc-anoma
 OFFLINE_MS = 15000
 FOLLOWUP_MS = 180000
 SKEW_MS = 5000  # 采集周期和包到达先后的误差
+WORKER_WAIT_MS = 10000
+RECEIVER_WAIT_MS = 60000
 
 
 def millis():
@@ -70,9 +72,30 @@ def _accept_beat(p, now, session, active_at, recent):
     return True
 
 
-def _cause(outage, service):
+def service_fresh(service, now):
+    return 0 <= now - service["at"] <= 2500 * service["every_s"]
+
+
+def worker_missing(service, last_at, now):
+    # 网络恢复时服务心跳可能先到，给子进程留两个心跳周期。
+    since = service.get("since", service["at"])
+    return (
+        last_at is not None
+        and since > last_at + OFFLINE_MS
+        and now - since >= WORKER_WAIT_MS
+        and service_fresh(service, now)
+    )
+
+
+def _cause(outage, service, now):
     """用最后一次收到数据到首次恢复之间的时段核对证据。采集机只提供相对时间。"""
     start, end = outage["last_at"], outage.get("recovered_at")
+    until = now if end is None else end
+    # 更新系统后短时间内恢复，才能归因于接收端。超时后按普通断线判断。
+    if "receiver_until" in outage and until <= outage["receiver_until"]:
+        return ("receiver" if end is not None else None), None
+    if not service:
+        return None, None
     at = service["at"]
     if at < start - SKEW_MS or (end is not None and at > end + FOLLOWUP_MS):
         return None, None
@@ -80,35 +103,42 @@ def _cause(outage, service):
     if event in ("stop", "shutdown") and (end is None or at <= end):
         return event, None
 
+    if service["boot_ms"] + SKEW_MS < service["up_ms"]:
+        return None, None
     started = at - service["up_ms"]
     if started > start:
-        if end is not None and started > end + SKEW_MS:
+        if started > until:
             return None, None
         previous = service["last_end"]
         if previous in ("stop", "shutdown"):
             return previous, None
-        if previous == "crash" and service["boot_ms"] + SKEW_MS >= service["up_ms"]:
+        if previous == "crash":
             booted = at - service["boot_ms"]
             if abs(booted - start) > SKEW_MS:
                 return ("power" if booted > start else "crash"), None
         return None, None
 
     # 同一次运行里，具体的中断记录优先于仅凭心跳推断子进程异常。
-    until = at if end is None else end
     gap = service["gap"]
+    exited = service["exit"]
+    # 恢复后又发生过中断，最近的记录可能已覆盖断线时的证据。
+    later = event != "beat" or service["worker"] != "running"
     if gap:
         finished = at - gap["ago_ms"]
-        if finished >= start - SKEW_MS and finished - gap["ms"] <= until + SKEW_MS:
+        if finished >= start - SKEW_MS and finished - gap["ms"] <= until:
             return ("sleep" if gap["kind"] == "sleep" else "local_net"), gap["error"] or None
-    exited = service["exit"]
-    if exited and start - SKEW_MS <= at - exited["ago_ms"] <= until + SKEW_MS:
-        return "worker", service["error"] or None
+        later = later or finished > until
+    if exited:
+        when = at - exited["ago_ms"]
+        if start - SKEW_MS <= when <= until:
+            return "worker", service["error"] or None
+        later = later or when > until
     if at <= until and (event == "exit" or (at >= start and service["worker"] == "stopped")):
         return "worker", service["error"] or None
-    # 恢复时两种包可能一起到；断线前的心跳不能证明服务一直在。
-    if at > start + OFFLINE_MS and (end is None or at < end - SKEW_MS):
+    if worker_missing(service, start, until):
         return "worker", service["error"] or None
-    if end is not None and at >= end and started < start:
+    # 仅断线前收到过心跳，无法判断网络。
+    if end is not None and at >= end and started < start and not later:
         return "network", None
     return None, None
 
@@ -367,12 +397,19 @@ class Receiver:
         if p.type in (protocol.ALARM, protocol.ALARM_STATUS):
             return self.faults.receive(p, live, now)
         if p.type == protocol.SERVICE:
+            previous = live.get("service")
             if not _accept_beat(
-                p, now, live.get("service_session", -1), live.get("service", {}).get("at", 0),
+                p, now, live.get("service_session", -1), previous["at"] if previous else 0,
                 live.setdefault("service_seq", {}),
             ):
                 return False
-            live.update(service_session=p.session, service=dict(p.service, at=now))
+            # 短周期连续来包时，从数据中断后的第一个有效心跳开始等。
+            since = now
+            if previous and p.session == live.get("service_session") and service_fresh(previous, now):
+                first = previous.get("since", previous["at"])
+                if first > (live.get("last_at") or 0) + OFFLINE_MS:
+                    since = first
+            live.update(service_session=p.session, service=dict(p.service, at=now, since=since))
             return True
         if p.type == protocol.TABLE:
             if not self._table(p, now):
@@ -408,6 +445,8 @@ class Receiver:
             live["clock_offset"] = p.sent_ms - now
             if p.session == live.get("beat_session"):
                 live["session_at"] = now
+            if not live.get("connected") and live.get("outages"):
+                live.setdefault("resume_at", now)
             live["last_at"] = now
         return True
 
@@ -570,16 +609,19 @@ class Receiver:
         # 短时间内可能断开多次，每次单独核对、按事件 id 补写。
         outages = live.get("outages", [])
         if changed and not online:
-            stopped = now - live.get("receiver_at", now) > OFFLINE_MS
-            outages.append(dict(at=now, last_at=live["last_at"], cause="receiver" if stopped else None, detail=None))
+            outage = dict(at=now, last_at=live["last_at"], cause=None, detail=None)
+            if now - live.get("receiver_at", now) > OFFLINE_MS:
+                outage["receiver_until"] = now + RECEIVER_WAIT_MS
+            outages.append(outage)
+        resume_at = live.pop("resume_at", live.get("last_at"))
         restored = None
         keep = []
         for outage in outages:
             if online and "recovered_at" not in outage:
-                outage["recovered_at"] = live["last_at"]
+                outage["recovered_at"] = resume_at
                 restored = outage
-            if not outage["cause"] and live.get("service"):
-                cause, detail = _cause(outage, live["service"])
+            if not outage["cause"]:
+                cause, detail = _cause(outage, live.get("service"), now)
                 if cause:
                     outage.update(cause=cause, detail=detail, pending="id" in outage)
             if "recovered_at" not in outage or (

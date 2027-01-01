@@ -27,8 +27,9 @@ def test_0101_roundtrip_and_guard(engine):
         before = db.execute(roles).all(), db.execute(accounts).all()
         grants = select(User.system_ops, User.company_admin).order_by(User.id)
         for i in range(2):
-            command.upgrade(cfg, "0101")
+            command.upgrade(cfg, "head")  # 模型对应最新迁移，核对后回到 0101
             assert migrate.schema_diff(db) == []
+            command.downgrade(cfg, "0101")
             assert db.execute(grants).all() == [(False, False), (True, True), (True, True), (False, False)]
             assert (db.execute(roles).all(), db.execute(accounts).all()) == before
             if i == 0:

@@ -24,7 +24,8 @@ internal static class Program
     internal static string AlarmStatusPath(char code) => Path.Combine(Settings.Root, $"{code}.alarms.status.json");
     internal static AlarmStatus? ReadAlarms(char code) => ReadStatus<AlarmStatus>(AlarmStatusPath(code));
     internal static AlarmLog AlarmStore(char code) => new(Path.Combine(Store(code), "alarms"));
-    internal static WorkerStatus? ReadStatus(char code) => ReadStatus<WorkerStatus>(Status(code));
+    internal static WorkerStatus? ReadStatus(char code) =>
+        ReadStatus<WorkerStatus>(Status(code)) is { Progress: not null } s ? s : null; // 写坏的文件当没有
     internal static RelayStatus? ReadRelay() => ReadStatus<RelayStatus>(RelayStatusPath);
 
     static T? ReadStatus<T>(string path) where T : class
@@ -40,7 +41,9 @@ internal static class Program
     static readonly object LogLock = new();
     internal static void Log(string name, string message)
     {
-        lock (LogLock)
+        // 别的线程卡在写磁盘时不一直等，宁可少记一条，也不能拖住看门狗和停服务。
+        if (!Monitor.TryEnter(LogLock, 1000)) return;
+        try
         {
             try
             {
@@ -51,6 +54,7 @@ internal static class Program
             }
             catch (Exception) { /* 磁盘故障时仍继续采集。 */ }
         }
+        finally { Monitor.Exit(LogLock); }
     }
 
     // 服务非正常退出时也结束子进程，避免重启后两个进程写同一个小时文件。
@@ -303,14 +307,16 @@ internal sealed class CollectorService : ServiceBase
             }
             WorkerStatus? seen = null;
             int reporter = 0;
-            long blocked = 0;
+            long blocked = 0, sequence = 0;
             void Observe(int pid)
             {
                 // 上一个子进程留下的状态不算。
                 if (beat == null || seen is not { } s || s.Pid != pid) return;
-                if (reporter != pid) (reporter, blocked) = (pid, 0);
+                if (reporter != pid) (reporter, blocked, sequence) = (pid, 0, 0);
                 if (s.Blocked > blocked) beat.SendFailed(s.BlockedError);
-                blocked = s.Blocked;
+                // 状态每 5 秒写一次，这期间一定发过包。次数没涨就是发得出去。
+                else if (s.Progress.Sequence != sequence) beat.SendWorked();
+                (blocked, sequence) = (s.Blocked, s.Progress.Sequence);
                 beat.WorkerError(s.LastError);
             }
             tasks.Add(Task.Run(() => Watch(code.ToString(), ["--worker", code.ToString()], () =>
@@ -417,7 +423,7 @@ internal sealed class CollectorService : ServiceBase
         stop.Cancel();
         try { Task.WhenAll(all).WaitAsync(TimeSpan.FromSeconds(12)).GetAwaiter().GetResult(); }
         catch (OperationCanceledException) { }
-        catch (System.TimeoutException) { Program.Log("service", "12 秒内没有全部停下，直接退出"); }
+        catch (System.TimeoutException) { Task.Run(() => Program.Log("service", "12 秒内没有全部停下，直接退出")).Wait(1000); }
         Program.Log("service", "服务已停止");
     }
     protected override void OnShutdown() => Finish("shutdown");

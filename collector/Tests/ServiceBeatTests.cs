@@ -218,6 +218,65 @@ public class ServiceBeatTests : IDisposable
     }
 
     [Fact]
+    public void TwoSleepsAreNotMerged()
+    {
+        var beat = Start();
+        Run(beat, 5);
+        now += 17_000;
+        beat.Tick();
+        Run(beat, 11);
+        now += 16_000;
+        beat.Tick();
+        Assert.Equal(16_000, Last("gap").GetProperty("ms").GetInt64());
+    }
+
+    [Fact]
+    public void WorkerSuccessEndsWakeProtection()
+    {
+        var beat = Start();
+        Run(beat, 5);
+        now += 600_000;
+        broken = "断开";
+        beat.Tick();
+        Run(beat, 8);
+        beat.SendWorked();
+        for (int i = 0; i < 20; i++)
+        {
+            Run(beat, 1);
+            beat.SendFailed("断开");
+        }
+        broken = null;
+        Run(beat, 60);
+        Assert.Equal("send", Last("gap").GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public void SlowDiskAtStartIsNotSleep()
+    {
+        var beat = new ServiceBeat(Demo, StatePath, raw =>
+            sent.Add((0, 0, JsonDocument.Parse(ProtocolTests.Open(raw, Convert.FromBase64String(Demo.Key))[40..^16]).RootElement)),
+            _ => now += 11_000, () => now);
+        beat.Tick();
+        Run(beat, 1);
+        Assert.Equal(JsonValueKind.Null, Last("gap").ValueKind);
+    }
+
+    /// <summary>发送期间又退出一次，时钟读数相同也要再说一次</summary>
+    [Fact]
+    public void ExitDuringSendIsSentAgain()
+    {
+        ServiceBeat beat = null!;
+        int count = 0;
+        beat = new ServiceBeat(Demo, StatePath, _ => { if (++count == 2) beat.WorkerExited("exit", 2); }, _ => { }, () => now);
+        beat.Tick();
+        beat.WorkerExited("exit", 1);
+        Run(beat, 10);
+        Assert.Equal(2, count);
+        Run(beat, 11);
+        Assert.Equal(3, count);
+    }
+
+    [Fact]
     public void SendFailureAfterWakingIsKept()
     {
         var beat = Start();

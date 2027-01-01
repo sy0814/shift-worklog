@@ -73,7 +73,7 @@ def _service(flags, version, count, obj):
     if (
         not _text(get("app"), 64) or not get("app")
         or get("event") not in ("start", "beat", "exit", "stop", "shutdown")
-        or not _integer(get("every_s"), 60, 60)
+        or not _integer(get("every_s"), 1, 3600)
         or not _integer(get("up_ms"))
         or not _integer(get("boot_ms"))
         or get("last_end") not in ("first", "stop", "shutdown", "crash")

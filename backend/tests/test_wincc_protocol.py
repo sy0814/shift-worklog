@@ -61,7 +61,7 @@ def test_service_validation():
 
     invalid = [None, [], *({k: v for k, v in obj.items() if k != missing} for missing in obj)]
     for field, values in {
-        "app": [0, "", "a" * 65], "event": ["unknown", []], "every_s": [True, 0, 60.0, 61],
+        "app": [0, "", "a" * 65], "event": ["unknown", []], "every_s": [True, -1, 0, 60.0, "60", 3601],
         "up_ms": [False, -1, 2**63], "boot_ms": [None, "0", -3], "last_end": ["start"],
         "worker": [True, "error"], "restarts": [False, 2**31, -1], "error": [None, "x" * 121, "\0", "\ud800"],
         "exit": [False, [], {}, dict(why="exit", ago_ms=1), dict(obj["exit"], why="stop"),
@@ -82,6 +82,9 @@ def test_service_validation():
     assert opener.open(v4.encode(packet(extended), sealer)) == packet(obj)
     edge = dict(obj, error="测" * 120, exit=dict(obj["exit"], code=None))
     assert opener.open(v4.encode(packet(edge), sealer)) == packet(edge)
+    for every_s in (1, 30, 61, 3600):
+        pulse = packet(dict(obj, every_s=every_s))
+        assert opener.open(v4.encode(pulse, sealer)) == pulse
 
 
 def test_invalid_values_and_length():
