@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from .. import audit, departments, permissions, spare_excel, spare_service, task_service
+from .. import audit, departments, permissions, spare_excel, spare_recode, spare_service, task_service
 from ..db import get_db
 from ..departments import get_dept
 from ..models import User
@@ -45,6 +45,39 @@ def template(mode: Mode = "catalog", lang: Lang = "zh", db: Session = Depends(ge
     actions = ("import", "export") if mode == "count" else ("import",)
     _permission(db, user, dept, *actions)
     return _download(db, user, spare_excel.template(db, dept, mode, lang), f"spares-{mode}-template", "template")
+
+
+@router.get("/recode/template")
+def recode_template(lang: Lang = "zh", db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                    dept: int | None = Depends(get_dept)):
+    _permission(db, user, dept, "import")
+    return _download(db, user, spare_recode.template(db, dept, lang), "spares-recode-template", "recode")
+
+
+def _recode_permission(db, user, dept):
+    who = _permission(db, user, dept, "import")
+    spare_service.require(who, "spare.manage", dept)
+    return who
+
+
+@router.post("/recode/preview")
+def recode_preview(file: UploadFile, lang: Lang = Form("zh"), db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
+    _recode_permission(db, user, dept)
+    if not (file.filename or "").lower().endswith(".xlsx"):
+        raise HTTPException(400, "spare excel file invalid")
+    return spare_recode.preview(db, user, dept, file.file.read(spare_excel.MAX_FILE + 1), lang)
+
+
+@router.post("/recode/commit")
+def recode_commit(body: ImportCommit, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                  dept: int | None = Depends(get_dept)):
+    who = _recode_permission(db, user, dept)
+    try:
+        return spare_recode.commit(db, user, dept, body.token, who)
+    except (IntegrityError, OperationalError):
+        db.rollback()
+        raise HTTPException(409, "spare import changed; preview again") from None
 
 
 @router.get("/export")

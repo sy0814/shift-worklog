@@ -6,7 +6,9 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, select, update, or_
 from sqlalchemy.orm import Session
 from . import audit, equipment_access, permissions, task_service
-from .models import (Equipment, SpareEquipment, SpareMerge, SparePart, SpareBalance, SpareUsage, SpareMovement, Task, User, Worker, utcnow)
+from .db import begin_sqlite_write
+from .models import (Department, Equipment, SpareCodeHistory, SpareEquipment, SpareMerge, SparePart,
+                     SpareBalance, SpareUsage, SpareMovement, Task, User, Worker, utcnow)
 from .schemas import Trilingual
 
 D = Decimal
@@ -24,8 +26,51 @@ def current_catalog():
     return ~SparePart.id.in_(select(SpareMerge.source_id))
 
 
-def alias_matches(pattern):
-    return SparePart.id.in_(select(SpareMerge.target_id).where(SpareMerge.source_code.ilike(pattern)))
+def lock_catalog(db, dept):
+    """空编码也需要保护。按车间串行修改编码，先锁车间再锁备件，和合并、资料导入同序。"""
+    begin_sqlite_write(db)
+    return db.scalar(select(Department.plant_id).where(Department.id == dept).with_for_update(key_share=True))
+
+
+def alias_matches(pattern, *, literal=False):
+    def matches(column):
+        return column.icontains(pattern, autoescape=True) if literal else column.ilike(pattern)
+
+    # 互换、连环换码后仍被占用的编码只认当前持有人，不让旧别名指向另一条备件。
+    h = SpareCodeHistory
+    owner = SparePart.__table__.alias()
+    occupied = select(1).where(owner.c.department_id == h.department_id, owner.c.code == h.old_code).exists()
+    return or_(SparePart.id.in_(select(SpareMerge.target_id).where(matches(SpareMerge.source_code))),
+               SparePart.id.in_(select(h.spare_id).where(matches(h.old_code), ~occupied)))
+
+
+def previous_owners(db, dept, codes=None):
+    """同一旧编码可能被换下多次，取最后一次的备件和它现在的编码。调用方先核对现码、合并编码。"""
+    h = SpareCodeHistory
+    query = (select(h.old_code, h.spare_id, SparePart.code).join(SparePart, SparePart.id == h.spare_id)
+             .where(h.department_id == dept, SparePart.department_id == dept))
+    if codes is not None:
+        query = query.where(h.old_code.in_(codes))
+    owners = {}
+    for old, ident, code in db.execute(query.order_by(h.changed_at.desc(), h.id.desc())):
+        owners.setdefault(old, (ident, code))
+    return owners
+
+
+def previous_codes(db, parts):
+    h = SpareCodeHistory
+    result = {p.id: {} for p in parts}
+    if result:
+        query = (select(h.spare_id, h.old_code).where(h.spare_id.in_(result.keys()))
+                 .order_by(h.changed_at.desc(), h.id.desc()))
+        for ident, code in db.execute(query):
+            result[ident][code] = None
+    return {p.id: [code for code in result[p.id] if code != p.code] for p in parts}
+
+
+def remember_code(db, part, user, batch_id):
+    db.add(SpareCodeHistory(spare_id=part.id, department_id=part.department_id, old_code=part.code,
+                            user_id=user.id, batch_id=batch_id))
 
 
 def get_part(db, part_id, dept, lock=False):
@@ -184,10 +229,13 @@ def snapshot(part):
 
 
 def check_code(db, dept, code, part):
+    if part.id and part.code == code:
+        return  # 换码后，现码优先于其他备件的历史记录
     with db.no_autoflush:
         exists = db.scalar(select(SparePart.id).where(SparePart.department_id == dept, SparePart.code == code,
                                                     SparePart.id != (part.id or 0)))
-    if exists:
+        previous = previous_owners(db, dept, [code]).get(code)
+    if exists or (previous and previous[0] != part.id):
         raise HTTPException(409, "spare code already exists")
 
 
@@ -217,6 +265,8 @@ def save_part(db, user, dept, data, part=None, change=None, *, who=None):
     for field in ("model", "technical_parameters", "manufacturer", "order_number", "unit", "is_active"):
         if field in data and data[field] is not None:
             setattr(part, field, data[field])
+    if not creating and code != part.code:
+        remember_code(db, part, user, change or uuid4().hex)
     part.code = code
     part.unit = part.unit or "piece"
     if part.unit not in UNITS:
@@ -553,10 +603,12 @@ def visible_machines(db, rows, who):
     return set(db.scalars(equipment_access.ids(who).where(Equipment.id.in_(ids)))) if ids else set()
 
 
-def part_out(db, part, who, parts=None, visible=None):
+def part_out(db, part, who, parts=None, visible=None, previous=None):
     """parts = used_in() 算好的这个备件的结果；None 时现查（列表页一次算好传进来）。"""
     if visible is None:
         visible = visible_machines(db, [part], who)
+    if previous is None:
+        previous = previous_codes(db, [part])[part.id]
     machines = [e for e in part.equipment if e.id in visible]
     db.refresh(part, attribute_names=["balances"])
     balances = [{"id": b.id, "location": b.location, "quantity": b.quantity, "reserved_qty": b.reserved_qty,
@@ -574,7 +626,7 @@ def part_out(db, part, who, parts=None, visible=None):
         if hit is not None:
             photo_url, photo_from_part = part_photo_url(hit["equipment_id"], hit["part_id"], hit["photo_path"]), True
     return {"id": part.id, "merged_codes": sorted(m.source_code for m in part.merged_codes), "department_id": part.department_id, "code": part.code, "name": tri(part, "name"),
-        "source_lang": part.source_lang, "model": part.model, "unit": part.unit, "minimum_qty": part.minimum_qty,
+        "previous_codes": previous, "source_lang": part.source_lang, "model": part.model, "unit": part.unit, "minimum_qty": part.minimum_qty,
         "technical_parameters": part.technical_parameters, "manufacturer": part.manufacturer, "order_number": part.order_number,
         "quantity": qty, "reserved_qty": reserved, "available_qty": qty-reserved,
         "low_stock": qty-reserved < D(str(part.minimum_qty)), "equipment_ids": [e.id for e in machines],

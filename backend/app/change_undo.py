@@ -10,10 +10,10 @@ from decimal import Decimal
 import json
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from . import audit, equipment_access, equipment_parts, part_match, permissions, spare_issue_service, spare_service
-from .models import AuditLog, Equipment, EquipmentPart, SparePart, utcnow
+from .models import AuditLog, Equipment, EquipmentPart, SpareCodeHistory, SparePart, utcnow
 
 LANGS = ("zh", "sr", "en")
 TRI = ("name", "note")
@@ -192,6 +192,10 @@ def undo_spare(db, user, part, change):
     target, fields = plan["target"], changed_fields(plan["current"], plan["target"])
     if "code" in fields:
         spare_service.check_code(db, part.department_id, target["code"], part)
+        # 撤销只去掉这一次留下的旧码，保留更早的同名记录，也不把误填的编码当成旧码。
+        db.execute(delete(SpareCodeHistory).where(
+            SpareCodeHistory.spare_id == part.id, SpareCodeHistory.department_id == part.department_id,
+            SpareCodeHistory.batch_id == change, SpareCodeHistory.old_code == target["code"]))
     if "unit" in fields:
         spare_service.check_unit(db, part)
     items = _matching_items(db, part)
