@@ -23,6 +23,7 @@ import httpx
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from .config import get_settings
 from . import ai_changes, ai_terms, app_settings, departments, dispatch, knowledge, llm_config, outbound, permissions, planning_service
 from .routers import transfers
 from .wincc import monitor
@@ -346,7 +347,9 @@ def tool_past_cases(ctx: Ctx, equipment: str = "", keyword: str = "", days: int 
         return f"{outbound.tag(devices[eid].code)} {_l(devices[eid], 'name', ctx.lang)}"
 
     cases = []
-    start = int(datetime.combine(since, datetime.min.time()).timestamp())
+    from .routers.experience import _visible as readable  # 和经验卡页面同一个可见规则
+    tz = get_settings().tz
+    start = int(datetime.combine(since, datetime.min.time(), tz).timestamp())
     for c in ctx.db.scalars(select(HealthCase).where(HealthCase.equipment_id.in_(devices), HealthCase.last_seen >= start)
                             .order_by(HealthCase.last_seen.desc())):
         if not transfers.can_view(ctx.who, "wincc", c.plant_id):
@@ -355,8 +358,8 @@ def tool_past_cases(ctx: Ctx, equipment: str = "", keyword: str = "", days: int 
         if not match(rule, c.cause, c.action, c.effect, label(c.equipment_id)):
             continue
         cases.append({
-            "equipment": label(c.equipment_id), "problem": rule, "from": str(datetime.fromtimestamp(c.start))[:16],
-            "last_seen": str(datetime.fromtimestamp(c.last_seen))[:16], "review": VERDICTS.get(c.verdict, c.verdict),
+            "equipment": label(c.equipment_id), "problem": rule, "from": str(datetime.fromtimestamp(c.start, tz))[:16],
+            "last_seen": str(datetime.fromtimestamp(c.last_seen, tz))[:16], "review": VERDICTS.get(c.verdict, c.verdict),
             "evidence": [{"quantity": x["series"], "value": x["value"], "normal_median": x["median"],
                           "deviation": x["dev"]} for x in c.evidence.get("signals", [])[:4]],
             "cause": c.cause[:500], "action": c.action[:500], "effect": c.effect[:500],
@@ -364,12 +367,12 @@ def tool_past_cases(ctx: Ctx, equipment: str = "", keyword: str = "", days: int 
         if len(cases) >= 20:
             break
     cards = []
-    for c, day in ctx.db.execute(
-            select(ExperienceCard, Task.shift_date).join(Task, Task.id == ExperienceCard.task_id)
+    for c, day, last in ctx.db.execute(
+            select(ExperienceCard, Task.shift_date, Task).join(Task, Task.id == ExperienceCard.last_task_id)
             .where(ExperienceCard.equipment_id.in_(devices), ExperienceCard.status == "confirmed",
                    Task.shift_date >= since, equipment_access.stats_tasks(ctx.who))
             .order_by(Task.shift_date.desc())):
-        if not match(label(c.equipment_id), *c.fields.values()):
+        if not match(label(c.equipment_id), *c.fields.values()) or not readable(ctx.db, ctx.who, last):
             continue
         cards.append({"equipment": label(c.equipment_id), "date": day.isoformat(), "task": f"#{c.task_id}",
                       **{k: str(v or "")[:500] for k, v in c.fields.items()}})
