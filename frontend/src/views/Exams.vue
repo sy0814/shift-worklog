@@ -10,7 +10,7 @@ import ExamMine from '../components/ExamMine.vue'
 import ExamPapers from '../components/ExamPapers.vue'
 
 const { t } = useI18n(), auth = useAuth(), route = useRoute(), router = useRouter()
-const tabs = computed(() => [...(auth.can('exam.assign') || auth.can('exam.grade') ? ['papers'] : []), ...(auth.can('exam.manage') ? ['bank'] : []), ...(auth.isAdmin ? [] : ['mine'])])
+const tabs = computed(() => [...(auth.can('exam.assign') || auth.can('exam.grade') ? ['papers'] : []), ...(auth.can('exam.manage') ? ['bank'] : []), ...(auth.isCompanyAdmin ? [] : ['mine'])])
 const pick = (v) => (tabs.value.includes(v) ? v : tabs.value[0])
 const tab = ref(pick(route.query.tab))
 watch(() => route.query.tab, (v) => { tab.value = pick(v) })

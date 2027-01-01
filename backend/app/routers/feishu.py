@@ -10,13 +10,13 @@ from sqlalchemy.orm import Session
 from .. import audit, departments, feishu, report_schedule
 from ..db import get_db
 from ..models import AppSetting, Plant, User, WinccBot, WinccReport, WinccSource
-from ..security import require_admin
+from ..security import require_ops
 from ..wincc import store
 from ..wincc.views import revision
 
 router = APIRouter(prefix="/api/feishu", tags=["feishu"])
 DB = Annotated[Session, Depends(get_db)]
-Admin = Annotated[User, Depends(require_admin)]
+Ops = Annotated[User, Depends(require_ops)]
 
 
 class BotIn(BaseModel):
@@ -59,7 +59,7 @@ def _item(bot, last):
 
 
 @router.get("/bots")
-def bots(db: DB, admin: Admin):
+def bots(db: DB, admin: Ops):
     rev = revision(db, feishu.REV)
     items = []
     if common := feishu.shared(db):
@@ -179,17 +179,17 @@ def _save(db, admin, body, id=None):
 
 
 @router.post("/bots", status_code=201)
-def create_bot(body: BotIn, db: DB, admin: Admin):
+def create_bot(body: BotIn, db: DB, admin: Ops):
     return _save(db, admin, body)
 
 
 @router.put("/bots/{id}")
-def update_bot(id: int, body: BotIn, db: DB, admin: Admin):
+def update_bot(id: int, body: BotIn, db: DB, admin: Ops):
     return _save(db, admin, body, id)
 
 
 @router.delete("/bots/{id}")
-def delete_bot(id: int, rev: int, db: DB, admin: Admin):
+def delete_bot(id: int, rev: int, db: DB, admin: Ops):
     _check_rev(db, rev)
     row = _get(db, id)
     report_schedule.remove_bot(db, id)
@@ -203,7 +203,7 @@ def delete_bot(id: int, rev: int, db: DB, admin: Admin):
 
 
 @router.post("/bots/{id}/test")
-def test_bot(id: int, db: DB, admin: Admin):
+def test_bot(id: int, db: DB, admin: Ops):
     row = _get(db, id)
     bot = row if id == 0 else feishu.bot(row)
     uid = admin.id

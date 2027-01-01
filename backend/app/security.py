@@ -35,7 +35,7 @@ def create_token(user: User) -> str:
 ALLOWED_BEFORE_CHANGE = ("/api/auth/me", "/api/auth/change-password", "/api/teams")
 
 
-def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+def get_session_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
     err = HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token",
                         headers={"WWW-Authenticate": "Bearer"})
     try:
@@ -52,9 +52,23 @@ def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: 
     return user
 
 
-def require_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role != "admin":
+def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+    """普通业务入口。仅运维没有员工身份，不能走默认单位、成员权限等回退路径。"""
+    user = get_session_user(request, token, db)
+    if user.role == "admin" and not user.is_company_admin:
+        raise HTTPException(403, "permission denied")
+    return user
+
+
+def require_company_admin(user: User = Depends(get_current_user)) -> User:
+    if not user.is_company_admin:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "admin only")
+    return user
+
+
+def require_ops(user: User = Depends(get_session_user)) -> User:
+    if not user.is_ops:
+        raise HTTPException(403, "permission denied")
     return user
 
 
@@ -188,6 +202,9 @@ def preview_user(token: str, doc_id: int, db: Session, request: Request) -> User
     user = db.get(User, data["uid"]) if data["doc"] == doc_id else None
     if not user or not user.is_active or user.must_change_password:
         raise HTTPException(401, "invalid token")
+    # 内置阅读器只带原预览凭据。复用上面读到的账号，收回业务权限后也不能继续读。
+    if user.role == "admin" and not user.is_company_admin:
+        raise HTTPException(403, "permission denied")
     if auth := request.headers.get("Authorization"):
         if get_current_user(request, auth.removeprefix("Bearer "), db).id != user.id:
             raise HTTPException(404)

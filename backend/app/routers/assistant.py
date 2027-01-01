@@ -76,7 +76,7 @@ def ask(body: AskIn, db: Session = Depends(get_db), user: User = Depends(get_cur
     if not (outbound.is_local(llm_config.current().base_url) or outbound.external_qa_allowed(db)):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "AI assistant is closed for external AI services")
     if body.company:
-        permissions.require(w.is_admin, "admin only")
+        permissions.require(w.is_company_admin, "admin only")
         dept = None
         pid = body.plant_id if body.plant_id is not None else departments.single_plant(db)
         if pid is not None and not db.get(Plant, pid):
@@ -123,7 +123,7 @@ def ask(body: AskIn, db: Session = Depends(get_db), user: User = Depends(get_cur
 def _visible(db, w):
     # 旧的答案和待确认清单也可能包含台账原文。调厂或收回查看权限后不再返回。
     q = select(AiQuestion)
-    if w.is_admin:
+    if w.is_company_admin:
         return q
     q = q.where(AiQuestion.user_id == w.user.id)
     if w.scope("ai.ask") != "all":
@@ -147,7 +147,7 @@ def history(all_users: bool = False, only_bad: bool = False, limit: int = Query(
     """自己问过的；系统管理员 all_users=true 看所有人的（以后改进回答用）。"""
     w = _require_ask(db, user)
     q = _visible(db, w).add_columns(User).join(User, User.id == AiQuestion.user_id)
-    if not (all_users and user.role == "admin"):
+    if not (all_users and user.is_company_admin):
         q = q.where(AiQuestion.user_id == user.id)
     if only_bad:
         q = q.where((AiQuestion.rating == -1) | (AiQuestion.status == "failed"))

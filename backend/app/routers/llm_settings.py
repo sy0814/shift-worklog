@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import analysis, audit, llm_config, outbound, translation_service, translator
 from ..db import SessionLocal, get_db
 from ..models import AppSetting, User
-from ..security import require_admin
+from ..security import require_ops
 
 router = APIRouter(prefix="/api/settings/llm", tags=["settings"])
 
@@ -139,12 +139,12 @@ def _candidate(body: LLMIn | ModelsIn) -> llm_config.LLMConfig:
 
 
 @router.get("", response_model=LLMOut)
-def get_llm(_: User = Depends(require_admin)):
+def get_llm(_: User = Depends(require_ops)):
     return _out()
 
 
 @router.put("", response_model=LLMOut)
-def put_llm(body: LLMIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def put_llm(body: LLMIn, db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     try:
         diff = llm_config.save(db, provider=body.provider, base_url=body.base_url,
                                translate_model=body.translate_model, analysis_model=body.analysis_model,
@@ -159,7 +159,7 @@ def put_llm(body: LLMIn, db: Session = Depends(get_db), admin: User = Depends(re
 
 
 @router.delete("", response_model=LLMOut)
-def reset_llm(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def reset_llm(db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     """恢复默认（.env 里的 DeepSeek 配置）。"""
     old = llm_config.current().features
     llm_config.reset(db)
@@ -171,7 +171,7 @@ def reset_llm(db: Session = Depends(get_db), admin: User = Depends(require_admin
 
 
 @router.put("/external-qa", response_model=LLMOut)
-def put_external_qa(body: ExternalQaIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def put_external_qa(body: ExternalQaIn, db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     old = outbound.external_qa_allowed(db)
     row = db.get(AppSetting, outbound.QA_KEY)
     if row is None:
@@ -210,8 +210,11 @@ def _check(cfg, check, glossary):
 
 
 @router.post("/test", response_model=TestOut)
-def test_llm(body: LLMIn, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def test_llm(body: LLMIn, db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     """每种实际使用的模型和思考组合只测一次，第一组用翻译示例。"""
+    # 示例翻译会把公司术语表带给待测试的服务。
+    if not admin.is_company_admin:
+        raise HTTPException(403, "permission denied")
     cfg = _candidate(body)
     if not cfg.api_key:
         return TestOut(ok=False, latency_ms=0, model=cfg.use("translate")[0], error="AI API not configured")
@@ -236,7 +239,7 @@ def test_llm(body: LLMIn, db: Session = Depends(get_db), _: User = Depends(requi
 
 
 @router.post("/models", response_model=list[str])
-def list_models(body: ModelsIn, _: User = Depends(require_admin)):
+def list_models(body: ModelsIn, _: User = Depends(require_ops)):
     """从接口的 /models 读取可用模型列表（OpenAI 兼容格式）。"""
     cfg = _candidate(body)
     if not cfg.api_key:

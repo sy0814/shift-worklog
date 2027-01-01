@@ -23,8 +23,9 @@ def test_0100_roundtrip_and_guard(engine):
             source, updated_by, updated_at) VALUES (1, '2026-12-24','present','day',1,'假设','manual',1,CURRENT_TIMESTAMP)"""))
         db.execute(text("UPDATE tasks SET plant_id=:p"), {"p": home})
         for step in range(2):
-            command.upgrade(cfg, "0100")
+            command.upgrade(cfg, "head")
             assert migrate.schema_diff(db) == []
+            command.downgrade(cfg, "0100")
             assert db.scalar(select(AppSetting.value).where(AppSetting.key == "collaboration_enabled")) is None
             assert db.execute(select(Role.id, Role.permissions).order_by(Role.id)).all() == roles
             assert db.execute(select(Task.plant_id, Task.content_zh, Task.collaboration_id)).one() == (home, "检查球磨机", None)

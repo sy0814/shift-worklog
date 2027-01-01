@@ -17,7 +17,7 @@ from ..departments import get_dept
 from ..images import InvalidImage, process_spare_photo
 from ..models import Feedback, FeedbackPhoto, User, utcnow
 from ..schemas import Lang, Trilingual, UTCDateTime
-from ..security import feedback_photo_url, get_current_user, require_admin, verify_feedback_photo_token
+from ..security import feedback_photo_url, get_current_user, require_company_admin, verify_feedback_photo_token
 
 router = APIRouter(prefix="/api/feedback", tags=["feedback"])
 MAX_PHOTOS = 5
@@ -150,7 +150,7 @@ def mine(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
 @router.get("", response_model=FeedbackPage)
 def list_all(status: Status | None = None, kind: Kind | None = None,
              limit: int = Query(default=30, ge=1, le=200), offset: int = Query(default=0, ge=0),
-             db: Session = Depends(get_db), _: User = Depends(require_admin)):
+             db: Session = Depends(get_db), _: User = Depends(require_company_admin)):
     where = [Feedback.kind == kind] if kind else []
     counts = dict.fromkeys(("new", "doing", "done", "declined"), 0)
     counts |= dict(db.execute(select(Feedback.status, func.count()).where(*where).group_by(Feedback.status)).all())
@@ -162,7 +162,7 @@ def list_all(status: Status | None = None, kind: Kind | None = None,
 
 
 @router.patch("/{fid:int}", response_model=FeedbackAdminOut)
-def handle(fid: int, body: FeedbackPatch, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def handle(fid: int, body: FeedbackPatch, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     x = db.get(Feedback, fid, with_for_update=True)
     if x is None:
         raise HTTPException(404, "feedback not found")

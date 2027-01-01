@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .. import audit, storage_service
 from ..db import get_db
 from ..models import User
-from ..security import require_admin
+from ..security import require_ops
 
 router = APIRouter(prefix="/api/storage", tags=["storage"])
 
@@ -43,7 +43,7 @@ def _out(db: Session) -> StorageOut:
 
 
 @router.get("", response_model=StorageOut)
-def get_storage(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def get_storage(db: Session = Depends(get_db), _: User = Depends(require_ops)):
     return _out(db)
 
 
@@ -52,12 +52,12 @@ class PathIn(BaseModel):
 
 
 @router.post("/check")
-def check_path(body: PathIn, _: User = Depends(require_admin)):
+def check_path(body: PathIn, _: User = Depends(require_ops)):
     return storage_service.check_dir(body.path)
 
 
 @router.put("", response_model=StorageOut)
-def put_storage(body: StorageIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def put_storage(body: StorageIn, db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     for name in ("backup_dir", "backup_copy_dir", "archive_dir"):
         v = getattr(body, name).strip()
         if v:
@@ -86,7 +86,7 @@ def put_storage(body: StorageIn, db: Session = Depends(get_db), admin: User = De
 
 
 @router.post("/backup-now", status_code=202)
-def backup_now(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def backup_now(db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     try:
         storage_service.run_backup_now()
     except (RuntimeError, OSError) as e:
@@ -96,7 +96,7 @@ def backup_now(db: Session = Depends(get_db), admin: User = Depends(require_admi
 
 
 @router.post("/archive-now")
-def archive_now(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def archive_now(db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     r = storage_service.archive_originals(db)
     return r | storage_service.archive_stats(db)
 
@@ -133,12 +133,12 @@ def _restore_out(db: Session) -> RestoreOut:
 
 
 @router.get("/restore", response_model=RestoreOut)
-def get_restore(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def get_restore(db: Session = Depends(get_db), _: User = Depends(require_ops)):
     return _restore_out(db)
 
 
 @router.post("/restore", status_code=202)
-def start_restore(body: RestoreIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def start_restore(body: RestoreIn, db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     """用某一天的备份整体覆盖现在的数据（恢复前脚本会先自动备份一次）。要重新输入管理员密码。"""
     from .. import restore_service as rs, update_service
     from ..security import verify_password

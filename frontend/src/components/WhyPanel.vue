@@ -96,7 +96,7 @@ function link(s) {
     case 'team_cycle': case 'inactive':
       return auth.deptOk('team.manage') ? go('schedule-teams', { team: s.team_id }, 'team') : null
     case 'holiday': case 'workday':
-      return auth.isAdmin ? go('schedule-holidays', {}, 'holiday') : null
+      return auth.isCompanyAdmin ? go('schedule-holidays', {}, 'holiday') : null
     case 'team_override':
       return auth.teamOk('schedule.team_shift', s.team_id) ? go('schedule', { shift: s.team_id, day: props.day }, 'override') : null
     case 'attendance':

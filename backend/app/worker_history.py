@@ -132,7 +132,7 @@ def sync_account(db: Session, worker: Worker) -> None:
     from .models import User
 
     u = db.scalar(select(User).where(User.worker_id == worker.id))
-    if u is None:
+    if u is None or u.role == "admin":  # 即便旧数据误关联，名册调动也不能停用独立管理员
         return
     u.full_name, u.team_id = worker.name, worker.team_id
     if not worker.is_active:

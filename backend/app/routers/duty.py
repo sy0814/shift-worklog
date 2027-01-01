@@ -232,7 +232,7 @@ def _row(w: Worker, st: str, support: bool, tid, placed: _Placed, ot: dict, mine
 def _can_add(w, slot_ids: set) -> bool:
     """能不能在首页这个班次快捷添加任务。"""
     # 这个班在岗的人也算这个班那一组（permissions.on_duty_group），能新建任务就能在这里加
-    return w.has("task.create") and (w.is_admin or w.scope("task.create") in ("team", "dept", "plant", "all")
+    return w.has("task.create") and (w.is_company_admin or w.scope("task.create") in ("team", "dept", "plant", "all")
                                      and any(w.team_ok("task.create", t) for t in slot_ids)
                                      or w.user.team_id in slot_ids)
 

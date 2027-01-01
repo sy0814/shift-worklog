@@ -45,7 +45,7 @@ from ..models import (
     WinccSource,
     WinccTrendGroup,
 )
-from ..security import get_current_user, require_admin
+from ..security import get_session_user, require_ops
 from ..wincc import ai, anomalies, parts, protocol, reports, screens as drawings, scope, store, texts, views
 from ..wincc.views import revision as _revision
 from ..wincc.receiver import millis, source_version, state
@@ -53,11 +53,11 @@ from . import transfers, translation
 
 router = APIRouter(prefix="/api/wincc", tags=["wincc"])
 DB = Annotated[Session, Depends(get_db)]
-Admin = Annotated[User, Depends(require_admin)]
+Ops = Annotated[User, Depends(require_ops)]
 Language = Literal["zh", "sr", "en"]
 
 
-def _who(db: DB, user: User = Depends(get_current_user)):
+def _who(db: DB, user: User = Depends(get_session_user)):
     return permissions.who(db, user)
 
 
@@ -135,21 +135,33 @@ def _sources(db, pid):
 
 
 @router.get("/meta")
-def meta(db: DB, w: View, pid: Target):
+def meta(db: DB, w: Who, pid: Target):
+    ops_only = w.is_ops and not w.is_company_admin
+    if not ops_only:
+        viewer(w, pid)
     bot_plants = []
     multi = departments.single_plant(db) is None
-    if w.is_admin and multi:  # 旧网页的机器人选择框
+    if w.is_ops and multi:  # 旧网页的机器人选择框
         bot_plants = db.execute(select(Plant.id, Plant.name_zh, Plant.name_sr, Plant.name_en).where(
             Plant.id.in_(select(Department.plant_id))).order_by(Plant.sort_order, Plant.id)).mappings().all()
+    sources = [dict(code=s.code, name=s.name) for s in _sources(db, pid)]
+    if ops_only:
+        # 输出选点只用标识和名称，不开放监控画面、实时值、限值或历史。
+        p = WinccPoint
+        points = db.execute(select(p.id, p.source, p.item_id, p.alias, p.name_zh, p.name_sr, p.name_en, p.active)
+                            .where(scope.source_in(db, pid), p.active, p.source.not_in(_retired(db, pid)))
+                            .order_by(p.id)).mappings().all()
+        return dict(plant_id=pid, multi_plant=multi, is_admin=True, ops_only=True, can_edit=False,
+                    can_export=False, can_import=False, sources=sources, bot_plants=bot_plants, output_points=points)
     return dict(
         plant_id=pid,
         multi_plant=multi,
         can_edit=w.plant_ok("wincc.edit", pid),
         can_export=transfers.can_export(w, "wincc", pid),
         can_import=transfers.can_import(w, "wincc", pid),
-        is_admin=w.is_admin,
+        is_admin=w.is_ops,  # 旧网页用这个字段显示接收、输出设置
         now=millis(),
-        sources=[dict(code=s.code, name=s.name) for s in _sources(db, pid)],
+        sources=sources,
         bot_plants=bot_plants,
         feishu_ready=bool(feishu.targets(db, "wincc_report", pid)),
         ai_ready=llm_config.current().configured,
@@ -474,7 +486,7 @@ def _diagnosis(source, has_key, item, status, now, receiver_at):
 
 
 @router.get("/sources/diagnostics")
-def diagnostics(db: DB, admin: Admin, pid: Target):
+def diagnostics(db: DB, admin: Ops, pid: Target):
     now = millis()
     data = store.history().live()
     sources = _sources(db, pid)
@@ -1517,7 +1529,7 @@ def _taken_codes(db, pid):
 
 
 @router.get("/settings")
-def settings(db: DB, admin: Admin, pid: Target):
+def settings(db: DB, admin: Ops, pid: Target):
     rev = _revision(db, "wincc_settings_rev")
     taken = _taken_codes(db, pid)
     return store.settings(db) | dict(
@@ -1542,7 +1554,7 @@ def settings(db: DB, admin: Admin, pid: Target):
 
 
 @router.put("/settings")
-def put_settings(body: Settings, db: DB, admin: Admin, pid: Target):
+def put_settings(body: Settings, db: DB, admin: Ops, pid: Target):
     if len({s.code for s in body.sources}) != len(body.sources):
         raise HTTPException(422, "duplicate wincc source code")
     if _revision(db, "wincc_settings_rev", lock=True) != body.rev:
@@ -1601,7 +1613,7 @@ def put_settings(body: Settings, db: DB, admin: Admin, pid: Target):
 
 
 @router.post("/sources/{code}/key")
-def key(code: str, db: DB, admin: Admin, response: Response, pid: Target):
+def key(code: str, db: DB, admin: Ops, response: Response, pid: Target):
     row = _get(db, WinccSource, code, pid, True)
     if row.deleted:
         raise HTTPException(404, "wincc source not found")
@@ -1654,7 +1666,7 @@ def _bot(row):
 
 
 @router.get("/bots")
-def bots(db: DB, admin: Admin, pid: Target):
+def bots(db: DB, admin: Ops, pid: Target):
     rev = _revision(db, feishu.REV)
     rows = db.scalars(select(WinccBot).where(WinccBot.plant_id == pid).order_by(WinccBot.id))
     return dict(rev=rev, plant_id=pid, items=[_bot(r) for r in rows],
@@ -1662,7 +1674,7 @@ def bots(db: DB, admin: Admin, pid: Target):
 
 
 @router.put("/bots")
-def put_bots(body: Bots, db: DB, admin: Admin, pid: Target):
+def put_bots(body: Bots, db: DB, admin: Ops, pid: Target):
     if feishu.bump_revision(db) != body.rev:
         raise HTTPException(409, "wincc bots were changed by someone else")
     other = db.scalar(select(func.count()).select_from(WinccBot).where(WinccBot.plant_id.is_distinct_from(pid)))
@@ -1714,7 +1726,7 @@ def put_bots(body: Bots, db: DB, admin: Admin, pid: Target):
 
 
 @router.post("/bots/{id}/test")
-def test_bot(id: int, db: DB, admin: Admin, pid: Target):
+def test_bot(id: int, db: DB, admin: Ops, pid: Target):
     row = db.get(WinccBot, id)
     if row is None or row.plant_id != pid:
         raise HTTPException(404, "wincc bot not found")

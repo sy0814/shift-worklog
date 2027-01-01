@@ -186,7 +186,7 @@ const APP = (() => {
   function fillPoints() { A.byId = new Map(A.points.map(p => [p.id, p])); }
 
   // ---- 顶栏 ----
-  const TABS = () => A.offline ? ['flow', 'list'] : [...A.disp.tabs(), ...(A.meta.can_edit ? ['display'] : []), ...(A.meta.is_admin ? ['settings'] : [])];
+  const TABS = () => A.meta.ops_only ? ['settings'] : A.offline ? ['flow', 'list'] : [...A.disp.tabs(), ...(A.meta.can_edit ? ['display'] : []), ...(A.meta.is_admin ? ['settings'] : [])];
   function drawTabs() { $('#tabs').replaceChildren(...TABS().map(k => h('button', { role: 'tab', 'aria-selected': String(k === A.tab), onclick: () => go(k) }, t(k)))); document.title = t('title'); document.documentElement.lang = locale(); const kb = $('#keysBtn'); if (kb) { kb.title = t('kb'); kb.setAttribute('aria-label', t('kb')); } }
   const srcEls = new Map();
   function drawSources() {
@@ -202,6 +202,7 @@ const APP = (() => {
   }
   A.nav = 0;
   async function go(tab, arg) {
+    if (A.meta.ops_only && tab !== 'settings') return;
     if (A.leave && !await A.leave()) return;
     if (tab !== 'flow') A.leaveFull?.(); // 全屏只给工艺流程图
     if (tab === 'trend') A.twin?.close(); const refocus = A.kb.keep();
@@ -231,14 +232,17 @@ const APP = (() => {
   }
   /** 每个来源最新的采样时间（采集机的钟），用来看出单个点停更 */
   function newest() { A.newest = {}; for (const [id, v] of Object.entries(A.live.values)) { const c = A.byId.get(+id)?.source; if (c) A.newest[c] = Math.max(A.newest[c] || 0, v[2]); } }
-  async function loadPoints() { const got = await call('/points'); if (A.denied) throw Error(t('noPerm')); A.points = got; A.pointsAt = Date.now(); fillPoints(); }
+  async function loadPoints() { const got = A.meta?.ops_only ? A.meta.output_points : await call('/points'); if (A.denied) throw Error(t('noPerm')); A.points = got; A.pointsAt = Date.now(); fillPoints(); }
   function setLang(l) { const i = CODES.indexOf(l); if (i < 0 || i === A.lang) return; A.lang = i; if (!A.meta || A.denied) return; fillPoints(); drawTabs(); srcEls.clear(); drawSources(); Promise.resolve(A.relang ? A.relang() : go(A.tab)).then(() => { A.panel.redraw(); A.twin?.redraw(); }); /* 开着的弹窗：等画面重新取完再换 */ }
 
   async function start() {
     const v = $('#view'); v.replaceChildren(h('div', { class: 'empty' }, t('loading')));
     try {
       if (A.offline) { A.meta = { can_edit: false, is_admin: false, ...A.offline.meta }; A.points = A.offline.points; A.live = A.offline.live; A.lost = !!A.offline.lost; await A.disp.load(); fillPoints(); newest(); }
-      else { [A.meta] = await Promise.all([call('/meta'), loadPoints(), A.disp.load()]); await A.loadGroups(); await tick(); if (A.denied) return; setInterval(tick, 2000); setInterval(watchdog, 1000); document.addEventListener('visibilitychange', () => { watchdog(); tick(); }); }
+      else {
+        A.meta = await call('/meta');
+        if (A.meta.ops_only) { await loadPoints(); return go('settings'); }
+        await Promise.all([loadPoints(), A.disp.load()]); await A.loadGroups(); await tick(); if (A.denied) return; setInterval(tick, 2000); setInterval(watchdog, 1000); document.addEventListener('visibilitychange', () => { watchdog(); tick(); }); }
     } catch (e) {
       // 旧的独立窗口或面板网址没带厂。全公司账号必须先选，再读画面。
       if (e.status === 409 && !q.has('plant_id')) {
@@ -254,6 +258,6 @@ const APP = (() => {
     drawSources(); if (A.only == null) { go(A.offline ? 'flow' : A.disp.tabs()[0]); return; }
     try { await A.panel.alone(v, A.only); } catch (e) { v.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: () => location.reload() }, t('retry'))))); }
   }
-  return Object.assign(A, { $, h, t, locale, code, url, call, fail, toast, name, pname, pshow, drawTabs, fmt, time, pct, now, dialog, ask, transfer, download, stamp, picker, choose, manyButton, dropMenu, usable, number, valid, pkey, go, loadPoints, fillPoints, setLang, start, dirty: () => !!A.isDirty?.() });
+  return Object.assign(A, { $, h, t, locale, code, url, call, fail, toast, name, pname, pshow, drawTabs, fmt, time, pct, now, dialog, ask, transfer, download, stamp, picker, choose, manyButton, dropMenu, usable, number, valid, pkey, go, deny, loadPoints, fillPoints, setLang, start, dirty: () => !!A.isDirty?.() });
 })();
 window.winccApp = APP; // 外层页面（views/Wincc.vue）用：换语言、离开前检查

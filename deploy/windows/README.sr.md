@@ -216,6 +216,12 @@ Značenje:
 
 Otvorite `https://VAŠA-IP`. U adresnoj traci treba da se vidi katanac, bez upozorenja „Nije bezbedno”. Prijavite se kao **admin** sa vašom lozinkom.
 
+**Prava u veb-aplikaciji.** Novi nalog `admin` i svi postojeći administratorski nalozi, uključujući deaktivirane, dobijaju oba prava. Postojeće prijave ostaju važeće. Nema promena u administratorskim pravima za Windows ni u hitnim komandama na serveru.
+
+- **Poslovna administracija preduzeća** obuhvata organizaciju, imenovanja, naloge i uloge, poslovna podešavanja, rečnik i evidenciju izmena.
+- **Održavanje sistema** obuhvata adresu servera, skladištenje, izradu i vraćanje rezervnih kopija, ažuriranja i tokene, API ključeve, Feishu botove i prijem i izlaz podataka za WinCC. Ako imate samo ovo pravo, posle prijave otvaraju se podešavanja sistema.
+- U odeljku „Nalozi i prava → Nalozi → Prava” možete preneti samo prava koja i sami imate. Pre nego što potvrdite oduzimanje prava, proverite da li druga osoba može da se prijavi. Za svako pravo mora ostati bar jedan aktivan nalog sa kojim je moguća prijava. Za resetovanje lozinke, deaktiviranje ili brisanje naloga koji ima pravo održavanja sistema potrebna su oba prava. Posle vraćanja cele baze ponovo proverite prava jer se i ona vraćaju na stanje iz kopije.
+
 Jezik se menja gore desno (中文 / Srpski / English).
 
 ### 7.3 Podešavanja koja prvo treba uraditi
@@ -228,9 +234,10 @@ Posle prijave u gornjem meniju otvorite **Ljudi i raspored** (koraci 1 i 2) i **
 2. **Ljudi i raspored → Radnici:** kliknite „Dodaj više”, izaberite ekipu, nalepite jedno ime po redu i sačuvajte. Uradite to za svaku ekipu.
    - Unesite **matični broj** (Sap No. iz tabele prisustva): koristi se za uvoz prisustva i za prijavu.
    - U koloni „Uloga” izaberite pravu ulogu za šefove i zamenike. Dodavanjem osobe **nalog se otvara automatski**: šefovi se prijavljuju korisničkim imenom + lozinkom, korisničko ime je matični broj (radi i jedno i drugo); članovi koriste „Lični nalog” (ekipa → svoja slika → lična lozinka). Lozinka je „Podešavanja → Podrazumevana lozinka za nove radnike” (podrazumevano `123456`) i **mora se promeniti pri prvoj prijavi**.
-   - Šta koja uloga sme podešava se u „Upravljanje → Nalozi i prava → Uloge i prava”. Kartica „Nalozi” pored nje služi samo za nove administratorske naloge.
+   - Šta koja uloga sme podešava se u „Upravljanje → Nalozi i prava → Uloge i prava”. Na kartici „Nalozi” poslovni administrator preduzeća otvara zasebne administratorske naloge i bira prava.
 3. **Podešavanja → Podrazumevana lozinka za nove radnike:** promenite `123456` pre dodavanja ljudi.
 4. **Podešavanja:**
+   - Pri proveri veze koristi se rečnik preduzeća, pa su potrebna oba prava.
    - Ako DeepSeek ključ niste uneli tokom instalacije, unesite ga u polje „API ključ”, kliknite „**Testiraj vezu**”, i kada se pojavi zeleno „Veza radi” sa primerima prevoda, kliknite „**Sačuvaj**”.
    - U „Podešavanju upozorenja” možete promeniti posle koliko sati se nezavršen zadatak označava crveno.
 5. **Rečnik:** već sadrži 51 stručni izraz iz prerade rude i elektrotehnike. **Molimo srpske kolege da provere srpske prevode:** „Izvezi CSV”, ispravite u Excel-u, zatim „Uvezi CSV”.
@@ -307,7 +314,7 @@ Postoje dva servisa. **Sami se pokreću kada se računar uključi** i sami se po
 
 **Najlakše: ažuriranje sa stranice, bez odlaska do servera** (server mora imati internet)
 
-1. Administrator se na svom računaru ili telefonu prijavi → „Upravljanje → Podešavanja → Ažuriranje sistema”, pa klikne „Proveri ažuriranja”. Ako postoji nova verzija, prikazuje se spisak izmena.
+1. Osoba zadužena za održavanje sistema se na svom računaru ili telefonu prijavi → „Upravljanje → Podešavanja → Ažuriranje sistema”, pa klikne „Proveri ažuriranja”. Ako postoji nova verzija, prikazuje se spisak izmena.
 2. Kliknite „Ažuriraj…”, pročitajte upozorenje, upišite **svoju administratorsku lozinku** i kliknite „Pokreni ažuriranje”.
 3. Tokom preuzimanja i pripreme sistem radi normalno, zatim ne radi nekoliko minuta. Na kraju se stranica sama osvežava, a rezultat piše u redu „Poslednje ažuriranje”.
 4. Ako ažuriranje ne uspe, **automatski se vraća prethodna verzija** i podaci se ne gube. Razlog piše u redu „Poslednje ažuriranje”, a detalji su na serveru u `C:\WorkRecord\logs\update.log`.
@@ -318,7 +325,7 @@ Postoje dva servisa. **Sami se pokreću kada se računar uključi** i sami se po
 1. Prijavite se na GitHub nalogom vlasnika repozitorijuma, otvorite Settings → Developer settings → Personal access tokens → Fine-grained tokens i kliknite „Generate new token”.
 2. **Expiration**: izaberite datum isteka (najviše godinu dana). **Repository access**: „Only select repositories”, samo repozitorijum ovog sistema. **Permissions**: dodajte samo **Contents** i ostavite **Read-only**.
 3. Kopirajte token (počinje sa `github_pat_`, prikazuje se samo jednom). Ne šaljite ga u grupe za ćaskanje.
-4. Na stranici „Podešavanja → Ažuriranje sistema” kliknite „Podesi token…”, nalepite ga i sačuvajte. Sistem ga prvo proverava na GitHub-u.
+4. Sa pravom održavanja sistema na stranici „Podešavanja → Ažuriranje sistema” kliknite „Podesi token…”, nalepite ga i sačuvajte. Sistem ga prvo proverava na GitHub-u.
 5. Kada se bliži istek, u tom redu se pojavljuje upozorenje; pre isteka napravite novi token i ponovo ga podesite.
 
 > Redosled je važan: prvo ažurirajte server na verziju koja ima „Podesi token…”, podesite token i uverite se da „Proveri ažuriranja” radi, pa **tek onda** repozitorijum učinite privatnim.
@@ -368,9 +375,9 @@ Promena adrese ima dva dela: prvo računar mora **zaista da dobije novu IP adres
 
 **② Recite sistemu novu adresu** (izaberite jedno):
 
-**Način 0: na veb stranici (najlakše).** U „Podešavanja → Adresa pristupa” upišite novu adresu, kliknite „Sačuvaj i primeni” i posle oko 10 sekundi otvorite novu adresu. Pazite na redosled:
+**Način 0: na veb stranici (najlakše).** Sa pravom održavanja sistema u „Podešavanja → Adresa pristupa” upišite novu adresu, kliknite „Sačuvaj i primeni” i posle oko 10 sekundi otvorite novu adresu. Pazite na redosled:
 - IP još nije promenjen: prvo upišite obe adrese „stara, nova” i sačuvajte; zatim uradite ①; na kraju obrišite staru adresu.
-- IP je već promenjen (stara adresa ne radi): na **samom serverskom računaru** otvorite `http://127.0.0.1:8000`, prijavite se kao administrator i promenite ovde.
+- IP je već promenjen (stara adresa ne radi): na **samom serverskom računaru** otvorite `http://127.0.0.1:8000`, prijavite se sa pravom održavanja sistema i promenite ovde.
 - Stranica prikazuje trenutne IP adrese servera; kliknite jednu da se upiše.
 - Ako piše da se zakazani zadatak nije pokrenuo: na serveru jednom pokrenite `update.ps1`, pa ponovo sačuvajte; ili koristite način A ispod.
 
@@ -427,7 +434,7 @@ Skripta za instalaciju / ažuriranje pravi zakazani zadatak **WorkRecordWatchdog
 - Kad servis ne može da se pokrene, upozorenje navodi „可能原因 (mogući uzroci): 1) …; 2) …“. Čuvar sam proverava: servis podešen na „Disabled“ (onemogućen), grešku koju je Windows vratio pri pokretanju, nedostaju programske datoteke (npr. PostgreSQL deinstaliran do pola), nedostaje direktorijum sa podacima, port zauzima drugi program (5432 / 8000 / 80 / 443), nedostaje Python, `.venv`, `.env` ili `caddy.exe`, pun disk, servis od kog zavisi ne radi, poslednja greška u logu i greška servisa koju je Windows zabeležio. Uz svaki uzrok piše šta da uradite. Upozorenje o neuspeloj kopiji objašnjava i izlazni kod (npr. `-1073741515` = programu nedostaje DLL, instalacija je nepotpuna).
 - **Jezik upozorenja**: podrazumevano kineski. Za srpski ili engleski na veb stranici u „Sistemska podešavanja → Skladište i rezervne kopije → Jezik upozorenja na serveru“ izaberite „Srpski“ ili „English“ i sačuvajte. Važi od sledeće provere (u roku od 5 minuta); ponovno pokretanje nije potrebno. Tekstovi grešaka koje daje sam Windows (uzrok „Greška koju je zabeležio Windows“) su na jeziku Windows-a i ne mogu da se prevedu.
 - Isti problem iskače **najviše jednom u 60 minuta**; kad se reši, dobijete još jednu poruku da je otklonjen.
-- Neuspela kopija i pun disk se **prikazuju i kao crveno obaveštenje na početnoj strani** kad se administrator prijavi.
+- Ako izrada rezervne kopije ne uspe ili se disk napuni, osobe zadužene za održavanje sistema vide **crveno upozorenje**. Sa oba prava vide ga na početnoj strani, a samo sa pravom održavanja u podešavanjima sistema.
 - Tokom ažuriranja skripta pauzira čuvara i na kraju ga ponovo uključi, i kad se neuspelo ažuriranje automatski vrati na staru verziju. **Ako usred ažuriranja nestane struje ili se prozor nasilno zatvori, čuvar ostaje pauziran**: postupite po sledećoj stavci.
 - Kad se servis stalno ruši, skripta za ažuriranje / vraćanje prikazuje „等 40 秒，确认 Windows 不会再把崩溃的服务拉起来“ (čeka 40 sekundi da Windows ne bi ponovo pokrenuo srušeni servis). To je normalno, ne zatvarajte prozor. **Ako baš tada nestane struje ili se prozor zatvori, servisi ostaju „Disabled“**, a čuvar je isključen. Prvo proverite gde je stalo (za ažuriranje pokrenuto sa veb stranice pogledajte poslednje redove u `C:\WorkRecord\logs\update.log`):
   - Već je pisalo „自动退回原来的版本“ (vraćanje na prethodnu verziju) ili niste sigurni: **ne pokrećite servise i ne pokrećite ponovo `update.ps1`** (prethodni program u `C:\WorkRecord\app-previous` bio bi prepisan neispravnom verzijom). Sačuvajte `app-previous` i kopije baze u fascikli `db` na lokaciji za rezervne kopije (`C:\WorkRecord\backups`, ako je niste promenili) i javite se tehnički odgovornoj osobi.
@@ -465,7 +472,7 @@ Svake noći u **03:40** pravi se kopija u fasciklu izabranu tokom instalacije (p
 
 **Napravite kopiju i na drugom mestu** (USB, drugi računar, mrežni disk). Ako je kopija na istom disku kao server, kvar diska uništava oboje.
 
-**Podešavanje na veb-stranici (preporučeno):** administrator → „管理 → 系统设置 → 存储与备份” (Upravljanje → Podešavanja sistema → Skladište i rezervne kopije):
+**Podešavanje na veb-stranici (preporučeno):** prijavite se sa pravom održavanja sistema → „管理 → 系统设置 → 存储与备份” (Upravljanje → Podešavanja sistema → Skladište i rezervne kopije):
 
 - **Lokacija kopije**: gde se čuva kopija (npr. `D:\WorkRecordBackup`); dugme „Proveri” pokazuje da li se može pisati i koliko je mesta slobodno.
 - **Druga kopija**: posle svake kopije automatski još jedna ovde – USB / spoljni disk, deljeni folder na mreži ili **folder klijenta za oblak** (OneDrive i sl.; klijent ga sam šalje u oblak). Kopija sadrži lozinku baze, zato oblak mora biti privatan.
@@ -487,7 +494,7 @@ powershell -ExecutionPolicy Bypass -File C:\WorkRecord\app\deploy\windows\backup
 
 **Način 1: na veb stranici (preporučeno)**
 
-1. Prijavite se kao administrator → „Upravljanje → Podešavanja → Skladište i rezervne kopije”, deo „Vraćanje iz kopije”.
+1. Prijavite se sa pravom održavanja sistema → „Upravljanje → Podešavanja → Skladište i rezervne kopije”, deo „Vraćanje iz kopije”.
 2. Izaberite kopiju (po vremenu, npr. `2026-11-22 03:40`) i kliknite „Vrati…”.
 3. Pročitajte upozorenje, upišite **svoju administratorsku lozinku** i reč „VRATI”, pa kliknite „Pokreni vraćanje”.
 4. Sistem ne radi nekoliko minuta (niko ne može da ga koristi), a zatim se stranica sama osveži. U redu „Poslednje vraćanje” piše rezultat i koja je kopija napravljena pre vraćanja.
@@ -575,9 +582,9 @@ powershell -ExecutionPolicy Bypass -File C:\WorkRecord\app\deploy\windows\uninst
 
 ### WinCC nadzor po izboru
 
-Instalacija i ažuriranje registruju servis `WorkRecordWincc` sa automatskim pokretanjem. WinSW ga pokreće kao LocalSystem i koristi isto Python okruženje kao veb aplikacija. U početku pristup imaju samo administratori sistema. U dozvolama uloga mogu posebno odobriti pregled i uređivanje.
+Instalacija i ažuriranje registruju servis `WorkRecordWincc` sa automatskim pokretanjem. WinSW ga pokreće kao LocalSystem i koristi isto Python okruženje kao veb aplikacija. U početku nadzor vide samo poslovni administratori preduzeća. U pravima uloga mogu odvojeno odobriti pregled i uređivanje. Osobe zadužene za održavanje sistema upravljaju izvorima, dijagnostikom, ključevima i izlazom podataka.
 
-1. U podešavanjima za WinCC unesite oznaku izvora i pojedinačnu IPv4 adresu računara za prikupljanje podataka, uključite izvor i sačuvajte. Generišite ključ i odmah ga kopirajte na odgovarajući računar. Prikazuje se jednom. Novi ključ poništava stari.
+1. Sa pravom održavanja sistema u „MPP MES → Podešavanja” unesite oznaku izvora i pojedinačnu IPv4 adresu računara za prikupljanje podataka, uključite izvor i sačuvajte. Generišite ključ i odmah ga kopirajte na odgovarajući računar. Prikazuje se jednom. Novi ključ poništava stari.
 2. Servis proverava podešavanja svakih pet sekundi. Pri promeni porta ili adresa ažurira ulazno pravilo `WorkRecordWincc-UDP` samo za uključene izvore sa ključem. Podrazumevani port je UDP 5100. Bez takvih izvora uklanja pravilo i zatvara port. Ručno otvaranje porta nije potrebno. Potpis ne šifruje podatke. Mreže treba izolovati.
 3. Ako prijem ne radi, proverite `logs\WorkRecordWincc.err.log`. Kada ostane manje od 15 GB slobodnog prostora, servis šalje upozorenje i prvo briše najstarije podatke po sekundama. Pre pokretanja proverite prostor na sistemskom disku i disku za PostgreSQL.
 

@@ -241,8 +241,6 @@ def batch_issues(body: BatchIn, db: Session = Depends(get_db), user: User = Depe
     rows = list(db.scalars(query.order_by(SpareIssue.id).limit(BATCH_LIMIT + 1).with_for_update()))
     if len(rows) > BATCH_LIMIT:
         raise HTTPException(400, "too many issues")
-    # 系统级问题只有系统管理员能改（同单条）
-    rows = [r for r in rows if r.visibility != "admin" or user.role == "admin"]
     changed = skipped = 0
     if body.action == "unlink":
         eligible = [r for r in rows if r.status == "open" and r.spare_id and r.origin == "self_check"

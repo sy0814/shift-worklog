@@ -14,7 +14,7 @@ onMounted(() => { auth.loadTeams().catch(() => {}) })
 <template>
   <div class="mes-page">
     <MicaHeader :plant="plant" />
-    <ShopRow :plant="plant" active="mes" />
+    <ShopRow v-if="!auth.opsOnly" :plant="plant" active="mes" />
     <div class="body"><Wincc @plant="plant = $event" /></div>
   </div>
 </template>

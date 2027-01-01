@@ -81,7 +81,7 @@ async function open(id) {
   }
 }
 onMounted(async () => {
-  if (auth.isAdmin) configured.value = (await api.get('/settings/llm')).data.api_key_set
+  if (auth.isOps) configured.value = (await api.get('/settings/llm')).data.api_key_set
   if (!await loadList()) return
   // 飞书消息里的「查看完整报告」链接：/analysis?open=报告编号
   const wanted = Number(route.query.open)
@@ -192,7 +192,7 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
   <div class="page">
     <h1 class="page-title">{{ t('ai.title') }}</h1>
     <el-alert v-if="!configured" type="error" :title="t('ai.notConfigured')" :closable="false" show-icon class="mb" />
-    <ReportSchedule v-if="auth.isAdmin" class="no-print" />
+    <ReportSchedule v-if="auth.isCompanyAdmin" class="no-print" />
 
     <el-card shadow="never" class="mb no-print">
       <div class="form">
@@ -245,7 +245,7 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
               <el-button v-if="htmlId" size="small" @click="downloadHtml">{{ t('ai.downloadHtml') }}</el-button>
               <el-button v-else size="small" @click="downloadMd">{{ t('ai.download') }}</el-button>
               <el-button size="small" :disabled="!!htmlId && !reportHtml" @click="printReport">{{ t('ai.print') }}</el-button>
-              <el-button v-if="auth.isAdmin" size="small" :loading="resending" @click="resendFeishu">{{ t('rs.resend') }}</el-button>
+              <el-button v-if="auth.isCompanyAdmin" size="small" :loading="resending" @click="resendFeishu">{{ t('rs.resend') }}</el-button>
             </div>
           </div>
 

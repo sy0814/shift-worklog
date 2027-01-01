@@ -6,6 +6,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
 import api from '../api'
+import { useSystemAlerts } from '../systemAlerts'
 import { net, onNetworkRecovery } from '../net'
 import { localName } from '../i18n'
 import { useAuth } from '../stores/auth'
@@ -48,22 +49,11 @@ async function load() {
   duty.value = { current: cur.data, next: nxt.data }
 }
 
-// 管理员：备份失败、磁盘快满等报警（服务停了由服务器上的看门狗弹窗）
-const alerts = ref([])
-async function loadAlerts() {
-  if (!auth.isAdmin) return
-  try { alerts.value = (await api.get('/alerts', { silent: true })).data } catch { /* 离线时不显示 */ }
-}
-function alertText(a) {
-  if (a.code === 'disk_low') return t('alert.disk', { path: a.path, gb: a.free_gb, pct: a.free_pct })
-  if (a.code === 'backup_failed') return t('alert.backupFailed', { at: a.at || '' }) + (a.message ? ' · ' + a.message : '')
-  if (a.code === 'backup_old') return t('alert.backupOld', { at: a.at || '?' })
-  return t('alert.backupNever')
-}
+const { alerts, alertText } = useSystemAlerts()
 
 const exams = ref(0) // 现在能考的考试
 async function loadExams() {
-  if (auth.isAdmin) return
+  if (auth.isCompanyAdmin) return
   try { exams.value = (await api.get('/exams/mine/summary', { silent: true })).data.open } catch { /* 离线时不显示 */ }
 }
 
@@ -81,13 +71,12 @@ async function loadCards() {
 }
 
 let timer
-onNetworkRecovery(() => { refreshAll(); loadExams(); loadCards(); return loadAlerts() })
+onNetworkRecovery(() => { refreshAll(); loadExams(); loadCards() })
 onMounted(() => {
   load()
-  loadAlerts()
   loadExams()
   loadCards()
-  timer = setInterval(() => { refreshAll(); loadAlerts(); loadCards() }, 60_000)
+  timer = setInterval(() => { refreshAll(); loadCards() }, 60_000)
 })
 onUnmounted(() => clearInterval(timer))
 

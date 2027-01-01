@@ -120,13 +120,13 @@ def dept_of_user(db: Session, user: User) -> int | None:
 
 
 def _can_switch(user: User, perms: dict) -> bool:
-    return user.role == "admin" or perms.get("task.view") == "all"
+    return user.is_company_admin or perms.get("task.view") == "all"
 
 
 def can_switch(db: Session, user: User) -> bool:
-    """能不能在各车间之间切换：系统管理员，或者「看任务」范围是全部的角色（例如厂长）。"""
+    """能不能在各车间之间切换：公司业务管理，或者「看任务」范围是全部的角色。"""
     if user.role == "admin":
-        return True
+        return user.is_company_admin
     worker = db.get(Worker, user.worker_id) if user.worker_id else None
     role = permissions.role_of(db, worker)
     return _can_switch(user, (role.permissions or {}) if role else {})
@@ -253,6 +253,10 @@ def page_plant(db: Session, w: permissions.Who, plant_id: int | None, *, write=F
     if plant_id is None and (write or (not header and w.home_plant is None)):
         raise HTTPException(409, "choose a plant and reload the page")
     if header:
+        if w.is_ops and not w.is_company_admin:  # WinCC 运维按厂核对单位，不授予业务切换权
+            if not (header.isascii() and header.isdecimal() and len(header) <= 18 and db.get(Department, int(header))):
+                raise HTTPException(409, "record changed by others")
+            return target_plant(plant_id, db, int(header))
         dept = current(db, w.user, header)
         if not dept or str(dept) != header or not (w.dept_ok("task.view", dept) or dept == w.dept_id):
             raise HTTPException(409, "record changed by others")

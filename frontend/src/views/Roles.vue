@@ -49,9 +49,9 @@ const RANK = ['none', 'self', 'team', 'dept', 'plant', 'all']
 // 「本厂」只有系统管理员能给，自己有也不能转授
 // 看设备（本厂）、看两张拓扑图人人都有，不算更高的权限
 const common = (k, s) => (k === 'equipment.view' && s === 'plant') || (['topology.view', 'camera.view'].includes(k) && s === 'all')
-const within = (key, s) => auth.isAdmin || common(key, s) || (s !== 'plant' && RANK.indexOf(s) <= RANK.indexOf(auth.scope(key)))
+const within = (key, s) => auth.isCompanyAdmin || common(key, s) || (s !== 'plant' && RANK.indexOf(s) <= RANK.indexOf(auth.scope(key)))
 const withinAll = (perms) => Object.entries(perms).every(([k, s]) => s === 'none' || within(k, s))
-const editable = computed(() => auth.isAdmin || (!!base.value?.department_id && !base.value.is_builtin
+const editable = computed(() => auth.isCompanyAdmin || (!!base.value?.department_id && !base.value.is_builtin
   && base.value.department_id === auth.user?.department_id && base.value.id !== auth.user?.role_info?.id && withinAll(base.value.permissions)))
 const usable = computed(() => roles.value.filter((r) => withinAll(r.permissions))) // 能拿来复制的
 const scopeOptions = computed(() => auth.departments.filter((d) => d.is_active || d.id === draft.value?.department_id))
@@ -75,7 +75,7 @@ async function loadRoles(id) {
 // 全公司权限清单（只有系统管理员）：改角色后数字跟着变
 const wideOpen = ref(false)
 const wide = ref(null)
-const loadWide = () => (auth.isAdmin ? wide.value?.load() : null)
+const loadWide = () => (auth.isCompanyAdmin ? wide.value?.load() : null)
 async function openWide() {
   if (!(await mayLeave())) return
   pick(base.value)
@@ -201,7 +201,7 @@ const fresh = ref({ name: '', from: 0, dept: 0 })
 async function openAdd() {
   if (!(await mayLeave())) return
   pick(base.value)
-  fresh.value = { name: '', from: 0, dept: (auth.isAdmin ? auth.dept : auth.user.department_id) || 0 }
+  fresh.value = { name: '', from: 0, dept: (auth.isCompanyAdmin ? auth.dept : auth.user.department_id) || 0 }
   addOpen.value = true
 }
 async function add() {
@@ -210,7 +210,7 @@ async function add() {
   if (manyDept.value) Object.assign(body, scopeFields(fresh.value.dept))
   if (fresh.value.from) body.copy_from_role_id = fresh.value.from
   else body.permissions = { 'task.view': 'team' }
-  if (!auth.isAdmin) body.department_id = auth.user.department_id
+  if (!auth.isCompanyAdmin) body.department_id = auth.user.department_id
   saving.value = true
   try {
     const { data } = await api.post('/roles', body, SLOW)
@@ -236,7 +236,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
         <el-radio-button value="compare">{{ t('rp.compare') }}</el-radio-button>
       </el-radio-group>
       <span class="sp" />
-      <el-button v-if="auth.isAdmin" @click="openWide">{{ t('rp.wide.btn') }}<span class="rp-todo">{{ wide?.pending ? t('rp.wide.count', { n: wide.pending }) : '' }}</span></el-button>
+      <el-button v-if="auth.isCompanyAdmin" @click="openWide">{{ t('rp.wide.btn') }}<span class="rp-todo">{{ wide?.pending ? t('rp.wide.count', { n: wide.pending }) : '' }}</span></el-button>
       <el-button type="primary" @click="openAdd">{{ t('rp.add') }}</el-button>
     </div>
     <p class="muted small">{{ view === 'compare' && !narrow ? t('rp.compareHint') : t('rp.hint') }}</p>
@@ -330,7 +330,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
       </div>
     </div>
 
-    <RoleWideReview v-if="auth.isAdmin" ref="wide" v-model="wideOpen" @changed="loadRoles(draft?.id)" />
+    <RoleWideReview v-if="auth.isCompanyAdmin" ref="wide" v-model="wideOpen" @changed="loadRoles(draft?.id)" />
 
     <el-dialog v-model="reviewOpen" data-enter="cancel" :title="t('rp.reviewTitle', { n: name(base) })" width="min(560px, 94vw)" append-to-body>
       <template v-if="base">
@@ -362,7 +362,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
             <el-option value="password" :label="t('rp.modes.password')" /><el-option value="pin" :label="t('rp.modes.pin')" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="manyDept && auth.isAdmin" :label="t('rp.of')">
+        <el-form-item v-if="manyDept && auth.isCompanyAdmin" :label="t('rp.of')">
           <el-select v-model="draftDept" :disabled="draft.code === 'member'">
             <el-option :value="0" :label="shared" />
             <el-option v-for="p in auth.multiPlant ? auth.activePlants : []" :key="'p' + p.id" :value="'p' + p.id" :label="plantLabel(p.id)" />
@@ -398,7 +398,7 @@ const scopeType = { none: 'info', self: 'warning', team: 'primary', dept: 'succe
             <el-option v-for="r in usable" :key="r.id" :value="r.id" :label="`${t('rp.copyFrom')}：${roleLabel(r)}`" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="manyDept && auth.isAdmin" :label="t('rp.of')">
+        <el-form-item v-if="manyDept && auth.isCompanyAdmin" :label="t('rp.of')">
           <el-select v-model="fresh.dept">
             <el-option :value="auth.dept" :label="deptLabel(auth.currentDept)" />
             <el-option v-if="auth.multiPlant && auth.currentPlant" :value="'p' + auth.currentPlant.id" :label="plantLabel(auth.currentPlant.id)" />

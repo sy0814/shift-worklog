@@ -18,7 +18,7 @@
 | [docs/SPARE_PARTS_DESIGN.md](docs/SPARE_PARTS_DESIGN.md) | 备件模块设计 |
 | [docs/WINCC_DESIGN.md](docs/WINCC_DESIGN.md) | WinCC 监控：组成、UDP 协议、存储、接口（采集端说明在 `collector/README.md`） |
 | [docs/LEARNING_DESIGN.md](docs/LEARNING_DESIGN.md) | 从现场数据里学习：四步路线、第一步方案：测点关联设备、故障快照（都已做，等现场试点）；第二步维修经验卡（已做）见 [docs/EXPERIENCE_DESIGN.md](docs/EXPERIENCE_DESIGN.md) |
-| [docs/COMPANY_DESIGN.md](docs/COMPANY_DESIGN.md) | 扩展到公司级（多厂）：「本厂」权限、数据归属、各厂设置、跨厂确认、分步顺序（第 1～4 步已做） |
+| [docs/COMPANY_DESIGN.md](docs/COMPANY_DESIGN.md) | 扩展到公司级（多厂）：「本厂」权限、数据归属、各厂设置、跨厂确认、分步顺序（第 1～4 步已做，第 5 步待审核验收） |
 | `deploy/windows/README*.md` | 三语部署指南（面向初学者） |
 
 **改完东西要同步的地方：**
@@ -90,8 +90,8 @@
 ### 出勤、在岗、权限
 - **出勤只存例外**，某人某天的判定只在 `attendance_service.resolve` 一处。跨厂借调用出勤例外，未结束先撤回再改。
 - **某个班次谁算在岗只在 `app/roster.py` 一处算**（首页、能选的人、任务归属、班组权限都用它，不要另写一套）。
-- **后端所有「谁能做什么」都走 `permissions.who(db, user)`**，新权限加到 `PERMS`（AI_GUIDE 不变量 1）；只给系统管理员的功能用 `require_admin` / `who.is_admin`，不进 `PERMS`。
-- **导入导出是单独的权限，默认只给系统管理员**（用户 2026-12-31；设备、资料原件、拓扑图、WinCC）：浏览器里生成的文件也要先调 `POST /api/transfers` 核对权限并留痕。
+- **后端所有「谁能做什么」都走 `permissions.who(db, user)`**，新权限加到 `PERMS`（AI_GUIDE 不变量 1）；独立管理员（0101）用 `require_company_admin` / `who.is_company_admin` 管业务、`require_ops` / `who.is_ops` 管运维，不进 `PERMS`。`user.role == "admin"` 只表明账号类别。两项授权各由持有人交接，并发修改也要各保留一个启用且能登录的人。
+- **导入导出是单独的权限，默认只给公司业务管理**（用户 2026-12-31；设备、资料原件、拓扑图、WinCC）：浏览器里生成的文件也要先调 `POST /api/transfers` 核对权限并留痕。
 - 只能删完全没用过的员工 / 账号（`app/usage.py`），用过的只能停用。
 
 ### 任务、项目、备件

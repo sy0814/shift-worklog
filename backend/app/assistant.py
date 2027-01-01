@@ -671,7 +671,7 @@ def _system(ctx: Ctx) -> str:
     d, k = ctx.sched.shift_at(ctx.now)
     dept = ctx.db.get(Department, ctx.dept) if ctx.dept else None
     worker = ctx.db.get(Worker, ctx.user.worker_id) if ctx.user.worker_id else None
-    desc = "the system administrator" if ctx.who.is_admin else f"{worker.name if worker else ctx.user.username}"
+    desc = "the system administrator" if ctx.who.is_company_admin else f"{worker.name if worker else ctx.user.username}"
     prompt = SYSTEM.format(day=ctx.sched.day_start.strftime("%H:%M"), middle=ctx.sched.middle_start.strftime("%H:%M"),
                          night=ctx.sched.night_start.strftime("%H:%M"), user_desc=desc, now=ctx.now.strftime("%Y-%m-%d %H:%M"), today=ctx.now.date().isoformat(),
                          weekday=ctx.now.strftime("%A"), shift_date=d.isoformat(), shift=SHIFT_NAMES.get(k, k),

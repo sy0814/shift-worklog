@@ -31,6 +31,8 @@ const VERB = [
   ['restore_item', '恢复了', 'je vratio', 'restored'],
 ]
 const FIELD = [
+  ['system_ops', '系统运维', 'Održavanje sistema', 'System operations'],
+  ['company_admin', '公司业务管理', 'Poslovna administracija preduzeća', 'Company administration'],
   ['collaboration_enabled', '跨厂协作', 'saradnja između celina', 'collaboration between divisions'],
   // WinCC 异常预警
   ['verdict', '人工判断', 'ocena', 'verdict'],

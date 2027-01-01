@@ -13,13 +13,13 @@ from ..db import begin_sqlite_write, get_db
 from ..models import (AppSetting, Equipment, EquipmentPart, ExperienceCard as Card, SparePart, SpareUsage,
                       Task, TaskLog, User, utcnow)
 from ..schemas import Lang, UTCDateTime
-from ..security import get_current_user, require_admin
+from ..security import get_current_user, require_company_admin
 from ..translator import to_latin
 
 router = APIRouter(prefix="/api/experience-cards", tags=["experience"])
 DB = Annotated[Session, Depends(get_db)]
 Actor = Annotated[User, Depends(get_current_user)]
-Admin = Annotated[User, Depends(require_admin)]
+Admin = Annotated[User, Depends(require_company_admin)]
 
 
 class Item(BaseModel):
