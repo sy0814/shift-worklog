@@ -29,6 +29,7 @@ T = {
     "day": ("白班", "prva smena", "day shift"), "swing": ("中班", "druga smena", "afternoon shift"),
     "night": ("晚班", "noćna smena", "night shift"),
     "health": ("设备健康", "Stanje opreme", "Equipment health"), "process": ("工艺", "Proces", "Process"),
+    "pending": ("计算未完成", "proračun nije završen", "calculation not finished"),
     "partial": ("部分项目数据不足，其余未见异常", "deo podataka nedostaje, ostalo bez odstupanja",
                 "some items lack data, the rest show no deviation"),
     "normal": ("正常", "normalno", "normal"), "nodata": ("数据不足，无法判断", "nema dovoljno podataka", "not enough data"),
@@ -126,7 +127,7 @@ def _health_lines(db, plant_id, end, lang):
             out += [_case_line(db, c, lang) for c in cases[:4]]
         else:
             # 没有新数据、基线样本不够都不能说正常
-            out.append(f"{_name(device, lang)}：{t(_state_of(db, setup, end) if recent else 'nodata', lang)}")
+            out.append(f"{_name(device, lang)}：{t('pending' if (setup.mark or 0) < end - HOUR else _state_of(db, setup, end) if recent else 'nodata', lang)}")
         if missing := len(set(ids) - recent):
             out.append(f"  {t('quality', lang, missing)}")
     return out

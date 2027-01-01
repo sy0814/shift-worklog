@@ -286,11 +286,13 @@ def _json(response) -> dict:
     return j
 
 
-def reply(creds: tuple[str, str], message_id: str, text: str) -> None:
-    """uuid 用原消息号：重试不会发出两条。"""
+def reply(creds: tuple[str, str], message_id: str, text: str, check=None) -> None:
+    """uuid 用原消息号：重试不会发出两条。check 在换到 token 之后、发正文之前再核一次。"""
     with translation_service.client_factory() as client:
         token = _json(client.post(f"{BASE}/open-apis/auth/v3/tenant_access_token/internal",
                                   json={"app_id": creds[0], "app_secret": creds[1]}, timeout=20))["tenant_access_token"]
+        if check and not check():
+            return
         _json(client.post(f"{BASE}/open-apis/im/v1/messages/{message_id}/reply", timeout=20,
                           headers={"Authorization": f"Bearer {token}"},
                           json={"msg_type": "text", "content": json.dumps({"text": text}, ensure_ascii=False),
@@ -337,10 +339,12 @@ class Inbox:
                 return
             for attempt in range(3):
                 # 每次发送前核对：期间停用、撤权、解绑、关掉功能就不发
-                if isinstance(answer, Data) and (_current() != creds or not still_allowed(open_id, source, answer)):
-                    return
+                check = None
+                if isinstance(answer, Data):
+                    def check(answer=answer):
+                        return _current() == creds and still_allowed(open_id, source, answer)
                 try:
-                    return reply(creds, message_id, answer)
+                    return reply(creds, message_id, answer, check)
                 except Exception:
                     if attempt == 2:
                         raise

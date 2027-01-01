@@ -209,3 +209,24 @@ def test_external_model_needs_the_switch_and_disabled_account_gets_nothing(clien
         db.scalar(select(User).where(User.username == "admin")).is_active = False
         db.commit()
     assert not feishu_chat.still_allowed("ou_demo", SRC, answer)
+
+
+def test_permission_is_rechecked_after_the_token(monkeypatch):
+    posts = []
+
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, **kw):
+            posts.append(url)
+            return type("R", (), dict(status_code=200, json=lambda s: {"code": 0, "tenant_access_token": "x"}))()
+
+    monkeypatch.setattr(feishu_chat.translation_service, "client_factory", Client)
+    feishu_chat.reply(("cli_demo", "s"), "om_1", "数据", lambda: False)
+    assert len(posts) == 1  # 只换了 token，正文没发
+    feishu_chat.reply(("cli_demo", "s"), "om_1", "数据", lambda: True)
+    assert len(posts) == 3

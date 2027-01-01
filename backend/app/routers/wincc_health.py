@@ -147,7 +147,8 @@ def detail(eid: int, db: DB, w: View, pid: Target):
         now.append(row)
     by_id = {p.id: p for _, p in linked}
     quality = []
-    for key, (ids, scale) in data.slots.items():
+    # 按原始配置查：取消关联 / 停用的点不参与计算，但要提示
+    for key, (ids, scale) in health.bound(setup.config).items():
         spec = health.SLOT[key]
         for i in ids:
             p, issues = by_id.get(i), []
