@@ -15,6 +15,7 @@ from ..models import (Equipment, EquipmentPoint, ExperienceCard, HealthBaseline,
 from ..wincc import anomalies, health, scope
 from ..wincc.signals import is_signal
 from ..wincc.store import history
+from .experience import _visible as readable
 from .wincc import DB, Edit, Target, View
 
 router = APIRouter(prefix="/api/wincc/health", tags=["wincc"])
@@ -54,7 +55,7 @@ def _data(db, setup):
     pinned = setup.config.get("baseline_until")
     begin = min(pinned or hour, hour) - (p["window_days"] + p["lag_days"]) * DAY
     data, stable, state = health.load(db, setup, begin, hour + HOUR)
-    excluded = health.excluded_hours(db, setup.equipment_id, begin, hour + HOUR)
+    excluded = health.excluded_hours(db, setup.equipment_id, setup.plant_id, begin, hour + HOUR)
     return data, stable, state, health.Baseline(data, stable, excluded, p, pinned), hour
 
 
@@ -253,8 +254,9 @@ def _config(db, body, eid, pid):
     return config
 
 
-def _drop_unreviewed(db, eid, since=0):
-    db.execute(delete(HealthCase).where(HealthCase.equipment_id == eid, HealthCase.verdict == "",
+def _drop_unreviewed(db, eid, pid, since=0):
+    db.execute(delete(HealthCase).where(HealthCase.equipment_id == eid, HealthCase.plant_id == pid,
+                                        HealthCase.verdict == "",
                                         HealthCase.last_seen > since))
 
 
@@ -283,7 +285,7 @@ def save(eid: int, body: SetupIn, db: DB, w: View, uid: Edit, pid: Target):
         if changed:
             # 点位、倍率、参数改了，没复核过的卡按新口径重算
             row.mark = None
-            _drop_unreviewed(db, eid)
+            _drop_unreviewed(db, eid, pid)
     db.commit()
     return {"rev": row.rev}
 
@@ -318,8 +320,8 @@ def recompute(eid: int, db: DB, w: View, uid: Edit, pid: Target):
         raise HTTPException(409, "health monitoring is off")
     hour = health.last_hour()
     # 开始时间早于窗口的卡保留：窗口里重算不出它前面那段
-    db.execute(delete(HealthCase).where(HealthCase.equipment_id == eid, HealthCase.verdict == "",
-                                        HealthCase.start > hour - health.BACKFILL * HOUR))
+    db.execute(delete(HealthCase).where(HealthCase.equipment_id == eid, HealthCase.plant_id == pid,
+                                        HealthCase.verdict == "", HealthCase.start > hour - health.BACKFILL * HOUR))
     health.evaluate(db, setup, hour, health.BACKFILL)
     health.snapshot(db, setup, (hour + HOUR) // DAY * DAY)
     setup.mark = hour
@@ -372,13 +374,15 @@ def series(eid: int, db: DB, w: View, pid: Target, key: str, days: int = Query(1
 
 
 def _visible_tasks(db, w, eid, ids=None, around=None):
+    """能看设备不等于能看任务正文：按任务本身的查看权限挑。"""
     query = (select(Task).join(TaskEquipment, TaskEquipment.task_id == Task.id)
              .where(TaskEquipment.equipment_id == eid, equipment_access.stats_tasks(w)))
     if ids is not None:
         query = query.where(Task.id.in_(ids))
     if around is not None:
         query = query.where(Task.shift_date.between(*around))
-    return db.scalars(query.order_by(Task.shift_date.desc(), Task.id.desc()).limit(20)).all()
+    found = db.scalars(query.order_by(Task.shift_date.desc(), Task.id.desc()).limit(200))
+    return [t for t in found if readable(db, w, t)][:20]
 
 
 def _task(t):
@@ -420,11 +424,16 @@ def case_detail(cid: int, db: DB, w: View, pid: Target):
     tasks = _visible_tasks(db, w, row.equipment_id, around=around)
     if row.task_id and row.task_id not in {t.id for t in tasks}:
         tasks += _visible_tasks(db, w, row.equipment_id, ids=[row.task_id])
-    cards = db.execute(select(ExperienceCard.id, ExperienceCard.fields, Task.shift_date)
-                       .join(Task, Task.id == ExperienceCard.task_id)
-                       .where(ExperienceCard.equipment_id == row.equipment_id, ExperienceCard.status == "confirmed",
-                              equipment_access.stats_tasks(w))
-                       .order_by(Task.shift_date.desc()).limit(5)).all()
+    cards = []
+    for c, day, last in db.execute(
+            select(ExperienceCard, Task.shift_date, Task).join(Task, Task.id == ExperienceCard.last_task_id)
+            .where(ExperienceCard.equipment_id == row.equipment_id, ExperienceCard.status == "confirmed",
+                   equipment_access.stats_tasks(w))
+            .order_by(Task.shift_date.desc()).limit(50)):
+        if readable(db, w, last):
+            cards.append(dict(id=c.id, date=day.isoformat(), fields=c.fields))
+            if len(cards) == 5:
+                break
     history_rows = db.execute(select(HealthCase.id, HealthCase.start, HealthCase.verdict).where(
         HealthCase.equipment_id == row.equipment_id, HealthCase.plant_id == pid, HealthCase.rule == row.rule,
         HealthCase.id != row.id)
@@ -433,7 +442,7 @@ def case_detail(cid: int, db: DB, w: View, pid: Target):
                 alarms=[dict(at=a.at, kind=a.kind, value=a.value, point=_names(a.WinccPoint),
                              item_id=a.WinccPoint.item_id) for a in alarms],
                 tasks=[_task(t) for t in tasks],
-                cards=[dict(id=c.id, date=c.shift_date.isoformat(), fields=c.fields) for c in cards],
+                cards=cards,
                 history=[dict(id=h.id, start=h.start * 1000, verdict=h.verdict) for h in history_rows])
 
 
