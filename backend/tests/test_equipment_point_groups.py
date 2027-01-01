@@ -21,6 +21,9 @@ URL = "/api/equipment-points"
 
 @pytest.mark.parametrize("tag,prefix,suffix", [
     ("QTK-ZJB9_Status_word", "QTK-ZJB9", "Status_word"),
+    ("QTK-ZJB-09_YX", "QTK-ZJB-09", "YX"),
+    ("QTK-ZJB_09_GZ", "QTK-ZJB_09", "GZ"),
+    ("WTK-88SB_03_dlxs", "WTK-88SB_03", "dlxs"),
     ("QTK-12SB3_dlxs", "QTK-12SB3", "dlxs"),
     ("FIT-9001-N-ACC_1", "FIT-9001", "N-ACC_1"),
     ("fit_9001a-N-AIS", "fit_9001a", "N-AIS"),
@@ -98,7 +101,8 @@ def test_serial_ambiguity_and_area():
     group, = build_groups([_device(1), _device(2)], [_point(1, linked=[2])])
     assert group["best"] == 2 and group["candidates"][0]["why"] == ["linked", "abbr"]
     for area, code, best in [("", "DEMO-3", None), ("前脱矿", "DEMO-3", None),
-                             ("前脱矿", "DEMO-12", 1), ("", "QTK-12", 1)]:
+                             ("前脱矿", "DEMO-12", None), ("", "QTK-12", None),
+                             ("前脱矿车间 12", "DEMO-3", 1)]:
         group, = build_groups([_device(1, "3号水泵", area, code=code)], [_point(1, "QTK-12SB3_dlxs")])
         assert group["candidates"][0]["equipment_id"] == 1 and group["best"] == best
     group, = build_groups([_device(1)], [_point(1, "QTK-ZJB9_12_RUN")])
@@ -214,7 +218,8 @@ def test_groups_access_and_screens(client, leader_h, admin_h, demo):
     assert response.status_code == 200 and "仅内部" not in response.text
     assert [e["id"] for e in response.json()["equipment"]] == [d["pump"]]
     group, = response.json()["groups"]
-    assert group["source_name"] == "DEMO_Y" and group["best"] == d["pump"]
+    # 关联指向其他设备（含本人不可见的），不预选。候选仍只输出能管理的设备。
+    assert group["source_name"] == "DEMO_Y" and group["best"] is None
     assert group["candidates"] == [dict(equipment_id=d["pump"], why=["abbr"])]
     run, amps = group["points"]
     assert run["linked"] == [d["other"]] and run["hidden_links"] == 1
