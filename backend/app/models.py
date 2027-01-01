@@ -1543,7 +1543,7 @@ class WinccPoint(Base):
     hi: Mapped[float | None] = mapped_column(Float)
     alarm: Mapped[bool] = mapped_column(default=False, server_default=false())
     active: Mapped[bool] = mapped_column(default=True, server_default=true())
-    # 备注有没有人对照现场核对过（0104）。新点默认没有；备注一改就要重新核对。
+    # 备注有没有人对照现场核对过（0105）。新点默认没有；备注一改就要重新核对。
     name_checked: Mapped[bool] = mapped_column(server_default=false())  # 不加 Python 默认值：旧版本迁移测试按本模型插数据
 
 
