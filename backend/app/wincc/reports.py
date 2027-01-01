@@ -18,6 +18,7 @@ from ..db import SessionLocal
 from ..models import Plant, WinccPoint, WinccReport, WinccScreen, WinccSource
 from ..shifts import NIGHT
 from . import ai, scope
+from .screens import labelled_shapes
 from .store import Summary, expected, history, periods
 
 log = logging.getLogger("wincc")
@@ -157,15 +158,9 @@ def screen_names(db, pid, lang, screens=None):
     by_var, by_value, by_signal, bits, valued = {}, {}, {}, {}, set()
     for screen in db.scalars(query.order_by(WinccScreen.sort, WinccScreen.id)):
         data = getattr(screen, "data", None) or {}
-        items = [o for o in [*(data.get("items") or []), *(data.get("pipes") or [])] if isinstance(o, dict)]
-        cells = {(o.get("g"), o.get("row"), o.get("col")): text(o) for o in items if o.get("type") == "text" and o.get("col") is not None}
-        columns = {}
-        for o in items:
-            if o.get("type") == "value" and o.get("col") is not None:
-                columns.setdefault(o.get("g"), set()).add(o["col"])
-        for o in items:
+        for o, variables, row_head, col_head in labelled_shapes(data):
             own = "" if o.get("type") == "text" else text(o)
-            for var in o.get("vars") or []:
+            for var in variables:
                 point = var.get("point")
                 if isinstance(point, int) and text(var):
                     by_var.setdefault(point, " ".join(filter(None, (own, text(var)))))
@@ -175,9 +170,8 @@ def screen_names(db, pid, lang, screens=None):
             if isinstance(point, int):
                 valued.add(point)
                 label = own
-                if not label and o.get("col") is not None:
-                    head = cells.get((o.get("g"), o.get("row"), 0), "")
-                    column = cells.get((o.get("g"), 0, o.get("col")), "") if len(columns.get(o.get("g"), ())) > 1 else ""
+                if not label and row_head:
+                    head, column = text(row_head), text(col_head or {})
                     label = " ".join(filter(None, (head, column))) if head else ""
                 if label:
                     by_value.setdefault(point, label)

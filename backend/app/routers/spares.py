@@ -8,7 +8,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
-from .. import audit, change_undo, equipment_access, permissions, spare_service as svc, task_service, translation_service
+from .. import audit, change_undo, equipment_access, part_match, permissions, spare_service as svc
+from .. import task_service, translation_service
 from ..config import get_settings
 from ..db import get_db
 from ..departments import get_dept
@@ -59,10 +60,29 @@ def _page(db, q, page, page_size):
     return list(db.scalars(q.offset((page - 1) * page_size).limit(page_size))), total
 
 
+def _same_model_page(db, query, model, page, page_size):
+    key = part_match.norm(model)
+    if key is None:
+        return [], 0
+    # SQLite 和 PostgreSQL 的大小写、空白处理不同。按编号遍历筛选后的两列，
+    # 在 Python 里统一核对型号，再只为当前页加载完整备件和关联数据。
+    candidates = query.with_only_columns(SparePart.id, SparePart.model).execution_options(yield_per=1000)
+    offset = (page - 1) * page_size
+    ids, total = [], 0
+    for pid, candidate in db.execute(candidates):
+        if part_match.norm(candidate) == key:
+            if offset <= total < offset + page_size:
+                ids.append(pid)
+            total += 1
+    rows = list(db.scalars(query.where(SparePart.id.in_(ids)))) if ids else []
+    return rows, total
+
+
 @router.get("")
 def catalog(q: str = "", equipment_id: int | None = None, stock_status: Literal["all", "in_stock", "low"] = "all", page: int = Query(1, ge=1),
             page_size: int = Query(50, ge=1, le=200), include_inactive: bool = False,
             incomplete: Literal["all", "any", "model", "manufacturer", "technical_parameters", "equipment"] = "all",
+            same_model: str | None = Query(None, max_length=200),
             db: Session = Depends(get_db), user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.view", dept)
@@ -81,8 +101,11 @@ def catalog(q: str = "", equipment_id: int | None = None, stock_status: Literal[
     if equipment_id is not None:
         svc.check_equipment(db, equipment_id, dept, who)
         query = query.where(SparePart.equipment.any(id=equipment_id))
-    query = svc.incomplete_filter(query, incomplete)
-    rows, total = _page(db, query.order_by(SparePart.code, SparePart.id), page, page_size)
+    query = svc.incomplete_filter(query, incomplete).order_by(SparePart.code, SparePart.id)
+    if same_model is None:
+        rows, total = _page(db, query, page, page_size)
+    else:
+        rows, total = _same_model_page(db, query, same_model, page, page_size)
     where = svc.used_in(db, rows, who)
     visible = svc.visible_machines(db, rows, who)
     return {"items": [svc.part_out(db, row, who, where.get(row.id, []), visible) for row in rows], "total": total}
