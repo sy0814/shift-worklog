@@ -14,6 +14,7 @@ import { qty,spareName,spareEquipmentLabel,visibleSpareNote } from '../spareUi'
 import { raiseUndo,undo } from '../undo'
 import RowActions from '../components/RowActions.vue'
 import SpareForm from '../components/SpareForm.vue'
+import PartPhotoDialog from '../components/PartPhotoDialog.vue'
 import SpareActionDialog from '../components/SpareActionDialog.vue'
 import SpareUsageRequest from '../components/SpareUsageRequest.vue'
 import SpareUsageList from '../components/SpareUsageList.vue'
@@ -26,7 +27,7 @@ const stockStatus=ref('all'),incomplete=ref(['any','model','manufacturer','techn
 const MISSING=['model','manufacturer','technical_parameters','equipment']
 function missingText(p){return t('spare.missingTag',{fields:p.missing_fields.map(k=>t('spare.missingShort.'+k)).join(locale.value==='zh'?'、':', ')})}
 const tab=ref(['catalog','records','issues'].includes(route.query.tab)?route.query.tab:'catalog'),q=ref(''),equipmentId=ref(Number(route.query.equipment_id)||null),includeInactive=ref(false),equipment=ref([]),rows=ref([]),total=ref(0),page=ref(1),loading=ref(false)
-const formOpen=ref(false),editing=ref(null),actionOpen=ref(false),actionKind=ref('receive'),actionPart=ref(null),actionMovement=ref(null),requestOpen=ref(false),requestPart=ref(null),excelOpen=ref(false),detailOpen=ref(false),detail=ref(null)
+const photosOpen=ref(false),formOpen=ref(false),editing=ref(null),actionOpen=ref(false),actionKind=ref('receive'),actionPart=ref(null),actionMovement=ref(null),requestOpen=ref(false),requestPart=ref(null),excelOpen=ref(false),detailOpen=ref(false),detail=ref(null)
 const usageStatus=ref('pending'),usageList=ref(),movements=ref([]),movementTotal=ref(0),movementPage=ref(1),taskOpen=ref(false),taskId=ref(null)
 const actW=useActionsWidth(()=>[t('spare.receive'),t('spare.issue'),t('spare.details'),t('common.edit')])
 const moveW=useActionsWidth(()=>[t('spare.reverse')])
@@ -69,6 +70,7 @@ const detailActions=computed(()=>detail.value?[...(detail.value.can_receive?[{la
     <el-select v-model="incomplete" class="sp-incomplete" @change="page=1;load()"><el-option value="all" :label="t('spare.incompleteAll')" /><el-option value="any" :label="t('spare.incompleteAny')" /><el-option v-for="k in MISSING" :key="k" :value="k" :label="t('spare.incompleteOf',{field:t('spare.missingShort.'+k)})" /></el-select>
     <el-checkbox v-model="includeInactive" @change="page=1;load()">{{t('spare.showInactive')}}</el-checkbox>
     <el-button v-if="(auth.can('spare.import')||auth.can('spare.export'))" @click="excelOpen=true">{{t('spare.excel')}}</el-button>
+    <el-button v-if="auth.can('spare.manage')" @click="photosOpen=true">{{t('pai.readMany')}}</el-button>
     <el-button v-if="auth.can('spare.manage')" type="primary" @click="edit()">+ {{t('spare.add')}}</el-button>
    </div>
    <div v-if="narrow" v-rove="'.sp-card-title'" v-loading="loading" class="sp-cards">
@@ -106,7 +108,7 @@ const detailActions=computed(()=>detail.value?[...(detail.value.can_receive?[{la
     <SpareUsageList :spare-id="detail.id" @changed="changed" @open-task="openTask" />
    </template>
   </el-drawer>
-  <SpareForm v-model="formOpen" :part="editing" @saved="changed" @conflict="changed" /><SpareActionDialog v-model="actionOpen" :kind="actionKind" :part="actionPart" :movement="actionMovement" @saved="changed" /><SpareUsageRequest v-model="requestOpen" :part="requestPart" @saved="requested" /><SpareExcelDialog v-model="excelOpen" :filters="{q:q||undefined,equipment_id:equipmentId||undefined,include_inactive:includeInactive,stock_status:stockStatus,incomplete}" @saved="changed" /><TaskDetail v-model="taskOpen" :task-id="taskId" @changed="changed" />
+  <PartPhotoDialog v-model="photosOpen" kind="spare" @saved="changed" /><SpareForm v-model="formOpen" :part="editing" @saved="changed" @conflict="changed" /><SpareActionDialog v-model="actionOpen" :kind="actionKind" :part="actionPart" :movement="actionMovement" @saved="changed" /><SpareUsageRequest v-model="requestOpen" :part="requestPart" @saved="requested" /><SpareExcelDialog v-model="excelOpen" :filters="{q:q||undefined,equipment_id:equipmentId||undefined,include_inactive:includeInactive,stock_status:stockStatus,incomplete}" @saved="changed" /><TaskDetail v-model="taskOpen" :task-id="taskId" @changed="changed" />
  </div>
 </template>
 <style scoped>

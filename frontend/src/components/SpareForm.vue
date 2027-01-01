@@ -5,6 +5,7 @@ import { ElButton, ElCheckbox, ElAlert, ElDialog, ElForm, ElFormItem, ElInput, E
 import api from '../api'
 import ChangesDialog from './ChangesDialog.vue'
 import FixHint from './FixHint.vue'
+import PartPhotoRead from './PartPhotoRead.vue'
 import { localText } from '../i18n'
 import { offerUndo, photoSaved, raiseUndo } from '../undo'
 import { confirmLeave } from '../unsaved'
@@ -100,6 +101,8 @@ function changes(p) {
   add('no_part_note', text(p.no_part_note), text(form.no_part_note))
   return out
 }
+// AI 识别：结果只填进表单，核对后点「保存」才写库
+function applyPhoto(values) { Object.assign(form, values) }
 const photoChanged = p => !!photo.value || (form.deletePhoto && !!p?.photo_url && !p.photo_from_part)
 function dirty() {
   const p = savedPart.value || props.part
@@ -225,6 +228,7 @@ async function save() {
           <input ref="fileInput" type="file" accept="image/*" @change="photo = $event.target.files[0] || null" />
           <small v-if="part?.photo_from_part && !photo">{{ t('spare.photoFromPart') }}</small>
           <small>{{ t('spare.photoHint') }}</small><el-checkbox v-if="part?.photo_url && !part.photo_from_part" v-model="form.deletePhoto">{{ t('spare.deletePhoto') }}</el-checkbox>
+          <PartPhotoRead v-if="visible" kind="spare" :file="photo" :saved-id="part?.photo_url && !part.photo_from_part && !form.deletePhoto ? part.id : null" :now="form" @apply="applyPhoto" />
         </div>
       </el-form-item>
       <el-form-item v-if="part" :label="t('spare.noPartNote')"><el-input v-model="form.no_part_note" maxlength="500" clearable /><small class="spf-hint">{{ t('spare.noPartNoteHint') }}</small></el-form-item>
