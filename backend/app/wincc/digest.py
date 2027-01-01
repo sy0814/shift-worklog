@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 
-from .. import audit, feishu, report_schedule
+from .. import audit, feishu, outbound
 from ..config import get_settings
 from ..db import SessionLocal, begin_sqlite_write
 from ..models import (AppSetting, Equipment, HealthCase, HealthSetup, Plant, ProcessCircuit, WinccAnomaly, WinccBot)
@@ -29,6 +29,8 @@ T = {
     "day": ("白班", "prva smena", "day shift"), "swing": ("中班", "druga smena", "afternoon shift"),
     "night": ("晚班", "noćna smena", "night shift"),
     "health": ("设备健康", "Stanje opreme", "Equipment health"), "process": ("工艺", "Proces", "Process"),
+    "partial": ("部分项目数据不足，其余未见异常", "deo podataka nedostaje, ostalo bez odstupanja",
+                "some items lack data, the rest show no deviation"),
     "normal": ("正常", "normalno", "normal"), "nodata": ("数据不足，无法判断", "nema dovoljno podataka", "not enough data"),
     "cards": ("待复核 {0} 条，已确认未消除 {1} 条", "za pregled {0}, potvrđeno {1}", "to review {0}, confirmed {1}"),
     "quality": ("{0} 个测点最近没有数据", "{0} tačaka bez novih podataka", "{0} points without recent data"),
@@ -43,7 +45,6 @@ T = {
     "circuit": ("磨矿回路", "Krug mlevenja", "Grinding circuit"),
     "where": ("详情和复核：MICA → WinCC 监控 → 智能分析", "Detalji: MICA → WinCC nadzor → Analiza",
               "Details and review: MICA → WinCC monitoring → Analysis"),
-    "open": ("打开 MICA", "Otvori MICA", "Open MICA"),
     "disclaimer": ("系统只做只读分析，结论需人工确认。", "Samo analiza; potrebna je potvrda čoveka.",
                    "Read-only analysis; a person must confirm."),
 }
@@ -95,6 +96,18 @@ def _case_line(db, c, lang):
             f"{t('severe' if c.level == 2 else 'light', lang)}{detail} · {_at(c.start)}{rising}")
 
 
+def _state_of(db, setup):
+    """和健康页面同一套判断条件：只看绑了测点的项目，全部能判断才说正常。"""
+    from ..routers.wincc_health import _data, _status  # 只在发摘要时用
+    bound = set(health.bound(setup.config))
+    groups = {g for _, g, signals, _ in health.RULES if any(series in bound for series, _, _ in signals)}
+    data, stable, _, base, hour = _data(db, setup)
+    got = [_status(db, setup, data, stable, base, hour)[g] for g in groups]
+    if got and all(x == "normal" for x in got):
+        return "normal"
+    return "partial" if "normal" in got else "nodata"
+
+
 def _health_lines(db, plant_id, end, lang):
     out = []
     for setup in db.scalars(select(HealthSetup).where(HealthSetup.plant_id == plant_id, HealthSetup.enabled,
@@ -102,7 +115,7 @@ def _health_lines(db, plant_id, end, lang):
         device = db.get(Equipment, setup.equipment_id)
         cases = db.scalars(select(HealthCase).where(
             HealthCase.equipment_id == setup.equipment_id, HealthCase.plant_id == plant_id,
-            HealthCase.last_seen > end - DAY,
+            HealthCase.last_seen > end - DAY, HealthCase.start < end,  # 时段结束后才出现的留给下一份
             HealthCase.verdict.in_(("", "real"))).order_by(HealthCase.level.desc(), HealthCase.last_seen.desc())).all()
         ids = sorted({i for ids, _ in health.bound(setup.config).values() for i in ids})
         recent = {r.pid for r in store.history().rows("hour", ids, end - 3 * HOUR, end) if r.n}
@@ -111,8 +124,8 @@ def _health_lines(db, plant_id, end, lang):
             out.append(f"{_name(device, lang)}：{t('cards', lang, review, len(cases) - review)}")
             out += [_case_line(db, c, lang) for c in cases[:4]]
         else:
-            # 没有新数据不能说正常
-            out.append(f"{_name(device, lang)}：{t('normal' if recent else 'nodata', lang)}")
+            # 没有新数据、基线样本不够都不能说正常
+            out.append(f"{_name(device, lang)}：{t(_state_of(db, setup) if recent else 'nodata', lang)}")
         if missing := len(set(ids) - recent):
             out.append(f"  {t('quality', lang, missing)}")
     return out
@@ -132,7 +145,11 @@ def _process_lines(db, plant_id, start, end, lang, now):
         parts = [t("run", lang, run)] if run else [t("no_run", lang)]
         if ton:
             parts.append(t("ton", lang, round(ton)))
-        for key, label, digits in (("kwh_t", "kwh", 2), ("p80", "p80", 0)):
+        # 单耗按总电量 ÷ 总处理量，不能把各班单耗直接平均
+        paired = [(r["kwh_t"] * r["kwh_ton"], r["kwh_ton"]) for r in rows if r.get("kwh_t") is not None]
+        if paired:
+            parts.append(t("kwh", lang, round(sum(e for e, _ in paired) / sum(n for _, n in paired), 2)))
+        for key, label, digits in (("p80", "p80", 0),):
             values = [r[key] for r in rows if r.get(key) is not None]
             if values:
                 parts.append(t(label, lang, round(sum(values) / len(values), digits or None)))
@@ -161,10 +178,9 @@ def summary(db, plant_id, start, end, lang, now):
 
 def _send(bot, title, lines):
     lang = bot.lang
-    body = [*lines, t("disclaimer", lang), t("where", lang)]
+    # 不附链接（服务器地址多半是内网 IP）；设备名称是手填的，发出前整条再过一遍
+    body = [outbound.scrub(x)[0] for x in (*lines, t("disclaimer", lang), t("where", lang))]
     rows = [[dict(tag="text", text=x)] for x in body]
-    if base := report_schedule._base_url():
-        rows.append([{"tag": "a", "text": t("open", lang), "href": f"{base}/wincc"}])
 
     def send(config):
         feishu.post_message(*config, title, rows)
@@ -184,10 +200,10 @@ def _claim(bot, plant_id, key, value):
         name = f"{bot.id}:{plant_id}:{key}"
         if key == "severe":
             done = state.get(name, [])
-            fresh = [x for x in value if x not in done]
+            fresh = [x for x in value if x not in done][:20]
             if not fresh:
                 return None
-            state[name] = (done + fresh)[-200:]
+            state[name] = (done + fresh)[-2000:]
         else:
             if state.get(name) == value:
                 return None
@@ -226,17 +242,17 @@ def _push(db, plant_id, now):
     bots = feishu.targets(db, "analysis_severe", plant_id)
     if not bots:
         return
-    cases = db.scalars(select(HealthCase).join(HealthSetup, HealthSetup.equipment_id == HealthCase.equipment_id).where(
+    # 先取全部再排除发过的：前面的一直没复核也不能挡住后面的
+    ids = db.scalars(select(HealthCase.id).join(HealthSetup, HealthSetup.equipment_id == HealthCase.equipment_id).where(
         HealthCase.plant_id == plant_id, HealthSetup.enabled, HealthSetup.paused.is_(False), HealthCase.level == 2,
-        HealthCase.verdict == "", HealthCase.last_seen > now - DAY).order_by(HealthCase.id).limit(20)).all()
-    if not cases:
-        return
-    messages = {lang: {c.id: _case_line(db, c, lang) for c in cases} for lang in {b.lang for b in bots}}
+        HealthCase.verdict == "", HealthCase.last_seen > now - DAY).order_by(HealthCase.id)).all()
     db.commit()
     for bot in bots:
-        if fresh := _claim(bot, plant_id, "severe", [c.id for c in cases]):
+        if fresh := _claim(bot, plant_id, "severe", list(ids)):
+            lines = [_case_line(db, db.get(HealthCase, i), bot.lang) for i in fresh]
+            db.commit()
             _record(bot, plant_id, "analysis_severe", ",".join(map(str, fresh)),
-                    _send(bot, t("title_severe", bot.lang), [messages[bot.lang][i] for i in fresh]))
+                    _send(bot, t("title_severe", bot.lang), lines))
 
 
 def run_due(now=None):
