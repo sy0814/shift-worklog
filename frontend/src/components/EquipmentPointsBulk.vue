@@ -7,9 +7,13 @@ import {
   ElButton, ElCheckbox, ElDialog, ElInput, ElMessage, ElOption, ElPagination, ElRadioButton, ElRadioGroup, ElSelect, ElTag,
 } from 'element-plus'
 import api from '../api'
+import SharedNote from './SharedNote.vue'
+import { useAuth } from '../stores/auth'
 import { translateError } from '../apiErrors'
 import { confirmBox } from '../confirm'
 
+const auth = useAuth()
+let params
 const open = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
 const PAGE = 50
@@ -100,7 +104,7 @@ async function load(saved = new Set()) {
   const old = new Map(rows.value.map((g) => [g.key, g]))
   loading.value = true
   try {
-    const { data } = await api.get('/equipment-points/groups')
+    const { data } = await api.get('/equipment-points/groups', { params })
     if (mine !== request) return
     devices.value = new Map(data.equipment.map((d) => [d.id, { ...d, text: [d.code, ...Object.values(d.name), ...Object.values(d.area)].join(' ').toLowerCase() }]))
     rows.value = data.groups.map((g) => ({
@@ -128,6 +132,7 @@ async function load(saved = new Set()) {
 }
 watch(open, (v) => {
   if (!v) { request++; return }
+  params = { plant_id: auth.currentPlant?.id }
   rows.value = []
   expanded.value = new Set()
   q.value = ''
@@ -185,7 +190,7 @@ async function save() {
   saving.value = true
   try {
     const { data } = await api.post('/equipment-points/bulk',
-      { items: [...items].map(([equipment_id, points]) => ({ equipment_id, points })) }, { silent: true })
+      { items: [...items].map(([equipment_id, points]) => ({ equipment_id, points })) }, { params, silent: true })
     ElMessage.success(t('eptb.saved', { n: data.added }))
     await load(saved)
   } catch (err) {
@@ -232,7 +237,7 @@ function fillAbbr(data) {
 async function openAbbr() {
   abbrBusy.value = true
   try {
-    const { data } = await api.get('/equipment-points/abbr')
+    const { data } = await api.get('/equipment-points/abbr', { params })
     if (!open.value) return
     fillAbbr(data)
     abbrOpen.value = true
@@ -248,7 +253,7 @@ async function saveAbbr() {
   }
   abbrBusy.value = true
   try {
-    await api.put('/equipment-points/abbr', { rev: abbrRev, items: abbrItems.value }, { silent: true })
+    await api.put('/equipment-points/abbr', { rev: abbrRev, items: abbrItems.value }, { params, silent: true })
     abbrOpen.value = false
     ElMessage.success(t('common.saved'))
     await load()
@@ -326,6 +331,7 @@ async function closeAbbr(done) {
   </el-dialog>
 
   <el-dialog v-model="abbrOpen" data-enter="ctrl" :title="t('eptb.abbr')" width="min(520px, 94vw)" append-to-body :close-on-click-modal="false" :before-close="closeAbbr">
+    <SharedNote v-if="auth.multiPlant" />
     <p class="eptb-muted eptb-hint">{{ t('eptb.abbrHint') }}</p>
     <el-input v-model="abbrText" type="textarea" :rows="12" :disabled="abbrBusy" :placeholder="t('eptb.abbrPh')" :aria-label="t('eptb.abbr')" />
     <p class="eptb-bad">{{ abbrError }}</p>

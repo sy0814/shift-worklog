@@ -14,16 +14,15 @@ from .. import audit, equipment_parts, permissions, task_service
 from .. import fault_snapshots as fs
 from .. import equipment_access as access
 from ..db import begin_sqlite_write, get_db
-from ..models import Equipment, FaultSnapshot, Task, User, utcnow
-from ..security import get_current_user
+from ..models import Equipment, FaultSnapshot, Task, utcnow
+from .wincc import Target, Who
 
 router = APIRouter(prefix="/api/fault-snapshots", tags=["fault_snapshots"])
 DB = Annotated[Session, Depends(get_db)]
 
 
-def viewer(db: DB, user: Annotated[User, Depends(get_current_user)]):
-    w = permissions.who(db, user)
-    permissions.require(w.has("wincc.snapshot"))
+def viewer(w: Who, pid: Target):
+    permissions.require(w.plant_ok("wincc.snapshot", pid))
     return w
 
 
@@ -41,7 +40,7 @@ def _visible(db, w, task, now):
 
 
 def _editable(w, task):
-    return w.has("wincc.snapshot_edit") and task_service.task_perms(w, task)["edit"]
+    return w.plant_ok("wincc.snapshot_edit", task.plant_id) and task_service.task_perms(w, task)["edit"]
 
 
 def _item(db, w, row, root, last, now):
@@ -50,6 +49,7 @@ def _item(db, w, row, root, last, now):
     return dict(
         id=row.id,
         rev=row.rev,
+        plant_id=root.plant_id,
         task_id=root.id,
         last_task_id=last.id,
         equipment={
@@ -86,6 +86,7 @@ def _item(db, w, row, root, last, now):
 def snapshots(
     db: DB,
     w: View,
+    pid: Target,
     task_id: int | None = None,
     equipment_id: int | None = None,
     roots: str | None = None,
@@ -95,7 +96,10 @@ def snapshots(
         raise HTTPException(422)
     if roots is not None and equipment_id is None:
         raise HTTPException(422)
-    q = select(FaultSnapshot).where(FaultSnapshot.equipment_id.in_(access.ids(w))).order_by(FaultSnapshot.fault_at.desc(), FaultSnapshot.id.desc())
+    roots_in_plant = select(Task.id).where(Task.plant_id == pid)
+    q = (select(FaultSnapshot).where(FaultSnapshot.equipment_id.in_(access.ids(w)),
+                                    FaultSnapshot.root_task_id.in_(roots_in_plant))
+         .order_by(FaultSnapshot.fault_at.desc(), FaultSnapshot.id.desc()))
     if task_id is not None:
         root = fs.endpoints(db, [task_id], backwards=True).get(task_id)
         q = q.where(FaultSnapshot.root_task_id == root)
@@ -121,9 +125,9 @@ def snapshots(
                 .options(selectinload(Task.workers), selectinload(Task.project))
             )
         }
-        for row in rows:
+        for row in fs.in_plant(db, rows, pid):
             task = tasks[last[row.root_task_id]]
-            if _visible(db, w, task, now):
+            if task.plant_id == pid and _visible(db, w, task, now):
                 item = _item(db, w, row, tasks[row.root_task_id], task, fs.ms(now))
                 if roots is not None and row.status == "empty" and row.next_at is None and not item["busy"]:
                     continue
@@ -132,22 +136,22 @@ def snapshots(
                     return {"items": items}
         if len(rows) < 50:
             break
-        q = q.where(tuple_(FaultSnapshot.fault_at, FaultSnapshot.id) < (row.fault_at, row.id))
+        q = q.where(tuple_(FaultSnapshot.fault_at, FaultSnapshot.id) < (rows[-1].fault_at, rows[-1].id))
     return {"items": items}
 
 
-def _get(db, w, ident, edit=False):
+def _get(db, w, pid, ident, edit=False):
     if edit:
-        permissions.require(w.has("wincc.snapshot_edit"))
+        permissions.require(w.plant_ok("wincc.snapshot_edit", pid))
         begin_sqlite_write(db)
     row = db.get(FaultSnapshot, ident, with_for_update=edit)
-    if row is None:
+    if row is None or db.get(Task, row.root_task_id).plant_id != pid or not fs.in_plant(db, [row], pid):
         raise HTTPException(404, "snapshot not found")
     access.require_visible(db, w, row.equipment_id)
     root = db.get(Task, row.root_task_id)
     last_id = fs.endpoints(db, [root.id])[root.id]
     task = db.get(Task, last_id, with_for_update=edit, populate_existing=edit)
-    permissions.require(_visible(db, w, task, utcnow()) and (not edit or _editable(w, task)))
+    permissions.require(task.plant_id == pid and _visible(db, w, task, utcnow()) and (not edit or _editable(w, task)))
     return row, root, task
 
 
@@ -156,12 +160,13 @@ def data(
     ident: int,
     db: DB,
     w: View,
+    pid: Target,
     precision: Literal["sec", "minute"],
     start: int,
     end: int,
     limit: int = Query(1500, alias="max", ge=1, le=10000),
 ):
-    row, _, _ = _get(db, w, ident)
+    row, _, _ = _get(db, w, pid, ident)
     a, b = fs.bounds(fs.ms(row.fault_at), precision, fs.ms(utcnow()))
     start, end = max(start, a), min(end, b)
     if start >= end:
@@ -199,12 +204,12 @@ class Correction(Revision):
     fault_at: StrictInt
 
 
-def _request(db, w, ident, rev, at=None):
-    row, root, task = _get(db, w, ident, edit=True)
+def _request(db, w, pid, ident, rev, at=None):
+    row, root, task = _get(db, w, pid, ident, edit=True)
     if rev != row.rev:
         raise HTTPException(409, "snapshot was changed by someone else")
     now = utcnow()
-    target = {"user_id": w.user.id, "entity": "fault_snapshot", "entity_id": ident}
+    target = {"user_id": w.user.id, "entity": "fault_snapshot", "entity_id": ident, "extra": {"plant_id": pid}}
     old_at = fs.ms(row.fault_at)
     old_source = row.fault_source
     if at is not None:
@@ -232,7 +237,7 @@ def _request(db, w, ident, rev, at=None):
             )
     if at is None or (at == old_at and old_source == "manual"):
         audit.log(db, **target, action="recapture")
-    fs.include_linked(db, row)
+    fs.include_linked(db, row, pid)
     row.rev += 1
     row.updated_at = row.next_at = now
     row.attempts = 0
@@ -243,10 +248,10 @@ def _request(db, w, ident, rev, at=None):
 
 
 @router.put("/{ident}")
-def correct(ident: int, body: Correction, db: DB, w: View):
-    return _request(db, w, ident, body.rev, body.fault_at)
+def correct(ident: int, body: Correction, db: DB, w: View, pid: Target):
+    return _request(db, w, pid, ident, body.rev, body.fault_at)
 
 
 @router.post("/{ident}/recapture")
-def recapture(ident: int, body: Revision, db: DB, w: View):
-    return _request(db, w, ident, body.rev)
+def recapture(ident: int, body: Revision, db: DB, w: View, pid: Target):
+    return _request(db, w, pid, ident, body.rev)

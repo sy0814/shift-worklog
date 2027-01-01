@@ -143,8 +143,8 @@ def due_period(kind: str, at: str, now: datetime) -> tuple[date, date] | None:
 
 
 def departments_with_teams(db: Session) -> list[int]:
-    return list(db.scalars(select(Department.id).where(
-        Department.is_active.is_(True), Department.id.in_(select(Team.department_id))).order_by(Department.id)))
+    return list(db.scalars(select(Department.id).join(Plant).where(
+        Plant.enabled, Department.is_active.is_(True), Department.id.in_(select(Team.department_id))).order_by(Department.id)))
 
 
 # ---------- 定时任务 ----------
@@ -177,6 +177,7 @@ def run_due(now: datetime | None = None) -> int:
             if analysis.busy(db):
                 return made
             if not company and db.scalar(select(Department.plant_id).where(
+                    Department.plant_id.in_(select(Plant.id).where(Plant.enabled)),
                     Department.id == dept, Department.is_active,
                     Department.id.in_(select(Team.department_id))).with_for_update()) != pid:
                 continue

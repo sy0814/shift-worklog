@@ -255,9 +255,11 @@ def _item(row, wincc):
     return item
 
 
-def list_rows(db, *, wincc=False, q="", state="", page=1, size=50):
+def list_rows(db, *, wincc=False, used=None, q="", state="", page=1, size=50):
     query = select(Translation)
     if wincc:
+        if used is not None:
+            query = query.where(Translation.text.in_(used))
         rows = db.scalars(query.where(Translation.wincc).order_by(Translation.id))
         items = [_item(r, True) for r in rows]
         return dict(ready=translator.is_configured(), pending=sum(i["status"] == "pending" for i in items), items=items)
@@ -283,11 +285,13 @@ def list_rows(db, *, wincc=False, q="", state="", page=1, size=50):
                 items=[_item(r, False) for r in rows])
 
 
-def edit_row(db, ident, body, uid, *, wincc=False):
+def edit_row(db, ident, body, uid, *, wincc=False, used=None):
     begin_sqlite_write(db)
     query = select(Translation).where(Translation.id == ident)
     if wincc:
         query = query.where(Translation.wincc)
+        if used is not None:
+            query = query.where(Translation.text.in_(used))
     row = db.scalar(query.with_for_update())
     if row is None:
         if wincc:
@@ -302,10 +306,12 @@ def edit_row(db, ident, body, uid, *, wincc=False):
     return item
 
 
-def retry_rows(db, uid, *, wincc=False):
+def retry_rows(db, uid, *, wincc=False, used=None):
     stmt = update(Translation).where(Translation.status == "failed", ~Translation.manual)
     if wincc:
         stmt = stmt.where(Translation.wincc)
+        if used is not None:
+            stmt = stmt.where(Translation.text.in_(used))
     n = db.execute(stmt.values(status="pending", attempts=0)).rowcount
     audit.log(db, user_id=uid, action="retry", entity="translation", entity_id=0, extra={"queued": n})
     db.commit()

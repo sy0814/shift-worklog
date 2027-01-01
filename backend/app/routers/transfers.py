@@ -25,23 +25,21 @@ class FileTransferIn(BaseModel, extra="forbid"):
 
 
 def can_edit(w: Who, module: str, plant_id: int | None) -> bool:
-    return w.has("wincc.edit") if module == "wincc" else w.plant_ok(f"{module}.edit", plant_id)
+    return w.plant_ok(f"{module}.edit", plant_id)
 
 
 def can_view(w: Who, module: str, plant_id: int | None = None) -> bool:
-    if module == "wincc":
-        return w.has("wincc.view") or w.has("wincc.edit")
     return w.plant_ok(f"{module}.view", plant_id) or can_edit(w, module, plant_id)
 
 
 def can_export(w: Who, module: str, plant_id: int | None = None) -> bool:
     # 两张拓扑图共用导入导出权限，看和改仍各管各的。
-    allowed = w.has("wincc.export") if module == "wincc" else w.plant_ok("topology.export", plant_id)
+    allowed = w.plant_ok("wincc.export" if module == "wincc" else "topology.export", plant_id)
     return allowed and can_view(w, module, plant_id)
 
 
 def can_import(w: Who, module: str, plant_id: int | None = None) -> bool:
-    allowed = w.has("wincc.import") if module == "wincc" else w.plant_ok("topology.import", plant_id)
+    allowed = w.plant_ok("wincc.import" if module == "wincc" else "topology.import", plant_id)
     return allowed and can_edit(w, module, plant_id)
 
 
@@ -58,11 +56,9 @@ def transfer(body: FileTransferIn, plant_id: int | None = None, db: Session = De
              user: User = Depends(get_current_user)):
     w = who(db, user)
     module, _, operation = body.kind.partition("_")
-    pid = None
-    if module != "wincc":
-        if plant_id is not None and body.plant_id is not None and plant_id != body.plant_id:
-            raise HTTPException(409, "record changed by others")
-        pid = departments.page_plant(db, w, body.plant_id if body.plant_id is not None else plant_id, write=True)
+    if plant_id is not None and body.plant_id is not None and plant_id != body.plant_id:
+        raise HTTPException(409, "record changed by others")
+    pid = departments.page_plant(db, w, body.plant_id if body.plant_id is not None else plant_id, write=True)
     if operation == "backup":  # 覆盖前备份或保存冲突时抢救本人的修改
         require(can_edit(w, module, pid))
     elif operation == "import":
@@ -71,5 +67,5 @@ def transfer(body: FileTransferIn, plant_id: int | None = None, db: Session = De
         require(can_export(w, module, pid))
     audit.log(db, user_id=user.id, action="import" if operation == "import" else "export",
               entity="camera_topology" if module == "camera" else module, entity_id=body.kind,
-              extra={"plant_id": pid} if pid is not None else None)
+              extra={"plant_id": pid})
     db.commit()

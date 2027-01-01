@@ -631,7 +631,11 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 Izvezene datoteke (i preuzeti HTML) sadrže stvarne IP adrese i fotografije sa terena. Ne objavljujte ih javno.
 
 ### 10.5 MPP MES (ranije WinCC nadzor)
-„MPP MES”, dugme u gornjem redu strane „Flotacija” i stavka u gornjem meniju grupe (na telefonu u „Još”). Kolektor šalje podatke iz WinCC-a na ovaj server, samo u jednom smeru, a pregledaju se na stranici. **Podaci se samo gledaju, opremom se odavde ne upravlja.** Na početku stranicu vidi samo administrator sistema. Drugim ulogama pristup se daje u „Uloge i prava → MPP MES”.
+Na stranici svoje celine (npr. „Flotacija”) izaberite „MPP MES” u gornjem redu. Ova opcija je i u gornjem meniju grupe (na telefonu u „Još”). Kolektor šalje podatke iz WinCC-a na ovaj server, samo u jednom smeru, a pregledaju se na stranici. **Podaci se samo gledaju, opremom se odavde ne upravlja.** Na početku stranicu vidi samo administrator sistema. Drugim ulogama pristup se daje u „Uloge i prava → MPP MES”.
+
+Ako imate pristup većem broju celina, na vrhu izaberite celinu. Sačuvajte izmene pre prelaska u drugu celinu. Svaka celina ima svoje šeme, tačke, grupe trendova, istoriju alarma i izveštaje. Veze sa opremom i snimci kvarova koriste tačke te celine. Biblioteka delova je zajednička pa izmene mogu uticati i na šeme drugih celina. Svako slovo izvora može se upotrebiti samo jednom u celom preduzeću.
+
+Za izveštaje po smenama i broj alarma važi vreme smena celine kojoj izvor pripada. Ako pri podešavanju izlaza podataka ili alarma za bota jedne celine ne označite nijedan izvor, obuhvaćeni su svi izvori te celine. Izvori naknadno dodati u drugim celinama ostaju van tog izbora. Postojeće adrese i ključevi i dalje važe.
 
 - **Gore desno** je stanje svakog izvora i koliko je podataka primljeno u poslednjih sat vremena. Kod „Prekid veze” i „Podaci ne stižu” uređaji na šemi izblede i umesto vrednosti stoji „—”. Stare vrednosti se ne prikazuju kao trenutne.
 - **Šema procesa**: zeleno radi (i pokreće se), sivo stoji, crveno trepće kad je kvar, izbledelo nema podatke. Uvećajte točkićem ili sa dva prsta, pomerajte prevlačenjem (najviše se umanjuje do cele šeme; van šeme se ne može). Kliknite uređaj da vidite vrednosti, pa „Prikaži trend”; **dvoklik na uređaj odmah otvara trend**. „Ceo ekran” ostavlja samo šemu i red za izbor šeme; na telefonu se prikaz sam okreće vodoravno (držite telefon položeno). Vraćate se dugmetom „Izađi iz celog ekrana” ili tasterom za nazad. Pored „Radi”, „Stoji” i „Kvar” stoji broj uređaja na ovoj šemi; klik vodi na jedan od njih, sledeći klik na naredni. Znak ⚠ uz naziv šeme pokazuje broj kvarova na njoj. „‹” i „›” menjaju šemu. Na računaru, tabletu i otvorenom preklopnom telefonu, u prikazu preko celog ekrana (kad ima više šema) sve šeme su poređane kao dugmad iznad šeme; klik prelazi na izabranu, a crveni broj je broj kvarova na njoj. Dugmad sa isprekidanim okvirom su paneli podataka i otvaraju se u prozoru.
@@ -758,7 +762,7 @@ Obimi:
   - **„svoj pogon"**: sve ekipe u pogonu osobe.
   - **„svoja celina"**: svi pogoni celine kojoj osoba pripada. Osoba sa pravom „Pregled zadataka" u tom obimu, na primer direktor fabrike, može da bira te pogone u gornjoj traci.
   - **„celo preduzeće"** (ranije „cela fabrika"): svi pogoni svih celina. Osoba sa pravom „Pregled zadataka" u tom obimu može da izabere bilo koji pogon.
-  - Administrator sistema dugmetom „Prava za celo preduzeće" gore desno vidi koje uloge imaju prava u tom obimu i za svaku bira „Zadrži" ili „Samo svoja celina". Pregled, izmene, uvoz i izvoz obe topologije možete ograničiti na svoju celinu. MPP MES i pregled poslovanja i dalje važe za celo preduzeće. Ništa se ne menja automatski.
+  - Administrator sistema dugmetom „Prava za celo preduzeće" gore desno vidi koje uloge imaju prava u tom obimu i za svaku bira „Zadrži" ili „Samo svoja celina". Prava za obe topologije, MPP MES i pregled poslovanja možete ograničiti na svoju celinu. Ništa se ne menja automatski.
 
 - Koristite „Pretraga prava" ili označite „Samo dozvoljeno" da skratite spisak.
 - **„Naziv i podešavanja"**: naziv uloge, način prijave („Nalog za rukovodstvo (korisničko ime + lozinka)" / „Lični nalog (slika + lična lozinka)") i „Posebno na početnoj", za prikaz uloge odvojeno na vrhu pregleda radnika u smeni. Uloge koje ste sami napravili ovde se i brišu.
@@ -890,7 +894,15 @@ Administratori celine i pogona u grupama svoje celine imaju ista prava kao admin
 
 Stalnu dugmad u gornjem redu i redu pogona (pregled poslovanja, upravljanje sistemom, MPP MES, cela flotacija) administrator sistema u „Upravljanje sistemom → Celine preduzeća”, kartica „Stalna dugmad”, preimenuje, sakriva i pomera („Upravljanje sistemom” se ne može sakriti).
 
-Administrator sistema u „Sistemska podešavanja” dodaje, preimenuje i briše celine preduzeća i pogone, a redosled menja sa „Gore” i „Dole”. Celina sa pogonima i pogon sa ekipama ne mogu se obrisati; „Flotacija” uvek ostaje.
+Uz pravo „Svoja celina”, **Pregled poslovanja** prikazuje samo jedinice i podatke vaše celine. Naslov i zbirove za celo preduzeće vide samo osobe sa pravom „Celo preduzeće”.
+
+Administrator sistema uređuje celine u „Upravljanje sistemom → Celine preduzeća”, a pogone u „Upravljanje celinom”. Nije moguće obrisati celinu koja ima pogone, pogon koji ima grupe ili „Flotaciju”.
+
+**Aktiviranje celine** (samo administrator sistema)
+
+1. Nova celina ima status „U pripremi”. Unesite jedinice, radnike, naloge i ekipe. Otvorite podešavanja smena te celine i proverite vreme početka smena. Unos zadataka, projekata, prisustva i prometa rezervnih delova još nije moguć. Sistem ne dodeljuje automatski obilaske.
+2. U „Upravljanje sistemom → Celine preduzeća” pronađite celinu i izaberite „Aktiviraj”. Proverite koje uloge sa pravima za celo preduzeće još nisu potvrđene, da li je pregledano vreme smena i koliko ima aktivnih jedinica i ekipa. Spisak služi kao podsetnik. Možete se vratiti ili odmah potvrditi.
+3. Kada se prikaže „Aktivno”, dozvoljen je unos poslovnih podataka. Povratak u pripremu nije moguć. „Flotacija” je uvek aktivna. Celine koje su pre nadogradnje imale jedinice ili podatke već su aktivne.
 
 ### 12.1 Upravljanje pogonima (administratori sistema)
 Otvorite „Podešavanja" → „Pogoni". Dodajte pogon (unesite naziv na jednom jeziku i sistem će ga prevesti), preimenujte ga, isključite ili obrišite.

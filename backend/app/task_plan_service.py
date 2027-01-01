@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from . import audit
 from .config import get_settings
 from .db import SessionLocal
-from .models import Task, utcnow
+from .models import Plant, Task, utcnow
 from .schedule_service import load_schedule
 from .shifts import Schedule
 from .work_hours import in_hours
@@ -63,7 +63,7 @@ def plan_slot(sched: Schedule, at: datetime, team_id: int | None, dept: int | No
 def activate_due(db: Session, now: datetime | None = None) -> int:
     """「到时在班的主班组」的预订，到出现时间（visible_from）时按最新排班重新算一次班组（中间可能调过班），只算一次。调用方 commit。"""
     now = now or utcnow()
-    tasks = list(db.scalars(select(Task).where(
+    tasks = list(db.scalars(select(Task).join(Plant).where(Plant.enabled,
         Task.plan_auto.is_(True), Task.status == "not_started",
         Task.handover_count == 0, Task.visible_from <= now,
     ).order_by(Task.id).with_for_update(of=Task)))

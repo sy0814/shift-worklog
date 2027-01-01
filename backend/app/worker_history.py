@@ -12,8 +12,8 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit
-from .models import Worker, WorkerSchedule, utcnow
+from . import audit, plant_scope
+from .models import Plant, Worker, WorkerSchedule, utcnow
 from .shifts import Cycle
 
 EPOCH = date(2000, 1, 1)  # 最早的一条记录从这天起（等于「一直以来」）
@@ -141,7 +141,9 @@ def sync_account(db: Session, worker: Worker) -> None:
 
 def sync_current(db: Session, today: date) -> int:
     """把每个人的 workers.team_id 更新成今天有效的班组（提前登记的变更到日子自动生效）。返回改了几个。"""
-    workers = list(db.scalars(select(Worker)))
+    people = plant_scope.worker_plants().subquery()
+    paused = select(people.c.id).join(Plant, Plant.id == people.c.plant).where(~Plant.enabled)
+    workers = list(db.scalars(select(Worker).where(Worker.id.not_in(paused))))
     tl = Timelines(db, workers)
     n = 0
     for w in workers:

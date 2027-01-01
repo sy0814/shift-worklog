@@ -46,8 +46,11 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
     permissions.require(who.has("overview.view"))
     sched = load_schedule(db)
     now = local_now()
-    day, kind = sched.for_dept(None).shift_at(now)  # 公司级标题和统计日期沿用选矿厂
-    out = {d.id: UnitCounts(id=d.id) for d in departments.all_departments(db, active_only=True)}
+    pid = who.home_plant if who.scope("overview.view") == "plant" else None
+    calendar = sched.for_plant(pid) if pid is not None else sched.for_dept(None)
+    day, kind = calendar.shift_at(now)
+    out = {d.id: UnitCounts(id=d.id) for d in departments.all_departments(db, active_only=True)
+           if pid is None or d.plant_id == pid}
 
     slots = {dept: sched.for_dept(dept).shift_at(now) for dept in out}
     for dept, people in roster.by_department(db, sched, slots, now).items():
@@ -55,23 +58,31 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
     for field, conditions in (("in_progress", [Task.status == "in_progress"]),
                               ("not_started", [Task.status == "not_started"]),
                               ("overdue", [overdue_clause(db, now)])):
-        for dept, n in _count_tasks(db, *conditions).items():
+        if pid is not None:
+            conditions.append(Task.plant_id == pid)
+        for dept, n in _count_tasks(db, Team.department_id.in_(out), *conditions).items():
             if dept in out:
                 setattr(out[dept], field, n)
 
     # 本月故障：口径和「设备统计」一样，一条移交链算一次（一条链关联几台设备也只算一次）
-    equipment = list(db.scalars(access.ids(who)))
-    teams = dict(db.execute(select(Team.id, Team.department_id)).all())
+    ids = access.ids(who)
+    if pid is not None:
+        # 共用设备可能由别厂建档，故障仍算在本厂的任务上。
+        ids = ids.where((Equipment.plant_id == pid) | Equipment.company_shared)
+    equipment = list(db.scalars(ids))
+    teams = dict(db.execute(select(Team.id, Team.department_id).where(Team.department_id.in_(out))).all())
     faults = defaultdict(set)
-    for chain_list in equipment_stats.chains(db, equipment, day.replace(day=1), day, who).values():
+    for chain_list in equipment_stats.chains(db, equipment, day.replace(day=1), day, who, plant_id=pid).values():
         for c in chain_list:
             if c.fault:
                 faults[teams.get(c.root.team_id)].add(c.root.id)
 
-    pending = dict(db.execute(select(SpareUsage.department_id, func.count()).where(SpareUsage.status == "pending")
+    pending = dict(db.execute(select(SpareUsage.department_id, func.count()).where(
+        SpareUsage.department_id.in_(out), SpareUsage.status == "pending")
                               .group_by(SpareUsage.department_id)).all())
     low = defaultdict(int)
-    for part in db.scalars(select(SparePart).where(SparePart.is_active.is_(True), SparePart.minimum_qty > 0)):
+    for part in db.scalars(select(SparePart).where(SparePart.department_id.in_(out),
+                                                   SparePart.is_active.is_(True), SparePart.minimum_qty > 0)):
         if sum(b.quantity - b.reserved_qty for b in part.balances) < part.minimum_qty:
             low[part.department_id] += 1
     for dept, row in out.items():

@@ -39,10 +39,10 @@ export const useAuth = defineStore('auth', {
       const shop = s.departments.find((d) => d.id === id)?.workshop_id
       return shop == null ? 'concentrator' : s.workshops.find((w) => w.id === shop)?.plant
     },
-    // 不止一个厂有在用的单位：只有一个厂时不显示和「全公司共用」有关的东西
+    // 已启用或有在用单位的厂。只有一个厂时不显示和「全公司共用」有关的东西。
     activePlants() {
       const codes = new Set(this.departments.filter((d) => d.is_active).map((d) => this.plantOfDept(d.id)))
-      return this.plants.filter((p) => codes.has(p.code))
+      return this.plants.filter((p) => p.enabled || codes.has(p.code))
     },
     multiPlant() { return this.activePlants.length > 1 },
     currentPlant() {
@@ -52,7 +52,7 @@ export const useAuth = defineStore('auth', {
     currentDept: (s) => s.departments.find((d) => d.id === s.dept) || null,
     // 本人角色「看任务」是本厂的人（例如厂长）：能在本厂的单位之间切换（不受正在代管哪个单位影响）
     seesPlant: (s) => !!s.user?.plant_view,
-    // 有地方可回 MICA 首页的人：能看全公司或本厂的，或者能看 MPP MES 的（它在选矿厂页面上）
+    // 有地方可回 MICA 首页的人：能看全公司或本厂的，或者能看 MPP MES 的
     hasHome() { return this.isWide || this.isDirect || (!!this.user && (this.can('wincc.view') || this.can('wincc.edit') || this.isAreaAdmin)) },
     // 厂部管理员、车间管理员（系统管理员指定的）：管得了哪些厂部、车间
     allowedDept: (s) => (id) => !!s.user && (s.user.can_switch_dept || s.user.home_department === id || !!s.user.switch_departments?.includes(id)),
@@ -71,6 +71,9 @@ export const useAuth = defineStore('auth', {
     isAdmin: (s) => s.user?.role === 'admin',
     // 角色权限：scope('task.edit') → none / self / team / dept / plant / all；can('export') → 有没有（不是 none）
     scope: (s) => (perm) => (s.user?.role === 'admin' ? 'all' : s.user?.perms?.[perm] || 'none'),
+    plantOk() {
+      return (perm, code) => this.scope(perm) === 'all' || (this.scope(perm) === 'plant' && !!code && code === this.user?.home_plant)
+    },
     can: (s) => (perm) => s.user?.role === 'admin' || (s.user?.perms?.[perm] || 'none') !== 'none',
     // 本班组 + 当天合并显示的班组
     inGroup: (s) => (teamId) => s.user?.role === 'admin' || (s.user?.group_team_ids || []).includes(teamId),

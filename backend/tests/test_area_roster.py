@@ -129,7 +129,8 @@ def test_import_cannot_change_a_manager(client, admin_h, rollback_case):
 
 def test_area_admin_is_group_admin_inside_own_area_only(client, admin_h, rollback_case):
     """进下属班组相当于班组管理员：任务、排班、出勤；范围外、别人的权限不变。"""
-    h, _, shop, group, me = setup(client, admin_h, "workshop")
+    h, plant, shop, group, me = setup(client, admin_h, "workshop")
+    assert client.post(f"/api/plants/{plant['id']}/enable", headers=admin_h).status_code == 200
     outside = client.post("/api/departments", headers=admin_h, json=body("别的班组")).json()
     team = client.post("/api/teams", headers={**admin_h, "X-Department": str(group["id"])},
                        json={"name_zh": "下属1班", "name_sr": "s1", "name_en": "s1", "kind": "manual"})

@@ -666,17 +666,19 @@ def test_wincc_anomalies_equipment_scope(client, admin_h, factory):
     viewer = person(a.team, custom(client, admin_h, **{"equipment.view": "plant", "wincc.view": "all", "wincc.edit": "all"}))
     mine, other = equipment(client, a)["id"], equipment(client, c)["id"]
     with SessionLocal.begin() as db:
-        rows = [WinccAnomaly(equipment_id=eid, kind="stop", start=3600, end=7200) for eid in (mine, other)]
+        rows = [WinccAnomaly(plant_id=plant, equipment_id=eid, kind="stop", start=3600, end=7200)
+                for plant, eid in ((a.plant, mine), (c.plant, other))]
         db.add_all(rows)
         db.flush()
         ids = [r.id for r in rows]
 
     def seen(h):
-        return {i["id"] for i in ok(client.get("/api/wincc/anomalies", headers=h))["items"]} & set(ids)
+        return {i["id"] for pid in (a.plant, c.plant)
+                for i in ok(client.get("/api/wincc/anomalies", headers=h, params={"plant_id": pid}))["items"]} & set(ids)
 
     assert seen(viewer.h) == {ids[0]} and seen(admin_h) == set(ids)
-    ok(client.post(f"/api/wincc/anomalies/{ids[0]}", headers=viewer.h, json={"verdict": "real"}))
-    denied(client.post(f"/api/wincc/anomalies/{ids[1]}", headers=viewer.h, json={"verdict": "real"}))
+    ok(client.post(f"/api/wincc/anomalies/{ids[0]}?plant_id={a.plant}", headers=viewer.h, json={"verdict": "real"}))
+    denied(client.post(f"/api/wincc/anomalies/{ids[1]}?plant_id={c.plant}", headers=viewer.h, json={"verdict": "real"}))
     with SessionLocal.begin() as db:
         db.get(Equipment, other).company_shared = True
     assert seen(viewer.h) == set(ids)

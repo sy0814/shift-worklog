@@ -20,7 +20,7 @@ from . import audit, departments, plant_scope, translation_service
 from .config import get_settings
 from .db import SessionLocal
 from .inspection_schedule import Rule, assignment, next_occurrence
-from .models import Department, InspectionRun, InspectionTemplate, Task, Worker, utcnow
+from .models import Department, InspectionRun, InspectionTemplate, Plant, Task, Worker, utcnow
 from .schedule_service import load_schedule
 from .translator import LANGS
 
@@ -220,7 +220,7 @@ def run_due() -> int:
     """定时任务入口：处理所有到期的巡查项。返回生成的任务数。"""
     now_utc = utcnow()
     now_local = to_local(now_utc)
-    due = select(InspectionTemplate).join(Department).where(
+    due = select(InspectionTemplate).join(Department).join(Plant).where(Plant.enabled,
         Department.is_active.is_(True), InspectionTemplate.enabled.is_(True), InspectionTemplate.next_run_at <= now_utc)
     with SessionLocal() as db:
         ids = db.scalars(due.with_only_columns(InspectionTemplate.id)).all()

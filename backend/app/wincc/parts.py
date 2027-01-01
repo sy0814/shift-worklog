@@ -194,8 +194,10 @@ def lock(db):
         db.execute(text("LOCK TABLE wincc_parts IN EXCLUSIVE MODE"))
 
 
-def usage(db):
+def usage(db, screen_ids=None):
     query = select(WinccScreen.data).execution_options(yield_per=10)
+    if screen_ids is not None:
+        query = query.where(WinccScreen.id.in_(screen_ids))
     return Counter(s["type"][5:] for data in db.scalars(query)
                    for s in shapes(data) if (s.get("type") or "").startswith("part_"))
 

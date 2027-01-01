@@ -288,6 +288,7 @@ const VAL = {
 }
 // 没有编号、用固定代号表示的对象（entity_id 里的 - 换成 _）
 const ITEM = [
+  ['shift_reviewed', '已查看班次时间', 'pregled početka smena', 'shift start times reviewed'],
   // 导入导出的文件种类（/api/transfers）
   ['wincc_points', '变量表', 'promenljive', 'variables'],
   ['wincc_html', '离线 HTML', 'HTML za rad bez mreže', 'offline HTML'],

@@ -1,7 +1,7 @@
 """试卷、分配共用的时间和状态规则。读请求按时间推算，不等定时任务落库。"""
 from sqlalchemy import func, select, update
 
-from . import audit, permissions
+from . import audit, permissions, plant_scope
 from .db import SessionLocal
 from .exam_bank import _utc
 from .models import Exam, ExamAnswer, ExamAssignment, ExamItem, Role, User, Worker, utcnow
@@ -100,7 +100,9 @@ def run_due(now=None):
     due = (a.status == "in_progress", a.deadline_at <= now)
     with SessionLocal() as db:
         # 两个索引分别找整场截止和个人限时。空轮次只有 SELECT。
-        ids = db.scalars(select(Exam.id).where(*expired).union(select(a.exam_id).where(*due))).all()
+        ready = Exam.department_id.in_(plant_scope.enabled_departments())
+        ids = db.scalars(select(Exam.id).where(ready, *expired).union(
+            select(a.exam_id).join(Exam).where(ready, *due))).all()
         for ident in ids:
             exam = lock_exam(db, ident, Exam.status == "published")
             if exam and utc(exam.closes_at) <= now:

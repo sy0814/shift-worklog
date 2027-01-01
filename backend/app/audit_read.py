@@ -6,7 +6,7 @@ from collections import defaultdict
 
 from sqlalchemy import case, func, select
 
-from . import models as m
+from . import departments, models as m
 
 
 def ident(value):
@@ -135,6 +135,10 @@ def labels(db, rows, lang):
         "shift_config", "holiday", "setting", "topology", "camera_topology", "camera_photo",
         "ai_report", "report_schedule", "feishu_webhook", "wincc_bot")
         and (r.extra or {}).get("plant_id")}
+    wincc = {r.id: r.extra["plant_id"] for r in rows if (r.extra or {}).get("plant_id")
+             and (r.entity.startswith("wincc") or r.entity == "fault_snapshot" or r.field == "wincc_points")}
+    if wincc and departments.single_plant(db) is None:
+        scoped.update(wincc)
     want["plant"].update(scoped.values())
     names = _lookup(db, want, lang)
     for entity, links in tasks.items():

@@ -182,7 +182,10 @@ class Schedule:
         if not self.calendars:
             return self
         pid = self.dept_plants[dept] if dept is not None else self.concentrator_id
-        if pid == self.plant_id:
+        return self.for_plant(pid)
+
+    def for_plant(self, pid: int) -> "Schedule":
+        if not self.calendars or pid == self.plant_id:
             return self
         if pid not in self._views:
             self._views[pid] = replace(self, plant_id=pid, **self.calendars[pid])

@@ -66,19 +66,22 @@ class Chain:
         return _aware(self.last.end_at) if self.last.status == "done" else None
 
 
-def chains(db: Session, equipment_ids: list[int], start: date, end: date, who: Who) -> dict[int, list[Chain]]:
+def chains(db: Session, equipment_ids: list[int], start: date, end: date, who: Who,
+           *, plant_id=None) -> dict[int, list[Chain]]:
     """{设备 id: [移交链]}，链的第一条任务班次日期在 [start, end] 里。"""
     if not equipment_ids:
         return {}
     # 旧跨厂移交链可能只有中间或末尾几段可见。按原链去重，只读取可见段的内容和日志。
     chain_ids = select(Task.id, Task.id.label("root"), literal(0).label("depth")).where(
         task_equipment.matches(equipment_ids), Task.source_task_id.is_(None),
-        Task.shift_date.between(start, end),
+        Task.shift_date.between(start, end), True if plant_id is None else Task.plant_id == plant_id,
     ).cte(recursive=True)
     chain_ids = chain_ids.union_all(select(Task.id, chain_ids.c.root, chain_ids.c.depth + 1)
                                     .join(chain_ids, Task.source_task_id == chain_ids.c.id))
     query = (select(chain_ids.c.root, Task).join_from(chain_ids, Task, Task.id == chain_ids.c.id)
              .where(equipment_access.stats_tasks(who)).order_by(chain_ids.c.root, chain_ids.c.depth))
+    if plant_id is not None:
+        query = query.where(Task.plant_id == plant_id)
     sequences = defaultdict(list)
     for root, task in db.execute(query):
         sequences[root].append(task)

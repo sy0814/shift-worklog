@@ -16,6 +16,7 @@ import { themeChosen } from '../theme'
 const { t, locale } = useI18n()
 const auth = useAuth()
 const route = useRoute()
+const props = defineProps({ plant: String })
 
 const tabs = computed(() => navRow(
   auth.plants.map((p) => ({ key: p.code, label: localName(p), to: { name: 'plant', params: { plant: p.code } } })),
@@ -32,7 +33,7 @@ const current = computed(() => {
   if (route.name === 'overview') return 'overview'
   if (route.name === 'company-ask') return 'ask'
   if (route.name === 'plant') return route.params.plant
-  return 'concentrator' // /portal、MPP MES
+  return props.plant || 'concentrator'
 })
 
 const logout = useLogout()

@@ -8,9 +8,8 @@ from sqlalchemy.orm import Session
 
 from .. import app_settings, audit, departments, permissions, translation_service
 from ..departments import get_dept, get_view_dept, target_plant
-from ..db import get_db
-from ..db import Base
-from ..models import Department, Holiday, ShiftConfig, Team, TeamShiftOverride, User, Worker, utcnow
+from ..db import Base, begin_sqlite_write, get_db
+from ..models import Department, Holiday, Plant, PlantSetting, ShiftConfig, Team, TeamShiftOverride, User, Worker, utcnow
 from ..schedule_service import check_cycle, load_schedule, local_now, night_start, slot
 from ..schemas import (
     CalendarDay,
@@ -81,6 +80,25 @@ def get_config(db: Session = Depends(get_db), dept: int | None = Depends(get_dep
     return db.scalar(select(ShiftConfig).where(ShiftConfig.plant_id == app_settings.plant_for(db, dept)))
 
 
+def _reviewed(db, pid, uid):
+    if db.get(Plant, pid).enabled:
+        return
+    begin_sqlite_write(db)
+    if db.get(Plant, pid, with_for_update=True, populate_existing=True).enabled or db.get(PlantSetting, (pid, "shift_reviewed")):
+        return
+    db.add(PlantSetting(plant_id=pid, key="shift_reviewed", value=True))
+    audit.log(db, user_id=uid, action="update", entity="setting", entity_id="shift_reviewed",
+              new=True, extra={"plant_id": pid})
+
+
+@router.post("/shifts/config/review", status_code=204)
+def review_config(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin),
+                  pid: int = Depends(target_plant)):
+    """只有管理员打开班次时间页才计入清单，节假日页面的读取不计。"""
+    _reviewed(db, pid, admin.id)
+    db.commit()
+
+
 @router.put("/shifts/config", response_model=ShiftConfigOut)
 def put_config(body: ShiftConfigIn, db: Session = Depends(get_db),
                admin: User = Depends(require_admin), pid: int = Depends(target_plant)):
@@ -88,6 +106,7 @@ def put_config(body: ShiftConfigIn, db: Session = Depends(get_db),
     if not (body.day_start < body.middle_start < body.night_start):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "shift start times must be increasing")
     cfg = db.scalar(select(ShiftConfig).where(ShiftConfig.plant_id == pid))
+    _reviewed(db, pid, admin.id)
     audit.log_changes(db, cfg, body.model_dump(), user_id=admin.id, entity="shift_config", entity_id=cfg.id,
                       extra={"plant_id": cfg.plant_id})
     db.commit()

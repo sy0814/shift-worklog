@@ -3,7 +3,7 @@
 from collections import defaultdict
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlalchemy import select, text
 
@@ -11,22 +11,14 @@ from .. import audit, equipment_access as access, permissions
 from ..db import begin_sqlite_write
 from ..equipment_point_groups import build_groups
 from ..models import AppSetting, Equipment, EquipmentPoint, WinccPoint, WinccScreen, WinccSource
-from ..wincc import screens, views
+from ..wincc import scope, screens, views
 from . import equipment_points as links, transfers
-from .equipment_points import DB, Current
+from .equipment_points import DB, Linker
+from .wincc import Target
 
 router = APIRouter(prefix="/api/equipment-points", tags=["equipment"])
 ABBR = "equipment_point_abbr"
 _LANGS = ("zh", "sr", "en")
-
-
-def _linker(db: DB, user: Current):
-    who = permissions.who(db, user)
-    permissions.require(who.has("wincc.link"))
-    return who
-
-
-Linker = Annotated[permissions.Who, Depends(_linker)]
 
 
 def _abbr(db):
@@ -74,11 +66,11 @@ def put_abbr(body: AbbrIn, db: DB, who: Linker):
     return new
 
 
-def _screen_names(db, who):
+def _screen_names(db, who, plant_id):
     names = defaultdict(set)
-    if not transfers.can_view(who, "wincc"):
+    if not transfers.can_view(who, "wincc", plant_id):
         return names
-    query = views.visible(db, who, select(WinccScreen.data), WinccScreen.id)
+    query = select(WinccScreen.data).where(WinccScreen.id.in_(views.screen_ids(db, who, plant_id)))
     for data in db.scalars(query):
         for shape in screens.shapes(data):
             labels = {shape.get(k) for k in ("name", "label", "name_zh", "name_sr", "name_en",
@@ -100,8 +92,9 @@ def _tri(obj, field):
 
 
 @router.get("/groups")
-def get_groups(db: DB, who: Linker):
-    query = select(Equipment).where(access.visible(who)).order_by(Equipment.id)
+def get_groups(db: DB, who: Linker, target: Target):
+    local = (Equipment.plant_id == target) | Equipment.company_shared
+    query = select(Equipment).where(access.visible(who), local).order_by(Equipment.id)
     visible = set()
     equipment = []
     for e in db.scalars(query):
@@ -116,6 +109,7 @@ def get_groups(db: DB, who: Linker):
     roles = defaultdict(dict)
     counts = defaultdict(int)  # 含停用的点，页面据此提前查每台 200 个的上限
     for pid, eid, role in db.execute(select(EquipmentPoint.point_id, EquipmentPoint.equipment_id, EquipmentPoint.role)
+                                     .where(EquipmentPoint.point_id.in_(scope.point_ids(db, target)))
                                      .order_by(EquipmentPoint.equipment_id)):
         counts[eid] += 1
         if eid in visible:
@@ -125,14 +119,14 @@ def get_groups(db: DB, who: Linker):
             hidden[pid] += 1
     for e in equipment:
         e["linked_count"] = counts[e["id"]]
-    plants = dict(db.execute(select(WinccSource.code, WinccSource.plant_id)).all())
+    plants = dict(db.execute(select(WinccSource.code, WinccSource.plant_id).where(WinccSource.plant_id == target)).all())
     query = (select(WinccPoint, WinccSource.name, WinccSource.plant_id)
              .join(WinccSource, WinccSource.code == WinccPoint.source)
-             .where(WinccPoint.active, ~WinccSource.deleted).order_by(WinccPoint.source, WinccPoint.id))
+             .where(WinccPoint.active, ~WinccSource.deleted, WinccSource.plant_id == target).order_by(WinccPoint.source, WinccPoint.id))
     points = (dict(id=p.id, source=p.source, source_name=name, plant_id=plant, item_id=p.item_id,
                    alias=p.alias, name=_tri(p, "name"), unit=p.unit, kind=p.kind,
                    linked=linked[p.id], hidden_links=hidden[p.id]) for p, name, plant in db.execute(query))
-    groups = build_groups(equipment, points, _abbr(db)["items"], _screen_names(db, who))
+    groups = build_groups(equipment, points, _abbr(db)["items"], _screen_names(db, who, target))
     for group in groups:
         group["plant_id"] = plants[group["source"]]
         for p in group["points"]:
@@ -160,7 +154,7 @@ class BulkIn(BaseModel):
 
 
 @router.post("/bulk")
-def bulk(body: BulkIn, db: DB, who: Linker):
+def bulk(body: BulkIn, db: DB, who: Linker, target: Target):
     requested = {item.equipment_id: item.points for item in body.items}
     if len(requested) != len(body.items):
         raise HTTPException(400, "duplicate equipment")
@@ -171,13 +165,14 @@ def bulk(body: BulkIn, db: DB, who: Linker):
     equipment = {}
     for eid in sorted(requested):
         e = links._equipment(db, who, eid, lock=True)
-        if not e.is_active:
+        if not e.is_active or not (e.company_shared or e.plant_id == target):
             raise HTTPException(400, "equipment not found")
         equipment[eid] = e
 
     old = defaultdict(set)
     for eid, pid in db.execute(select(EquipmentPoint.equipment_id, EquipmentPoint.point_id)
-                               .where(EquipmentPoint.equipment_id.in_(equipment))):
+                               .where(EquipmentPoint.equipment_id.in_(equipment),
+                                      EquipmentPoint.point_id.in_(scope.point_ids(db, target)))):
         old[eid].add(pid)
     changes = {}
     added = {}
@@ -189,12 +184,8 @@ def bulk(body: BulkIn, db: DB, who: Linker):
             changes[eid] = new
             added.update(new)
     if added:
-        targets = links._lock_targets(db, None, {}, added)
-        points, _, plants = targets
+        targets = links._lock_targets(db, None, {}, added, target)
         for eid, new in changes.items():
-            e = equipment[eid]
-            if not e.company_shared and any(plants[points[pid].source] != e.plant_id for pid in new):
-                raise HTTPException(400, "unknown wincc point")
-            links._apply_changes(db, who.user, eid, {}, new, targets=targets)
+            links._apply_changes(db, who.user, eid, {}, new, target, targets=targets)
     db.commit()
     return dict(added=len(added), skipped=count - len(added))

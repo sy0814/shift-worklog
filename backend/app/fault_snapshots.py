@@ -19,6 +19,7 @@ from .models import (
     EquipmentPart,
     EquipmentPoint,
     FaultSnapshot,
+    Plant,
     Task,
     WinccEvent,
     WinccPoint,
@@ -26,7 +27,7 @@ from .models import (
     utcnow,
 )
 from .task_service import aware
-from .wincc import store
+from .wincc import scope, store
 
 log = logging.getLogger(__name__)
 HOUR = 3600000
@@ -72,13 +73,21 @@ def endpoints(db, ids, *, backwards=False):
     return dict(db.execute(select(chain.c.seed, chain.c.id).where(end)).all())
 
 
-def _points(db, eid):
+def in_plant(db, rows, pid):
+    """旧快照用截取时的来源核对。整份检查后才允许列出、打开文件或补点。"""
+    ids = {p["id"] for r in rows for p in r.points}
+    query = select(WinccPoint.id, WinccPoint.source).where(WinccPoint.id.in_(ids), scope.source_in(db, pid))
+    sources = dict(db.execute(query).all())
+    return [r for r in rows if all(sources.get(p["id"]) == p["source"] for p in r.points)]
+
+
+def _points(db, eid, pid):
     q = (
         select(EquipmentPoint, WinccPoint, WinccSource.name, EquipmentPart)
         .join(WinccPoint, WinccPoint.id == EquipmentPoint.point_id)
         .outerjoin(WinccSource, WinccSource.code == WinccPoint.source)
         .outerjoin(EquipmentPart, EquipmentPart.id == EquipmentPoint.part_id)
-        .where(EquipmentPoint.equipment_id == eid)
+        .where(EquipmentPoint.equipment_id == eid, scope.source_in(db, pid))
         .order_by(WinccPoint.id)
     )
     return [
@@ -100,10 +109,10 @@ def _points(db, eid):
     ]
 
 
-def include_linked(db, row):
+def include_linked(db, row, pid):
     """只追加新点。已留存的点即使改名、改用途或解除关联也保持原样。"""
     known = {p["id"] for p in row.points}
-    extra = [p for p in _points(db, row.equipment_id) if p["id"] not in known]
+    extra = [p for p in _points(db, row.equipment_id, pid) if p["id"] not in known]
     if extra:
         row.points = row.points + extra
 
@@ -143,7 +152,7 @@ def infer(history, points, offsets, cycles, at):
             alarm = db.scalar(
                 select(func.max(WinccEvent.at)).where(
                     WinccEvent.kind.in_(("hi", "lo")),
-                    WinccEvent.point_id.in_(ids),
+                    WinccEvent.source == src, WinccEvent.point_id.in_(ids),
                     WinccEvent.at.between(start + delta, at + delta),
                 )
             )
@@ -359,7 +368,10 @@ def _work(ident, rev, now):
             if not row or row.rev != rev:
                 return
             # 定时补全也补点。只在截取成功且版本仍匹配时连同文件一起发布。
-            include_linked(db, row)
+            pid = db.scalar(select(Task.plant_id).join(Plant).where(Task.id == row.root_task_id, Plant.enabled))
+            if pid is None or not in_plant(db, [row], pid):
+                return
+            include_linked(db, row, pid)
         # 此时业务库连接已经归还。写文件、读历史均不持有业务库的写锁。
         try:
             values = _capture(row, now) | {"points": row.points}
@@ -405,7 +417,8 @@ PAGE = 256
 def _discover(db, now):
     global _task_cursor
     days = store.settings(db)["minute_days"]
-    q = select(Task).options(load_only(Task.id, Task.kind, Task.status, Task.recorded_at), raiseload("*"))
+    q = (select(Task).join(Plant).where(Plant.enabled)
+         .options(load_only(Task.id, Task.kind, Task.status, Task.recorded_at), raiseload("*")))
     if 0 < days < (now - EPOCH).days:
         q = q.where(
             Task.recorded_at
@@ -439,14 +452,17 @@ def _discover(db, now):
             continue
         if created == 3:
             return
-        points = _points(db, eid)
+        origin = db.get(Task, root)
+        if not db.get(Plant, origin.plant_id).enabled:
+            continue
+        points = _points(db, eid, origin.plant_id)
         if points:
             db.add(
                 FaultSnapshot(
                     root_task_id=root,
                     equipment_id=eid,
                     points=points,
-                    fault_at=instant(started(db.get(Task, root))),
+                    fault_at=instant(started(origin)),
                     fault_source="task",
                     next_at=now,
                 )
@@ -457,7 +473,8 @@ def _discover(db, now):
 
 def _refresh(db, now):
     global _snapshot_cursor
-    q = select(FaultSnapshot).options(
+    roots = select(Task.id).join(Plant).where(Plant.enabled)
+    q = select(FaultSnapshot).where(FaultSnapshot.root_task_id.in_(roots)).options(
         load_only(
             FaultSnapshot.id,
             FaultSnapshot.root_task_id,

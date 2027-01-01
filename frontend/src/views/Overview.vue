@@ -1,5 +1,5 @@
 <script setup>
-// 运营总览（全公司，MICA 首页）。生产指标要等每日数据录入做好；任务、在岗等是现有数据。
+// 运营总览。生产指标要等每日数据录入做好；任务、在岗等是现有数据。
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
 import { computed } from 'vue'
@@ -12,6 +12,8 @@ import '../dashboard.css'
 
 const { t } = useI18n()
 const auth = useAuth()
+const company = computed(() => auth.scope('overview.view') === 'all')
+const home = computed(() => auth.plants.find((p) => p.code === auth.user?.home_plant))
 const today = dayjs().format('YYYY-MM-DD')
 const panels = [
   { plant: 'mining', rows: ['oreOut', 'belt', 'backfill', 'tunnel', 'highGrade', 'waste'] },
@@ -19,7 +21,8 @@ const panels = [
   { plant: 'market', rows: ['cuSale', 'auSale', 'shipped', 'concStock', 'pyriteStock'] },
 ]
 // 删掉的厂部不再显示它的指标栏
-const shown = computed(() => panels.map((p) => ({ ...p, info: auth.plants.find((x) => x.code === p.plant) })).filter((p) => p.info))
+const shown = computed(() => panels.map((p) => ({ ...p, info: auth.plants.find((x) => x.code === p.plant) }))
+  .filter((p) => p.info && auth.plantOk('overview.view', p.plant)))
 </script>
 
 <template>
@@ -27,10 +30,10 @@ const shown = computed(() => panels.map((p) => ({ ...p, info: auth.plants.find((
     <MicaHeader />
     <main>
       <div class="dash-card head">
-        <h1>{{ t('plant.overview') }}</h1>
+        <h1>{{ company ? t('plant.overview') : localName(home) }}</h1>
         <div><small>{{ t('plant.date') }}</small>{{ today }}</div>
       </div>
-      <div class="dash-grid">
+      <div v-if="company" class="dash-grid">
         <Kpi v-for="k in ['oreOut', 'ore', 'cu', 'au', 'cuSale', 'auSale']" :key="k" :name="k" />
       </div>
       <div class="dash-grid wide">
@@ -39,7 +42,7 @@ const shown = computed(() => panels.map((p) => ({ ...p, info: auth.plants.find((
           <div v-for="r in p.rows" :key="r" class="line"><span>{{ t('plant.' + r) }}</span><span>{{ t('plant.toFill') }}</span></div>
         </article>
       </div>
-      <LiveCounts />
+      <LiveCounts :units="company ? null : auth.user?.plant_departments || []" />
     </main>
   </div>
 </template>

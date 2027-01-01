@@ -16,20 +16,24 @@ const APP = (() => {
     for (const [k, v] of Object.entries(props)) { if (v == null || v === false) continue; if (k.startsWith('on')) e[k] = v; else if (k in e && k !== 'list' && k !== 'form') e[k] = v; else e.setAttribute(k === 'class' ? 'class' : k, v === true ? '' : v); if (k === 'class') e.className = v; }
     e.append(...kids.flat().filter(x => x != null && x !== false)); return e;
   }
-  const t = (k, v = {}) => (TXT[k]?.[A.lang] ?? k).replace(/\{(\w)\}/g, (_, n) => v[n] ?? '');
+  const t = (k, v = {}) => ((A.meta?.multi_plant && TXT['plant_' + k] || TXT[k])?.[A.lang] ?? k).replace(/\{(\w)\}/g, (_, n) => v[n] ?? '');
   const locale = () => LOC[A.lang], code = () => CODES[A.lang];
 
   /** 服务器的错误文字 → 三语。没列出的 409 一律当「别人刚改过」 */
-  const ERRORS = [[/^choose a plant and reload/, 'botReload'], [/^plant not found/, 'changed'], [/^wincc view settings were changed/, 'dsConflict'], [/^too many wincc output/, 'ouMany'], [/^invalid wincc push url/, 'ouBadHost'], [/^wincc screen was changed/, 'conflict'], [/^wincc part is in use/, 'pInUse'], [/^wincc part (was changed|not found)/, 'changed'], [/^too many wincc parts/, 'pMany'], [/^invalid wincc part/, 'pInvalid'], [/^feishu is not configured/, 'noFeishu'], [/^wincc report has no active points/, 'rpEmpty'], [/^feishu: some bots failed: (.+)/, 'x_feishuPart'], [/^feishu: delivery failed/, 'x_feishu'], [/^invalid feishu webhook/, 'x_webhook'], [/^too many wincc bots/, 'x_bots'], [/^wincc (bot|screen|source|text) not found|^invalid wincc (bot|source)|^duplicate wincc source/, 'changed'], [/^wincc source code is retired/, 'x_retired'], [/^wincc point source is retired/, 'x_retired'], [/^duplicate wincc trend group/, 'x_groupDup'], [/^too many wincc trend groups/, 'x_groupMany'], [/^wincc (trend group|point) not found/, 'changed'], [/^invalid wincc alarm delay/, 'x_delay'], [/^wincc low limit must be below/, 'x_lohi'], [/^wincc alarm requires a limit/, 'x_nolimit'], [/^wincc screen html exceeds/, 'bgBig'], [/^invalid wincc screen html/, 'bgRead']];
+  const ERRORS = [[/^plant is not enabled for business records/, 'notActive'], [/^choose a plant and reload/, 'botReload'], [/^plant not found/, 'changed'], [/^wincc view settings were changed/, 'dsConflict'], [/^too many wincc output/, 'ouMany'], [/^invalid wincc push url/, 'ouBadHost'], [/^wincc screen was changed/, 'conflict'], [/^wincc part is in use/, 'pInUse'], [/^wincc part (was changed|not found)/, 'changed'], [/^too many wincc parts/, 'pMany'], [/^invalid wincc part/, 'pInvalid'], [/^feishu is not configured/, 'noFeishu'], [/^wincc report has no active points/, 'rpEmpty'], [/^feishu: some bots failed: (.+)/, 'x_feishuPart'], [/^feishu: delivery failed/, 'x_feishu'], [/^invalid feishu webhook/, 'x_webhook'], [/^too many wincc bots/, 'x_bots'], [/^wincc (bot|screen|source|text) not found|^invalid wincc (bot|source)|^duplicate wincc source/, 'changed'], [/^wincc source code is retired/, 'x_retired'], [/^wincc point source is retired/, 'x_retired'], [/^duplicate wincc trend group/, 'x_groupDup'], [/^too many wincc trend groups/, 'x_groupMany'], [/^wincc (trend group|point) not found/, 'changed'], [/^invalid wincc alarm delay/, 'x_delay'], [/^wincc low limit must be below/, 'x_lohi'], [/^wincc alarm requires a limit/, 'x_nolimit'], [/^wincc screen html exceeds/, 'bgBig'], [/^invalid wincc screen html/, 'bgRead']];
   /** 登录的是谁（令牌里的账号）。别的标签页换了账号，这里就整页重来，不把前一个人选的点存到后一个人名下 */
   const who = () => { const k = localStorageGet('token') || ''; try { return String(JSON.parse(atob(k.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub); } catch { return k; } };
   let me = null;
+  function url(path) {
+    const pid = q.get('plant_id') || A.meta?.plant_id;
+    return '/api/wincc' + path + (pid ? (path.includes('?') ? '&' : '?') + 'plant_id=' + encodeURIComponent(pid) : '');
+  }
   async function call(path, opt = {}) {
     if (A.offline) throw Error('offline');
     const now = who(); me ??= now; if (now && me && now !== me) { location.reload(); throw Error(t('changed')); }
     const headers = { Authorization: 'Bearer ' + (localStorageGet('token') || '') };
     if (opt.body) { headers['Content-Type'] = 'application/json'; opt = { ...opt, body: JSON.stringify(opt.body) }; }
-    let r; try { r = await fetch('/api/wincc' + path, { signal: AbortSignal.timeout(opt.slow ? 150000 : 8000), ...opt, headers, cache: 'no-store' }); } catch { throw Error(t('netErr')); }
+    let r; try { r = await fetch(url(path), { signal: AbortSignal.timeout(opt.slow ? 150000 : 8000), ...opt, headers, cache: 'no-store' }); } catch { throw Error(t('netErr')); }
     if (r.ok) return opt.raw ? r : r.status === 204 ? null : r.json();
     if (r.status === 401) { if (parent !== window) parent.postMessage({ type: 'topology-auth' }, location.origin); else location.href = '/login?next=/wincc'; }
     let d = ''; try { d = (await r.json()).detail; } catch { /* 不是 JSON */ }
@@ -235,10 +239,21 @@ const APP = (() => {
     try {
       if (A.offline) { A.meta = { can_edit: false, is_admin: false, ...A.offline.meta }; A.points = A.offline.points; A.live = A.offline.live; A.lost = !!A.offline.lost; await A.disp.load(); fillPoints(); newest(); }
       else { [A.meta] = await Promise.all([call('/meta'), loadPoints(), A.disp.load()]); await A.loadGroups(); await tick(); if (A.denied) return; setInterval(tick, 2000); setInterval(watchdog, 1000); document.addEventListener('visibilitychange', () => { watchdog(); tick(); }); }
-    } catch (e) { v.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: start }, t('retry'))))); return; }
+    } catch (e) {
+      // 旧的独立窗口或面板网址没带厂。全公司账号必须先选，再读画面。
+      if (e.status === 409 && !q.has('plant_id')) {
+        const nav = await call('/../departments').catch(() => null);
+        if (nav) {
+          const pick = h('select', { 'aria-label': t('botPlant'), onchange: () => { if (pick.value) { q.set('plant_id', pick.value); location.search = q.toString(); } } },
+            h('option', { value: '' }, t('botPlant')), nav.plants.map(p => h('option', { value: p.id }, name(p))));
+          v.replaceChildren(h('div', { class: 'empty' }, pick)); return;
+        }
+      }
+      v.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: start }, t('retry'))))); return;
+    }
     drawSources(); if (A.only == null) { go(A.offline ? 'flow' : A.disp.tabs()[0]); return; }
     try { await A.panel.alone(v, A.only); } catch (e) { v.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: () => location.reload() }, t('retry'))))); }
   }
-  return Object.assign(A, { $, h, t, locale, code, call, fail, toast, name, pname, pshow, drawTabs, fmt, time, pct, now, dialog, ask, transfer, download, stamp, picker, choose, manyButton, dropMenu, usable, number, valid, pkey, go, loadPoints, fillPoints, setLang, start, dirty: () => !!A.isDirty?.() });
+  return Object.assign(A, { $, h, t, locale, code, url, call, fail, toast, name, pname, pshow, drawTabs, fmt, time, pct, now, dialog, ask, transfer, download, stamp, picker, choose, manyButton, dropMenu, usable, number, valid, pkey, go, loadPoints, fillPoints, setLang, start, dirty: () => !!A.isDirty?.() });
 })();
 window.winccApp = APP; // 外层页面（views/Wincc.vue）用：换语言、离开前检查

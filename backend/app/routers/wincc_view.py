@@ -7,9 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 from sqlalchemy import select
 from typing_extensions import TypedDict
 
+from .. import departments
 from ..models import Plant, WinccScreen, Workshop
 from ..wincc import views
-from .wincc import DB, Edit, View
+from .wincc import DB, Edit, Target, View
 
 router = APIRouter(prefix="/api/wincc", tags=["wincc"])
 
@@ -31,6 +32,7 @@ class Settings(TypedDict, total=False):
 
 
 class ViewList(BaseModel, extra="forbid"):
+    plant_id: StrictInt | None = None
     rev: StrictInt
     items: dict[str, Settings]
 
@@ -48,28 +50,32 @@ class ViewList(BaseModel, extra="forbid"):
 
 
 @router.get("/view")
-def view(db: DB, w: View):
-    return views.effective(db, w)
+def view(db: DB, w: View, pid: Target):
+    return views.effective(db, w, pid)
 
 
 @router.get("/views")
-def list_views(db: DB, uid: Edit):
-    rev = views.revision(db, views.REV)
-    shops = db.scalars(select(Workshop).join(Plant).order_by(
+def list_views(db: DB, uid: Edit, pid: Target):
+    rev = views.revision(db, views.REV, plant_id=pid)
+    shops = db.scalars(select(Workshop).join(Plant).where(Plant.id == pid).order_by(
         Plant.sort_order, Plant.id, Workshop.sort_order, Workshop.id))
-    return dict(rev=rev, shops=[views.shop_info(s) for s in shops], items=views.items(db))
+    local = [views.shop_info(s) for s in shops]
+    keys = {"default", *(str(s["id"]) for s in local)}
+    return dict(rev=rev, shops=local, items={k: v for k, v in views.items(db, pid).items() if k in keys})
 
 
 @router.put("/views")
-def put_views(body: ViewList, db: DB, uid: Edit):
-    if views.revision(db, views.REV, lock=True) != body.rev:
+def put_views(body: ViewList, db: DB, uid: Edit, pid: Target):
+    if views.revision(db, views.REV, lock=True, plant_id=pid) != body.rev:
         raise HTTPException(409, "wincc view settings were changed")
-    if body.items.keys() - {"default"} - {str(i) for i in db.scalars(select(Workshop.id))}:
+    if body.items.keys() - {"default"} - {str(i) for i in db.scalars(select(Workshop.id).join(Plant).where(Plant.id == pid))}:
         raise HTTPException(422, "workshop not found")
-    screens = set(db.scalars(select(WinccScreen.id)))
+    screens = set(db.scalars(select(WinccScreen.id).where(WinccScreen.plant_id == pid)))
     for entry in body.items.values():
         if entry.get("screens") is not None:
+            if set(entry["screens"]) - screens and departments.single_plant(db) != pid:
+                raise HTTPException(404, "wincc screen not found")
             entry["screens"] = list(dict.fromkeys(i for i in entry["screens"] if i in screens))
-    views.save(db, uid, body.rev, body.items)
+    views.save(db, uid, pid, body.rev, body.items)
     db.commit()
-    return list_views(db, uid)
+    return list_views(db, uid, pid)

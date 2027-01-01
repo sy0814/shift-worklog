@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from .. import audit, secretbox
 from ..db import SessionLocal, begin_sqlite_write
-from ..models import WinccOutPush
+from ..models import Plant, WinccOutPush
 from . import output
 from .receiver import millis
 
@@ -25,6 +25,7 @@ _dns = ThreadPoolExecutor(max_workers=20, thread_name_prefix="wincc_dns")
 _lock = threading.Lock()
 _running = set()
 _scheduler = None
+_active = select(WinccOutPush).join(Plant).where(Plant.enabled)
 
 
 def _check_ip(addr):
@@ -122,7 +123,7 @@ def start(scheduler):
     with _lock, SessionLocal() as db:
         _scheduler = scheduler
         scheduler.add_executor("threadpool", alias="wincc_out", max_workers=20)
-        for row in db.scalars(select(WinccOutPush).where(WinccOutPush.enabled)):
+        for row in db.scalars(_active.where(WinccOutPush.enabled)):
             _schedule(row)
 
 
@@ -132,13 +133,17 @@ def stop():
         _scheduler = None
 
 
-def refresh(ident):
+def refresh(ident=None, *, plant_id=None):
     # 只在配置提交后重新读取；最后一个目标关闭后没有轮询。
     with _lock:
         if _scheduler is None:
             return
         with SessionLocal() as db:
-            row = db.get(WinccOutPush, ident)
+            if plant_id is not None:  # 启用厂部时一次挂上已配置的任务，准备期间不轮询。
+                for row in db.scalars(_active.where(WinccOutPush.plant_id == plant_id, WinccOutPush.enabled)):
+                    _schedule(row)
+                return
+            row = db.scalar(_active.where(WinccOutPush.id == ident))
             if row and row.enabled:
                 _schedule(row)
             elif job := _scheduler.get_job(_job_id(ident)):
@@ -162,7 +167,7 @@ def run(ident, uid=None):
         _running.add(ident)
     try:
         with SessionLocal() as db:
-            row = db.get(WinccOutPush, ident)
+            row = db.scalar(_active.where(WinccOutPush.id == ident))
             if row is None or uid is None and not row.enabled:
                 return "missing"
             values = output.latest(db, row)
@@ -180,7 +185,7 @@ def run(ident, uid=None):
                     current.last_ok_at = millis()
             if uid is not None:
                 audit.log(db, user_id=uid, entity="wincc_out_push", entity_id=ident, action="test",
-                          new=dict(ok=not error, error=error))
+                          new=dict(ok=not error, error=error), extra={"plant_id": row.plant_id})
         if same and uid is None:
             _backoff(ident, row.interval_s, error)
         return error

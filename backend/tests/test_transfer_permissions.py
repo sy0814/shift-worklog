@@ -52,8 +52,8 @@ def test_defaults_and_presets(client, admin_h):
     for key in NEW:
         assert defs[key]["group"] == key.split(".")[0] and defs[key]["sensitive"]
         assert defs[key]["needs"] == needs.get(key, [])
-        expected = ["none", "dept", "plant", "all"] if key in EQUIPMENT else ["none", "all"]
-        assert defs[key]["scopes"] == (["none", "plant", "all"] if key.startswith("topology.") else expected)
+        expected = ["none", "dept", "plant", "all"] if key in EQUIPMENT else ["none", "plant", "all"]
+        assert defs[key]["scopes"] == expected
     presets = client.get("/api/roles/presets", headers=admin_h).json()
     for group, options in presets.items():
         for option in options:

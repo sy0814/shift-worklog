@@ -25,7 +25,8 @@ from .test_exam_bank import CHOICE
 def test_scopes_and_defaults():
     assert p.SCOPES == ("none", "self", "team", "dept", "plant", "all")
     for key, scopes in p.PERMS.items():
-        assert ("plant" in scopes) == (key == "equipment.view" or key in p.GROUPS["topology"] or ("dept" in scopes and "all" in scopes))
+        assert ("plant" in scopes) == (key in ("equipment.view", "overview.view") or key in p.GROUPS["topology"]
+                                      or key in p.GROUPS["wincc"] or ("dept" in scopes and "all" in scopes))
         assert tuple(sorted(scopes, key=p.RANK.get)) == scopes
     assert p.PERMS["equipment.view"] == ("none", "plant", "all")
     defaults = [dict(x) for x in (p.DEPT_ADMIN_PERMS, p.LEADER_PERMS, p.MEMBER_PERMS)]

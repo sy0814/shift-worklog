@@ -13,8 +13,10 @@ import time
 
 from sqlalchemy import select
 
+from .. import departments
 from ..db import SessionLocal
-from ..models import AppSetting, Equipment, EquipmentPoint, WinccAnomaly, WinccPoint
+from ..models import AppSetting, Equipment, EquipmentPoint, Plant, WinccAnomaly, WinccPoint
+from . import scope
 from .store import expected, history
 
 log = logging.getLogger("wincc.anomalies")
@@ -28,11 +30,14 @@ CATCH_UP = 24  # 停过机最多补看这么多小时
 MARK = "wincc_anomaly_hour"
 
 
-def _devices(db):
-    """{设备 id: (运行信号点, 要判断的数值点)}，点是 WinccPoint。"""
+def _devices(db, plant_id):
+    """共用设备也只用本厂的运行信号判断本厂的数值点。"""
     query = (select(EquipmentPoint, WinccPoint)
              .join(WinccPoint, WinccPoint.id == EquipmentPoint.point_id)
-             .where(WinccPoint.active).order_by(EquipmentPoint.equipment_id, WinccPoint.id))
+             .join(Equipment, Equipment.id == EquipmentPoint.equipment_id)
+             .where(WinccPoint.active, scope.source_in(db, plant_id),
+                    (Equipment.plant_id == plant_id) | Equipment.company_shared)
+             .order_by(EquipmentPoint.equipment_id, WinccPoint.id))
     devices = {}
     for link, point in db.execute(query):
         runs, values = devices.setdefault(link.equipment_id, ([], []))
@@ -78,13 +83,16 @@ def normal_range(values):
     return low - margin, high + margin
 
 
-def _record(db, eid, pid, kind, hour, value=None, limits=(None, None)):
+def _record(db, eid, pid, kind, hour, value=None, limits=(None, None), *, plant_id=None):
     """连续的小时并成一条；人已经标过的那条不再加长，免得结论套到新数据上。"""
+    if plant_id is None:
+        plant_id = departments.legacy_plant(db)
     row = db.scalar(select(WinccAnomaly).where(
+        WinccAnomaly.plant_id == plant_id,
         WinccAnomaly.equipment_id == eid, WinccAnomaly.point_id.is_(None) if pid is None
         else WinccAnomaly.point_id == pid, WinccAnomaly.kind == kind, WinccAnomaly.end == hour, WinccAnomaly.verdict == ""))
     if row is None:
-        db.add(WinccAnomaly(equipment_id=eid, point_id=pid, kind=kind, start=hour, end=hour + HOUR,
+        db.add(WinccAnomaly(plant_id=plant_id, equipment_id=eid, point_id=pid, kind=kind, start=hour, end=hour + HOUR,
                             value=value, lo=limits[0], hi=limits[1]))
         return
     row.end = hour + HOUR
@@ -92,7 +100,9 @@ def _record(db, eid, pid, kind, hour, value=None, limits=(None, None)):
         row.value, row.lo, row.hi = value, limits[0], limits[1]
 
 
-def _check(db, devices, hours, t):
+def _check(db, devices, hours, t, plant_id=None):
+    if plant_id is None:
+        plant_id = departments.legacy_plant(db)
     past = range(t - DAYS * DAY, t, HOUR)
     for eid, (runs, values) in devices.items():
         state = hours.state(runs, t)
@@ -105,9 +115,10 @@ def _check(db, devices, hours, t):
             fresh = (before == "run" and len(usual) >= MIN_DAYS
                      and usual.count("run") >= 0.9 * len(usual))
             going = db.scalar(select(WinccAnomaly.id).where(
-                WinccAnomaly.equipment_id == eid, WinccAnomaly.kind == "stop", WinccAnomaly.end == t))
+                WinccAnomaly.plant_id == plant_id, WinccAnomaly.equipment_id == eid,
+                WinccAnomaly.kind == "stop", WinccAnomaly.end == t))
             if fresh or going:
-                _record(db, eid, None, "stop", t)
+                _record(db, eid, None, "stop", t, plant_id=plant_id)
         if state != "run":
             continue
         running = [h for h in past if hours.state(runs, h) == "run"]
@@ -115,7 +126,7 @@ def _check(db, devices, hours, t):
             value = hours.data[p.id].get(t)
             limits = value is not None and normal_range([v for h in running if (v := hours.data[p.id].get(h)) is not None])
             if limits and not limits[0] <= value <= limits[1]:
-                _record(db, eid, p.id, "low" if value < limits[0] else "high", t, value, limits)
+                _record(db, eid, p.id, "low" if value < limits[0] else "high", t, value, limits, plant_id=plant_id)
 
 
 def run_due(now=None):
@@ -126,14 +137,15 @@ def run_due(now=None):
             mark = db.get(AppSetting, MARK)
             if mark and mark.value >= hour:
                 return
-            devices = _devices(db)
-            points = [p for runs, values in devices.values() for p in runs + values]
+            plants = {pid: _devices(db, pid) for pid in db.scalars(select(Plant.id).where(Plant.enabled))}
+            points = [p for devices in plants.values() for runs, values in devices.values() for p in runs + values]
             if not points:
                 return
             first = max(mark.value + HOUR, hour - (CATCH_UP - 1) * HOUR) if mark else hour
             hours = Hours(points, first - DAYS * DAY, hour + HOUR)
             for t in range(first, hour + HOUR, HOUR):
-                _check(db, devices, hours, t)
+                for pid, devices in plants.items():
+                    _check(db, devices, hours, t, pid)
                 db.flush()
             db.merge(AppSetting(key=MARK, value=hour))
             db.commit()
@@ -141,10 +153,10 @@ def run_due(now=None):
         log.error("WinCC 异常预警计算失败", exc_info=True)
 
 
-def learning(db, now=None, visible=None):
+def learning(db, now=None, visible=None, plant_id=None):
     """每台关联了测点的设备学到哪了。visible 不为空时只列符合这个条件的设备（equipment_access.visible）。"""
     end = int(now or time.time()) // HOUR * HOUR
-    devices = _devices(db)
+    devices = _devices(db, plant_id if plant_id is not None else departments.legacy_plant(db))
     query = select(Equipment).where(Equipment.id.in_(devices))
     if visible is not None:
         query = query.where(visible)

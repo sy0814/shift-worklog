@@ -69,7 +69,7 @@
   }
   const images = d => d.kind === 'image' ? Object.values(d.images) : [];
   async function fetchImage(k) {
-    if (DATA.test(k) || urls.has(k)) return; const r = await fetch('/api/wincc/parts/images/' + k, { headers: { Authorization: 'Bearer ' + (localStorage.getItem('token') || '') }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error('HTTP ' + r.status);
+    if (DATA.test(k) || urls.has(k)) return; const r = await fetch(A.url('/parts/images/' + k), { headers: { Authorization: 'Bearer ' + (localStorage.getItem('token') || '') }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error('HTTP ' + r.status);
     const b = await r.blob(); data.set(k, await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(b); })); urls.set(k, URL.createObjectURL(b));
   }
   /** 取部件和图片。取不到图片不挡住画面，那台显示成灰块，下次再取 */

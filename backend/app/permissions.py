@@ -95,15 +95,15 @@ GROUPS = {
         "topology.export": ("none", "plant", "all"),  # 网络、监控两张图共用
         "topology.import": ("none", "plant", "all"),
     },
-    "overview": {"overview.view": ("none", "all")},  # 看运营总览（全公司的数字，只给领导和指定人员）
+    "overview": {"overview.view": ("none", "plant", "all")},  # 看本厂或全公司的运营数字
     "wincc": {  # WinCC 相关的权限都放这一组（用户 2026-12-27）
-        "wincc.view": ("none", "all"),  # WinCC 监控：看
-        "wincc.edit": ("none", "all"),  # WinCC 监控：改点名、画面、报表
-        "wincc.export": ("none", "all"),
-        "wincc.import": ("none", "all"),
-        "wincc.link": ("none", "all"),  # 给设备关联测点（还要能管那台设备）
-        "wincc.snapshot": ("none", "all"),  # 还要能看任务
-        "wincc.snapshot_edit": ("none", "all"),  # 还要能改任务
+        "wincc.view": ("none", "plant", "all"),  # WinCC 监控：看
+        "wincc.edit": ("none", "plant", "all"),  # WinCC 监控：改点名、画面、报表
+        "wincc.export": ("none", "plant", "all"),
+        "wincc.import": ("none", "plant", "all"),
+        "wincc.link": ("none", "plant", "all"),  # 给设备关联测点（还要能管那台设备）
+        "wincc.snapshot": ("none", "plant", "all"),  # 还要能看任务
+        "wincc.snapshot_edit": ("none", "plant", "all"),  # 还要能改任务
     },
 }
 PERMS = {key: scopes for group in GROUPS.values() for key, scopes in group.items()}
