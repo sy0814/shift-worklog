@@ -30,7 +30,7 @@ def screen_hints(db, who, plant_id):
                     valid = type(bit) is int and 0 <= bit <= 31 and not bind.get(inv)
                     bits[pid][role].add(bit if valid else None)
                     if bit is not None:
-                        bits[pid]["word"].add(True)  # 反相的不猜位，但看得出是状态字
+                        bits[pid]["word"].add((role, bit))  # 反相的不猜位，但看得出是状态字
             labels = {shape.get(k) for k in ("name", "label", "name_zh", "name_sr", "name_en",
                                              "label_zh", "label_sr", "label_en") if isinstance(shape.get(k), str)}
             if labels:
@@ -45,7 +45,10 @@ def screen_hints(db, who, plant_id):
 
 def suggestion(hints):
     def resolve(key, default):
-        choices = hints.get(key, {default})
+        other = "fault" if key == "run" else "run"
+        # 画面上另一个信号用过的位（含反相、几张画面不一致的）不能拿来当默认
+        taken = (other, default) in hints.get("word", ())
+        choices = hints.get(key, {None if taken else default})
         return next(iter(choices)) if len(choices) == 1 else None
 
     run, fault = resolve("run", 1), resolve("fault", 2)

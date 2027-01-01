@@ -472,6 +472,16 @@ def test_bits_reveal_status_word(client, admin_h, demo):
         db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=dict(run=pid, runBit=0, inv=True))])
     for p in point():
         assert p["quantity"] == "status" and p["bits"] == dict(run=None, fault=2, source="screen")
+    # 反相的位不猜，也不能被另一个信号的默认值占用
+    for bind in (dict(run=pid, runBit=2, inv=True), dict(fault=pid, faultBit=1, invF=True)):
+        with SessionLocal.begin() as db:
+            db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=bind)])
+        for p in point():
+            assert p["bits"] == dict(run=None, fault=None, source="screen")
+    with SessionLocal.begin() as db:  # 几张画面不一致：同样不能占用
+        db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=dict(run=pid, runBit=b)) for b in (2, 5)])
+    for p in point():
+        assert p["bits"] == dict(run=None, fault=None, source="screen")
     with SessionLocal.begin() as db:  # 只设了反相、没设位的，看不出是状态字
         db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=dict(run=pid, inv=True))])
     for p in point():
