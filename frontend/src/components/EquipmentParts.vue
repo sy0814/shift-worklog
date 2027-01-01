@@ -3,7 +3,7 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElAlert, ElAutocomplete, ElInputNumber, ElButton, ElCheckbox, ElDialog, ElDrawer, ElDropdown, ElDropdownItem, ElDropdownMenu, ElForm, ElFormItem, ElImage, ElInput,
-  ElMessage, ElOption, ElSelect, ElTable, ElTableColumn,
+  ElMessage, ElMessageBox, ElOption, ElSelect, ElTable, ElTableColumn,
   ElTag,
 } from 'element-plus'
 import api from '../api'
@@ -243,10 +243,7 @@ const table = ref(), picked = ref([]), photosOpen = ref(false)
 // 列表会定时刷新，勾选按编号记；已经删掉的不算
 const chosen = computed(() => { const ids = new Set(picked.value.map(r => r.id)); return rows.value.filter(r => ids.has(r.id)) })
 watch(() => [open.value, props.equipment?.id], () => { picked.value = []; table.value?.clearSelection() })
-const batchNames = ids => {
-  const all = rows.value.filter(r => ids.has(r.id)).map(r => localText(r.name).text)
-  return all.slice(0, 5).join(locale.value === 'zh' ? '、' : ', ') + (all.length > 5 ? ' …' : '')
-}
+const batchNames = ids => rows.value.filter(r => ids.has(r.id)).map(r => localText(r.name).text).join(locale.value === 'zh' ? '、' : ', ')
 async function batch(action) {
   const ids = chosen.value.map(r => r.id)
   if (!ids.length || busy.value) return
@@ -267,7 +264,10 @@ async function batch(action) {
     setRows(data.parts, current)
     table.value?.clearSelection()
     if (data.done) clearUndo()
-    ElMessage({ type: lines.length ? 'warning' : 'success', message: [t('pai.batchDone', { n: data.done }), ...lines].join(locale.value === 'zh' ? '；' : '; '), duration: lines.length ? 8000 : 3000, showClose: true })
+const text = t('pai.batchDone', { n: data.done })
+    if (!lines.length) ElMessage.success(text)
+    // 有跳过的：列出全部名称，人看完自己关
+    else ElMessageBox.alert([text, ...lines].join('\n'), '', { type: 'warning', customClass: 'ep-skipped' }).catch(() => {})
   } catch { /* API interceptor displays the error */ }
   finally { if (current === generation) busy.value = false }
 }
@@ -542,4 +542,7 @@ function actions(row, index) {
 .ep-batch :deep(.el-button) { margin-left: 0; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .toolbar :deep(.el-button) { margin-left: 0; white-space: normal; min-height: 32px; height: auto; }
+</style>
+<style>
+.ep-skipped .el-message-box__message { white-space: pre-line; max-height: 60vh; overflow-y: auto; overflow-wrap: anywhere; }
 </style>

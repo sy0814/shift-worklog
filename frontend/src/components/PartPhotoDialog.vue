@@ -36,8 +36,15 @@ const semi = () => (locale.value === 'zh' ? '；' : '; ')
 const fillText = r => Object.entries(diff(r).fill).map(([f, v]) => `${label(f)} ${v}`).join(semi())
 const differText = r => diff(r).differs.map(d => t('pai.was', { f: label(d.field), old: d.old, now: d.now })).join(semi())
 const canPhoto = (p, r) => !!p.file && (!target(r) || !target(r).photo_url || target(r).photo_from_spare || target(r).photo_from_part)
-const withPhoto = (p, r) => r.usePhoto && canPhoto(p, r)
-const problem = r => (r.target ? '' : !r.name.trim() ? t('pai.needName') : props.kind === 'spare' && !r.model.trim() ? t('pai.needModel') : '')
+// 同一个部件只存一张图片：前面已经有一项要给它存了，这一项就不存
+const taken = r => {
+  const before = results.value.slice(0, results.value.indexOf(r))
+  return !!r.target && before.some(x => x.target === r.target && x.use && x.usePhoto && x.picture)
+}
+const withPhoto = (p, r) => r.usePhoto && canPhoto(p, r) && !taken(r)
+// 型号或厂家和要归到的那个不一样：多半归错了，不让存，改好或换一个
+const conflict = r => ['model', 'manufacturer'].some(f => norm(target(r)?.[f]) && norm(r[f]) && norm(target(r)[f]) !== norm(r[f]))
+const problem = r => (r.target ? (conflict(r) ? t('pai.mismatch') : '') : !r.name.trim() ? t('pai.needName') : props.kind === 'spare' && !r.model.trim() ? t('pai.needModel') : '')
 const useful = (p, r) => !r.target || Object.keys(diff(r).fill).length > 0 || withPhoto(p, r)
 const savable = (p, r) => r.use && !r.saved && !problem(r) && useful(p, r)
 const ready = computed(() => photos.value.reduce((n, p) => n + p.parts.filter(r => savable(p, r)).length, 0))
@@ -58,7 +65,7 @@ watch(open, shown => {
   clear()
   if (!shown) return
   changed = false
-  known.value = [...props.rows]
+  known.value = props.rows.map(x => ({ ...x }))
   const own = props.selected.filter(r => r.photo_url && !r.photo_from_spare)
   if (own.length < props.selected.length) ElMessage.info(t('pai.noOwnPhoto', { n: props.selected.length - own.length }))
   if (own.length > MAX_PHOTOS) ElMessage.warning(t('pai.limit', { n: MAX_PHOTOS }))
@@ -77,34 +84,39 @@ function add(event) {
   }
 }
 
-/** 找现有的同一种：部件在这台设备里找，备件在服务器上按型号找。返回 { match, unsure, failed } */
+/** 找现有的同一种：部件在这台设备里找，备件在服务器上按型号找。查找失败会抛出，由 start 记成可以重试 */
 async function findMatch(part, signal) {
-  if (!norm(part.model)) return { match: null }
+  if (!norm(part.model)) return { match: null, unsure: false }
   if (props.kind === 'part') return pickMatch(known.value, part)
-  try {
-    const { data } = await api.get('/spares', { params: { same_model: part.model, page_size: 200 }, silent: true, signal })
-    for (const s of data.items) if (!known.value.some(x => x.id === s.id)) known.value.push(s)
-    return pickMatch(data.items, part)
-  } catch { return { match: null, failed: true } } // 照片已经识别好了，不用重发，人工选就行
+  const { data } = await api.get('/spares', { params: { same_model: part.model, page_size: 200 }, silent: true, signal })
+  for (const s of data.items) if (!known.value.some(x => x.id === s.id)) known.value.push(s)
+  return data.total > data.items.length ? { match: null, unsure: true } : pickMatch(data.items, part) // 没查全就不替人决定
+}
+
+/** 已有部件自己的图片里，哪一项是它：型号厂家都一样的优先；说不准时返回第一项，由人核对 */
+function ownIndex(own, parts) {
+  const exact = parts.filter(p => norm(own.manufacturer) && norm(p.manufacturer) === norm(own.manufacturer) && pickMatch([own], p).match)
+  const fits = exact.length ? exact : parts.filter(p => pickMatch([own], p).match)
+  const sure = fits.length === 1 || (parts.length === 1 && !norm(own.model))
+  return { first: fits.length ? parts.indexOf(fits[0]) : 0, sure }
 }
 
 async function settle(photo, parts, signal) {
   const list = []
-  // 已有部件自己的图片：归给型号对得上的那一项；都对不上时归给第一项，但默认不勾，请人核对
   const own = known.value.find(x => x.id === photo.savedId)
-  const fits = own ? parts.findIndex(p => pickMatch([own], p).match) : -1
-  const first = own ? Math.max(0, fits) : -1
+  const { first, sure } = own ? ownIndex(own, parts) : { first: -1 }
   for (const [i, p] of parts.entries()) {
     const r = { name: p.name || '', model: p.model || '', manufacturer: p.manufacturer || '', order_number: p.order_number || '',
       technical_parameters: p.technical_parameters || '', unclear: p.unclear || [], use: true, repeat: false, usePhoto: parts.length === 1,
-      target: 0, tip: '', saved: false, error: '', lost: false }
+      picture: !!photo.file, target: 0, tip: '', saved: false, error: '', edited: false }
     if (i === first) {
       r.target = own.id
-      if (fits < 0 && norm(own.model) && norm(p.model)) r.tip = 'pai.mismatch'
+      if (!sure) r.tip = 'pai.unsure'
     } else {
-      const { match, unsure, failed: lost } = await findMatch(p, signal)
-      r.target = match?.id || 0
-      r.tip = unsure ? 'pai.unsure' : lost ? 'pai.matchFailed' : ''
+      const { match, unsure } = await findMatch(p, signal)
+      const mine = own && match?.id === own.id // 这张图里已经有一项归给它了
+      r.target = mine ? 0 : match?.id || 0
+      if (unsure || mine) r.tip = 'pai.unsure'
     }
     r.repeat = [...results.value, ...list].some(x => norm(x.model) && norm(x.model) === norm(r.model) && norm(x.manufacturer) === norm(r.manufacturer) && x.target === r.target)
     r.use = !r.repeat && !r.tip
@@ -125,8 +137,10 @@ async function start(states) {
     photo.state = 'running'
     photo.note = ''
     try {
-      const result = await readPhoto({ kind: props.kind, equipmentId: props.equipment?.id, file: photo.file,
+      // 已经识别好、只是没查到现有备件（或中途点了停止）的：用留着的结果，不再外发一次
+      const result = photo.result || await readPhoto({ kind: props.kind, equipmentId: props.equipment?.id, file: photo.file,
         savedId: photo.savedId, lang: locale.value, signal: mine.signal })
+      photo.result = result
       const parts = await settle(photo, result.parts || [], mine.signal)
       if (control !== mine) return
       photo.parts = parts
@@ -136,7 +150,7 @@ async function start(states) {
       if (control !== mine) return
       const detail = err.response?.data?.detail
       photo.state = 'error'
-      photo.note = typeof detail === 'string' ? translateError(detail, locale.value, t) : t('common.requestFailed')
+      photo.note = photo.result ? t('pai.matchFailed') : typeof detail === 'string' ? translateError(detail, locale.value, t) : t('common.requestFailed')
       // 没配置、没权限、次数用完、模型不支持图片：后面的也一样，不再继续发
       if ([401, 403, 404, 422, 429, 503].includes(err.response?.status) || !err.response) break
     }
@@ -155,60 +169,67 @@ function stop() {
 const base = computed(() => (props.kind === 'part' ? `/equipment/${props.equipment?.id}/parts` : '/spares'))
 // 点「保存」时就定下每一项写什么：之后列表刷新了也不变，只写页面上核对过的内容
 function planOf() {
-  const plan = [], pictured = new Set()
+  const plan = []
   for (const photo of photos.value) for (const r of photo.parts) {
     if (!savable(photo, r)) continue
     const row = target(r), fill = row ? diff(r).fill : null
-    const picture = withPhoto(photo, r) && !(row && pictured.has(row.id)) // 同一个部件只存一张，用前面那张
-    if (row && picture) pictured.add(row.id)
-    plan.push({ r, file: picture ? photo.file : null, id: row?.id || null, fill,
+    plan.push({ r, file: withPhoto(photo, r) ? photo.file : null, id: row?.id || null, fill,
       expected: row && Object.fromEntries(Object.keys(fill).map(f => [f, row[f] ?? null])),
       fields: row ? null : { name: { [locale.value]: r.name.trim() }, ...(props.kind === 'spare' ? { lang: locale.value } : { quantity: 1 }),
         ...Object.fromEntries(AI_FIELDS[props.kind].map(f => [f, r[f].trim()])) } })
   }
   return plan
 }
-const sameNew = (x, fields) => ['zh', 'sr', 'en'].some(l => fields.name[l] && x.name?.[l] === fields.name[l]) && norm(x.model) === norm(fields.model) && norm(x.manufacturer) === norm(fields.manufacturer)
-/** 上次新建时断了网、不知道成没成功：先看看是不是已经有了，免得建两个 */
-async function findLost(url, r, fields) {
+/** 重新读一遍现有的（部件读这台设备的，备件按型号或编号读），更新下拉列表 */
+async function refresh(url, { id, model }) {
   const { data } = props.kind === 'part' ? await api.get(url, { silent: true })
-    : await api.get(url, { params: { same_model: fields.model, page_size: 200 }, silent: true })
-  const list = props.kind === 'part' ? data : data.items
-  return list.find(x => !r.lost.has(x.id) && sameNew(x, fields)) || null
+    : id ? { data: [(await api.get(`${url}/${id}`, { silent: true })).data] }
+      : { data: (await api.get(url, { params: { same_model: model, page_size: 200 }, silent: true })).data.items }
+  for (const x of data) {
+    const old = known.value.find(k => k.id === x.id)
+    if (old) Object.assign(old, x)
+    else known.value.push(x)
+  }
+  return known.value.find(x => x.id === id)
 }
 async function saveOne({ r, file, id, fill, expected, fields }, url, check) {
   r.error = ''
   try {
-    let row = null
     if (!id) {
-      if (r.lost) { row = await findLost(url, r, fields); check() }
-      if (!row) {
-        const before = r.lost || new Set(known.value.map(x => x.id))
-        try {
-          const made = await api.post(url, fields, { silent: true })
-          row = props.kind === 'part' ? made.data.find(x => x.id === Number(made.headers['x-created-id'])) : made.data
-        } catch (err) {
-          if (!err.response) r.lost = before
-          throw err
-        }
+      let made
+      try { made = await api.post(url, fields, { silent: true }) } catch (err) {
+        if (err.response && err.response.status < 500) throw err
+        // 断网或网关超时：不知道建没建成。不猜、不自动重建，取消勾选，请人看一眼列表再决定
+        r.use = false
+        r.tip = 'pai.maybe'
+        changed = true
+        await refresh(url, { model: fields.model }).catch(() => {})
+        r.error = t('common.requestFailed')
+        return
       }
-      r.lost = false
+      const row = props.kind === 'part' ? made.data.find(x => x.id === Number(made.headers['x-created-id'])) : made.data
       known.value.push(row)
       r.target = id = row.id // 图片没传成功再点保存时，只补传图片，不会再建一个
+      r.tip = ''
       changed = true
       check()
-    } else if (Object.keys(fill).length) {
-      const { data } = await api.patch(`${url}/${id}`, { ...fill, expected }, { silent: true })
-      Object.assign(known.value.find(x => x.id === id), props.kind === 'part' ? data.find(x => x.id === id) : data)
-      changed = true
+    } else {
+      if (Object.keys(fill).length) {
+        await api.patch(`${url}/${id}`, { ...fill, expected }, { silent: true })
+        changed = true
+        check()
+      }
+      const row = await refresh(url, { id })
       check()
+      // 核对期间别人已经给它传了图片：不覆盖
+      if (file && row?.photo_url && !row.photo_from_spare && !row.photo_from_part) file = null
     }
     if (file) {
       const data = new FormData()
       data.append('file', file)
       await api.post(`${url}/${id}/photo`, data, { silent: true })
-      Object.assign(known.value.find(x => x.id === id), { photo_url: 'saved', photo_from_spare: false, photo_from_part: false })
       changed = true
+      await refresh(url, { id }).catch(() => {})
     }
     r.saved = true
   } catch (err) {
@@ -244,8 +265,8 @@ async function save() {
     if (!unsaved.value && !photos.value.some(p => ['waiting', 'error'].includes(p.state))) open.value = false
   }
 }
-// 还有勾着没保存的（包括缺型号、存不了的）：关窗前先问
-const unsaved = computed(() => photos.value.some(p => p.parts.some(r => !r.saved && r.use && useful(p, r))))
+// 还有勾着没保存的（包括缺型号、存不了的），或人改过内容的：关窗前先问
+const unsaved = computed(() => photos.value.some(p => p.parts.some(r => !r.saved && (r.edited || (r.use && useful(p, r))))))
 async function close() {
   if (saving.value) return
   if ((running.value || unsaved.value) && !await confirmLeave(t)) return
@@ -292,14 +313,15 @@ async function close() {
                     <el-option :value="0" :label="t(kind === 'part' ? 'pai.newPart' : 'pai.newSpare')" />
                     <el-option v-for="x in known" :key="x.id" :value="x.id" :label="optionText(x)" />
                   </el-select></label>
-                <label v-if="!r.target" class="wide"><span>{{ t('eq.name') }}</span><el-input v-model="r.name" maxlength="200" :disabled="r.saved || saving" /></label>
+                <label v-if="!r.target" class="wide"><span>{{ t('eq.name') }}</span><el-input v-model="r.name" maxlength="200" :disabled="r.saved || saving" @input="r.edited = true" /></label>
                 <label v-for="f in AI_FIELDS[kind].filter(x => x !== 'technical_parameters')" :key="f"><span>{{ label(f) }}</span>
-                  <el-input v-model="r[f]" maxlength="200" :disabled="r.saved || saving" /></label>
+                  <el-input v-model="r[f]" maxlength="200" :disabled="r.saved || saving" @input="r.edited = true" /></label>
                 <label class="wide"><span>{{ t('pai.parameters') }}</span>
-                  <el-input v-model="r.technical_parameters" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="10000" :disabled="r.saved || saving" /></label>
+                  <el-input v-model="r.technical_parameters" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="10000" :disabled="r.saved || saving" @input="r.edited = true" /></label>
               </div>
               <template v-if="!r.saved">
                 <el-checkbox v-if="canPhoto(p, r)" v-model="r.usePhoto" :disabled="saving">{{ t('pai.usePhoto') }}</el-checkbox>
+                <p v-if="r.usePhoto && canPhoto(p, r) && taken(r)" class="ppd-hint">{{ t('pai.taken') }}</p>
                 <p v-if="r.unclear.length" class="ppd-warn">{{ t('pai.unclear', { x: r.unclear.map(label).join(' · ') }) }}</p>
                 <template v-if="r.target">
                   <p class="ppd-hint">{{ fillText(r) ? t('pai.fills', { x: fillText(r) }) : t('pai.same') }}</p>

@@ -12,7 +12,7 @@ const props = defineProps({ kind: { type: String, required: true }, equipmentId:
 const emit = defineEmits(['apply'])
 const busy = defineModel('busy', { type: Boolean, default: false }) // 识别中：外面的「保存」要等它，免得确认后内容又变
 const { t, locale } = useI18n()
-let auto = {} // 上次自动填进去的；换选另一个部件时，没被人改过的先撤回，不能两个部件混在一起
+let auto = {} // 上次自动填进去的 { 栏目: [原来的, 填进去的] }；换选另一个部件时，没被人改过的先撤回，不能两个部件混在一起
 const message = ref(''), bad = ref(false), found = ref([]), chosen = ref(null), unread = ref(0)
 let request = null
 const ready = computed(() => !!props.file || !!props.savedId)
@@ -27,7 +27,6 @@ function reset() {
   found.value = []
   chosen.value = null
   unread.value = 0
-  auto = {}
 }
 watch(() => [props.file, props.savedId, props.equipmentId], reset)
 onUnmounted(reset)
@@ -35,6 +34,8 @@ onUnmounted(reset)
 async function read() {
   if (!ready.value || busy.value) return
   reset()
+  emit('apply', restored()) // 重新识别：上一张自动填的先撤回，不和这一张混在一起
+  auto = {}
   const mine = request = new AbortController()
   busy.value = true
   try {
@@ -55,13 +56,16 @@ async function read() {
   } finally { if (request === mine) busy.value = false }
 }
 
+/** 自动填的、没被人改过的，换回原来的内容 */
+const restored = () => Object.fromEntries(Object.entries(auto).filter(([f, [, v]]) => props.now[f] === v).map(([f, [old]]) => [f, old]))
+
 function choose(part) {
   chosen.value = part
-  const undo = Object.fromEntries(Object.entries(auto).filter(([f, v]) => props.now[f] === v).map(([f]) => [f, '']))
+  const undo = restored()
   const now = { ...props.now, ...undo }
   const { fill, differs: other } = compare(props.kind, now, part)
   if (!now.name?.trim() && part.name) fill.name = part.name
-  auto = fill
+  auto = Object.fromEntries(Object.entries(fill).map(([f, v]) => [f, [now[f] || '', v]]))
   const values = Object.keys(fill).filter(f => f !== 'name')
   bad.value = false
   message.value = values.length || fill.name ? t('pai.filled') : other.length ? '' : t('pai.allSame')
