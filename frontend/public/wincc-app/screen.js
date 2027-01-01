@@ -677,7 +677,8 @@
     }
     /** 改对齐时先把框收到现在看到的文字那么宽：文字不跳，以后换语言就以这里的左边 / 中线 / 右边为准（用户 2027-01-01） */
     function setAlign(list, x) {
-      for (const o of list) { hug(o); if (x) o.align = x; else delete o.align; }
+      for (const o of list) { if (o.lock) continue; hug(o); if (x) o.align = x; else delete o.align; }
+      if (list.some(o => o.lock)) sayLocked();
       changed(); props();
     }
     const textStyle = o => o.type === 'text' && !data.panel ? [field('textAlign', sel_(ALIGNS(), o.align || '', x => setAlign([o], x))), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.bold, onchange: e => { if (e.target.checked) o.bold = true; else delete o.bold; changed(); } }), t('bold'))] : [];
@@ -722,7 +723,6 @@
       const held_ = o.type !== 'html' && h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: () => setLock([o]) }, t(o.lock ? 'unlockPos' : 'lockPos')), o.type === 'text' && h('button', { onclick: centerText, disabled: o.lock }, t('centerText')), o.grp && h('button', { onclick: () => { delete o.grp; loneGroups(); changed(); props(); } }, t('outGroup')));
       if (o.grp) cardNote.push(h('p', { class: 'muted' }, t('inGroup')));
       const tools = h('div', {}, held_, h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { onclick: dup }, t('copy')), h('button', { onclick: () => order(true) }, t('front')), h('button', { onclick: () => order(false) }, t('back')), h('button', { class: 'danger', onclick: remove }, t('del'))));
-      if (o.lock) queueMicrotask(() => side.querySelectorAll('.two input').forEach(x => { x.disabled = true; }));
       const word = k => o.bind[k] != null && A.byId.get(o.bind[k])?.kind !== 'bool', bit = k => field('bitNo', num(o.bind, k + 'Bit', null, { min: 0, max: 31, int: true }));
       const runBox = [bind(o, 'run', 'bRun'), o.bind.run != null && [word('run') && [bit('run'), field('on', num(o.bind, 'on', .5))], check(o.bind, 'inv', 'inv')]], faultBox = [bind(o, 'fault', 'bFault'), o.bind.fault != null && [word('fault') && bit('fault'), check(o.bind, 'invF', 'invF')]];
       const valueBox = [bind(o, 'value', 'bValue'), word('value') && field('mul', num(o.bind, 'mul', 1))];
@@ -742,7 +742,7 @@
         isPile(o) && h('div', { class: 'two' }, field('pileHigh', num(o, 'high', 9, { min: .1, max: 10000 })), field('pileDrop', num(o, 'drop', DROP, { min: 5, max: 95 })), field('pileSpan', num(o, 'span', 24, { min: .5, max: 1000 })), field('pileAngle', num(o, 'angle', 37, { min: 10, max: 60 }))),
         DRAW.tint(o.type) && colors(o),
         (DRAW.isPart(o.type) ? DRAW.can(o.type, 'value') || has('value') : !['text', 'frame', 'lamp', 'button', 'orebin'].includes(o.type)) && valueBox, o.type === 'button' && field('pnOpen', sel_([['', '—'], ...A.panel.all().map(x => [x.data.panel, A.name(x)]), ...(o.open && !A.panel.of(o.open) ? [[o.open, `${o.open} (${t('pnGone')})`]] : [])], o.open || '', x => { if (x) o.open = x; else delete o.open; changed(); props(); })), data.panel && place(o),
-        h('div', { class: 'two' }, field('width', num(o, 'w', 0, { min: 20, max: MAX_SIZE })), field('height', num(o, 'h', 0, { min: 20, max: MAX_SIZE })), field('fontSize', num(o, 'size', o.type === 'text' ? 18 : 13, { min: 8, max: 80 }))), !['text', 'frame', 'value', 'button', 'orebin'].includes(o.type) && [h('label', {}, t('rot')), angles([o]), check(o, 'flip', 'flip'), DRAW.turns(o.type) && check(o, 'rev', 'rev')], o.type === 'text' && [h('label', {}, t('rot')), angles([o])], ['frame', 'value', 'button'].includes(o.type) && o.rot && [h('label', {}, t('rot')), angles([o])]), tools);
+        h('div', { class: 'two' }, field('width', num(o, 'w', 0, { min: 20, max: MAX_SIZE, ...(o.lock ? { disabled: true } : {}) })), field('height', num(o, 'h', 0, { min: 20, max: MAX_SIZE, ...(o.lock ? { disabled: true } : {}) })), field('fontSize', num(o, 'size', o.type === 'text' ? 18 : 13, { min: 8, max: 80 }))), !['text', 'frame', 'value', 'button', 'orebin'].includes(o.type) && [h('label', {}, t('rot')), angles([o]), check(o, 'flip', 'flip'), DRAW.turns(o.type) && check(o, 'rev', 'rev')], o.type === 'text' && [h('label', {}, t('rot')), angles([o])], ['frame', 'value', 'button'].includes(o.type) && o.rot && [h('label', {}, t('rot')), angles([o])]), tools);
     }
     /** 设备弹窗的变量表：起名、接点、单位、小数位、是否显示在画面上。确定后才写进画面 */
     function editVars(o) {
