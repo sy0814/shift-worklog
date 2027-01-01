@@ -1,5 +1,7 @@
 """异常预警（试运行）：按虚构的小时数据判断。"""
 
+from collections import defaultdict
+
 from sqlalchemy import false
 
 from app.db import SessionLocal
@@ -105,3 +107,55 @@ def test_list_and_verdict(client, admin_h):
     assert client.post(f"/api/wincc/anomalies/{ident}", json={"verdict": "false"}, headers=admin_h).status_code == 200
     assert mine(client.get("/api/wincc/anomalies", headers=admin_h).json())["verdict"] == "false"
     assert client.post(f"/api/wincc/anomalies/{ident}", json={"verdict": "x"}, headers=admin_h).status_code == 422
+
+
+def test_drift_and_flat_value(client, monkeypatch):
+    T = globals()["T"] + 100 * DAY  # 排在别的用例记下的进度之后
+    with SessionLocal() as db:
+        _, run, value = _setup(db, "R")
+    past = range(T - 30 * DAY, T + 6 * HOUR, HOUR)
+    data = {run: dict.fromkeys(past, 1.0), value: {t: 50.0 + t // HOUR % 7 for t in past}}
+    spread = {value: dict.fromkeys(past, 1.0)}
+    # 连续 6 小时一路走高 11，超过平时整个波动宽度（6），但还在正常范围内
+    for k, v in enumerate([47, 49, 51, 54, 56, 58]):
+        data[value][T - (5 - k) * HOUR] = v
+    for k in range(3, 6):  # 之后卡住 3 小时
+        data[value][T + k * HOUR], spread[value][T + k * HOUR] = 55.0, 0.0
+
+    class Spread(Fake):
+        pass
+
+    fake = Spread(defaultdict(dict, data))  # 前面用例的设备也在库里，它们没有数据
+    fake.spread = spread
+    monkeypatch.setattr(anomalies, "Hours", lambda points, start, end: fake)
+    anomalies.run_due(T + HOUR + anomalies.WAIT)
+    for k in range(3, 6):
+        anomalies.run_due(T + (k + 1) * HOUR + anomalies.WAIT)
+    with SessionLocal() as db:
+        got = {(r.kind, (r.end - T) // HOUR) for r in db.query(WinccAnomaly).filter_by(point_id=value)}
+    assert ("drift", 1) in got and ("flat", 6) in got
+
+
+def test_notify_only_ticked_bots_and_new_events(client, monkeypatch):
+    from app import feishu
+
+    sent = []
+    monkeypatch.setattr(anomalies.reports, "_post", lambda config, title, lines: sent.append((title, lines)))
+    monkeypatch.setattr(anomalies.feishu, "deliver", lambda bot, config, send: send(config))
+    with SessionLocal() as db:
+        eid, _, value = _setup(db, "S")
+        plant = db.get(Equipment, eid).plant_id
+        rows = []
+        anomalies._record(db, eid, value, "high", T, 9.0, (1, 2), plant_id=plant, new=rows)
+        db.flush()
+        anomalies._record(db, eid, value, "high", T - 9 * HOUR, 9.0, (1, 2), plant_id=plant, new=rows)
+        anomalies._record(db, eid, value, "high", T + HOUR, 9.0, (1, 2), plant_id=plant, new=rows)  # 接着发生
+        assert len(rows) == 2
+        db.commit()
+        anomalies.notify(db, rows, T)
+        assert sent == []  # 没有机器人勾这个主题
+        bot = feishu.Bot(id=1, name="demo", enabled=True, lang="zh", topics=["wincc_anomaly"], kinds=[], sources=[],
+                         has_secret=False, config=("url", None), plant_id=plant, plant_ids=[])
+        monkeypatch.setattr(anomalies.feishu, "targets", lambda db, topic, pid=None: [bot])
+        anomalies.notify(db, rows, T)
+    assert len(sent) == 1 and len(sent[0][1]) == 1 and "偏高 9.0" in sent[0][1][0] and "DEMO-S" in sent[0][1][0]
