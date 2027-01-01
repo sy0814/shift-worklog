@@ -8,6 +8,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, localcontext
+from types import SimpleNamespace
 
 from sqlalchemy import select, update
 
@@ -46,6 +47,14 @@ LABELS = {
     "stats": ("均值 / 最小 / 最大 / 最后", "Prosek / Min / Maks / Poslednja", "Avg / Min / Max / Last"),
     "run": ("运行小时 / 启动次数", "Sati rada / Pokretanja", "Run hours / Starts"),
     "last": ("最后状态", "Poslednje stanje", "Last state"),
+    "hour_points": ("测点：本小时平均（最小～最大，最后）", "Tačke: prosek za sat (min–maks, poslednja)", "Points: hourly average (min–max, last)"),
+    "last_short": ("最后", "poslednja", "last"),
+    "word": ("状态字", "Statusna reč", "Status word"),
+    "fault_bit": ("故障", "kvar", "fault"),
+    "now_on": ("当前动作：", "Trenutno aktivno: ", "Active now: "),
+    "none_on": ("当前没有动作的信号", "Nema aktivnih signala", "No signal active now"),
+    "run_min": ("运行 {n} 分钟", "rad {n} min", "ran {n} min"),
+    "start_n": ("启动 {n} 次", "pokretanja: {n}", "starts: {n}"),
     "on": ("开", "Uključeno", "On"),
     "off": ("关", "Isključeno", "Off"),
     "arrival": ("到达率", "Procenat primljenih uzoraka", "Sample arrival rate"),
@@ -134,12 +143,84 @@ def _quality(total, good, bad):
     )
 
 
+def screen_names(db, pid, lang, screens=None):
+    """测点没起名时，从画面和数据面板上认：它在哪台设备、哪一行用过就叫什么；按位看的状态字记下每一位。
+    只用画面上写着的字，认不出就不认。返回 ({点: 名}, {状态字点: [(位, 取反, 叫什么)]})"""
+    query = select(WinccScreen) if screens is None else screens
+    if pid is not None:
+        query = query.where(WinccScreen.plant_id == pid)
+    order, i = (lang, *LANGS), LANGS.index(lang)
+
+    def text(o):
+        return next((t for t in (str(o.get("label_" + x) or "").strip() for x in order) if t), "")
+
+    by_var, by_value, by_signal, bits, valued = {}, {}, {}, {}, set()
+    for screen in db.scalars(query.order_by(WinccScreen.sort, WinccScreen.id)):
+        data = getattr(screen, "data", None) or {}
+        items = [o for o in [*(data.get("items") or []), *(data.get("pipes") or [])] if isinstance(o, dict)]
+        cells = {(o.get("g"), o.get("row"), o.get("col")): text(o) for o in items if o.get("type") == "text" and o.get("col") is not None}
+        columns = {}
+        for o in items:
+            if o.get("type") == "value" and o.get("col") is not None:
+                columns.setdefault(o.get("g"), set()).add(o["col"])
+        for o in items:
+            own = "" if o.get("type") == "text" else text(o)
+            for var in o.get("vars") or []:
+                point = var.get("point")
+                if isinstance(point, int) and text(var):
+                    by_var.setdefault(point, " ".join(filter(None, (own, text(var)))))
+                    valued.add(point)
+            bind = o.get("bind") or {}
+            point = bind.get("value")
+            if isinstance(point, int):
+                valued.add(point)
+                label = own
+                if not label and o.get("col") is not None:
+                    head = cells.get((o.get("g"), o.get("row"), 0), "")
+                    column = cells.get((o.get("g"), 0, o.get("col")), "") if len(columns.get(o.get("g"), ())) > 1 else ""
+                    label = " ".join(filter(None, (head, column))) if head else ""
+                if label:
+                    by_value.setdefault(point, label)
+            for key, bit_key, invert in (("run", "runBit", "inv"), ("fault", "faultBit", "invF")):
+                point = bind.get(key)
+                if not isinstance(point, int):
+                    continue
+                suffix = LABELS["fault_bit"][i] if key == "fault" else ""
+                bit = bind.get(bit_key)
+                if isinstance(bit, int):
+                    name = " ".join(filter(None, (own or f"bit {bit}", suffix)))
+                    entry = (bit, bool(bind.get(invert)), name)
+                    if entry not in bits.setdefault(point, []):
+                        bits[point].append(entry)
+                elif own:
+                    by_signal.setdefault(point, " ".join(filter(None, (own, suffix))))
+    names = {**by_signal, **by_value, **by_var}
+    words = {p: sorted(v) for p, v in bits.items() if p not in valued}
+    for point in words:
+        names.setdefault(point, LABELS["word"][i])
+    return names, words
+
+
+def _word_text(row, lang):
+    i = LANGS.index(lang)
+    if row["last"] is None:
+        return "—"
+    on = list(dict.fromkeys(name for bit, invert, name in row["bits"] if bool(int(row["last"]) >> bit & 1) != invert))
+    return LABELS["now_on"][i] + "、".join(on) if on and lang == "zh" else LABELS["now_on"][i] + ", ".join(on) if on else LABELS["none_on"][i]
+
+
 def preview(db, report, window=None, screens=None):
     window = window or period(db, report, schedule_service.local_now())
     if getattr(report, "kind", None) != "hourly":
-        return _stats(db, report, window)
+        return _stats(db, report, window, screens)
     start, end, label = window
     lines = _hourly(db, report, start, end, screens)
+    # 皮带面板之外选的测点：刚过去这一小时的统计。本人看不见的面板，它的重量点也不在这里露出来
+    belt_points = {weight for _, slots in _chosen(db, report) for weight, _ in slots.values()}
+    plain = [p for p in report.point_ids if p not in belt_points]
+    if plain:
+        extra = _hourly_points(db, report, plain, end, screens)
+        lines += ([" "] if lines and extra else []) + extra
     return dict(title=f"{report.name} · {label}", start=start * 1000, end=end * 1000, rows=[], lines=lines)
 
 
@@ -278,7 +359,40 @@ def _hourly(db, report, start, end, screens=None):
     return lines
 
 
-def _stats(db, report, window):
+def _hourly_points(db, report, ids, end, screens=None):
+    """每小时报表里的普通测点：一个点一行，手机上好读。"""
+    one = SimpleNamespace(point_ids=ids, lang=report.lang, name=report.name, plant_id=getattr(report, "plant_id", None))
+    rows = _stats(db, one, (end - 3600, end, ""), screens)["rows"]
+    if not rows:
+        return []
+    digits = dict(db.execute(select(WinccPoint.id, WinccPoint.decimals).where(WinccPoint.id.in_(ids))).all())
+    i, hour = LANGS.index(report.lang), datetime.fromtimestamp(end - 3600, get_settings().tz).hour
+    return [f"{hour:02d}-{hour + 1:02d}h · {LABELS['hour_points'][i]}",
+            *(_hour_line(row, digits[row["point_id"]], report.lang) for row in rows)]
+
+
+def _hour_line(row, digits, lang):
+    i = LANGS.index(lang)
+    if row.get("bits"):
+        text = _word_text(row, lang)
+    elif row["kind"] == "bool":
+        text = "—" if row["last"] is None else LABELS["on" if row["last"] else "off"][i]
+        if row["run_hours"] is not None:
+            text += " · " + LABELS["run_min"][i].format(n=_number(row["run_hours"] * 60, 0, lang))
+        if row["starts"]:
+            text += " · " + LABELS["start_n"][i].format(n=row["starts"])
+    elif row["avg"] is None:
+        text = "—"
+    else:
+        avg, low, high, last = (_number(row[k], digits, lang) for k in ("avg", "min", "max", "last"))
+        unit = f" {row['unit']}" if row["unit"] else ""
+        text = f"{avg}{unit} ({low} ~ {high}, {LABELS['last_short'][i]} {last})"
+    if not row["analysis_allowed"]:
+        text += " · " + LABELS["insufficient"][i]
+    return f"{row['name']}: {text}"
+
+
+def _stats(db, report, window, screens=None):
     start, end, label = window
     query = select(WinccPoint).where(WinccPoint.active, WinccPoint.id.in_(report.point_ids))
     if pid := getattr(report, "plant_id", None):
@@ -303,6 +417,7 @@ def _stats(db, report, window):
             for r, size in _rows(ids, a, b):
                 grouped[r.pid].add(r._mapping["t"], r, size, seconds)
     rows = []
+    found, words = screen_names(db, getattr(report, "plant_id", None), report.lang, screens) if points else ({}, {})
     for pid in report.point_ids:
         if pid not in points:
             continue
@@ -315,7 +430,9 @@ def _stats(db, report, window):
                 point_id=pid,
                 kind=p.kind,
                 unit=p.unit,
-                name=getattr(p, "name_" + report.lang) or p.alias or p.item_id,
+                name=(getattr(p, "name_" + report.lang) or p.alias or found.get(pid)
+                      or next(filter(None, (getattr(p, "name_" + x, "") for x in LANGS)), "") or p.item_id),
+                **({"bits": words[pid]} if pid in words else {}),
                 avg=avg,
                 min=stats.low,
                 max=stats.high,
@@ -351,7 +468,9 @@ def _number(value, digits, lang):
 
 def _line(row, digits, lang):
     i = LANGS.index(lang)
-    if row["kind"] == "bool":
+    if row.get("bits"):
+        line = f"{row['name']}   {_word_text(row, lang)}"
+    elif row["kind"] == "bool":
         last = "—" if row["last"] is None else LABELS["on" if row["last"] else "off"][i]
         hours = _number(row["run_hours"], 3, lang)
         starts = _number(row["starts"], 0, lang)
