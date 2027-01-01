@@ -7,7 +7,7 @@ const LABELS = {
     manufacturer: 'spare.manufacturer', order_number: 'spare.orderNumber', unit: 'spare.unit', minimum_qty: 'spare.minimum',
     equipment: 'spare.equipment', note: 'spare.note', is_active: 'spare.enabled', no_part_note: 'spare.noPartNote',
     source_lang: 'guard.sourceLang', photo: 'guard.photo' },
-  part: { name: 'eq.name', model: 'parts.model', manufacturer: 'parts.maker', quantity: 'parts.quantity', no_spare: 'parts.noSpare',
+  part: { name: 'eq.name', model: 'parts.model', manufacturer: 'parts.maker', technical_parameters: 'pai.parameters', quantity: 'parts.quantity', no_spare: 'parts.noSpare',
     is_active: 'spare.enabled', sort_order: 'guard.sortOrder', photo: 'guard.photo' },
 }
 

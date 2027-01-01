@@ -23,6 +23,7 @@ FEATURES = {
     "drawing": ("translate_model", False),
     "assistant": ("translate_model", False),
     "import": ("translate_model", False),
+    "part_photo": ("translate_model", False),
     "analysis": ("analysis_model", True),
     "experience": ("analysis_model", True),
     "exam_suggest": ("analysis_model", True),

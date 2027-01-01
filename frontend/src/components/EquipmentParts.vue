@@ -2,8 +2,8 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  ElAlert, ElAutocomplete, ElInputNumber, ElButton, ElCheckbox, ElDialog, ElDrawer, ElForm, ElFormItem, ElImage, ElInput,
-  ElMessage, ElOption, ElSelect, ElTable, ElTableColumn,
+  ElAlert, ElAutocomplete, ElInputNumber, ElButton, ElCheckbox, ElDialog, ElDrawer, ElDropdown, ElDropdownItem, ElDropdownMenu, ElForm, ElFormItem, ElImage, ElInput,
+  ElMessage, ElMessageBox, ElOption, ElSelect, ElTable, ElTableColumn,
   ElTag,
 } from 'element-plus'
 import api from '../api'
@@ -11,11 +11,13 @@ import { useAuth } from '../stores/auth'
 import { localName, localText } from '../i18n'
 import { spareName } from '../spareUi'
 import { triChanges } from '../spareChanges'
-import { offerUndo, photoSaved, raiseUndo, undo } from '../undo'
+import { clearUndo, offerUndo, photoSaved, raiseUndo, undo } from '../undo'
 import { confirmLeave } from '../unsaved'
 import { isBlank, makerMatches, norm, partMatches } from '../spareMatch'
 import ChangesDialog from './ChangesDialog.vue'
 import FixHint from './FixHint.vue'
+import PartPhotoDialog from './PartPhotoDialog.vue'
+import PartPhotoRead from './PartPhotoRead.vue'
 import RowActions from './RowActions.vue'
 import TriNames from './TriNames.vue'
 import { useActionsWidth } from '../rowActions'
@@ -49,7 +51,7 @@ async function openFocused(current) {
   const first = props.focus.fixes?.[0]
   if (first) form.value?.$el.querySelector(`[data-field="${first.field}"]`)?.scrollIntoView({ block: 'center' })
 }
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const rows = ref([])
 const equipmentList = ref([])
 const busy = ref(false)
@@ -90,6 +92,7 @@ function chooseModel(item) {
   noSpare.value = false
 }
 const maker = ref('')
+const parameters = ref('')
 const noSpare = ref(false)
 const photo = ref(null) // 新选的图片文件
 const preview = ref('') // 新选图片的本地预览
@@ -106,7 +109,7 @@ const sourceLabel = (e) => {
   const p = e.plant_id !== props.equipment?.plant_id && auth.plants.find((x) => x.id === e.plant_id)
   return p ? `${label(e)} · ${localName(p)}` : label(e)
 }
-const actionsWidth = useActionsWidth(() => [t('parts.rename'), t('parts.deactivate'), t('parts.reactivate'),
+const actionsWidth = useActionsWidth(() => [t(narrow.value ? 'common.edit' : 'parts.rename'), t('parts.deactivate'), t('parts.reactivate'),
   t('parts.up'), t('parts.down'), t('common.delete')], 1, true, () => 1)
 let timer
 let generation = 0
@@ -121,7 +124,7 @@ function setRows(data, current) {
 }
 
 async function refreshNames() {
-  if (busy.value || editor.value || copier.value) {
+  if (busy.value || editor.value || copier.value || photosOpen.value) {
     timer = setTimeout(refreshNames, 4000)
     return
   }
@@ -161,6 +164,7 @@ function edit(row) {
   model.value = row?.model || ''
   maker.value = row?.manufacturer || ''
   noSpare.value = !!row?.no_spare
+  parameters.value = row?.technical_parameters || ''
   pickPhoto(null)
   dropPhoto.value = false
   if (fileInput.value) fileInput.value.value = ''
@@ -169,13 +173,13 @@ function edit(row) {
   editor.value = true
 }
 
-const typed = () => JSON.stringify([name.value, quantity.value, model.value, maker.value, noSpare.value])
-const body = () => ({ name: name.value, quantity: quantity.value, model: model.value.trim(), manufacturer: maker.value.trim(), no_spare: noSpare.value })
+const typed = () => JSON.stringify([name.value, quantity.value, model.value, maker.value, parameters.value, noSpare.value])
+const body = () => ({ name: name.value, quantity: quantity.value, model: model.value.trim(), manufacturer: maker.value.trim(), technical_parameters: parameters.value.trim(), no_spare: noSpare.value })
 const photoChanged = row => !!photo.value || (dropPhoto.value && ownPhoto(row))
 // 和打开时比，改了哪几栏（结构同后端 change_undo.describe）
 function changes(row) {
   const now = body(), out = triChanges('name', row.name, Object.fromEntries(langs.map(l => [l, (name.value[l] || '').trim()])))
-  for (const field of ['model', 'manufacturer', 'quantity', 'no_spare']) {
+  for (const field of ['model', 'manufacturer', 'technical_parameters', 'quantity', 'no_spare']) {
     const old = typeof now[field] === 'string' ? (row[field] || '') : row[field]
     if (old !== now[field]) out.push({ field, old, new: now[field] })
   }
@@ -186,6 +190,16 @@ async function closeEditor() {
   const row = editing.value
   if ((photoChanged(row) || (row ? changes(row).length > 0 : typed() !== blank)) && !await confirmLeave(t)) return
   editor.value = false
+}
+
+// AI 识别：结果只填进表单，核对后点「保存」才写库
+const formNow = computed(() => ({ name: localText(name.value).text, model: model.value, manufacturer: maker.value, technical_parameters: parameters.value }))
+const reading = ref(false)
+function applyPhoto(values) {
+  if ('name' in values) name.value[locale.value] = values.name
+  if ('model' in values) model.value = values.model
+  if ('manufacturer' in values) maker.value = values.manufacturer
+  if ('technical_parameters' in values) parameters.value = values.technical_parameters
 }
 
 function pickPhoto(file) {
@@ -224,9 +238,49 @@ async function write(method, suffix = '', data) {
   }
 }
 
+// ---------- 批量 ----------
+const table = ref(), picked = ref([]), photosOpen = ref(false)
+// 列表会定时刷新，勾选按编号记；已经删掉的不算
+const chosen = computed(() => { const ids = new Set(picked.value.map(r => r.id)); return rows.value.filter(r => ids.has(r.id)) })
+watch(() => [open.value, props.equipment?.id], () => { picked.value = []; table.value?.clearSelection() })
+const batchNames = ids => rows.value.filter(r => ids.has(r.id)).map(r => localText(r.name).text).join(locale.value === 'zh' ? '、' : ', ')
+async function batch(action) {
+  const ids = chosen.value.map(r => r.id)
+  if (!ids.length || busy.value) return
+  if (ids.length > 500) { ElMessage.warning(t('pai.batchLimit')); return }
+  try {
+    await confirmBox(t('pai.confirm.' + action, { n: ids.length }), { type: 'warning', danger: action !== 'reactivate' })
+  } catch { return }
+  const current = ++generation
+  clearTimeout(timer)
+  busy.value = true
+  try {
+    const { data } = await api.post(`${base.value}/batch`, { ids, action })
+    if (current !== generation) return
+    const lines = ['used', 'unused', 'same'].map(reason => {
+      const skipped = new Set(data.skipped.filter(s => s.reason === reason).map(s => s.id))
+      return skipped.size ? t('pai.skipped.' + reason, { n: skipped.size, x: batchNames(skipped) }) : ''
+    }).filter(Boolean)
+    setRows(data.parts, current)
+    table.value?.clearSelection()
+    if (data.done) clearUndo()
+const text = t('pai.batchDone', { n: data.done })
+    if (!lines.length) ElMessage.success(text)
+    // 有跳过的：列出全部名称，人看完自己关
+    else ElMessageBox.alert([text, ...lines].join('\n'), '', { type: 'warning', customClass: 'ep-skipped' }).catch(() => {})
+  } catch { /* API interceptor displays the error */ }
+  finally { if (current === generation) busy.value = false }
+}
+async function photosDone() {
+  const current = ++generation
+  table.value?.clearSelection()
+  try { setRows((await api.get(base.value)).data, current) } catch { /* API interceptor displays the error */ }
+  emit('saved')
+}
+
 let asking = false
 async function save() {
-  if (!Number.isInteger(quantity.value) || quantity.value < 1 || busy.value || asking) return
+  if (!Number.isInteger(quantity.value) || quantity.value < 1 || busy.value || asking || reading.value) return
   const row = editing.value
   const list = row ? changes(row) : [], withPhoto = photoChanged(row)
   if (row) {
@@ -244,7 +298,6 @@ async function save() {
     if (!editor.value) return
   }
   conflict.value = false
-  const before = new Set(rows.value.map((r) => r.id))
   if (!row || list.length) {
     // 修改：只提交改了的栏目，带上打开时的原值；期间被别人改过后端返回 409
     const now = body(), fields = [...new Set(list.map(c => c.field))]
@@ -259,7 +312,7 @@ async function save() {
     if (!ok) return
   }
   // 新加的部件：保存后才有编号，再传图片
-  const id = row?.id ?? rows.value.find((r) => !before.has(r.id))?.id
+  const id = row?.id ?? (Number(written?.headers['x-created-id']) || undefined)
   // 图片没传成功时可以再点保存：从这次保存好的内容重新比较，不会再加一个部件
   if (withPhoto) editing.value = rows.value.find((r) => r.id === id) || row
   if (id && photo.value) {
@@ -311,7 +364,7 @@ const spareText = (s) => `${s.code} · ${localText(s.name, s.source_lang).text}`
 
 function actions(row, index) {
   return [
-    { label: t('parts.rename'), onClick: () => edit(row) },
+    { label: t(narrow.value ? 'common.edit' : 'parts.rename'), onClick: () => edit(row) },
     ...(!row.is_active || row.used ? [{
       label: t(row.is_active ? 'parts.deactivate' : 'parts.reactivate'),
       onClick: () => write('patch', `/${row.id}`, { is_active: !row.is_active }),
@@ -325,13 +378,30 @@ function actions(row, index) {
 
 <template>
   <el-drawer :model-value="open && !focus" @update:model-value="v => { open = v }" :title="equipment ? `${t('parts.title')} · ${label(equipment)}` : t('parts.title')"
-             size="min(660px, 100%)" append-to-body @open="raiseUndo">
+             size="min(780px, 100%)" append-to-body @open="raiseUndo">
     <div class="equipment-parts-manager" v-loading="busy">
       <div class="toolbar">
         <el-button type="primary" @click="edit(null)">{{ t('parts.add') }}</el-button>
+        <el-button @click="photosOpen = true">{{ t(chosen.length ? 'pai.read' : 'pai.readMany') }}</el-button>
         <el-button @click="openCopy">{{ t('parts.copy') }}</el-button>
       </div>
-      <el-table :data="rows" row-key="id" border size="small">
+      <div v-rove class="ep-batch">
+        <span>{{ t('pai.selected', { n: chosen.length }) }}</span>
+        <el-button size="small" :disabled="!chosen.length" @click="batch('deactivate')">{{ t('pai.retire') }}</el-button>
+        <el-button size="small" :disabled="!chosen.length" @click="batch('reactivate')">{{ t('pai.restore') }}</el-button>
+        <el-button size="small" type="danger" plain :disabled="!chosen.length" @click="batch('delete')">{{ t('pai.del') }}</el-button>
+        <el-dropdown trigger="click" :disabled="!chosen.length" @command="batch">
+          <el-button size="small" :disabled="!chosen.length">{{ t('pai.more') }} ▾</el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="no_spare">{{ t('pai.noSpare') }}</el-dropdown-item>
+              <el-dropdown-item command="need_spare">{{ t('pai.needSpare') }}</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+      <el-table ref="table" v-rove :data="rows" row-key="id" border size="small" @selection-change="v => { picked = v }">
+        <el-table-column type="selection" width="40" align="center" reserve-selection />
         <el-table-column :label="t('eq.name')" min-width="120">
           <template #default="{ row }">
             <div class="ep-name">
@@ -342,6 +412,7 @@ function actions(row, index) {
                 <el-tag v-if="!row.is_active" size="small" type="info">{{ t('eq.inactive') }}</el-tag>
                 <div v-if="narrow" class="ep-sub">{{ t('parts.quantity') }} × {{ row.quantity }}</div>
                 <div v-if="narrow && row.model" class="ep-model ep-sub">{{ row.model }}<template v-if="row.manufacturer"> · {{ row.manufacturer }}</template></div>
+                <div v-if="narrow && row.technical_parameters" class="ep-sub ep-params">{{ row.technical_parameters.replace(/\n+/g, ' · ') }}</div>
                 <div v-if="narrow" class="ep-sub ep-spares">
                   <template v-if="row.spares.length">{{ t('parts.spare') }}：{{ row.spares.map(spareText).join('；') }}</template>
                   <el-tag v-else-if="row.no_spare" size="small" type="info">{{ t('parts.noSpare') }}</el-tag>
@@ -356,6 +427,7 @@ function actions(row, index) {
           <template #default="{ row }">
             <span class="ep-model">{{ row.model || '' }}</span>
             <div v-if="row.manufacturer" class="ep-sub">{{ row.manufacturer }}</div>
+            <div v-if="row.technical_parameters" class="ep-sub ep-params">{{ row.technical_parameters.replace(/\n+/g, ' · ') }}</div>
           </template>
         </el-table-column>
         <el-table-column v-if="!narrow" :label="t('parts.spare')" min-width="130">
@@ -378,7 +450,7 @@ function actions(row, index) {
     </div>
   </el-drawer>
 
-  <el-dialog v-model="editor" data-enter="save" :title="t(editing ? 'parts.rename' : 'parts.add')" width="min(460px, 94vw)" append-to-body
+  <el-dialog v-model="editor" data-enter="ctrl" :title="t(editing ? 'parts.rename' : 'parts.add')" width="min(460px, 94vw)" append-to-body
              :close-on-click-modal="false" :before-close="closeEditor">
     <el-alert v-if="conflict" type="error" show-icon :closable="false" class="ep-conflict" :title="t('guard.conflictTitle')" :description="t('guard.conflict')" />
     <el-form ref="form" label-position="top" @submit.prevent="save">
@@ -407,6 +479,9 @@ function actions(row, index) {
         <small class="ep-hint">{{ t('parts.matchHint') }}</small>
         <el-checkbox v-model="noSpare">{{ t('parts.noSpare') }}</el-checkbox>
       </el-form-item>
+      <el-form-item :label="t('pai.parameters')">
+        <el-input v-model="parameters" type="textarea" :rows="3" maxlength="10000" />
+      </el-form-item>
       <el-form-item :label="t('parts.photo')">
         <div class="ep-photo">
           <div class="ep-photo-box">
@@ -417,16 +492,19 @@ function actions(row, index) {
           <input ref="fileInput" type="file" accept="image/*" @change="pickPhoto($event.target.files[0] || null)" />
           <small>{{ t('parts.photoHint') }}</small>
           <el-checkbox v-if="ownPhoto(editing)" v-model="dropPhoto" :disabled="!!photo">{{ t('parts.deletePhoto') }}</el-checkbox>
+          <PartPhotoRead v-if="editor && equipment" v-model:busy="reading" kind="part" :equipment-id="equipment.id" :file="photo"
+                         :saved-id="ownPhoto(editing) && !dropPhoto ? editing.id : null" :now="formNow" @apply="applyPhoto" />
         </div>
       </el-form-item>
     </el-form>
     <template #footer>
       <el-button @click="closeEditor">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="busy" :disabled="!quantity || !langs.some((l) => name[l]?.trim())" @click="save">{{ t('common.save') }}</el-button>
+      <el-button type="primary" :loading="busy" :disabled="reading || !quantity || !langs.some((l) => name[l]?.trim())" @click="save">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
 
   <ChangesDialog ref="changesDialog" />
+  <PartPhotoDialog v-model="photosOpen" kind="part" :equipment="equipment" :rows="rows" :selected="chosen" @saved="photosDone" />
 
   <el-dialog v-model="copier" data-enter="ctrl" :title="t('parts.copy')" width="min(460px, 94vw)" append-to-body>
     <el-select v-model="sourceId" filterable :placeholder="t('eq.pick')" style="width: 100%">
@@ -445,6 +523,9 @@ function actions(row, index) {
 .ep-model { word-break: break-all; }
 .ep-name { display: flex; align-items: center; gap: 8px; }
 .ep-name .ep-thumb { margin: 0; flex: none; }
+.ep-name > div:last-child { min-width: 0; overflow-wrap: anywhere; }
+.ep-name :deep(.el-tag) { height: auto; min-height: 20px; max-width: 100%; white-space: normal; line-height: 1.4; }
+@media (max-width: 767px) { .ep-name { flex-direction: column; align-items: flex-start; gap: 4px; } }
 .ep-sub { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.4; }
 .ep-thumb { width: 48px; height: 40px; display: block; margin: 0 auto; cursor: zoom-in; }
 .ep-photo { display: flex; flex-direction: column; gap: 8px; max-width: 100%; }
@@ -455,6 +536,13 @@ function actions(row, index) {
 .ep-hint { display: block; width: 100%; color: var(--el-text-color-secondary); line-height: 1.5; }
 .ep-spare-line { word-break: break-all; }
 .ep-spares { margin-top: 2px; }
+.ep-params { white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ep-batch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 32px; margin-bottom: 8px; font-size: 13px; color: var(--el-text-color-secondary); }
+.ep-batch > span { min-width: 64px; }
+.ep-batch :deep(.el-button) { margin-left: 0; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .toolbar :deep(.el-button) { margin-left: 0; white-space: normal; min-height: 32px; height: auto; }
+</style>
+<style>
+.ep-skipped .el-message-box__message { white-space: pre-line; max-height: 60vh; overflow-y: auto; overflow-wrap: anywhere; }
 </style>
