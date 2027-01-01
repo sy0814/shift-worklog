@@ -101,6 +101,18 @@ function ownIndex(own, parts) {
   return { first: fits.length ? parts.indexOf(fits[0]) : 0, sure }
 }
 
+/** 人改了型号或厂家：原来自动归的可能不对了，取消勾选，请人重新确认归到哪个 */
+function recheck(r) {
+  r.edited = true
+  if (r.target || (norm(r.model) && known.value.some(x => norm(x.model) === norm(r.model)))) {
+    r.use = false
+    r.tip = 'pai.recheck'
+  } else if (r.tip === 'pai.recheck') {
+    r.tip = ''
+    r.use = true
+  }
+}
+
 async function settle(photo, parts, signal) {
   const list = []
   const own = known.value.find(x => x.id === photo.savedId)
@@ -116,7 +128,7 @@ async function settle(photo, parts, signal) {
       const { match, unsure } = await findMatch(p, signal)
       const mine = own && match?.id === own.id // 这张图里已经有一项归给它了
       r.target = mine ? 0 : match?.id || 0
-      if (unsure || mine) r.tip = 'pai.unsure'
+      if (unsure || mine || (own && !sure)) r.tip = 'pai.unsure' // 说不准哪一项是原来那个：全部请人核对
     }
     r.repeat = [...results.value, ...list].some(x => norm(x.model) && norm(x.model) === norm(r.model) && norm(x.manufacturer) === norm(r.manufacturer) && x.target === r.target)
     r.use = !r.repeat && !r.tip
@@ -215,12 +227,15 @@ async function saveOne({ r, file, id, fill, expected, fields }, url, check) {
       check()
     } else {
       if (Object.keys(fill).length) {
-        await api.patch(`${url}/${id}`, { ...fill, expected }, { silent: true })
+        const { data } = await api.patch(`${url}/${id}`, { ...fill, expected }, { silent: true })
+        // 马上记下保存后的内容：后面断网再重试时不会拿旧的原值去比
+        Object.assign(known.value.find(x => x.id === id), props.kind === 'part' ? data.find(x => x.id === id) : data)
         changed = true
         check()
       }
       const row = await refresh(url, { id })
       check()
+      if (file && conflict(r)) { r.error = t('pai.mismatch'); return } // 核对期间别人改了它的型号或厂家
       // 核对期间别人已经给它传了图片：不覆盖
       if (file && row?.photo_url && !row.photo_from_spare && !row.photo_from_part) file = null
     }
@@ -304,18 +319,18 @@ async function close() {
               <div class="ppd-head">
                 <span v-if="r.saved" class="ppd-ok">✓ {{ t('pai.saved') }}</span>
                 <el-checkbox v-else v-model="r.use" :disabled="saving">{{ t('pai.use') }}</el-checkbox>
-                <span v-if="r.repeat && !r.saved" class="ppd-warn">{{ t('pai.repeat') }}</span>
+                <span v-if="r.repeat && !r.saved && !r.tip" class="ppd-warn">{{ t('pai.repeat') }}</span>
                 <span v-else-if="r.tip && !r.saved" class="ppd-warn">{{ t(r.tip) }}</span>
               </div>
               <div class="ppd-grid">
                 <label class="wide"><span>{{ t('pai.target') }}</span>
-                  <el-select v-model="r.target" filterable :disabled="r.saved || saving" :aria-label="t('pai.target')">
+                  <el-select v-model="r.target" filterable :disabled="r.saved || saving" :aria-label="t('pai.target')" @change="r.tip = ''">
                     <el-option :value="0" :label="t(kind === 'part' ? 'pai.newPart' : 'pai.newSpare')" />
                     <el-option v-for="x in known" :key="x.id" :value="x.id" :label="optionText(x)" />
                   </el-select></label>
                 <label v-if="!r.target" class="wide"><span>{{ t('eq.name') }}</span><el-input v-model="r.name" maxlength="200" :disabled="r.saved || saving" @input="r.edited = true" /></label>
                 <label v-for="f in AI_FIELDS[kind].filter(x => x !== 'technical_parameters')" :key="f"><span>{{ label(f) }}</span>
-                  <el-input v-model="r[f]" maxlength="200" :disabled="r.saved || saving" @input="r.edited = true" /></label>
+                  <el-input v-model="r[f]" maxlength="200" :disabled="r.saved || saving" @input="f === 'order_number' ? (r.edited = true) : recheck(r)" /></label>
                 <label class="wide"><span>{{ t('pai.parameters') }}</span>
                   <el-input v-model="r.technical_parameters" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="10000" :disabled="r.saved || saving" @input="r.edited = true" /></label>
               </div>

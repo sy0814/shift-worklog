@@ -29,6 +29,8 @@ function reset() {
   unread.value = 0
 }
 watch(() => [props.file, props.savedId, props.equipmentId], reset)
+// 换了照片：上一张自动填的撤回，免得 A 的资料配上 B 的图片
+watch(() => props.file, () => { emit('apply', restored()); auto = {} })
 onUnmounted(reset)
 
 async function read() {
