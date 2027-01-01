@@ -6,6 +6,7 @@
 """
 import argparse
 import csv
+import io
 import json
 import math
 import re
@@ -50,8 +51,13 @@ def text(v):
     return " ".join(str(v).replace("\u3000", " ").split())
 
 
+PRECISE = 10 ** 15  # Excel 的数字只准到 15 位
+
+
 def code_text(v):
     """编码原样保留，只去首尾空白：中间的空格、前面的 0 都算数。"""
+    if type(v) in (int, float) and abs(v) >= PRECISE:
+        sys.exit(f"编码 {v:.0f} 是超过 15 位的数字，Excel 已经把后面几位变成了别的数。请让公司系统把代码列按文本导出")
     if isinstance(v, float) and v.is_integer():
         v = int(v)
     return "" if v is None else str(v).strip()
@@ -60,7 +66,7 @@ def code_text(v):
 def cell_value(cell):
     """数字按 000000 这种格式显示的，按看到的样子补回前面的 0。"""
     v = cell.value
-    if type(v) in (int, float) and v >= 0 and v == int(v) and re.fullmatch("0{2,}", cell.number_format or ""):
+    if type(v) in (int, float) and 0 <= v < PRECISE and v == int(v) and re.fullmatch("0{2,}", cell.number_format or ""):
         return str(int(v)).zfill(len(cell.number_format))
     return v
 
@@ -77,7 +83,7 @@ def sheets(path):
         raw = path.read_bytes()
         for enc in ("utf-8-sig", "gb18030"):
             try:
-                yield path.name, list(csv.reader(raw.decode(enc).splitlines()))
+                yield path.name, list(csv.reader(io.StringIO(raw.decode(enc), newline="")))
                 return
             except UnicodeDecodeError:
                 continue
@@ -273,6 +279,17 @@ class Index:
         return out
 
 
+def label(m, depts):
+    """给人和模型看的名称：先列本部门那几行的；别的部门同一代码名称不同，另外写明。"""
+    def names(lines):
+        return sorted({x.strip(" |") for x in lines} - {""})
+    own = names(x for x, d in m["lines"] if not depts or d in depts)
+    other = [x for x in names(x for x, d in m["lines"]) if x not in own]
+    if not own:
+        return "；".join(other)
+    return "；".join(own) + (f"（别的部门写的是：{'；'.join(other)}）" if other else "")
+
+
 def solid(spare, c):
     return c["how"] == "exact" and strong(spare["model"]) or c["how"] == "order"
 
@@ -293,9 +310,9 @@ def candidates(spare, index, depts):
         points = {"exact": 100 if strong(spare["model"]) else 35, "parts": 70, "close": 55}.get(how, 0) + 90 * by_order + 40 * sim.get(i, 0)
         points += 8 * bool(maker and norm(maker) in norm(" ".join([m["text"], *m["suppliers"]])))
         points += 15 * in_dept
-        found.append({"m": m, "how": "order" if by_order and how != "exact" else how, "in_dept": in_dept, "score": points})
-    found.sort(key=lambda c: (-c["score"], c["m"]["code"]))
-    # 全部里数「型号或订货号完全对上」的个数，再截取前几个，免得漏掉第二个
+        found.append({"m": m, "name": label(m, depts), "how": "order" if by_order and how != "exact" else how, "in_dept": in_dept, "score": points})
+    # 本部门型号或订货号完全对上的一定排在最前面；个数在截取之前数，免得漏掉第二个
+    found.sort(key=lambda c: (not (c["in_dept"] and solid(spare, c)), -c["score"], c["m"]["code"]))
     exact = sum(c["in_dept"] and solid(spare, c) for c in found)
     return found[:CANDIDATES], exact
 
@@ -314,11 +331,16 @@ def _call(path, body=None, timeout=120):
         return json.load(r)
 
 
+def on_disk(m):
+    """模型文件确实在这台电脑上才用。放在外面服务器上跑的，在本机只有几百字节的登记，没有模型文件。"""
+    return ("cloud" not in m["name"].lower() and not m.get("remote_host") and not m.get("remote_model")
+            and (m.get("size") or 0) > 200_000_000 and (m.get("details") or {}).get("format") in ("gguf", "safetensors"))
+
+
 def find_model(asked):
     try:
         have = _call("/api/tags", timeout=5)["models"]
-        # 名字带 cloud 或标了 remote 的，在外面的服务器上跑，一律不用
-        local = [m["name"] for m in have if "cloud" not in m["name"].lower() and not m.get("remote_host") and not m.get("remote_model")]
+        local = [m["name"] for m in have if on_disk(m)]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None, "没有找到本机的 Ollama（没装或没启动），这次只按规则匹配"
     if asked:
@@ -348,7 +370,7 @@ def ask(model, spare, cands):
     about = {"名称": [filled(spare.get(k)) for k in ("zh", "sr", "en") if filled(spare.get(k))], "型号": filled(spare["model"]),
              "参数": filled(spare.get("params"))[:400], "厂家": filled(spare.get("maker")), "订货号": filled(spare.get("order")),
              "单位": filled(spare.get("unit"))}
-    options = [{"编号": i, "名称": list(c["m"]["names"])[:3], "俄文": c["m"]["ru"], "规格": list(c["m"]["models"])[:2],
+    options = [{"编号": i, "名称": c["name"][:300], "俄文": c["m"]["ru"],
                 "单位": c["m"]["unit"]} for i, c in enumerate(cands, 1)]
     body = {"model": model, "stream": False, "think": False, "format": SCHEMA, "options": {"temperature": 0, "num_ctx": 8192},
             "messages": [{"role": "system", "content": PROMPT},
@@ -374,6 +396,12 @@ HOW = {"exact": "型号一致", "parts": "型号的主要部分一致", "close":
 SURE, CHECK, NONE, DONE = "可信", "需核对", "没找到", "已经是公司代码"
 
 
+def warnings(c):
+    """不管哪种对法都要提醒的。"""
+    return (["同一代码在公司表里有不同的名称"] * (len(c["m"]["names"]) > 1)
+            + ["物料代码是数字格式，前面可能少了 0"] * c["m"]["numeric"])
+
+
 def decide(spare, cands, count, answer, known, asked):
     """返回 (判断, 选中的候选, 依据)。可信 = 规则唯一对上、没有疑点，而且模型也同意；都要人确认。"""
     if spare["code"] in known:
@@ -386,12 +414,11 @@ def decide(spare, cands, count, answer, known, asked):
             else "；模型没有回答" if asked else "；没有用模型核对")
     exact = [c for c in cands if c["in_dept"] and solid(spare, c)]
     if count > 1:
-        return CHECK, pick if pick in exact else exact[0], f"有 {count} 个公司代码都对得上" + note
+        c = pick if pick in exact else exact[0]
+        return CHECK, c, "；".join([f"有 {count} 个公司代码都对得上", *warnings(c)]) + note
     if exact:
         c = exact[0]
-        odd = doubts(spare, c["m"]["name"]) + ["同一代码在公司表里有不同的名称"] * (len(c["m"]["names"]) > 1)
-        if c["m"]["numeric"]:
-            odd.append("物料代码是数字格式，前面可能少了 0")
+        odd = doubts(spare, c["name"]) + warnings(c)
         agreed = pick is c and answer["sure"]
         if asked and not agreed:
             odd.append("模型没有同意")
@@ -399,7 +426,7 @@ def decide(spare, cands, count, answer, known, asked):
     best = pick or (cands[0] if cands and cands[0]["how"] else None)
     if best:
         why = HOW[best["how"]] + ("" if best["in_dept"] else "，申请部门不同")
-        return CHECK, best, why + ("；物料代码是数字格式，前面可能少了 0" if best["m"]["numeric"] else "") + note
+        return CHECK, best, "；".join([why, *warnings(best)]) + note
     return NONE, None, "公司表里没有明显对得上的" + note
 
 
@@ -441,7 +468,7 @@ def write(path, results, depts):
             r["state"] = CHECK
             r["why"] = f"有 {targets[m['code']]} 条备件对上同一个公司代码，可能是重复备件；" + r["why"]
         main.append([s["code"], m["code"] if m else "", "", r["state"], r["why"],
-                     " / ".join(filled(s.get(k)) for k in ("zh", "sr") if filled(s.get(k))), s["model"], m["name"] if m else "",
+                     " / ".join(filled(s.get(k)) for k in ("zh", "sr") if filled(s.get(k))), s["model"], r["pick"]["name"] if m else "",
                      s.get("maker", ""), s.get("params", ""), m["ru"] if m else "", "、".join(m["depts"]) if m else "",
                      s.get("unit", ""), m["unit"] if m else ""])
     order = {CHECK: 0, NONE: 1, SURE: 2}
@@ -455,7 +482,7 @@ def write(path, results, depts):
     yes = DataValidation(type="list", formula1='"是,否"', allow_blank=True)
     ws.add_data_validation(yes)
     yes.add(f"C2:C{max(2, ws.max_row)}")
-    rows = [[r["spare"]["code"], filled(r["spare"].get("zh")) or filled(r["spare"].get("sr")), r["spare"]["model"], n, c["m"]["code"], c["m"]["name"],
+    rows = [[r["spare"]["code"], filled(r["spare"].get("zh")) or filled(r["spare"].get("sr")), r["spare"]["model"], n, c["m"]["code"], c["name"],
              HOW[c["how"]], "是" if c["in_dept"] else "否", "、".join(c["m"]["depts"]), c["m"]["unit"]]
             for r in results for n, c in enumerate(r["cands"], 1)]
     add_sheet(wb, "其他候选", ["系统编码", "系统里的名称", "系统里的型号", "第几个", "候选代码", "公司物料名称", "怎么像", "部门对得上", "申请部门", "单位"],
@@ -469,7 +496,13 @@ def write(path, results, depts):
         "一个新编码只能给一条备件。「可能重复的备件」先在系统里核对，是重复的先「核对合并」，再换编码。",
         "核对完保存，到系统「备件管理」里用「批量换编码」上传这份表。只处理「确认」是「是」的行。",
         "这次选的申请部门：" + ("、".join(sorted(depts)) or "全部"))], [110])
-    wb.save(path)
+    data = io.BytesIO()
+    wb.save(data)
+    try:
+        with open(path, "xb") as f:  # 已经有同名文件就停，绝不覆盖
+            f.write(data.getvalue())
+    except FileExistsError:
+        sys.exit(f"{path} 已经有了，不覆盖。请换一个文件名再运行")
     return Counter(r["state"] for r in results)
 
 

@@ -83,9 +83,12 @@ def test_rules(tmp_path):
         assert not {"旧编码", "新编码", "公司物料代码", "物料代码"} & {c.value for c in ws[1]}
 
 
+LOCAL = {"name": "qwen3:8b", "size": 5_200_000_000, "details": {"format": "gguf"}}
+
+
 @pytest.fixture
 def ollama(monkeypatch):
-    state = {"reply": lambda q: {"choice": 0, "sure": True, "reason": ""}, "seen": [], "models": [{"name": "gpt-oss:120b-cloud"}, {"name": "qwen3:8b"}]}
+    state = {"reply": lambda q: {"choice": 0, "sure": True, "reason": ""}, "seen": [], "models": [LOCAL | {"name": "gpt-oss:120b-cloud"}, LOCAL]}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -109,7 +112,7 @@ def ollama(monkeypatch):
 
 
 def pick(word):
-    return lambda q: {"choice": next((o["编号"] for o in q["公司物料"] if word in o["名称"][0]), 0), "sure": True, "reason": "一样"}
+    return lambda q: {"choice": next((o["编号"] for o in q["公司物料"] if word in o["名称"]), 0), "sure": True, "reason": "一样"}
 
 
 def test_model_agrees(tmp_path, ollama):
@@ -147,7 +150,8 @@ def test_model_cannot_confirm_or_invent(tmp_path, ollama, bad):
         assert len(ollama["seen"]) == 6  # 连着 3 条（各 2 次）没回答就不再等
 
 
-@pytest.mark.parametrize("models", [[{"name": "qwen3:8b", "remote_host": "https://x"}], [{"name": "qwen3:8b-cloud"}], [{"name": "mystery:1b"}]])
+@pytest.mark.parametrize("models", [[LOCAL | {"remote_host": "https://x"}], [LOCAL | {"name": "qwen3:8b-cloud"}], [LOCAL | {"name": "mystery:1b"}],
+                                    [LOCAL | {"size": 384}], [{"name": "qwen3:8b"}]])
 def test_only_known_local_models(ollama, models):
     ollama["models"] = models
     assert match.find_model(None)[0] is None
@@ -196,3 +200,41 @@ def test_formula_text_and_big_table(tmp_path):
     rows, wb = run(tmp_path, [ours(f"S{i}", "电机", f"T{i * 7}-5K") for i in range(155)] + [ours("F", "坏", "QQ-5511")], b, "--no-ai", "--dept", "选矿")
     assert len(rows) == 156 and rows["F"]["新编码"] == "=1+1"
     assert all(c.data_type != "f" for ws in wb for r in ws.iter_rows() for c in r)
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_own_department_never_cut_off(tmp_path, n):
+    b = [stock(f"9{i}", "泵 RM-4112 虚构厂", "别的") for i in range(12)] + [stock(f"1{i}", "RM-4112 " + "很长的说明" * 30) for i in range(n)]
+    rows, _ = run(tmp_path, [ours("X", "泵", "RM-4112", 生产厂家="虚构厂")], b, "--no-ai", "--dept", "选矿")
+    assert rows["X"]["新编码"] == "10" and ("2 个公司代码" in rows["X"]["依据"]) == (n == 2)
+
+
+def test_same_code_different_rows_shown(tmp_path, ollama):
+    ollama["reply"] = lambda q: {"choice": 1, "sure": True, "reason": ""}
+    rows, wb = run(tmp_path, [ours("X", "泵", "RM-4112")], [stock("111", "泵 RM-4112", "别的"), stock("111", "套圈")], "--dept", "选矿")
+    assert rows["X"]["公司物料名称"] == "套圈（别的部门写的是：泵 RM-4112）" == wb["其他候选"]["F2"].value
+    assert "套圈" in ollama["seen"][0]["messages"][1]["content"] and "不同的名称" in rows["X"]["依据"]
+
+
+def test_long_number_code_stops(tmp_path):
+    for fmt in ("General", "0" * 18):
+        wb = Workbook()
+        wb.active.append(["物料代码", "物料名称"])
+        wb.active.append([12345678901234567, "泵"])
+        wb.active["A2"].number_format = fmt
+        wb.save(tmp_path / "n.xlsx")
+        with pytest.raises(SystemExit, match="15 位"):
+            match.materials(match.table(tmp_path / "n.xlsx", match.COMPANY, {"code", "name"})[1])
+
+
+def test_csv_keeps_line_breaks(tmp_path):
+    (tmp_path / "c.csv").write_bytes('物料代码,物料名称\r\n"K\n2",泵\r\nK2,气缸\r\n'.encode("gb18030"))
+    assert {m["code"] for m in match.materials(match.table(tmp_path / "c.csv", match.COMPANY, {"code", "name"})[1])[0]} == {"K\n2", "K2"}
+
+
+def test_never_overwrites_at_save(tmp_path):
+    path = tmp_path / "late.xlsx"
+    path.write_text("别人的")
+    with pytest.raises(SystemExit):
+        match.write(path, [], set())
+    assert path.read_text() == "别人的"
