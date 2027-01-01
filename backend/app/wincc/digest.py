@@ -121,13 +121,16 @@ def _health_lines(db, plant_id, end, lang):
             HealthCase.verdict.in_(("", "real"))).order_by(HealthCase.level.desc(), HealthCase.last_seen.desc())).all()
         ids = sorted({i for ids, _ in health.bound(setup.config).values() for i in ids})
         recent = {r.pid for r in store.history().rows("hour", ids, end - 3 * HOUR, end) if r.n}
+        behind = (setup.mark or 0) < end - HOUR  # 没算完：有没有异常卡都要说明
         if cases:
             review = sum(not c.verdict for c in cases)
             out.append(f"{_name(device, lang)}：{t('cards', lang, review, len(cases) - review)}")
             out += [_case_line(db, c, lang) for c in cases[:4]]
+            if behind:
+                out.append(f"  {t('pending', lang)}")
         else:
             # 没有新数据、基线样本不够都不能说正常
-            out.append(f"{_name(device, lang)}：{t('pending' if (setup.mark or 0) < end - HOUR else _state_of(db, setup, end) if recent else 'nodata', lang)}")
+            out.append(f"{_name(device, lang)}：{t('pending' if behind else _state_of(db, setup, end) if recent else 'nodata', lang)}")
         if missing := len(set(ids) - recent):
             out.append(f"  {t('quality', lang, missing)}")
     return out

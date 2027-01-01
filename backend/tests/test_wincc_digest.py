@@ -106,4 +106,4 @@ def test_summary_waits_for_health_to_catch_up(mill, monkeypatch):  # noqa: F811
     digest.run_due(end + digest.DELAY + 60)
     assert sent == []
     digest.run_due(end + digest.DELAY + 3 * 3600 + 60)
-    assert len(sent) == 1 and "DEMO-MILL" in sent[0][1]
+    assert len(sent) == 1 and "DEMO-MILL" in sent[0][1] and "计算未完成" in sent[0][1]  # 有异常卡也要写
