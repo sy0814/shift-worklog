@@ -150,7 +150,7 @@ def test_model_cannot_confirm_or_invent(tmp_path, ollama, bad):
         assert len(ollama["seen"]) == 6  # 连着 3 条（各 2 次）没回答就不再等
 
 
-@pytest.mark.parametrize("models", [[LOCAL | {"remote_host": "https://x"}], [LOCAL | {"name": "qwen3:8b-cloud"}], [LOCAL | {"name": "mystery:1b"}],
+@pytest.mark.parametrize("models", [[LOCAL | {"remote_host": "https://x"}], [LOCAL | {"name": "qwen3:8b-cloud"}], [LOCAL | {"name": "mystery:1b"}], [LOCAL | {"name": "qwen3:custom"}],
                                     [LOCAL | {"size": 384}], [{"name": "qwen3:8b"}]])
 def test_only_known_local_models(ollama, models):
     ollama["models"] = models
@@ -211,8 +211,10 @@ def test_own_department_never_cut_off(tmp_path, n):
 
 def test_same_code_different_rows_shown(tmp_path, ollama):
     ollama["reply"] = lambda q: {"choice": 1, "sure": True, "reason": ""}
-    rows, wb = run(tmp_path, [ours("X", "泵", "RM-4112")], [stock("111", "泵 RM-4112", "别的"), stock("111", "套圈")], "--dept", "选矿")
+    rows, wb = run(tmp_path, [ours("X", "泵", "RM-4112")], [stock("111", "泵 RM-4112", "别的", 物料俄文名称="Насос", 单位名称="台"),
+                                                                   stock("111", "套圈", 物料俄文名称="Кольцо")], "--dept", "选矿")
     assert rows["X"]["公司物料名称"] == "套圈（别的部门写的是：泵 RM-4112）" == wb["其他候选"]["F2"].value
+    assert (rows["X"]["公司俄文名称"], rows["X"]["公司单位"]) == ("Кольцо", "个") and "Насос" not in str(ollama["seen"])
     assert "套圈" in ollama["seen"][0]["messages"][1]["content"] and "不同的名称" in rows["X"]["依据"]
 
 

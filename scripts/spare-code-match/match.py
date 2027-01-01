@@ -27,7 +27,7 @@ except ImportError:
     sys.exit("缺少 openpyxl。请先运行： python -m pip install openpyxl")
 
 OLLAMA = "http://127.0.0.1:11434"
-PREFERRED = ("qwen3:8b", "qwen3", "qwen2.5:7b", "qwen2.5", "gemma3", "llama3.1")
+PREFERRED = ("qwen3:8b", "qwen3:latest", "qwen3:4b", "qwen2.5:7b", "qwen2.5:latest", "gemma3:4b")  # 自动选只认这几个官方的
 CANDIDATES = 8
 BLANK = {"", "-", "—", "/", "*", "n/a", "无", "未知", "待确认", "未填写", "none", "null"}
 
@@ -231,12 +231,13 @@ def materials(rows):
         number = not isinstance(r["code"], str)
         numeric += number
         m = items.setdefault(code, {"code": code, "names": Counter(), "ru": "", "unit": "", "depts": Counter(),
-                                    "suppliers": Counter(), "models": Counter(), "numeric": False, "lines": set()})
+                                    "suppliers": Counter(), "models": Counter(), "numeric": False, "lines": set(), "info": []})
         m["numeric"] |= number
         m["lines"].add((f"{filled(r.get('name'))} | {filled(r.get('model'))}", filled(r.get("dept"))))
         for key, field in (("name", "names"), ("dept", "depts"), ("supplier", "suppliers"), ("model", "models")):
             if v := filled(r.get(key)):
                 m[field][v] += 1
+        m["info"].append((filled(r.get("dept")), filled(r.get("ru")), filled(r.get("unit"))))
         m["ru"] = m["ru"] or filled(r.get("ru"))
         m["unit"] = m["unit"] or filled(r.get("unit"))
     for m in items.values():
@@ -290,6 +291,12 @@ def label(m, depts):
     return "；".join(own) + (f"（别的部门写的是：{'；'.join(other)}）" if other else "")
 
 
+def detail(m, depts, i):
+    """俄文名称（i=1）、单位（i=2）：有本部门的行就只用本部门的。"""
+    own = [x for x in m["info"] if not depts or x[0] in depts] or m["info"]
+    return "；".join(dict.fromkeys(x[i] for x in own if x[i]))
+
+
 def solid(spare, c):
     return c["how"] == "exact" and strong(spare["model"]) or c["how"] == "order"
 
@@ -310,7 +317,7 @@ def candidates(spare, index, depts):
         points = {"exact": 100 if strong(spare["model"]) else 35, "parts": 70, "close": 55}.get(how, 0) + 90 * by_order + 40 * sim.get(i, 0)
         points += 8 * bool(maker and norm(maker) in norm(" ".join([m["text"], *m["suppliers"]])))
         points += 15 * in_dept
-        found.append({"m": m, "name": label(m, depts), "how": "order" if by_order and how != "exact" else how, "in_dept": in_dept, "score": points})
+        found.append({"m": m, "name": label(m, depts), "ru": detail(m, depts, 1), "unit": detail(m, depts, 2), "how": "order" if by_order and how != "exact" else how, "in_dept": in_dept, "score": points})
     # 本部门型号或订货号完全对上的一定排在最前面；个数在截取之前数，免得漏掉第二个
     found.sort(key=lambda c: (not (c["in_dept"] and solid(spare, c)), -c["score"], c["m"]["code"]))
     exact = sum(c["in_dept"] and solid(spare, c) for c in found)
@@ -347,9 +354,8 @@ def find_model(asked):
         hit = next((n for n in local if n in (asked, asked + ":latest")), None)
         return hit, None if hit else f"Ollama 里没有本地模型 {asked}，请先运行： ollama pull {asked}"
     for want in PREFERRED:
-        for n in local:
-            if n == want or n.split(":")[0] == want:
-                return n, None
+        if want in local:
+            return want, None
     return None, "Ollama 里没有推荐的本地模型，这次只按规则匹配。可以先运行： ollama pull qwen3:8b（或用 --model 指定别的）"
 
 
@@ -370,8 +376,8 @@ def ask(model, spare, cands):
     about = {"名称": [filled(spare.get(k)) for k in ("zh", "sr", "en") if filled(spare.get(k))], "型号": filled(spare["model"]),
              "参数": filled(spare.get("params"))[:400], "厂家": filled(spare.get("maker")), "订货号": filled(spare.get("order")),
              "单位": filled(spare.get("unit"))}
-    options = [{"编号": i, "名称": c["name"][:300], "俄文": c["m"]["ru"],
-                "单位": c["m"]["unit"]} for i, c in enumerate(cands, 1)]
+    options = [{"编号": i, "名称": c["name"][:300], "俄文": c["ru"],
+                "单位": c["unit"]} for i, c in enumerate(cands, 1)]
     body = {"model": model, "stream": False, "think": False, "format": SCHEMA, "options": {"temperature": 0, "num_ctx": 8192},
             "messages": [{"role": "system", "content": PROMPT},
                          {"role": "user", "content": json.dumps({"备件": about, "公司物料": options}, ensure_ascii=False)}]}
@@ -469,8 +475,8 @@ def write(path, results, depts):
             r["why"] = f"有 {targets[m['code']]} 条备件对上同一个公司代码，可能是重复备件；" + r["why"]
         main.append([s["code"], m["code"] if m else "", "", r["state"], r["why"],
                      " / ".join(filled(s.get(k)) for k in ("zh", "sr") if filled(s.get(k))), s["model"], r["pick"]["name"] if m else "",
-                     s.get("maker", ""), s.get("params", ""), m["ru"] if m else "", "、".join(m["depts"]) if m else "",
-                     s.get("unit", ""), m["unit"] if m else ""])
+                     s.get("maker", ""), s.get("params", ""), r["pick"]["ru"] if m else "", "、".join(m["depts"]) if m else "",
+                     s.get("unit", ""), r["pick"]["unit"] if m else ""])
     order = {CHECK: 0, NONE: 1, SURE: 2}
     main.sort(key=lambda x: (order.get(x[3], 3), x[0]))
     ws = add_sheet(wb, "对照表", ["旧编码", "新编码", "确认", "判断", "依据", "系统里的名称", "系统里的型号", "公司物料名称", "系统里的厂家",
@@ -483,7 +489,7 @@ def write(path, results, depts):
     ws.add_data_validation(yes)
     yes.add(f"C2:C{max(2, ws.max_row)}")
     rows = [[r["spare"]["code"], filled(r["spare"].get("zh")) or filled(r["spare"].get("sr")), r["spare"]["model"], n, c["m"]["code"], c["name"],
-             HOW[c["how"]], "是" if c["in_dept"] else "否", "、".join(c["m"]["depts"]), c["m"]["unit"]]
+             HOW[c["how"]], "是" if c["in_dept"] else "否", "、".join(c["m"]["depts"]), c["unit"]]
             for r in results for n, c in enumerate(r["cands"], 1)]
     add_sheet(wb, "其他候选", ["系统编码", "系统里的名称", "系统里的型号", "第几个", "候选代码", "公司物料名称", "怎么像", "部门对得上", "申请部门", "单位"],
               rows, [20, 26, 24, 8, 20, 44, 24, 11, 24, 8])
