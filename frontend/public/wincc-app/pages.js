@@ -164,8 +164,8 @@
     let { rev, items: list } = await A.call('/reports'); if (!here()) return; const edit = A.meta.can_edit;
     const put = async next => { ({ rev, items: list } = await A.call('/reports', { method: 'PUT', body: { rev, items: next } })); A.toast(t('saved')); if (here()) draw(); };
     const draw = () => v.replaceChildren(...[!A.meta.feishu_ready && h('p', { class: 'muted' }, t('noFeishu')), edit && h('div', { class: 'row gap' }, h('button', { class: 'primary', onclick: () => form(null).catch(A.fail) }, t('newReport'))), !list.length && h('div', { class: 'empty' }, t('noReports')),
-      ...list.map(r => h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, r.name), h('span', { class: 'pill ' + (r.enabled ? 'good' : '') }, t(r.enabled ? 'enabled' : 'offT')), h('span', { class: 'muted' }, `${t('k_' + r.kind)} · ${r.kind === 'shift' ? t('afterShift') : r.kind === 'hourly' ? t('afterHour') : r.time} ${r.kind === 'hourly' ? '' : ' · ' + t('nPts', { x: r.point_ids.length })}${r.feishu ? ' · ' + t('toFeishu') : ''}${r.ai ? ' · AI' : ''}`)),
-        h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: () => preview(r).catch(A.fail) }, t('preview')), edit && [h('button', { disabled: !A.meta.feishu_ready, onclick: async () => { if (await A.ask(t('sendAsk', { x: r.name }), t('sendNow'))) try { await A.call(`/reports/${r.id}/send`, { method: 'POST', signal: AbortSignal.timeout(r.ai ? 520000 : 60000) }); A.toast(t('sent')); } catch (e) { A.fail(e); } } }, t('sendNow')), h('button', { onclick: () => form(r).catch(A.fail) }, t('editR')), h('button', { class: 'danger', onclick: async () => { if (await A.ask(t('delReport', { x: r.name }), t('del'), true)) put(list.filter(x => x !== r)).catch(A.fail); } }, t('del'))])))].filter(Boolean));
+      ...list.map(r => h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, r.name), h('span', { class: 'pill ' + (r.enabled ? 'good' : '') }, t(r.enabled ? 'enabled' : 'offT')), h('span', { class: 'muted' }, `${t('k_' + r.kind)} · ${r.kind === 'shift' ? t('afterShift') : r.kind === 'hourly' ? t('afterHour') : r.time}  · ${t('nPts', { x: r.point_ids.length })}${r.feishu ? ' · ' + t('toFeishu') : ''}${r.ai ? ' · AI' : ''}`)),
+        h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: () => preview(r).catch(A.fail) }, t('preview')), edit && [h('button', { disabled: !A.meta.feishu_ready, onclick: async () => { if (await A.ask(t('sendAsk', { x: r.name }), t('sendNow'))) try { await A.call(`/reports/${r.id}/send`, { method: 'POST', signal: AbortSignal.timeout(r.ai ? 520000 : 60000) }); A.toast(t('sent')); } catch (e) { A.fail(e); } } }, t('sendNow')), h('button', { onclick: () => form(r).catch(A.fail) }, t('editR')), h('button', { onclick: () => form(r, true).catch(A.fail) }, t('rpCopy')), h('button', { class: 'danger', onclick: async () => { if (await A.ask(t('delReport', { x: r.name }), t('del'), true)) put(list.filter(x => x !== r)).catch(A.fail); } }, t('del'))])))].filter(Boolean));
     async function preview(r) {
       const d = await A.call(`/reports/${r.id}/preview`, { slow: true }), pt = x => A.byId.get(x.point_id) || { kind: x.kind, unit: x.unit };
       if (d.lines) { A.dialog(d.title, h('pre', {}, d.lines.join('\n')), [[t('close'), '', null]]); return; }
@@ -175,9 +175,9 @@
         const reason = x.quality_status === 'mixed' ? [t('reportQ_missing'), t('reportQ_bad')].join(' · ') : t('reportQ_' + x.quality_status);
         const status = x.analysis_allowed ? reason : t('insufficient') + ' · ' + reason;
         const sw = x.kind === 'bool';
-        return h('tr', {}, h('td', {}, x.name), num(A.pct(x.arrival_rate)), num(A.pct(x.valid_rate)),
+        return h('tr', {}, h('td', {}, x.name + (x.bits ? `（${t('rpWord')}：${x.bits.filter(([bit, inv]) => x.last != null && Boolean(Math.trunc(x.last) >> bit & 1) !== inv).map(b => b[2]).join('、') || '—'}）` : '')), num(A.pct(x.arrival_rate)), num(A.pct(x.valid_rate)),
           h('td', { style: 'white-space:normal;min-width:12em' }, h('span', { class: x.analysis_allowed ? '' : 'pill warn', style: 'white-space:normal;display:inline' }, status)),
-          [x.avg, x.min, x.max].map(n => num(sw ? '' : A.fmt(n, pt(x)))), num(A.fmt(x.last, pt(x))),
+          [x.avg, x.min, x.max].map(n => num(sw || x.bits ? '' : A.fmt(n, pt(x)))), num(A.fmt(x.last, pt(x))),
           num(sw ? x.run_hours?.toLocaleString(A.locale(), { maximumFractionDigits: 1 }) ?? '—' : ''),
           num(sw ? x.starts ?? '—' : ''));
       });
@@ -192,19 +192,39 @@
       if (edit) box.append(h('div', { class: 'row', style: 'margin-top:12px' }, go, h('span', { class: 'muted' }, t(A.meta.ai_ready ? 'aiHint' : 'noAi'))), out);
       A.dialog(d.title, box, [[t('close'), '', null]]).style.width = 'min(900px,96vw)';
     }
-    async function form(r) {
-      const belts = await A.call('/reports/belts'), beltName = b => b.names[A.code()] || b.names.zh || '#' + b.id;
-      const o = r ? structuredClone(r) : { name: '', kind: 'daily', time: '07:30', lang: A.code(), point_ids: [], feishu: A.meta.feishu_ready, enabled: true, ai: false }, chips = h('div', { class: 'chips' }), at = h('input', { type: 'time', value: o.time, onchange: e => { o.time = e.target.value; } });
-      // 每小时报表选皮带面板（记的是面板里每小时重量的点），其他报表选点
-      const chip = (name, drop) => h('span', { class: 'chip' }, name, h('button', { type: 'button', 'aria-label': `${t('del')} ${name}`, onclick: () => A.kb.after(chips, () => { o.point_ids = o.point_ids.filter(x => !drop.includes(x)); show(); }, at) }, '×'));
-      const chosen = () => belts.filter(b => b.point_ids.some(id => o.point_ids.includes(id))).sort((a, b) => o.point_ids.indexOf(a.point_ids[0]) - o.point_ids.indexOf(b.point_ids[0]));
-      const show = () => chips.replaceChildren(...(o.kind === 'hourly' ? chosen().map(b => chip(beltName(b), b.point_ids)) : o.point_ids.map(id => chip(A.name(A.byId.get(id)) || '#' + id, [id]))));
-      const addBelt = select([['', t(belts.length ? 'addBelt' : 'noBelt')], ...belts.map(b => [String(b.id), beltName(b)])], '', x => { const b = belts.find(y => String(y.id) === x); if (b) o.point_ids = [...o.point_ids.filter(id => !b.point_ids.includes(id)), ...b.point_ids]; addBelt.value = ''; show(); }, { 'aria-label': t('addBelt') });
-      const many = { have: () => o.point_ids, add: ids => { o.point_ids.push(...ids.filter(x => !o.point_ids.includes(x))); show(); } }, several = A.manyButton(many);
-      let pointPick, was = o.kind === 'hourly';
-      const kind = () => { const hourly = o.kind === 'hourly'; if (hourly !== was) { o.point_ids = []; was = hourly; } pointPick.hidden = several.hidden = hourly; addBelt.hidden = !hourly; show(); const ai = at.closest('.form').querySelector('[data-ai]'); at.disabled = hourly || o.kind === 'shift'; ai.disabled = hourly; if (hourly) ai.checked = o.ai = false; }; const chk = (k, l) => [h('span'), h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-ai': k === 'ai' ? '1' : null, checked: o[k], onchange: e => { o[k] = e.target.checked; } }), t(l))];
-      A.dialog(t(r ? 'editR' : 'newReport'), h('div', { class: 'form' }, h('label', {}, t('name')), h('input', { value: o.name, maxLength: 80, 'aria-label': t('name'), oninput: e => { o.name = e.target.value.trim(); } }), h('label', {}, t('kind')), select(['hourly', 'shift', 'daily', 'weekly', 'monthly'].map(k => [k, t('k_' + k)]), o.kind, x => { o.kind = x; kind(); }, { 'aria-label': t('kind') }), h('label', {}, t('sendAt')), at, h('label', {}, t('lang')), select([['zh', '中文'], ['sr', 'Srpski'], ['en', 'English']], o.lang, x => { o.lang = x; }, { 'aria-label': t('lang') }), h('label', {}, t('points')), h('div', { class: 'pickLine' }, pointPick = A.picker(null, id => { if (id != null && !o.point_ids.includes(id)) { o.point_ids.push(id); show(); } }, { many, clear: true, placeholder: t('addPoint') }), several, addBelt), h('span'), chips, chk('feishu', 'toFeishu'), chk('ai', 'aiAdd'), h('span'), h('p', { class: 'muted' }, t('aiHint')), chk('enabled', 'enabled')),
-        [[t('cancel'), '', null], [t('save'), 'primary kb-ctrl', async () => { if (!o.name) { A.toast(t('needName')); return false; } if (!(o.kind === 'hourly' ? chosen().length : o.point_ids.length)) { A.toast(t(o.kind === 'hourly' ? 'needBelt' : 'needPoints')); return false; } await put(r ? list.map(x => x === r ? o : x) : [...list, o]); }]]); kind();
+    /** 一张数据面板或流程画面上连着的全部点 */
+    const screenPoints = s => [...new Set((s.data?.items || []).flatMap(i => [...['value', 'run', 'fault', 'level'].map(k => i.bind?.[k]), ...(i.vars || []).map(x => x.point)]).filter(id => A.byId.has(id)))];
+    const MAX_REPORT_NAME = 80;
+    async function form(r, copy) {
+      const [belts, screens, hints] = await Promise.all([A.call('/reports/belts'), A.call('/screens'), A.call('/reports/names?lang=' + A.code())]), beltName = b => b.names[A.code()] || b.names.zh || '#' + b.id;
+      const o = r ? structuredClone(r) : { name: '', kind: 'daily', time: '07:30', lang: A.code(), point_ids: [], feishu: A.meta.feishu_ready, enabled: true, ai: false }, chips = h('div', { class: 'chips reportChips' }), at = h('input', { type: 'time', value: o.time, onchange: e => { o.time = e.target.value; } });
+      if (copy) { delete o.id; o.name = `${o.name} (2)`.slice(0, MAX_REPORT_NAME); }
+      const chip = (text, drop, extra, id) => h('span', { class: 'chip' + (extra ? ' ' + extra : ''), title: id != null && A.byId.get(id) ? A.byId.get(id).item_id : null }, extra === 'raw' ? h('button', { type: 'button', class: 'chipName', onclick: () => rename(id) }, text) : text, h('button', { type: 'button', 'aria-label': `${t('del')} ${text}`, onclick: () => A.kb.after(chips, () => { o.point_ids = o.point_ids.filter(x => !drop.includes(x)); show(); }, at) }, '×'));
+      // 每小时报表里，整张皮带面板算一项（出逐小时产量），其余一个点一项
+      const chosen = () => o.kind !== 'hourly' ? [] : belts.filter(b => b.point_ids.every(id => o.point_ids.includes(id))).sort((a, b) => o.point_ids.indexOf(a.point_ids[0]) - o.point_ids.indexOf(b.point_ids[0]));
+      const own = p => p && (p['name_' + A.code()] || p.alias); // 和报表里取名的先后一致
+      const label = id => { const p = A.byId.get(id); return p ? own(p) || hints.names[id] || p.name_zh || p.name_en || p.name_sr || p.item_id : '#' + id; };
+      const unnamed = id => { const p = A.byId.get(id); return p && label(id) === p.item_id; };
+      /** 认不出来的点：当场起名，记到测点上，别处也跟着有名字 */
+      const rename = id => { const p = A.byId.get(id), key = 'name_' + A.code(), input = h('input', { maxLength: 200, 'aria-label': t('name'), placeholder: p.item_id }); A.dialog(t('rpName'), h('div', {}, h('p', { class: 'muted' }, p.item_id), input), [[t('cancel'), '', null], [t('save'), 'primary', async () => { const x = input.value.trim(); if (!x) { A.toast(t('needName')); return false; } try { await A.call('/points', { method: 'PUT', slow: true, body: [{ id, [key]: x }] }); await A.loadPoints(); show(); } catch (e) { A.fail(e); return false; } }]]); input.focus(); };
+      const count = h('span', { class: 'muted grow' }), clear = h('button', { type: 'button', onclick: async () => { if (await A.ask(t('rpClearAsk'), t('rpClear'), true)) { o.point_ids = []; show(); } } }, t('rpClear')), warn = h('p', { class: 'muted reportWarn' });
+      const show = () => {
+        const list = chosen(), taken = new Set(list.flatMap(b => b.point_ids)), plain = o.point_ids.filter(id => !taken.has(id)), raw = plain.filter(unnamed).length;
+        chips.replaceChildren(...list.map(b => chip(`${t('rpBelt')} · ${beltName(b)}`, b.point_ids, 'belt')), ...plain.map(id => chip(label(id) + (hints.words.includes(id) ? ` · ${t('rpWord')}` : ''), [id], unnamed(id) && 'raw', id)));
+        count.textContent = o.point_ids.length ? t('rpCount', { x: o.point_ids.length }) : t('rpNone'); clear.disabled = !o.point_ids.length; warn.textContent = raw ? t('rpRaw', { x: raw }) : '';
+      };
+      const addIds = ids => { o.point_ids.push(...ids.filter(x => !o.point_ids.includes(x))); show(); };
+      const addBelt = select([['', t(belts.length ? 'addBelt' : 'noBelt')], ...belts.map(b => [String(b.id), beltName(b)])], '', x => { const b = belts.find(y => String(y.id) === x); if (b) addIds(b.point_ids); addBelt.value = ''; }, { 'aria-label': t('addBelt') });
+      const withPoints = screens.filter(s => screenPoints(s).length), group = panel => withPoints.filter(s => !!s.data?.panel === panel);
+      const addScreen = h('select', { 'aria-label': t('rpAddScreen'), onchange: e => { const s = withPoints.find(x => String(x.id) === e.target.value); if (s) addIds(screenPoints(s)); e.target.value = ''; } }, h('option', { value: '' }, t('rpAddScreen')),
+        [[true, 'rpPanels'], [false, 'flow']].map(([panel, k]) => group(panel).length > 0 && h('optgroup', { label: t(k) }, group(panel).map(s => h('option', { value: String(s.id) }, `${A.disp.title(s)} · ${screenPoints(s).length}`)))));
+      const many = { have: () => o.point_ids, add: addIds }, several = A.manyButton(many), pointPick = A.picker(null, id => { if (id != null) addIds([id]); }, { many, clear: true, placeholder: t('addPoint') });
+      const hint = h('p', { class: 'muted reportHint' });
+      // 换频率不清已经选好的点
+      const kind = () => { const hourly = o.kind === 'hourly'; addBelt.hidden = !hourly; hint.textContent = t('rpHint_' + o.kind); show(); const ai = at.closest('.form').querySelector('[data-ai]'); at.disabled = hourly || o.kind === 'shift'; ai.disabled = hourly; if (hourly) ai.checked = o.ai = false; };
+      const chk = (k, l) => [h('span'), h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-ai': k === 'ai' ? '1' : null, checked: o[k], onchange: e => { o[k] = e.target.checked; } }), t(l))];
+      A.dialog(t(r && !copy ? 'editR' : 'newReport'), h('div', { class: 'form' }, h('label', {}, t('name')), h('input', { value: o.name, maxLength: MAX_REPORT_NAME, 'aria-label': t('name'), oninput: e => { o.name = e.target.value.trim(); } }), h('label', {}, t('kind')), select(['hourly', 'shift', 'daily', 'weekly', 'monthly'].map(k => [k, t('k_' + k)]), o.kind, x => { o.kind = x; kind(); }, { 'aria-label': t('kind') }), h('span'), hint, h('label', {}, t('sendAt')), at, h('label', {}, t('lang')), select([['zh', '中文'], ['sr', 'Srpski'], ['en', 'English']], o.lang, x => { o.lang = x; }, { 'aria-label': t('lang') }), h('label', {}, t('points')), h('div', { class: 'pickLine' }, pointPick, several, addScreen, addBelt), h('span'), h('div', {}, h('div', { class: 'row' }, count, clear), chips, warn), chk('feishu', 'toFeishu'), chk('ai', 'aiAdd'), h('span'), h('p', { class: 'muted' }, t('aiHint')), chk('enabled', 'enabled')),
+        [[t('cancel'), '', null], [t('save'), 'primary kb-ctrl', async () => { if (!o.name) { A.toast(t('needName')); return false; } if (!o.point_ids.length) { A.toast(t('needPoints')); return false; } await put(r && !copy ? list.map(x => x === r ? o : x) : [...list, o]); }]]); kind();
     }
     draw();
   };

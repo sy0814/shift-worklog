@@ -123,3 +123,42 @@ def test_waits_for_the_last_minute_at_shift_change(client):
         early = reports.period(db, _report(), datetime(2026, 7, 6, 15, 0, 5), True)
         later = reports.period(db, _report(), datetime(2026, 7, 6, 15, 0, 20), True)
         assert early[1] - early[0] == 7 * 3600 and later[1] - later[0] == 8 * 3600
+
+
+def test_hourly_report_may_include_ordinary_points(monkeypatch):
+    # 皮带面板之外的测点单独一段，看刚过去这一小时；皮带的重量点不重复列
+    slots = {7: (70, 71)}
+    monkeypatch.setattr(reports, "_chosen", lambda db, report, screens=None: [(_panel(), slots)])
+    monkeypatch.setattr(reports, "_hourly", lambda *a: ["BELT"])
+    asked = []
+    monkeypatch.setattr(reports, "_hourly_points", lambda db, report, ids, end, screens=None: asked.append((ids, end)) or ["POINTS"])
+    report = SimpleNamespace(kind="hourly", lang="en", name="x", point_ids=[70, 5, 6])
+    body = reports.preview(None, report, (0, 7200, "day"))
+    assert body["lines"] == ["BELT", " ", "POINTS"] and asked == [([5, 6], 7200)]
+    report.point_ids = [70]  # 只有皮带：和原来一样
+    assert reports.preview(None, report, (0, 7200, "day"))["lines"] == ["BELT"]
+
+
+def test_hour_line():
+    row = dict(name="P", kind="num", unit="A", avg=12.34, min=11, max=14, last=13, analysis_allowed=True)
+    assert reports._hour_line(row, 1, "en") == "P: 12.3 A (11.0 ~ 14.0, last 13.0)"
+    assert reports._hour_line(row | dict(avg=None, analysis_allowed=False), 1, "zh") == "P: — · 数据不足，暂不判断"
+    switch = dict(name="M", kind="bool", last=1, run_hours=0.75, starts=2, analysis_allowed=True)
+    assert reports._hour_line(switch, 0, "en") == "M: On · ran 45 min · starts: 2"
+
+
+def test_names_come_from_the_screens():
+    # 没起名的点按画面上的字认；状态字按位说哪些在动作；认不出的不猜
+    items = [
+        dict(id="m", type="motor", label_zh="磨机", bind={"run": 1, "runBit": 0}, vars=[dict(point=2, label_zh="电流")]),
+        dict(id="l", type="lamp", label_zh="低压油泵", bind={"fault": 1, "faultBit": 3}),
+        dict(id="h", type="text", g="g", row=1, col=0, label_zh="轴承温度", bind={}),
+        dict(id="v", type="value", g="g", row=1, col=1, bind={"value": 3}),
+        dict(id="n", type="value", bind={"value": 4}),
+    ]
+    db = SimpleNamespace(scalars=lambda query: [SimpleNamespace(data={"items": items})])
+    names, words = reports.screen_names(db, None, "zh")
+    assert names == {1: "状态字", 2: "磨机 电流", 3: "轴承温度"}
+    assert words == {1: [(0, False, "磨机"), (3, False, "低压油泵 故障")]}
+    assert reports._word_text(dict(last=9, bits=words[1]), "zh") == "当前动作：磨机、低压油泵 故障"
+    assert reports._word_text(dict(last=0, bits=words[1]), "en") == "No signal active now"

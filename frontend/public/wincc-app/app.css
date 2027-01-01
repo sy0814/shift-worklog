@@ -196,3 +196,7 @@ dialog.chBox { width:min(640px,96vw); height:min(640px,92vh); } dialog.chBox[ope
 .pnHead { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; } .pnHead h3 { margin:0; min-width:0; } .pnHead .pnEditBtn { flex:none; font-size:12px; padding:2px 8px; }
 @media (min-width:901px) { .varTable.pnRowsEdit .varLine { grid-template-columns:minmax(120px,1.2fr) minmax(180px,2.2fr) 76px 64px 236px; } .varTable.pnRowsEdit.matrix .varLine { grid-template-columns:minmax(120px,1fr) repeat(var(--n), minmax(150px,1.4fr)) 236px; } }
 .pnPick { display:flex; flex-direction:column; gap:8px; } .pnPickStage { height:52vh; flex:none; border:1px solid var(--line); border-radius:6px; } .pnPickOut { display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:34px; max-height:76px; overflow:auto; }
+
+/* 报表表单：点多时只在清单里滚动，不把保存按钮推到很远 */
+.reportChips { max-height:28vh; overflow:auto; margin-top:6px; align-content:flex-start; } .chip.belt { font-weight:600; } .chip.raw { border:1px dashed var(--ink2); } .chip .chipName { padding:0; font:inherit; color:inherit; cursor:pointer; text-decoration:underline dotted; }
+.reportHint { margin:0; min-height:2.8em; } .reportWarn { margin:6px 0 0; }

@@ -1458,6 +1458,14 @@ def report_belts(db: DB, w: View, pid: Target):
                  point_ids=[weight for weight, _ in slots.values()]) for s, slots in reports.plant_belts(db, pid, query)]
 
 
+@router.get("/reports/names")
+def report_names(db: DB, w: View, pid: Target, lang: Language = "zh"):
+    """测点没起名时，画面和数据面板上认出来的叫法（报表里用的就是这个）。"""
+    query = select(WinccScreen).where(WinccScreen.id.in_(views.screen_ids(db, w, pid)))
+    names, words = reports.screen_names(db, pid, lang, query)
+    return dict(names=names, words=sorted(words))
+
+
 @router.get("/reports/{id}/preview")
 def preview(id: int, db: DB, w: View, pid: Target):
     query = select(WinccScreen).where(WinccScreen.id.in_(views.screen_ids(db, w, pid)))
