@@ -343,6 +343,8 @@ class Inbox:
                 if isinstance(answer, Data):
                     def check(answer=answer):
                         return _current() == creds and still_allowed(open_id, source, answer)
+                    if not check():
+                        return
                 try:
                     return reply(creds, message_id, answer, check)
                 except Exception:
