@@ -24,8 +24,7 @@ def _capture(monkeypatch):
     monkeypatch.setattr(feishu, "post_message", lambda url, secret, title, lines: sent.append(
         (title, " ".join(x.get("text", "") for line in lines for x in line))))
     monkeypatch.setattr(feishu, "deliver", deliver)
-    # 链接只在服务器配了地址时加在同一机器人后面
-    monkeypatch.setattr(report_schedule, "_base_url", lambda: None)
+    monkeypatch.setattr(report_schedule, "_base_url", lambda: "https://192.0.2.5")  # 摘要不能带出内网地址
     return sent
 
 
@@ -67,7 +66,7 @@ def test_nothing_is_sent_by_default_then_once_without_free_text(mill, monkeypatc
     assert len(sent) == 3
     text = " ".join(title + " " + body for title, body in sent)
     assert "轴承温度" in text and "待复核 1 条" in text and "DEMO-MILL" in text
-    assert "张三" not in text and "DEMO_" not in text
+    assert "张三" not in text and "DEMO_" not in text and "192.0.2" not in text
     computed = []
     real = digest.summary
     monkeypatch.setattr(digest, "summary", lambda *a: computed.append(1) or real(*a))
