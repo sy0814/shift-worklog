@@ -2,7 +2,7 @@
 // 设备关联 WinCC 测点（用户 2026-12-27，docs/LEARNING_DESIGN.md）：程序给建议（和批量关联同一套匹配），人勾选、保存后才算。
 // 分「已选」「可能相关」「全部测点」三页：勾选时行高不变，用途和部件只在「已选」里填。
 // 「高把握」能一键勾；「可能是」要逐条看，累计值、状态字、多台共用的点后端也不放进一键勾选（quick）。
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ElButton, ElCheckbox, ElDialog, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTag,
@@ -104,11 +104,16 @@ const addable = computed(() => Math.min(suggestions.value.length, LIMIT - links.
 // 搜到的里面还没选的；超过上限的部分不选。累计值关联后异常预警会误报，只能单独勾
 const unpicked = computed(() => (q.value.trim() ? found.value.filter((p) => !links.value.has(p.id) && p.quantity !== 'total') : []))
 const takable = computed(() => Math.min(unpicked.value.length, LIMIT - links.value.size))
+const list = ref(null)
+// 勾完按钮变灰、光标会丢，移到列表里，接着能按方向键和 Ctrl + 回车
+const toList = () => nextTick(() => list.value?.querySelector('input:not(:disabled)')?.focus({ preventScroll: true }))
 function addFound() {
   for (const p of unpicked.value.slice(0, takable.value)) toggle(p, true)
+  toList()
 }
 function addAll() {
   for (const p of suggestions.value.slice(0, addable.value)) toggle(p, true)
+  toList()
 }
 // 光标在下拉框里时 Ctrl + 回车会被它截走，先接住；下拉正开着就不管
 function quickSave(e) {
@@ -171,7 +176,7 @@ const cancel = () => beforeClose(() => { open.value = false })
       </template>
       <span v-else class="epts-muted">{{ t('epts.roleHint') }}</span>
     </div>
-    <div v-loading="loading" class="epts-list" :key="view" @keydown.ctrl.enter.capture="quickSave">
+    <div ref="list" v-loading="loading" class="epts-list" :key="view" @keydown.ctrl.enter.capture="quickSave">
       <template v-if="data">
         <div v-for="p in shown" :key="p.id" class="epts-row">
           <el-checkbox v-if="view !== 'chosen'" :model-value="links.has(p.id)" :disabled="saving || (full && !links.has(p.id))" class="epts-check" @change="(v) => toggle(p, v)">
