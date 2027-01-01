@@ -30,8 +30,9 @@ const results = computed(() => photos.value.flatMap(p => p.parts))
 const target = r => known.value.find(x => x.id === r.target) || null
 const diff = r => compare(props.kind, target(r) || {}, r)
 const label = f => t(FIELD_LABEL[f])
-const fillText = r => Object.entries(diff(r).fill).map(([f, v]) => `${label(f)} ${v}`).join('；')
-const differText = r => diff(r).differs.map(d => t('pai.was', { f: label(d.field), old: d.old, now: d.now })).join('；')
+const semi = () => (locale.value === 'zh' ? '；' : '; ')
+const fillText = r => Object.entries(diff(r).fill).map(([f, v]) => `${label(f)} ${v}`).join(semi())
+const differText = r => diff(r).differs.map(d => t('pai.was', { f: label(d.field), old: d.old, now: d.now })).join(semi())
 const canPhoto = (p, r) => !!p.file && (!target(r) || !target(r).photo_url || target(r).photo_from_spare || target(r).photo_from_part)
 const withPhoto = (p, r) => r.usePhoto && canPhoto(p, r)
 const problem = r => (r.target ? '' : !r.name.trim() ? t('pai.needName') : props.kind === 'spare' && !r.model.trim() ? t('pai.needModel') : '')
@@ -114,6 +115,7 @@ async function start(states) {
       const parts = await settle(photo, result.parts || [], mine.signal)
       if (control !== mine) return
       photo.parts = parts
+      photo.unread = result.unread || 0
       photo.state = result.status === 'ok' && !parts.length ? 'none' : result.status
     } catch (err) {
       if (control !== mine) return
@@ -227,6 +229,7 @@ async function close() {
               <el-button v-if="p.state !== 'running' && !saving" link @click="drop(p)">{{ t('pai.remove') }}</el-button>
             </div>
             <p v-if="p.note" class="ppd-warn">{{ p.note }}</p>
+            <p v-if="p.unread" class="ppd-warn">{{ t('pai.unread', { n: p.unread }) }}</p>
             <div v-for="(r, i) in p.parts" :key="i" class="ppd-part">
               <div class="ppd-head">
                 <span v-if="r.saved" class="ppd-ok">✓ {{ t('pai.saved') }}</span>

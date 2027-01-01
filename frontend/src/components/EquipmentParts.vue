@@ -109,7 +109,7 @@ const sourceLabel = (e) => {
   const p = e.plant_id !== props.equipment?.plant_id && auth.plants.find((x) => x.id === e.plant_id)
   return p ? `${label(e)} · ${localName(p)}` : label(e)
 }
-const actionsWidth = useActionsWidth(() => [t('parts.rename'), t('parts.deactivate'), t('parts.reactivate'),
+const actionsWidth = useActionsWidth(() => [t(narrow.value ? 'common.edit' : 'parts.rename'), t('parts.deactivate'), t('parts.reactivate'),
   t('parts.up'), t('parts.down'), t('common.delete')], 1, true, () => 1)
 let timer
 let generation = 0
@@ -242,7 +242,7 @@ const table = ref(), picked = ref([]), photosOpen = ref(false)
 // 列表会定时刷新，勾选按编号记；已经删掉的不算
 const chosen = computed(() => { const ids = new Set(picked.value.map(r => r.id)); return rows.value.filter(r => ids.has(r.id)) })
 watch(() => [open.value, props.equipment?.id], () => { picked.value = []; table.value?.clearSelection() })
-const batchNames = ids => rows.value.filter(r => ids.has(r.id)).map(r => localText(r.name).text).join('、')
+const batchNames = ids => rows.value.filter(r => ids.has(r.id)).map(r => localText(r.name).text).join(locale.value === 'zh' ? '、' : ', ')
 async function batch(action) {
   const ids = chosen.value.map(r => r.id)
   if (!ids.length || busy.value) return
@@ -262,7 +262,7 @@ async function batch(action) {
     setRows(data.parts, current)
     table.value?.clearSelection()
     if (data.done) clearUndo()
-    ElMessage({ type: lines.length ? 'warning' : 'success', message: [t('pai.batchDone', { n: data.done }), ...lines].join('；'), duration: lines.length ? 8000 : 3000, showClose: true })
+    ElMessage({ type: lines.length ? 'warning' : 'success', message: [t('pai.batchDone', { n: data.done }), ...lines].join(locale.value === 'zh' ? '；' : '; '), duration: lines.length ? 8000 : 3000, showClose: true })
   } catch { /* API interceptor displays the error */ }
   finally { if (current === generation) busy.value = false }
 }
@@ -360,7 +360,7 @@ const spareText = (s) => `${s.code} · ${localText(s.name, s.source_lang).text}`
 
 function actions(row, index) {
   return [
-    { label: t('parts.rename'), onClick: () => edit(row) },
+    { label: t(narrow.value ? 'common.edit' : 'parts.rename'), onClick: () => edit(row) },
     ...(!row.is_active || row.used ? [{
       label: t(row.is_active ? 'parts.deactivate' : 'parts.reactivate'),
       onClick: () => write('patch', `/${row.id}`, { is_active: !row.is_active }),
@@ -374,7 +374,7 @@ function actions(row, index) {
 
 <template>
   <el-drawer :model-value="open && !focus" @update:model-value="v => { open = v }" :title="equipment ? `${t('parts.title')} · ${label(equipment)}` : t('parts.title')"
-             size="min(660px, 100%)" append-to-body @open="raiseUndo">
+             size="min(780px, 100%)" append-to-body @open="raiseUndo">
     <div class="equipment-parts-manager" v-loading="busy">
       <div class="toolbar">
         <el-button type="primary" @click="edit(null)">{{ t('parts.add') }}</el-button>
@@ -408,7 +408,7 @@ function actions(row, index) {
                 <el-tag v-if="!row.is_active" size="small" type="info">{{ t('eq.inactive') }}</el-tag>
                 <div v-if="narrow" class="ep-sub">{{ t('parts.quantity') }} × {{ row.quantity }}</div>
                 <div v-if="narrow && row.model" class="ep-model ep-sub">{{ row.model }}<template v-if="row.manufacturer"> · {{ row.manufacturer }}</template></div>
-                <div v-if="narrow && row.technical_parameters" class="ep-sub ep-params">{{ row.technical_parameters }}</div>
+                <div v-if="narrow && row.technical_parameters" class="ep-sub ep-params">{{ row.technical_parameters.replace(/\n+/g, ' · ') }}</div>
                 <div v-if="narrow" class="ep-sub ep-spares">
                   <template v-if="row.spares.length">{{ t('parts.spare') }}：{{ row.spares.map(spareText).join('；') }}</template>
                   <el-tag v-else-if="row.no_spare" size="small" type="info">{{ t('parts.noSpare') }}</el-tag>
@@ -423,7 +423,7 @@ function actions(row, index) {
           <template #default="{ row }">
             <span class="ep-model">{{ row.model || '' }}</span>
             <div v-if="row.manufacturer" class="ep-sub">{{ row.manufacturer }}</div>
-            <div v-if="row.technical_parameters" class="ep-sub ep-params">{{ row.technical_parameters }}</div>
+            <div v-if="row.technical_parameters" class="ep-sub ep-params">{{ row.technical_parameters.replace(/\n+/g, ' · ') }}</div>
           </template>
         </el-table-column>
         <el-table-column v-if="!narrow" :label="t('parts.spare')" min-width="130">
@@ -519,6 +519,9 @@ function actions(row, index) {
 .ep-model { word-break: break-all; }
 .ep-name { display: flex; align-items: center; gap: 8px; }
 .ep-name .ep-thumb { margin: 0; flex: none; }
+.ep-name > div:last-child { min-width: 0; overflow-wrap: anywhere; }
+.ep-name :deep(.el-tag) { height: auto; min-height: 20px; max-width: 100%; white-space: normal; line-height: 1.4; }
+@media (max-width: 767px) { .ep-name { flex-direction: column; align-items: flex-start; gap: 4px; } }
 .ep-sub { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.4; }
 .ep-thumb { width: 48px; height: 40px; display: block; margin: 0 auto; cursor: zoom-in; }
 .ep-photo { display: flex; flex-direction: column; gap: 8px; max-width: 100%; }

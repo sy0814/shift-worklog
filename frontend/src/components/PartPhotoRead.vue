@@ -11,7 +11,7 @@ const props = defineProps({ kind: { type: String, required: true }, equipmentId:
   savedId: { type: Number, default: null }, file: { type: Object, default: null }, now: { type: Object, required: true } })
 const emit = defineEmits(['apply'])
 const { t, locale } = useI18n()
-const busy = ref(false), message = ref(''), bad = ref(false), found = ref([]), chosen = ref(null)
+const busy = ref(false), message = ref(''), bad = ref(false), found = ref([]), chosen = ref(null), unread = ref(0)
 let request = null
 const ready = computed(() => !!props.file || !!props.savedId)
 const differs = computed(() => (chosen.value ? compare(props.kind, props.now, chosen.value).differs : []))
@@ -24,6 +24,7 @@ function reset() {
   message.value = ''
   found.value = []
   chosen.value = null
+  unread.value = 0
 }
 watch(() => [props.file, props.savedId, props.equipmentId], reset)
 onUnmounted(reset)
@@ -38,6 +39,7 @@ async function read() {
       savedId: props.savedId, lang: locale.value, signal: mine.signal })
     if (request !== mine) return
     found.value = result.parts || []
+    unread.value = result.unread || 0
     if (result.status !== 'ok' || !found.value.length) {
       bad.value = true
       message.value = t(result.status === 'blurry' ? 'pai.st.blurry' : 'pai.st.none')
@@ -77,9 +79,10 @@ function choose(part) {
         </div>
       </template>
       <div v-for="d in differs" :key="d.field" class="ppr-differs">
-        <span>{{ t('pai.onPhoto', { f: t(FIELD_LABEL[d.field]) }) }}：<b>{{ d.now }}</b></span>
+        <span>{{ t('pai.onPhoto', { f: t(FIELD_LABEL[d.field]) }) }}{{ locale === 'zh' ? '：' : ': ' }}<b>{{ d.now }}</b></span>
         <el-button size="small" @click="emit('apply', { [d.field]: d.now })">{{ t('pai.fill') }}</el-button>
       </div>
+      <p v-if="unread" class="bad">{{ t('pai.unread', { n: unread }) }}</p>
       <p v-if="unclear" class="bad">{{ t('pai.unclear', { x: unclear }) }}</p>
     </div>
   </div>
