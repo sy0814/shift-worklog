@@ -218,6 +218,17 @@ class Redactor:
         return reply
 
 
+_PLACEHOLDER = {"NAME": "［人名］", "NO": "［工号］", "MAIL": "［邮箱］", "TEL": "［电话］", "ID": "［证件号］",
+                "IP": "［IP］", "MAC": "［MAC］"}
+
+
+def scrub(text: str) -> tuple[str, bool]:
+    """发到飞书前去掉个人信息和地址（不能换回）。返回 (文字, 是否换过)。设备位号照常保留。"""
+    r = Redactor(*_people(), [])
+    masked = r.mask(text)
+    return re.sub(r"(NAME|NO|MAIL|TEL|ID|IP|MAC)_X\d{2,}", lambda m: _PLACEHOLDER[m[1]], masked), bool(r.real)
+
+
 QA_KEY = "ai_external_qa"  # 系统设置「AI 问答发给外部服务（脱敏后）」，默认开（用户 2026-12-31：AI 不能停用）
 
 

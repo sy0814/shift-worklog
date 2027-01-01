@@ -22,7 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .. import audit, secretbox
 from ..db import SessionLocal
 from ..models import Plant, WinccEvent, WinccPoint, WinccPointTable, WinccSource
-from . import anomalies, faults, health, protocol, reports
+from . import anomalies, digest, faults, health, protocol, reports
 from .store import DAY, expected, history, minute_of, period_mask, settings
 
 log = logging.getLogger("wincc")
@@ -876,7 +876,7 @@ def run(stop):
                 if not job or job.done():
                     job = REPORT_POOL.submit(reports.run_due)
                 if not watch or watch.done():
-                    watch = ANOMALY_POOL.submit(lambda: (anomalies.run_due(), health.run_due()))  # 先补运行位
+                    watch = ANOMALY_POOL.submit(lambda: (anomalies.run_due(), health.run_due(), digest.run_due()))  # 先补运行位
                 maintenance_at = now + 60000
             try:
                 raw, address = sock.recvfrom(65535)

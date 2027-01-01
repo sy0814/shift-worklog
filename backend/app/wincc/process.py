@@ -133,7 +133,7 @@ def shifts(rows, samples, lag):
         rate = [r["ton"] for r in run if r["ton"] is not None]
         row = dict(date=day.isoformat(), shift=shift, hours=len(got), run_hours=len(run), ton_hours=len(tons),
                    ton=sum(tons) if tons else None, rate=_mean(rate),
-                   kwh_t=sum(r["power"] for r in paired) / paired_ton if paired_ton else None,
+                   kwh_t=sum(r["power"] for r in paired) / paired_ton if paired_ton else None, kwh_ton=paired_ton,
                    balls_kg=balls.get((day, shift)))
         for key, _ in VARS:
             row[key] = _mean([r.get(key) for r in run])
