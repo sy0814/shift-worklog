@@ -213,6 +213,8 @@ class PointFields(Names):
 class PointPatch(PointFields):
     source: str | None = Field(None, exclude=True)
     alias: str = Field("", max_length=1024)
+    name_checked: bool = False
+    seen: str | None = Field(None, max_length=1024, exclude=True)  # 核对时页面上看到的中文备注
 
 
 class ImportPoint(PointFields, extra="forbid"):
@@ -304,6 +306,8 @@ def import_points(body: ImportPoints, db: DB, uid: Import, pid: Target):
                 names = {k: changes.get(k, getattr(row, k)) for k in Names.model_fields}
                 original = next((v for v in names.values() if v.strip()), "")
                 changes.update({k: v if v.strip() else original for k, v in names.items()})
+            if any(changes[k] != getattr(row, k) for k in Names.model_fields if k in changes):
+                changes["name_checked"] = False  # 导入的备注要重新核对
         updated += _update_point(db, uid, pid, row, changes)
     audit.log(db, user_id=uid, action="import", entity="wincc", entity_id="wincc_points",
               extra={"plant_id": pid, "count": len(body.items), "updated": updated})
@@ -326,7 +330,7 @@ def _fill_point_names(fields, saved):
 @router.put("/points")
 def put_points(body: list[PointPatch], db: DB, uid: Edit, pid: Target):
     # 翻译会单独写共用表，不能占着测点的写锁等模型。
-    changesets = [p.model_dump(exclude_unset=True, exclude={"id"}) for p in body]
+    changesets = [p.model_dump(exclude_unset=True, exclude={"id"}) for p in body]  # seen 声明了 exclude
     named = [p.id for p in body if p.model_fields_set.intersection(Names.model_fields)]
     if named:
         scope.check_points(db, pid, (p.id for p in body))
@@ -344,6 +348,11 @@ def put_points(body: list[PointPatch], db: DB, uid: Edit, pid: Target):
             if getattr(row, key) != saved[patch.id][key]:
                 del changes[key]  # 等翻译期间有人填过了
         old = texts.point_names(row)
+        if patch.seen is not None and patch.seen != row.name_zh:
+            raise HTTPException(409, "wincc point was changed by someone else")
+        if "name_checked" not in changes and any(
+                changes[k] != getattr(row, k) for k in patch.model_fields_set & set(Names.model_fields) if k in changes):
+            changes["name_checked"] = False
         _update_point(db, uid, pid, row, changes)
         if row.name_zh and row.name_zh == row.name_sr == row.name_en and old != texts.point_names(row):
             retry.append(row)
