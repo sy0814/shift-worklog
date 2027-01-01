@@ -47,9 +47,10 @@
   /** 自己选的字体、颜色：套在图形和它的数值小面板上。报警、超限的颜色不受影响 */
   const dress = (g, it) => { if (FONTS[it.font]) g.style.fontFamily = FONTS[it.font]; if (it.color) g.style.setProperty('--tc', it.color); };
   const styleOf = i => ({ ...(Object.hasOwn(FONTS, i.font) ? { font: i.font } : {}), ...(/^#[0-9a-f]{6}$/i.test(i.color) ? { color: i.color } : {}) });
-  const UNITS = ['A', 'V', 'kW', 'Hz', 'rpm', '°C', 'MPa', 'kPa', 'm', 'M', '%', 't', 'T', 't/h', 'T/h', 'm³/h'], UNIT_KEY = 'wincc_units';
-  const myUnits = () => { try { const a = JSON.parse(localStorage.getItem(UNIT_KEY)); return Array.isArray(a) ? a.filter(x => typeof x === 'string' && x.length <= 20) : []; } catch { return []; } };
-  const keepUnit = u => { if (!u) return; try { localStorage.setItem(UNIT_KEY, JSON.stringify([u, ...myUnits().filter(x => x !== u)].slice(0, 12))); } catch { /* 存不了就只用常见的 */ } };
+  const UNITS = ['A', 'V', 'kW', 'Hz', 'rpm', '°C', 'MPa', 'kPa', 'm', 'M', '%', 't', 'T', 't/h', 'T/h', 'm³/h'];
+  const unitKey = () => A.meta?.multi_plant ? 'wincc_units:' + A.meta.plant_id : 'wincc_units';
+  const myUnits = () => { try { const a = JSON.parse(localStorage.getItem(unitKey())); return Array.isArray(a) ? a.filter(x => typeof x === 'string' && x.length <= 20) : []; } catch { return []; } };
+  const keepUnit = u => { if (!u) return; try { localStorage.setItem(unitKey(), JSON.stringify([u, ...myUnits().filter(x => x !== u)].slice(0, 12))); } catch { /* 存不了就只用常见的 */ } };
   /** 单位框：常用单位直接点；也可以自己输入。用过的排在前面 */
   const unitMenu = (input, used) => A.dropMenu(input, () => ({ items: [...new Set([...myUnits(), ...used(), ...UNITS])].slice(0, 20).map(u => ({ label: u, value: u })) }), u => { input.value = u; input.onchange({ target: input }); });
   let ruler;

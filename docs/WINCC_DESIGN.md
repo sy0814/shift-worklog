@@ -77,7 +77,7 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 
 **心跳包**内容：UTF-8 JSON，每 5 秒一次：`{"protocol":"da|ua","state":"running|connecting|error","error":"短文字","points":500,"good":498,"period_ms":1000,"spool_oldest":毫秒,"app":"1.0.0"}`。
 
-### 2.1 服务心跳：断线是什么原因（用户 2027-01-01，迁移 0099）
+### 2.1 服务心跳：断线是什么原因（用户 2027-01-01，迁移 0102）
 
 上面的心跳由采集子进程发，子进程停了它也停，看不出原因。所以**服务主进程**另外单独发一种包（类型 6），每个启用的来源**每 60 秒一个**（约 500 字节），子进程崩溃、卡死时照样发；启动、子进程退出（最多每 10 秒一次）、停服务、关机时立即加发，停服务和关机连发 3 次。UDP 只发不收，断网期间说不出话，所以恢复后的包里带着断线期间发生过什么。
 
@@ -137,12 +137,16 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 
 ## 4. 网页接口（`/api/wincc`）
 
+**按厂使用（0099）**。单厂旧网页可省略厂号。多厂页面在请求地址上带 `?plant_id=…`，写请求必填（也可放在对象正文，和地址必须一致）。列表、搜索、下载、导出、整份保存和版本核对均在所选厂内进行，夹带其他厂的测点、来源或画面时整批拒绝。浏览器本地文件操作的 `/api/transfers` 也要带厂号。来源字母全公司不重复，旧协议、采集程序和历史库不变。准备中的厂可以配置，接收服务按原周期重读已启用厂的来源。
+
+测点、实时值、报警、历史和设备关联按来源。班报及期内的报警统计用该厂的班次时间。曲线组按用户和厂分，停机等没有测点的异常预警也记厂号。部件定义和图片共用，使用次数按本厂画面算。显示设置、显示版本和报表版本存在 `plant_settings`。端口、保留天数仍共用。对外接口由密钥决定厂。报警和输出的空来源列表只代表所属厂全部来源，公司级机器人沿用明确授权的厂范围。
+
 时间一律 UTC 毫秒整数。权限：`wincc.view` 看；`wincc.edit` 改点名、画面、报表；来源、密钥、保留时间只有系统管理员。新权限默认**只有系统管理员有**，在「角色权限」里给别的角色开。
 导入导出另外授权：`wincc.export`（要能看或能改）、`wincc.import`（还要 `wincc.edit`）。`/points/import`、`/parts/import`、`/screens/import`、`/export.csv` 由服务器直接核对；浏览器里生成或读取的文件（变量表、画面、离线 HTML、底图）先调 `POST /api/transfers`。只有修改权限的人仍能存自动备份和保存冲突时自己的修改（`wincc_backup`）。
 
 | 接口 | 内容 |
 |---|---|
-| `GET /meta` | `{can_edit, can_export, can_import, is_admin, now, sources:[{code,name}], feishu_ready}` |
+| `GET /meta` | `{plant_id, multi_plant, can_edit, can_export, can_import, is_admin, now, sources:[{code,name}], bot_plants, feishu_ready, ai_ready}` |
 | `GET /points` | `[{id, source, item_id, alias, name_zh, name_sr, name_en, unit, kind:"number"|"bool", decimals, lo, hi, lo_delay, hi_delay, alarm, active, source_deleted}]`，延时是整数秒 0～3600。点表包到了自动建；别名、单位只在第一次带入，之后以网页改的为准 |
 | `PUT /points` | `[{id, 要改的字段…}]` → 改完的列表 |
 | `POST /points/import` | `{items:[{id, text?, base?, 其他要改的字段同 PUT…}]}`，1～5000 条，整批成功或回滚 → `{updated}`。`text` = 只有一种语言的备注，不能和 `name_*` 同时给。和现有任一语言相同就不动。空着的语言先放原文，后台翻译，不等模型。可带预览时的 `base = [name_zh, name_sr, name_en]`（恰好三个字符串）。只有带 `text` 或 `name_*` 时才在锁行后逐项原样核对，任一不同（含刚回填译文）整批返回 409 `wincc point was changed by someone else`。不带 `base` 不核对 |
@@ -154,12 +158,12 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 | `GET /export.csv?points=&start=&end=&step=` | CSV，UTF-8 BOM；第一列本地时间，第二列 UTC 毫秒；防公式注入 |
 | `GET /screens`、`POST /screens`、`PUT /screens/{id}`、`DELETE /screens/{id}` | 画面 `{id, version, name_zh, name_sr, name_en, sort, data, has_html}`；POST / PUT 可带底图 `html`（≤ 3 MB，超出 413；PUT 不带 = 不改，`""` = 去掉）；PUT 带 `base_version`，不是最新 → 409 `wincc screen was changed by someone else` |
 | `POST /screens/import` | `{dry_run, items:[{name_zh, name_sr, name_en, data, html?, tags, target_id?, base_version?}]}`，1～30 张，至少一种名称非空。返回 `{results:[{id, version, items, pipes, bound, waiting, lost}]}`，顺序同请求。预览时新建的 id、version 为空，覆盖的返回现有值 |
-| `PUT /screens/order` | `{ids:[…]}` 须恰好包括全部画面各一次，否则 409。按顺序写 sort = 1…n，版本不变，返回 `{ok:true}` |
+| `PUT /screens/order` | `{ids:[…]}` 须恰好包括本厂全部画面各一次，否则 409。按顺序写 sort = 1…n，版本不变，返回 `{ok:true}` |
 | `GET /screens/checks` | `[{screen_id, item_id, result, note, by, at, stale}]`，by 为核对人显示名，at 为 UTC 毫秒，stale 表示当前信号配置与核对时不同 |
 | `PUT /screens/{id}/checks` | `{item_id, version, result, note}`，图形编号 1～80 字，备注最多 300 字。result 为 `ok`、`bad` 或 null（取消），版本不符 409，图形不存在 404。返回 `{ok:true}` |
 | `GET /screens/{id}/html` | 底图正文 `{id, version, html}`，没有底图时 `html` 为空 |
 | `GET /view` | 本人的显示设置 `{shop:{id, name_zh, name_sr, name_en}|null, settings:{…}}`，已合并全厂默认和本车间 |
-| `GET /views`、`PUT /views`（`wincc.edit`） | 全部显示设置 `{rev, shops:[…], items:{"default":{…}, "车间 id":{…}}}`，整份替换；`rev` 不是最新 → 409 `wincc view settings were changed`。键见 `routers/wincc_view.py` 的 `Settings`。没有 `wincc.edit` 的人，`/screens`、`/screens/{id}/html`、`/screens/checks`、`/texts` 按 `screens` 过滤 |
+| `GET /views`、`PUT /views`（`wincc.edit`） | 本厂全部显示设置 `{rev, shops:[…], items:{"default":{…}, "车间 id":{…}}}`，整份替换；`rev` 不是最新 → 409 `wincc view settings were changed`。键见 `routers/wincc_view.py` 的 `Settings`。没有 `wincc.edit` 的人，`/screens`、`/screens/{id}/html`、`/screens/checks`、`/texts` 按 `screens` 过滤 |
 | `/out/clients`、`/out/pushes`（管理员） | 数据输出的密钥和推送目标，见 [WINCC_OUTPUT_API.md](WINCC_OUTPUT_API.md) |
 | `GET /events?limit=200` | `[{id, kind:"offline"|"online"|"hi"|"lo"|"normal", source, point_id, value, limit, at, duration_s, cause, detail}]`，`duration_s` = 报警前持续了几秒，`cause`、`detail` 只有断线有，见 2.1 节 |
 | `GET /reports`、`PUT /reports` | 报表 `[{id, name, kind:"hourly"|"shift"|"daily"|"weekly"|"monthly", time:"HH:MM", lang, point_ids, feishu, enabled, ai}]`，外面包一层 `{rev, items}`，整份替换；`rev` 不是最新 → 409 `wincc reports were changed by someone else` |

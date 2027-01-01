@@ -5,10 +5,12 @@ import { onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElButton } from 'element-plus'
 import api from '../api'
+import { useAuth } from '../stores/auth'
 import { fmtFull } from '../format'
 import FaultSnapshotDialog from './FaultSnapshotDialog.vue'
 
 // version 变了（填了检查结果、改了类型）就重新读；程序每分钟才找一次故障，所以没有时过一会儿再读一次
+const auth = useAuth()
 const props = defineProps({ taskId: { type: Number, required: true }, version: { type: String, default: '' } })
 const { t } = useI18n()
 const items = ref([])
@@ -22,7 +24,7 @@ async function load(again = 1) {
   const mine = ++request
   clearTimeout(timer)
   try {
-    const { data } = await api.get('/fault-snapshots', { params: { task_id: props.taskId }, silent: true })
+    const { data } = await api.get('/fault-snapshots', { params: { plant_id: auth.currentPlant?.id, task_id: props.taskId }, silent: true })
     if (mine !== request) return
     items.value = data.items
     failed.value = false

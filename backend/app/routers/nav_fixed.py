@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from .. import audit, translation_service
 from ..db import get_db
 from ..models import AppSetting, User
-from ..security import require_admin
+from ..security import require_company_admin
 
 KEY = "nav_fixed"
 BUTTONS = ("overview", "ask", "admin", "mes", "whole")
@@ -37,7 +37,7 @@ def load(db: Session) -> dict[str, Button]:
 
 
 @router.put("", response_model=dict[str, Button])
-def save(body: dict[str, Button], db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def save(body: dict[str, Button], db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     """只传要改的按钮。"""
     before = load(db)
     changes = {}

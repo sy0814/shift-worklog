@@ -8,15 +8,15 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import nav_fixed
+from . import nav_fixed, roles
 from .. import areas, audit, equipment_codes, inspection_service, permissions, translation_service
 from ..db import Base, begin_sqlite_write, get_db
 from ..departments import all_departments
-from ..models import Department, Plant, Team, User, Worker, Workshop
+from ..models import AppSetting, Department, Plant, PlantSetting, ShiftConfig, Team, User, WinccBot, Worker, Workshop
 from ..schedule_service import load_schedule, local_now
 from ..schemas import DepartmentOut, FaultCategory
-from ..security import get_current_user, require_admin
-from ..wincc import views as wincc_views
+from ..security import get_current_user, require_company_admin
+from ..wincc import push, views as wincc_views
 
 router = APIRouter(prefix="/api/departments", tags=["departments"])
 workshop_router = APIRouter(prefix="/api/workshops", tags=["departments"])
@@ -57,6 +57,7 @@ class PlantOut(BaseModel):
     name_zh: str
     name_sr: str
     name_en: str
+    enabled: bool
 
 
 class PortalOut(BaseModel):
@@ -275,6 +276,9 @@ def update_workshop(workshop_id: int, body: WorkshopIn, db: Session = Depends(ge
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     _require(scope.plant_ok(shop.plant) and scope.plant_ok(body.plant))
     f = _shop_fields(body, db)
+    if body.plant != shop.plant:
+        pid = db.scalar(select(Plant.id).where(Plant.code == shop.plant))
+        wincc_views.discard(db, admin.id, pid, shop=shop.id)
     audit.log_changes(db, shop, f, user_id=admin.id, entity="workshop", entity_id=shop.id)
     _commit(db, 400, "plant not found")
     return shop
@@ -293,18 +297,22 @@ def delete_workshop(workshop_id: int, db: Session = Depends(get_db), admin: User
         raise HTTPException(status.HTTP_409_CONFLICT, "workshop in use")
     audit.log(db, user_id=admin.id, action="delete", entity="workshop", entity_id=workshop_id,
               old={"name_zh": shop.name_zh})
-    wincc_views.discard(db, admin.id, shop=workshop_id)
+    pid = db.scalar(select(Plant.id).where(Plant.code == shop.plant))
+    wincc_views.discard(db, admin.id, pid, shop=workshop_id)
     db.delete(shop)
     db.commit()
 
 
 class PlantIn(BaseModel):
+    enabled: bool | None = None
     name_zh: str = Field(default="", max_length=100)
     name_sr: str = Field(default="", max_length=100)
     name_en: str = Field(default="", max_length=100)
 
 
-def _plant_names(body: PlantIn) -> dict:
+def _plant_names(body: PlantIn, enabled=False) -> dict:
+    if body.enabled is not None and body.enabled != enabled:
+        raise HTTPException(409, "plant status cannot be changed here")
     names = _names(body)
     if names is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "division name required")
@@ -312,12 +320,12 @@ def _plant_names(body: PlantIn) -> dict:
 
 
 @plant_router.put("/order", status_code=204)
-def order_plants(body: OrderIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def order_plants(body: OrderIn, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     _reorder(db, Plant, "plant", body.ids, admin)
 
 
 @plant_router.post("", response_model=PlantOut, status_code=201)
-def create_plant(body: PlantIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def create_plant(body: PlantIn, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     f = {**_plant_names(body), "sort_order": (db.scalar(select(func.max(Plant.sort_order))) or 0) + 1}
     plant = Plant(code=f"p{uuid.uuid4().hex[:8]}", **f)
     db.add(plant)
@@ -329,12 +337,43 @@ def create_plant(body: PlantIn, db: Session = Depends(get_db), admin: User = Dep
     return plant
 
 
+@plant_router.get("/{plant_id}/checklist")
+def checklist(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
+    if db.get(Plant, plant_id) is None:
+        raise HTTPException(404, "plant not found")
+    units = select(Department.id).where(Department.plant_id == plant_id, Department.is_active)
+    cfg = db.scalar(select(ShiftConfig).where(ShiftConfig.plant_id == plant_id))
+    return dict(
+        roles=[{k: r[k] for k in ("role_id", "name_zh", "name_sr", "name_en")}
+               for r in roles.wide_review(db, admin) if not r["reviewed"]],
+        shift_reviewed=db.get(PlantSetting, (plant_id, "shift_reviewed")) is not None,
+        shifts=[t.strftime("%H:%M") for t in (cfg.day_start, cfg.middle_start, cfg.night_start)] if cfg else [],
+        departments=db.scalar(select(func.count()).select_from(units.subquery())),
+        teams=db.scalar(select(func.count(Team.id)).where(Team.department_id.in_(units))),
+    )
+
+
+@plant_router.post("/{plant_id}/enable", response_model=PlantOut)
+def enable_plant(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
+    begin_sqlite_write(db)
+    plant = db.get(Plant, plant_id, with_for_update=True)
+    if plant is None:
+        raise HTTPException(404, "plant not found")
+    if not plant.enabled:
+        for dept in db.scalars(select(Department.id).where(Department.plant_id == plant_id, Department.is_active)):
+            inspection_service.resume_department(db, dept)
+        audit.log_changes(db, plant, {"enabled": True}, user_id=admin.id, entity="plant", entity_id=plant_id)
+        db.commit()
+        push.refresh(plant_id=plant_id)
+    return plant
+
+
 @plant_router.put("/{plant_id}", response_model=PlantOut)
-def update_plant(plant_id: int, body: PlantIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def update_plant(plant_id: int, body: PlantIn, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     plant = db.get(Plant, plant_id)
     if plant is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "plant not found")
-    f = _plant_names(body)
+    f = _plant_names(body, plant.enabled)
     audit.log_changes(db, plant, f, user_id=admin.id, entity="plant", entity_id=plant.id)
     for key, value in f.items():
         setattr(plant, key, value)
@@ -343,14 +382,21 @@ def update_plant(plant_id: int, body: PlantIn, db: Session = Depends(get_db), ad
 
 
 @plant_router.delete("/{plant_id}", status_code=204)
-def delete_plant(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def delete_plant(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     plant = db.get(Plant, plant_id)
     if plant is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "plant not found")
-    # 选矿厂下面挂着 MPP MES 和全厂导航，不能删
+    # 选矿厂始终启用，不能删。
     if plant.code == "concentrator" or db.scalar(select(Workshop.id).where(Workshop.plant == plant.code).limit(1)) \
             or db.scalar(select(Worker.id).where(Worker.plant_id == plant_id).limit(1)):
         raise HTTPException(status.HTTP_409_CONFLICT, "division in use")
+    # 机器人另选的厂在 JSON 里，删除后 SQLite 可能复用这个编号。
+    common = db.get(AppSetting, "feishu_webhook")
+    settings = common.value if common else {}
+    if (plant_id == settings.get("plant_id") or plant_id in settings.get("plant_ids", [])
+            or any(plant_id in ids for ids in db.scalars(select(WinccBot.plant_ids)))
+            or db.get(PlantSetting, (plant_id, "report_schedule"))):
+        raise HTTPException(409, "division in use")
     audit.log(db, user_id=admin.id, action="delete", entity="plant", entity_id=plant.id,
               old={"name_zh": plant.name_zh, "code": plant.code})
     db.delete(plant)

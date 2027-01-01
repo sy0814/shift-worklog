@@ -6,7 +6,8 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
 import api from '../api'
-import { onNetworkRecovery } from '../net'
+import { useSystemAlerts } from '../systemAlerts'
+import { net, onNetworkRecovery } from '../net'
 import { localName } from '../i18n'
 import { useAuth } from '../stores/auth'
 import { warmTasks } from '../offline'
@@ -18,11 +19,17 @@ import HandoverBoard from '../components/HandoverBoard.vue'
 import DutyDrawer from '../components/DutyDrawer.vue'
 import HomeSection from '../components/HomeSection.vue'
 import RepairCardsDialog from '../components/RepairCardsDialog.vue'
+import Collaborations from '../components/Collaborations.vue'
 
 const { t } = useI18n()
 const auth = useAuth()
 const now = ref(null)
 const duty = ref({ current: null, next: null })
+const requestsOpen = ref(false)
+const requests = computed(() => {
+  const current = duty.value.current?.collaboration
+  return auth.multiEnabledPlant && current?.plant_id === auth.currentPlant?.id ? current : null
+})
 const overdue = ref([])
 const today = ref(null)
 const boardRef = ref()
@@ -42,22 +49,11 @@ async function load() {
   duty.value = { current: cur.data, next: nxt.data }
 }
 
-// 管理员：备份失败、磁盘快满等报警（服务停了由服务器上的看门狗弹窗）
-const alerts = ref([])
-async function loadAlerts() {
-  if (!auth.isAdmin) return
-  try { alerts.value = (await api.get('/alerts', { silent: true })).data } catch { /* 离线时不显示 */ }
-}
-function alertText(a) {
-  if (a.code === 'disk_low') return t('alert.disk', { path: a.path, gb: a.free_gb, pct: a.free_pct })
-  if (a.code === 'backup_failed') return t('alert.backupFailed', { at: a.at || '' }) + (a.message ? ' · ' + a.message : '')
-  if (a.code === 'backup_old') return t('alert.backupOld', { at: a.at || '?' })
-  return t('alert.backupNever')
-}
+const { alerts, alertText } = useSystemAlerts()
 
 const exams = ref(0) // 现在能考的考试
 async function loadExams() {
-  if (auth.isAdmin) return
+  if (auth.isCompanyAdmin) return
   try { exams.value = (await api.get('/exams/mine/summary', { silent: true })).data.open } catch { /* 离线时不显示 */ }
 }
 
@@ -75,13 +71,12 @@ async function loadCards() {
 }
 
 let timer
-onNetworkRecovery(() => { refreshAll(); loadExams(); loadCards(); return loadAlerts() })
+onNetworkRecovery(() => { refreshAll(); loadExams(); loadCards() })
 onMounted(() => {
   load()
-  loadAlerts()
   loadExams()
   loadCards()
-  timer = setInterval(() => { refreshAll(); loadAlerts(); loadCards() }, 60_000)
+  timer = setInterval(() => { refreshAll(); loadCards() }, 60_000)
 })
 onUnmounted(() => clearInterval(timer))
 
@@ -139,6 +134,12 @@ function open(id) {
 <template>
   <div v-rove="'.card, .shift-card, .hb-fmain, .hb-group'" class="page">
     <h1 class="page-title">{{ t('home.welcome', { name: $pn(auth.user?.full_name) }) }}</h1>
+    <div v-if="requests" class="co-entry">
+      <el-button type="primary" :plain="!requests.pending" :disabled="!net.online" @click="requestsOpen = true">
+        {{ t('co.title') }}<span v-if="requests.pending" aria-live="polite">&nbsp;· {{ t('co.waiting', { n: requests.pending }) }}</span>
+      </el-button>
+      <Collaborations v-model="requestsOpen" :plant-id="requests.plant_id" @changed="refreshAll" />
+    </div>
     <HomeSection v-if="alerts.length" section="system-alerts" :title="t('home.systemAlerts')" :count="alerts.length">
     <el-alert v-for="(a, i) in alerts" :key="i" type="error" show-icon :closable="false" class="sys-alert"
               :title="alertText(a)">
@@ -218,6 +219,8 @@ function open(id) {
 </template>
 
 <style scoped>
+.co-entry { margin-bottom: 12px; }
+.co-entry .el-button { max-width: 100%; white-space: normal; height: auto; min-height: 34px; line-height: 1.35; }
 .sys-alert { margin-bottom: 10px; }
 .sys-alert a { color: var(--el-color-primary); text-decoration: none; }
 .overdue { margin-bottom: 12px; border: 1px solid var(--el-color-danger); }

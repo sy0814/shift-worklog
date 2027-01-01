@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/area-roster", tags=["departments"])
 class Unit(BaseModel):
     """名册里能放人的一个位置：公司 / 厂部 / 车间直属，或某个班组单位。"""
     key: str  # c / p<id> / w<id> / d<id>
+    plant_id: int | None = None
     name_zh: str = ""
     name_sr: str = ""
     name_en: str = ""
@@ -33,6 +34,7 @@ class RoleChoice(BaseModel):
     name_sr: str
     name_en: str
     department_id: int | None
+    plant_id: int | None
     assignable: bool  # 当前这个人能不能分给别人
 
 
@@ -49,8 +51,8 @@ class AreaRoster(BaseModel):
     workers: list[Person]
 
 
-def _unit(key: str, row) -> Unit:
-    return Unit(key=key, name_zh=row.name_zh, name_sr=row.name_sr, name_en=row.name_en)
+def _unit(key: str, row, plant_id: int) -> Unit:
+    return Unit(key=key, plant_id=plant_id, name_zh=row.name_zh, name_sr=row.name_sr, name_en=row.name_en)
 
 
 @router.get("", response_model=AreaRoster)
@@ -58,6 +60,7 @@ def area_roster(plant: str | None = None, workshop: int | None = None,
                 db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     scope = areas.of(db, user)
     plants = db.scalars(select(Plant).order_by(Plant.sort_order, Plant.id)).all()
+    plant_ids = {p.code: p.id for p in plants}
     shops = db.scalars(select(Workshop).order_by(Workshop.sort_order, Workshop.id)).all()
     depts = db.scalars(select(Department).order_by(Department.sort_order, Department.id)).all()
     if workshop is not None:
@@ -78,27 +81,28 @@ def area_roster(plant: str | None = None, workshop: int | None = None,
 
     company = plant is None and workshop is None
     units = [Unit(key="c")] if company else []
-    units += [_unit(f"p{p.id}", p) for p in plants]
-    units += [_unit(f"w{s.id}", s) for s in shops]
-    units += [_unit(f"d{d.id}", d) for d in depts]
+    units += [_unit(f"p{p.id}", p, p.id) for p in plants]
+    units += [_unit(f"w{s.id}", s, plant_ids[s.plant]) for s in shops]
+    units += [_unit(f"d{d.id}", d, d.plant_id) for d in depts]
     keys = {u.key for u in units}
 
     who = permissions.who(db, user)
     roles = db.scalars(select(Role).order_by(Role.sort_order, Role.id)).all()
     mine = {d.id for d in depts}
+    local = {u.plant_id for u in units} | {None}
     choices = [RoleChoice(id=r.id, code=r.code, name_zh=r.name_zh, name_sr=r.name_sr, name_en=r.name_en,
-                          department_id=r.department_id,
-                          assignable=who.is_admin or areas.role_within_limit(db, r.permissions))
-               for r in roles if company or r.department_id is None or r.department_id in mine]
+                          department_id=r.department_id, plant_id=r.plant_id,
+                          assignable=who.is_company_admin or areas.role_within_limit(db, r.permissions))
+               for r in roles if r.plant_id in local and (r.department_id is None or r.department_id in mine)]
     by_id = {r.id: r for r in roles}
     member = next((r for r in roles if r.code == "member"), None)
     users = {u.worker_id: u for u in db.scalars(select(User).where(User.worker_id.is_not(None)))}
 
     manages = {}
-    if who.is_admin:
+    if who.is_company_admin:
         for wid, code in db.execute(select(areas.managed_plants())):
             manages.setdefault(wid, []).append(code)
-    guarded = set() if who.is_admin else areas.protected_ids(db)
+    guarded = set(db.scalars(areas.admin_workers())) if who.is_company_admin else areas.protected_ids(db)
     out = []
     for w in db.scalars(select(Worker).order_by(Worker.name, Worker.id)):
         key = (f"d{w.department_id}" if w.department_id else f"w{w.workshop_id}" if w.workshop_id
@@ -106,8 +110,9 @@ def area_roster(plant: str | None = None, workshop: int | None = None,
         if key not in keys:
             continue
         role = by_id.get(w.role_id) or member
-        editable = who.is_admin or ((role is None or areas.role_within_limit(db, role.permissions))
-                                    and not (w.id != user.worker_id and w.id in guarded))
+        editable = (w.id not in guarded if who.is_company_admin else
+                    (role is None or areas.role_within_limit(db, role.permissions))
+                    and not (w.id != user.worker_id and w.id in guarded))
         account = _can_manage_account(db, user, w, who, scope, guarded)
         u = users.get(w.id)
         person = RosterWorkerOut.model_validate(w)

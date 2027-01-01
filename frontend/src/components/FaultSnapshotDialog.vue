@@ -66,7 +66,7 @@ async function loadData() {
   try {
     const max = item.value.points.length > 40 ? 500 : 1200 // 点很多时少取一些
     const r = await api.get(`/fault-snapshots/${item.value.id}/data`,
-      { params: { precision: v.precision, start: range[0], end: range[1], max }, silent: true })
+      { params: { plant_id: item.value.plant_id, precision: v.precision, start: range[0], end: range[1], max }, silent: true })
     if (mine === request) data.value = r.data
   } catch (err) {
     if (mine !== request) return
@@ -79,7 +79,7 @@ async function loadData() {
 /** 重新读这一份；数据有变化（换了文件）才重画 */
 async function refresh() {
   const mine = session, wrote = writes
-  const { data: r } = await api.get('/fault-snapshots', { params: { task_id: item.value.task_id }, silent: true })
+  const { data: r } = await api.get('/fault-snapshots', { params: { plant_id: item.value.plant_id, task_id: item.value.task_id }, silent: true })
   if (mine !== session || wrote !== writes || saving.value) return
   const next = r.items.find((x) => x.id === item.value.id)
   if (!next) { open.value = false; emit('changed'); return } // 任务移交走了，看不了了
@@ -213,7 +213,7 @@ async function send(method, path, body, rev = item.value.rev) {
   let again = false
   writes++
   try {
-    const { data: r } = await api[method](`/fault-snapshots/${item.value.id}${path}`, { rev, ...body }, { silent: true })
+    const { data: r } = await api[method](`/fault-snapshots/${item.value.id}${path}`, { rev, ...body }, { params: { plant_id: item.value.plant_id }, silent: true })
     if (mine !== session) { // 没等存完就关了：又打开了的话重新读
       emit('changed')
       if (open.value) again = true

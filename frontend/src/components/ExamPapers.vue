@@ -41,7 +41,7 @@ async function retry() { const n = (await api.post(`/exams/papers/${d.value.id}/
 const xlsx = () => download(`/exams/papers/${d.value.id}/results.xlsx`, { lang: locale.value }, 'exam-results.xlsx')
 // AI 评语总开关：只有系统管理员
 const ai = ref(null)
-async function loadAi() { if (auth.isAdmin) { const x = (await api.get('/exams/settings', { silent: true })).data; ai.value = { on: x.ai_comments, configured: x.configured } } }
+async function loadAi() { if (auth.isCompanyAdmin) { const x = (await api.get('/exams/settings', { silent: true })).data; ai.value = { on: x.ai_comments, configured: x.configured } } }
 async function setAi(v) { try { await api.put('/exams/settings', { ai_comments: v }); ai.value.on = v } catch { /* 已提示 */ } }
 async function detail(id) {
   const [a, b] = await Promise.all([api.get(`/exams/papers/${id}`), api.get(`/exams/papers/${id}/results`)])

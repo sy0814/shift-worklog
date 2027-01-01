@@ -1,6 +1,6 @@
 <script setup>
 // 系统管理 → 厂部（公司级，系统管理员）：增删改厂部、排顺序。各厂部的车间在厂部页面里管。
-import { reactive, ref } from 'vue'
+import { h, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElButton, ElCard, ElDialog, ElForm, ElFormItem, ElMessage, ElTable, ElTableColumn } from 'element-plus'
@@ -13,7 +13,7 @@ import RowActions from './RowActions.vue'
 import TriNames from './TriNames.vue'
 
 const { t } = useI18n()
-const actW = useActionsWidth(() => [t('plant.up'), t('plant.down'), t('common.edit'), t('common.delete'), t('plant.open')])
+const actW = useActionsWidth(() => [t('plant.open'), t('activation.enable'), t('plant.up'), t('plant.down'), t('common.edit'), t('common.delete')])
 const auth = useAuth()
 const router = useRouter()
 
@@ -49,6 +49,23 @@ async function savePlant() {
   await auth.loadTeams()
   ElMessage.success(t('common.saved'))
 }
+async function enablePlant(p) {
+  const { data } = await api.get(`/plants/${p.id}/checklist`)
+  const roles = data.roles.map(localName).join(' · ') || t('activation.checked')
+  const times = data.shifts.join(' / ') || '—'
+  const list = h('div', { style: { maxHeight: '55vh', overflow: 'auto', overflowWrap: 'anywhere' } }, [
+    h('b', t('activation.roles')), h('p', roles),
+    h('b', t('activation.times')), h('p', `${times} · ${t(data.shift_reviewed ? 'activation.seen' : 'activation.unseen')}`),
+    h('p', t('activation.counts', { units: data.departments, teams: data.teams })),
+    h('p', t('activation.notice')),
+  ])
+  await confirmBox(list, t('activation.enableTitle', { name: localName(p) }), {
+    type: 'warning', confirmButtonText: t('activation.enable'), cancelButtonText: t('common.cancel'),
+  })
+  await api.post(`/plants/${p.id}/enable`)
+  await auth.loadTeams()
+  ElMessage.success(t('activation.enabled'))
+}
 async function removePlant(p) {
   await confirmBox(t('dept.delConfirm', { n: localName(p) }), t('common.delete'), { type: 'warning' })
   await api.delete(`/plants/${p.id}`)
@@ -63,15 +80,17 @@ async function removePlant(p) {
     </template>
     <el-table :data="auth.plants" size="small" border>
       <el-table-column :label="t('plant.divisions')" min-width="180">
-        <template #default="{ row }"><b>{{ localName(row) }}</b></template>
+        <template #default="{ row }"><b>{{ localName(row) }}</b>
+          <div class="muted">{{ t(row.enabled ? 'activation.enabled' : 'activation.preparing') }}</div></template>
       </el-table-column>
       <el-table-column :label="t('plant.shopName')" min-width="200">
         <template #default="{ row }">{{ shopsOf(row.code).map(localName).join('、') || '—' }}</template>
       </el-table-column>
       <el-table-column :label="t('common.actions')" :width="actW" fixed="right">
         <template #default="{ row }">
-          <!-- 选矿厂不能删：MPP MES 和「全厂导航」在它下面 -->
+          <!-- 选矿厂永远启用，不能删 -->
           <RowActions :items="[{ label: t('plant.open'), type: 'primary', onClick: () => router.push({ name: 'plant-manage', params: { plant: row.code } }) },
+                               ...(row.enabled ? [] : [{ label: t('activation.enable'), type: 'primary', onClick: () => enablePlant(row) }]),
                                ...arrows('/plants/order', auth.plants, row),
                                { label: t('common.edit'), type: 'primary', onClick: () => editPlant(row) },
                                ...(row.code === 'concentrator' || shopsOf(row.code).length ? [] : [{ label: t('common.delete'), type: 'danger', onClick: () => removePlant(row) }])]" />

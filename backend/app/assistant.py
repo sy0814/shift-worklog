@@ -59,6 +59,9 @@ class Ctx:
     proposal: dict | None = None  # AI 提出、等人确认的改动（ai_changes.make）
     company: bool = False  # 公司级问答：查全部班组（只给系统管理员，dept 为空）
 
+    plant_id: int | None = None  # 这次问答选定的网络台账，不能由模型换厂
+    network_read: bool = False  # 读过台账的回答只能给仍有该厂查看权的人看
+
     def __post_init__(self):
         sched = self.sched or (self.who and self.who.sched) or load_schedule(self.db)
         # 公司级问答的时间标题沿用选矿厂，个人查询无指定单位时用本人单位。
@@ -299,8 +302,10 @@ def tool_worker_work(ctx: Ctx, worker: str, date_from: str = "", date_to: str = 
         q = _visible(ctx, select(Task).options(selectinload(Task.workers))).where(
             Task.workers.any(Worker.id == w.id), Task.shift_date >= d1, Task.shift_date <= d2)
         tasks = list(ctx.db.scalars(q.order_by(Task.shift_date.desc(), Task.id.desc())))
-        periods = work_periods.load(ctx.db, [t.id for t in tasks])
-        hours = work_periods.person_total_hours(tasks, w.id, periods)
+        home = None if ctx.company or not ctx.who.dept_ok("task.view", w.department_id) else ctx.sched.plant_id
+        loans = work_periods.loan_work(ctx.db, [w.id], d1, d2, home, ctx.lang).get(w.id, [])
+        periods = work_periods.load(ctx.db, [t.id for t in [*tasks, *loans]])
+        hours = work_periods.person_total_hours([*tasks, *loans], w.id, periods)
         by_kind = {}
         for t in tasks:
             by_kind[t.kind] = by_kind.get(t.kind, 0) + 1
@@ -312,7 +317,8 @@ def tool_worker_work(ctx: Ctx, worker: str, date_from: str = "", date_to: str = 
 
 
 def _busy(ctx: Ctx, ids: set[int]) -> dict[int, str]:
-    loads = dispatch.workload(ctx.db, ids, ctx.sched, to_utc(ctx.now), ctx.now.date())
+    loads = dispatch.workload(ctx.db, ids, ctx.sched, to_utc(ctx.now), ctx.now.date(),
+                              plant_id=None if ctx.company else ctx.sched.plant_id)
     return {wid: "busy" if counts["busy"] else "assigned" for wid, counts in loads.items()}
 
 
@@ -362,6 +368,7 @@ def tool_recommend_workers(ctx: Ctx, equipment: str = "", kind: str = "", descri
                     "equipment": [{"plant_id": e.plant_id, "code": outbound.tag(e.code)} for e in matches]}
     eq = _equipment_ids(ctx, equipment, 1) if equipment else []
     recs = dispatch.recommend(ctx.db, ids, today=ctx.now.date(), sched=ctx.sched, now=to_utc(ctx.now),
+                              plant_id=None if ctx.company else ctx.sched.plant_id,
                               equipment_id=eq[0].id if eq else None,
                               kind=kind if kind in KIND_NAMES else None, text=description)
     teams = _team_names(ctx)
@@ -396,15 +403,24 @@ def tool_search_spares(ctx: Ctx, keyword: str) -> dict:
 
 def _network(ctx: Ctx) -> "topology.Network | dict":
     """网络拓扑台账；没权限 / 还没有数据时返回要告诉 AI 的说明。"""
-    if not ctx.who.has("topology.view"):
+    if ctx.plant_id is None:
+        if ctx.dept is not None:
+            ctx.plant_id = app_settings.plant_for(ctx.db, ctx.dept)
+        else:
+            ctx.plant_id = departments.single_plant(ctx.db)
+            if ctx.plant_id is None:
+                return {"note": "select a plant before asking about network topology"}
+    if not ctx.who.plant_ok("topology.view", ctx.plant_id):
         return {"note": "this user has no permission to see the network topology"}
-    data = ctx.db.scalar(select(TopologyLedger.data).where(TopologyLedger.id == 1))
+    data = ctx.db.scalar(select(TopologyLedger.data).where(TopologyLedger.plant_id == ctx.plant_id))
+    ctx.network_read = True
     return topology.Network(data) if data else {"note": "the network cabling register is still empty"}
 
 
 def _net_source(ctx: Ctx, d: dict) -> str:
     name = d["设备名"]
-    ctx.sources[("topology", name)] = {"type": "topology", "id": name, "title": name}
+    ctx.sources[("topology", name)] = {"type": "topology", "id": name, "title": name,
+                                       "plant_id": getattr(ctx, "plant_id", None)}
     return name
 
 
@@ -507,13 +523,13 @@ def tool_propose_network_changes(ctx: Ctx, changes: list) -> dict:
         return net
     if ctx.company:
         return {"note": "the company-wide assistant is read-only"}
-    if not ctx.who.has("topology.edit"):
+    if not ctx.who.plant_ok("topology.edit", ctx.plant_id):
         return {"note": "this user may only view the network topology, not change it"}
     _, items, errors = topology_edit.plan(net.data, changes, ctx.now.date().isoformat())
     if errors:
         return {"accepted": False, "errors": errors,
                 "note": "nothing was proposed; fix what you can from the register, otherwise ask the user"}
-    ctx.proposal = ai_changes.make("topology", changes, items)
+    ctx.proposal = ai_changes.make("topology", changes, items, ctx.plant_id)
     return {"accepted": True, "changes": items, "note": "NOT saved yet: the user sees this list under your answer and must press "
             "the confirm button. A change with warn=place has an end that is not a device in the register: mention it."}
 
@@ -655,7 +671,7 @@ def _system(ctx: Ctx) -> str:
     d, k = ctx.sched.shift_at(ctx.now)
     dept = ctx.db.get(Department, ctx.dept) if ctx.dept else None
     worker = ctx.db.get(Worker, ctx.user.worker_id) if ctx.user.worker_id else None
-    desc = "the system administrator" if ctx.who.is_admin else f"{worker.name if worker else ctx.user.username}"
+    desc = "the system administrator" if ctx.who.is_company_admin else f"{worker.name if worker else ctx.user.username}"
     prompt = SYSTEM.format(day=ctx.sched.day_start.strftime("%H:%M"), middle=ctx.sched.middle_start.strftime("%H:%M"),
                          night=ctx.sched.night_start.strftime("%H:%M"), user_desc=desc, now=ctx.now.strftime("%Y-%m-%d %H:%M"), today=ctx.now.date().isoformat(),
                          weekday=ctx.now.strftime("%A"), shift_date=d.isoformat(), shift=SHIFT_NAMES.get(k, k),
@@ -678,12 +694,16 @@ def run_tool(ctx: Ctx, name: str, raw_args: str) -> str:
     unknown = sorted(k for k in args if k not in params or k == "ctx")
     try:  # 模型偶尔编出不存在的参数：去掉、告诉它，不让整次查询失败
         result = fn(ctx, **{k: v for k, v in args.items() if v is not None and k not in unknown})
+        if name in ("search_network", "network_device", "network_overview", "propose_network_changes"):
+            ctx.used[-1]["plant_id"] = ctx.plant_id
+            if ctx.network_read:
+                result["plant_id"] = ctx.plant_id
         if unknown and isinstance(result, dict):
             result["ignored_arguments"] = unknown
     except TypeError as e:
         return json.dumps({"error": f"bad arguments: {e}"})
-    except Exception:  # 查询出错不要让整次问答失败
-        log.exception("tool %s failed", name)
+    except Exception as e:  # 不把可能包含业务数据的查询参数写进日志
+        log.warning("assistant tool failed: %s", type(e).__name__)
         ctx.db.rollback()
         return json.dumps({"error": "query failed"})
     text = json.dumps(result, ensure_ascii=False, default=str)

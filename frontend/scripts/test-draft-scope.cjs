@@ -38,6 +38,12 @@ const box=vm.runInContext(source,env)
   await box.bindDepartment('legacy', 2)
   assert.equal(request.headers['X-Department'], '2')
   assert.equal(pending, null)
+  const rules = vm.runInNewContext(read('sw').split('const NO_CACHE = ')[1].split('const photoScopes')[0])
+  const excluded = path => rules.some(r => r.test(new URL(path, 'https://example.org').pathname))
+  assert.equal(excluded('/api/roles?all=true'), false) // 离线值班人员面板仍可取角色名
+  for (const path of ['audit', 'feishu/bots', 'area-roster', 'analysis', 'assistant/history']) {
+    assert.equal(excluded('/api/' + path), true)
+  }
   const sw = read('sw').split('async function scopedKey')[1].split('const apiPartition')[0]
   const {key, photoPartition} = vm.runInNewContext('async function scopedKey'+sw+'\n;({key:scopedKey, photoPartition})', {URL,crypto:require('node:crypto').webcrypto,TextEncoder})
   const req = (user,dept)=>new Request('https://example.org/api/duty',{headers:{Authorization:user,'X-Department':dept}})

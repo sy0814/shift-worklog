@@ -54,7 +54,10 @@ def begin_sqlite_write(db: Session) -> None:
 
 
 def get_db() -> Iterator[Session]:
+    from .plant_scope import check_business
     db = SessionLocal()
+    # 在 plant_owner 算完真实归属后统一检查网页写入，包含批量导入和离线重试。
+    event.listen(db, "before_flush", check_business)
     try:
         yield db
     finally:

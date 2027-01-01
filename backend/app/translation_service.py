@@ -58,8 +58,10 @@ def _unclassified(db: Session, task: Task) -> list:
     """还没判断过部件 / 故障类别的设备（人填过、模型判断过的不算）。"""
     if task.status == "discarded":
         return []
-    return list(db.scalars(select(TaskEquipment).where(
-        TaskEquipment.task_id == task.id, TaskEquipment.classify_source.is_(None)).order_by(TaskEquipment.position)))
+    q = select(TaskEquipment).where(TaskEquipment.task_id == task.id, TaskEquipment.classify_source.is_(None))
+    if task.collaboration_id:
+        q = q.where(TaskEquipment.equipment_id.in_(select(Equipment.id).where(Equipment.plant_id == task.plant_id)))
+    return list(db.scalars(q.order_by(TaskEquipment.position)))
 
 
 def needs_classify(db: Session, task: Task) -> bool:
@@ -650,18 +652,20 @@ def enqueue_camera_text(text_id: int) -> None:
 
 def translate_camera_text(text_id: int) -> str:
     """补上空着的语言（已有的不动）。"""
+    from . import departments
     try:
         with SessionLocal() as db:
             x = db.get(CameraText, text_id)
             if x is None or x.translation_status != "pending":
                 return "missing" if x is None else x.translation_status
-            source, shared = x.source, x.shared
+            source = x.source
+            shared = x.shared and x.plant_id == departments.single_plant(db)
         result = error = None
         try:
             result = translate_text(source, shared=True) if shared else translate_text(source)
         except translator.TranslationError as e:
             error = e
-            log.warning("translate camera text %s failed: %s", text_id, e)
+            log.warning("translate camera text %s failed", text_id)
             if not translator.is_configured():
                 return "pending"
         with SessionLocal() as db:
@@ -701,10 +705,13 @@ def enqueue_translations(after: int = 0) -> None:
     _queue.put(("translations", after))
 
 
-def fill_point_names(texts, before):
+def fill_point_names(texts, before, *, plant_id=None):
     # 译文已提交，测点回填失败不能中断后续批次。
     try:
-        screen_texts.fill_points(texts, before)
+        if plant_id is None:
+            screen_texts.fill_points(texts, before)
+        else:
+            screen_texts.fill_points(texts, before, plant_id=plant_id)
     except Exception:
         log.exception("回填 WinCC 测点备注失败")
 

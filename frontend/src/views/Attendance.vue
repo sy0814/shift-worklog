@@ -109,7 +109,7 @@ function code(c) {
   if (c.status === 'present') return c.shift_kind ? t(`att.code.${c.shift_kind}`) : t('att.code.present')
   return t(`att.code.${c.status}`)
 }
-const canEdit = (w) => auth.teamOk('attendance.edit', w.team_id)
+const canEdit = (w) => !cur.cell?.loan_locked && auth.teamOk('attendance.edit', w.team_id)
 const counts = computed(() => {
   if (!data.value) return {}
   const out = {}
@@ -256,7 +256,7 @@ const exportOpen = ref(false)
       <el-button v-if="auth.can('attendance.edit')" @click="openBatch">{{ t('att.batch') }}</el-button>
       <el-button v-if="auth.can('overtime.edit')" @click="openOvertime({ mode: 'team', team_id: teamId })">{{ t('ot.add') }}</el-button>
       <el-button v-if="auth.canExportHere" @click="exportOpen = true">{{ t('exp.title') }}</el-button>
-      <template v-if="auth.isAdmin">
+      <template v-if="auth.isCompanyAdmin">
         <el-button @click="download('/attendance/template', { month: month }, `attendance_${month}.xlsx`)">{{ t('att.template') }}</el-button>
         <el-button type="primary" @click="fileInput.click()">{{ t('att.import') }}</el-button>
         <input ref="fileInput" type="file" accept=".xlsx" hidden @change="importFile" />
@@ -320,7 +320,7 @@ const exportOpen = ref(false)
       <template v-if="cur.worker">
         <div class="why-row">
           <span v-if="cur.cell.source !== 'default'" class="muted small">
-            {{ cur.cell.source === 'import' ? t('att.importedSrc') : t('att.edited') }}
+            {{ cur.cell.source === 'loan' ? t('co.loan') : cur.cell.source === 'import' ? t('att.importedSrc') : t('att.edited') }}
           </span>
           <el-button v-if="auth.whyOk(cur.worker.team_id)" link type="primary" size="small" style="margin-left: auto" @click="whyOpen = !whyOpen">{{ t('why.button') }} {{ whyOpen ? '▴' : '▾' }}</el-button>
         </div>

@@ -3,9 +3,8 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0099"
-# 本分支尚无 PR #225 的 0098，合入该迁移后将 down_revision 改为 "0098"。
-down_revision = "0097"
+revision = "0102"
+down_revision = "0101"
 branch_labels = depends_on = None
 
 

@@ -14,7 +14,8 @@ _cached = None
 
 
 def sources(db, selection):
-    query = select(WinccSource).where(WinccSource.enabled, ~WinccSource.deleted)
+    query = select(WinccSource).where(WinccSource.plant_id == selection.plant_id,
+                                      WinccSource.enabled, ~WinccSource.deleted)
     if selection.sources:
         query = query.where(WinccSource.code.in_(selection.sources))
     return {s.code: s for s in db.scalars(query.order_by(WinccSource.code))}

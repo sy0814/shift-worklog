@@ -35,7 +35,7 @@ def create_token(user: User) -> str:
 ALLOWED_BEFORE_CHANGE = ("/api/auth/me", "/api/auth/change-password", "/api/teams")
 
 
-def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+def get_session_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
     err = HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token",
                         headers={"WWW-Authenticate": "Bearer"})
     try:
@@ -52,9 +52,23 @@ def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: 
     return user
 
 
-def require_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role != "admin":
+def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+    """普通业务入口。仅运维没有员工身份，不能走默认单位、成员权限等回退路径。"""
+    user = get_session_user(request, token, db)
+    if user.role == "admin" and not user.is_company_admin:
+        raise HTTPException(403, "permission denied")
+    return user
+
+
+def require_company_admin(user: User = Depends(get_current_user)) -> User:
+    if not user.is_company_admin:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "admin only")
+    return user
+
+
+def require_ops(user: User = Depends(get_session_user)) -> User:
+    if not user.is_ops:
+        raise HTTPException(403, "permission denied")
     return user
 
 
@@ -134,20 +148,22 @@ def spare_photo_url(spare_id: int, path: str) -> str:
 
 
 # 监控视频拓扑图的照片：同样单独的签名用途
-def camera_photo_url(photo_id: str, digest: str) -> str:
-    # 到期时间按半天取整：同一张照片的地址半天内不变，浏览器缓存才用得上
+def camera_photo_url(photo_id: str, digest: str, plant_id: int, uid: int) -> str:
+    # 同一人同一厂的照片地址半天内不变，在当前画面里复用缩略图。
     half = 12 * 3600
     exp = (int(datetime.now(timezone.utc).timestamp()) // half + 2) * half
-    token = jwt.encode({"camera": photo_id, "exp": exp}, get_settings().secret_key + ":camera-photo", algorithm=ALGORITHM)
-    return f"/api/camera-topology/photos/{photo_id}?v={digest[:12]}&t={token}"
+    token = jwt.encode({"camera": photo_id, "plant": plant_id, "uid": uid, "exp": exp}, get_settings().secret_key + ":camera-photo", algorithm=ALGORITHM)
+    return f"/api/camera-topology/photos/{photo_id}?plant_id={plant_id}&v={digest[:12]}&t={token}"
 
 
-def verify_camera_photo_token(token: str, photo_id: str) -> bool:
+def camera_photo_claims(token: str, photo_id: str) -> dict:
     try:
         value = jwt.decode(token, get_settings().secret_key + ":camera-photo", algorithms=[ALGORITHM])
     except jwt.PyJWTError:
-        return False
-    return value.get("camera") == photo_id
+        raise HTTPException(404) from None
+    if value.get("camera") != photo_id:
+        raise HTTPException(404)
+    return value
 
 
 # 意见反馈的截图：同样单独的签名用途
@@ -169,13 +185,15 @@ def verify_feedback_photo_token(token: str, photo_id: int) -> bool:
 PREVIEW_SECONDS = 1800
 
 
-def preview_token(user_id: int, doc_id: int) -> str:
+def preview_token(user_id: int, doc_id: int, *, readonly_user=None) -> str:
     exp = datetime.now(timezone.utc) + timedelta(seconds=PREVIEW_SECONDS)
-    return jwt.encode({"uid": user_id, "doc": doc_id, "exp": exp},
-                      get_settings().secret_key + ":equipment-preview", algorithm=ALGORITHM)
+    claims = {"uid": user_id, "doc": doc_id, "exp": exp}
+    if readonly_user:
+        claims["dept"] = getattr(readonly_user, "acting_header", None)
+    return jwt.encode(claims, get_settings().secret_key + ":equipment-preview", algorithm=ALGORITHM)
 
 
-def preview_user(token: str, doc_id: int, db: Session) -> User:
+def preview_user(token: str, doc_id: int, db: Session, request: Request) -> User | None:
     try:
         data = jwt.decode(token, get_settings().secret_key + ":equipment-preview",
                           algorithms=[ALGORITHM], options={"require": ["exp", "uid", "doc"]})
@@ -184,7 +202,15 @@ def preview_user(token: str, doc_id: int, db: Session) -> User:
     user = db.get(User, data["uid"]) if data["doc"] == doc_id else None
     if not user or not user.is_active or user.must_change_password:
         raise HTTPException(401, "invalid token")
-    return user
+    # 内置阅读器只带原预览凭据。复用上面读到的账号，收回业务权限后也不能继续读。
+    if user.role == "admin" and not user.is_company_admin:
+        raise HTTPException(403, "permission denied")
+    if auth := request.headers.get("Authorization"):
+        if get_current_user(request, auth.removeprefix("Bearer "), db).id != user.id:
+            raise HTTPException(404)
+    elif "dept" in data:
+        user.acting_header = data["dept"]
+    return user if "dept" in data else None
 
 
 def exam_image_url(path: str, digest: str, user_id: int, dept: int | None = None) -> str:

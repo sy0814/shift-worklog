@@ -9,12 +9,12 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field, StrictBool, StrictInt, StringConstraints, field_validator
 from sqlalchemy import func, select, text
 
-from .. import audit, secretbox
+from .. import audit, departments, plant_scope, secretbox
 from ..db import begin_sqlite_write
 from ..models import WinccOutClient, WinccOutPush
-from ..wincc import push
+from ..wincc import push, scope
 from ..wincc.receiver import millis
-from .wincc import Admin, DB, _get
+from .wincc import Ops, DB, Target, _get
 
 router = APIRouter(prefix="/api/wincc/out", tags=["wincc"])
 Scope = Literal["status", "points", "latest", "history", "faults", "events"]
@@ -23,6 +23,7 @@ Point = Annotated[StrictInt, Field(ge=1, le=2147483647)]
 
 
 class Selection(BaseModel, extra="forbid"):
+    plant_id: int | None = Field(None, exclude=True)
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80, pattern=r"^[^\x00]+$")]
     enabled: StrictBool = False
     all_points: StrictBool = False
@@ -61,6 +62,13 @@ class Push(Selection):
     interval_s: StrictInt = Field(60, ge=5, le=3600)
 
 
+def _check(db, pid, body):
+    # 单厂时仍允许像原来那样先建配置、再登记来源。
+    if departments.single_plant(db) != pid:
+        scope.check_sources(db, pid, body.sources)
+        scope.check_points(db, pid, body.point_ids)
+
+
 def _capacity(db, model):
     begin_sqlite_write(db)
     if db.get_bind().dialect.name == "postgresql":
@@ -78,7 +86,7 @@ def _issue(db, row, admin, response, action):
     row.digest = hashlib.sha256(token.encode()).hexdigest()
     row.hint = token[-4:]
     db.flush()
-    audit.log(db, user_id=admin.id, entity="wincc_out_client", entity_id=row.id, action=action,
+    audit.log(db, user_id=admin.id, entity="wincc_out_client", entity_id=row.id, action=action, extra={"plant_id": row.plant_id},
               new={k: getattr(row, k) for k in Client.model_fields} if action == "create" else None)
     db.commit()
     response.headers["Cache-Control"] = "no-store"
@@ -86,35 +94,39 @@ def _issue(db, row, admin, response, action):
 
 
 @router.get("/clients")
-def clients(db: DB, admin: Admin):
-    return [_client(r) for r in db.scalars(select(WinccOutClient).order_by(WinccOutClient.id))]
+def clients(db: DB, admin: Ops, pid: Target):
+    return [_client(r) for r in db.scalars(select(WinccOutClient).where(WinccOutClient.plant_id == pid).order_by(WinccOutClient.id))]
 
 
 @router.post("/clients")
-def create_client(body: Client, db: DB, admin: Admin, response: Response):
+def create_client(body: Client, db: DB, admin: Ops, response: Response, pid: Target):
+    _check(db, pid, body)
     _capacity(db, WinccOutClient)
-    row = WinccOutClient(created_at=millis(), **body.model_dump())
+    row = WinccOutClient(plant_id=pid, created_at=millis(), **body.model_dump())
     db.add(row)
     return _issue(db, row, admin, response, "create")
 
 
 @router.put("/clients/{id}")
-def update_client(id: int, body: Client, db: DB, admin: Admin):
-    row = _get(db, WinccOutClient, id, True)
-    audit.log_changes(db, row, body.model_dump(), user_id=admin.id, entity="wincc_out_client", entity_id=id)
+def update_client(id: int, body: Client, db: DB, admin: Ops, pid: Target):
+    row = _get(db, WinccOutClient, id, pid, True)
+    _check(db, pid, body)
+    audit.log_changes(db, row, body.model_dump(), user_id=admin.id, entity="wincc_out_client", entity_id=id,
+                      extra={"plant_id": pid})
     db.commit()
     return _client(row)
 
 
 @router.post("/clients/{id}/rotate")
-def rotate(id: int, db: DB, admin: Admin, response: Response):
-    return _issue(db, _get(db, WinccOutClient, id, True), admin, response, "rotate")
+def rotate(id: int, db: DB, admin: Ops, response: Response, pid: Target):
+    return _issue(db, _get(db, WinccOutClient, id, pid, True), admin, response, "rotate")
 
 
 @router.delete("/clients/{id}", status_code=204)
-def delete_client(id: int, db: DB, admin: Admin):
-    row = _get(db, WinccOutClient, id, True)
-    audit.log(db, user_id=admin.id, entity="wincc_out_client", entity_id=id, action="delete", old=dict(name=row.name))
+def delete_client(id: int, db: DB, admin: Ops, pid: Target):
+    row = _get(db, WinccOutClient, id, pid, True)
+    audit.log(db, user_id=admin.id, entity="wincc_out_client", entity_id=id, action="delete",
+              old=dict(name=row.name), extra={"plant_id": pid})
     db.delete(row)
     db.commit()
 
@@ -125,7 +137,8 @@ def _push(row):
     return fields | dict(url=secretbox.decrypt(row.url_enc), has_secret=bool(row.secret_enc))
 
 
-def _save_push(db, admin, body, ident=None):
+def _save_push(db, admin, pid, body, ident=None):
+    _check(db, pid, body)
     try:
         push.validate_url(body.url)
     except ValueError:
@@ -133,11 +146,12 @@ def _save_push(db, admin, body, ident=None):
     fields = body.model_dump(exclude={"url", "secret"})
     if ident is None:
         _capacity(db, WinccOutPush)
-        row = WinccOutPush(**fields)
+        row = WinccOutPush(plant_id=pid, **fields)
         db.add(row)
     else:
-        row = _get(db, WinccOutPush, ident, True)
-        audit.log_changes(db, row, fields, user_id=admin.id, entity="wincc_out_push", entity_id=ident)
+        row = _get(db, WinccOutPush, ident, pid, True)
+        audit.log_changes(db, row, fields, user_id=admin.id, entity="wincc_out_push", entity_id=ident,
+                          extra={"plant_id": pid})
     url_changed = ident is None or secretbox.decrypt(row.url_enc) != body.url
     if url_changed:
         row.last_ok_at = row.last_try_at = row.last_error = None
@@ -149,39 +163,41 @@ def _save_push(db, admin, body, ident=None):
     if url_changed or changed:
         audit.log(db, user_id=admin.id, entity="wincc_out_push", entity_id=row.id,
                   action="create" if ident is None else "update", new=fields if ident is None else None,
-                  extra=dict(url_changed=url_changed, secret_changed=changed))
+                  extra=dict(plant_id=pid, url_changed=url_changed, secret_changed=changed))
     db.commit()
     push.refresh(row.id)
     return _push(row)
 
 
 @router.get("/pushes")
-def pushes(db: DB, admin: Admin):
-    return [_push(r) for r in db.scalars(select(WinccOutPush).order_by(WinccOutPush.id))]
+def pushes(db: DB, admin: Ops, pid: Target):
+    return [_push(r) for r in db.scalars(select(WinccOutPush).where(WinccOutPush.plant_id == pid).order_by(WinccOutPush.id))]
 
 
 @router.post("/pushes")
-def create_push(body: Push, db: DB, admin: Admin):
-    return _save_push(db, admin, body)
+def create_push(body: Push, db: DB, admin: Ops, pid: Target):
+    return _save_push(db, admin, pid, body)
 
 
 @router.put("/pushes/{id}")
-def update_push(id: int, body: Push, db: DB, admin: Admin):
-    return _save_push(db, admin, body, id)
+def update_push(id: int, body: Push, db: DB, admin: Ops, pid: Target):
+    return _save_push(db, admin, pid, body, id)
 
 
 @router.delete("/pushes/{id}", status_code=204)
-def delete_push(id: int, db: DB, admin: Admin):
-    row = _get(db, WinccOutPush, id, True)
-    audit.log(db, user_id=admin.id, entity="wincc_out_push", entity_id=id, action="delete", old=dict(name=row.name))
+def delete_push(id: int, db: DB, admin: Ops, pid: Target):
+    row = _get(db, WinccOutPush, id, pid, True)
+    audit.log(db, user_id=admin.id, entity="wincc_out_push", entity_id=id, action="delete",
+              old=dict(name=row.name), extra={"plant_id": pid})
     db.delete(row)
     db.commit()
     push.refresh(id)
 
 
 @router.post("/pushes/{id}/test")
-def test_push(id: int, db: DB, admin: Admin):
-    _get(db, WinccOutPush, id)
+def test_push(id: int, db: DB, admin: Ops, pid: Target):
+    _get(db, WinccOutPush, id, pid)
+    plant_scope.require_enabled(db, [pid])
     db.commit()
     error = push.run(id, admin.id)
     return dict(ok=error is None, error=error)

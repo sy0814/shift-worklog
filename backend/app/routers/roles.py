@@ -8,20 +8,21 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
-from .. import audit, translation_service
+from .. import audit, plant_scope, translation_service
 from ..db import begin_sqlite_write, get_db
-from ..departments import get_dept
-from ..models import AppSetting, Department, Role, User, Worker, utcnow
+from ..departments import get_dept, single_plant
+from ..models import AppSetting, Department, Plant, Role, User, Worker, utcnow
 from ..permissions import (
-    GROUPS, LEADER_PERMS, MEMBER_PERMS, PERMS, TRANSFER_PERMS, Who, controls, normalize, require, role_of, who, within,
+    GROUPS, LEADER_PERMS, MEMBER_PERMS, PERMS, TRANSFER_PERMS, Who, controls, normalize, plant_of, require, role_of, who, within,
 )
-from ..security import get_current_user, require_admin
+from ..security import get_current_user, require_company_admin
 
 router = APIRouter(prefix="/api/roles", tags=["roles"])
 
 
 class RoleIn(BaseModel):
     department_id: int | None = None
+    plant_id: int | None = None
     name_zh: str = Field(default="", max_length=50)
     name_sr: str = Field(default="", max_length=50)
     name_en: str = Field(default="", max_length=50)
@@ -52,6 +53,7 @@ class RoleOut(BaseModel):
     sort_order: int
     is_builtin: bool
     department_id: int | None
+    plant_id: int | None
     people: int  # 名册里有多少人是这个角色
     account_ok: bool = False  # 只有角色列表给：当前这个人能不能管这个角色的人的账号
 
@@ -64,16 +66,14 @@ class PermDef(BaseModel):
     needs: list[str]
 
 
-def _out(db: Session, r: Role, show_permissions: bool = True) -> RoleOut:
-    q = select(func.count()).select_from(Worker).where(Worker.is_active.is_(True))
-    if r.code == "member":
-        q = q.where((Worker.role_id == r.id) | Worker.role_id.is_(None))
-    else:
-        q = q.where(Worker.role_id == r.id)
+def _out(db: Session, r: Role, show_permissions: bool = True, counts=None) -> RoleOut:
+    if counts is None:
+        counts = _counts(db)
     return RoleOut(revision=r.revision, id=r.id, code=r.code, name_zh=r.name_zh, name_sr=r.name_sr, name_en=r.name_en,
                    permissions=normalize(r.permissions or {}) if show_permissions else {},
-                   department_id=r.department_id, login_mode=r.login_mode, show_on_top=r.show_on_top,
-                   sort_order=r.sort_order, is_builtin=r.is_builtin, people=db.scalar(q) or 0)
+                   department_id=r.department_id, plant_id=r.plant_id, login_mode=r.login_mode, show_on_top=r.show_on_top,
+                   sort_order=r.sort_order, is_builtin=r.is_builtin,
+                   people=counts.get(r.id, 0) + (counts.get(None, 0) if r.code == "member" else 0))
 
 
 REVIEWS = "wide_role_reviews"
@@ -96,27 +96,30 @@ def _review_item(r: Role, reviews: dict, counts: dict) -> dict | None:
         return None
     saved = reviews.get(str(r.id), {})
     return dict(role_id=r.id, name_zh=r.name_zh, name_sr=r.name_sr, name_en=r.name_en,
-                department_id=r.department_id, revision=r.revision,
+                department_id=r.department_id, plant_id=r.plant_id, revision=r.revision,
                 people=counts.get(r.id, 0) + (counts.get(None, 0) if r.code == "member" else 0),
                 keys=keys, can_plant=[k for k in keys if "plant" in PERMS[k]],
-                reviewed=set(keys).issubset(saved.get("keys", [])),
+                reviewed=r.plant_id == saved.get("plant_id") and set(keys).issubset(saved.get("keys", [])),
                 reviewed_at=saved.get("at"), reviewed_by=saved.get("by"))
 
 
-def _counts(db: Session) -> dict:
-    return dict(db.execute(select(Worker.role_id, func.count()).where(Worker.is_active.is_(True))
-                           .group_by(Worker.role_id)).all())
+def _counts(db: Session, plants=None) -> dict:
+    q = select(Worker.role_id, func.count()).where(Worker.is_active.is_(True))
+    if plants is not None:
+        people = plant_scope.worker_plants().subquery()
+        q = q.where(Worker.id.in_(select(people.c.id).where(people.c.plant.in_(plants))))
+    return dict(db.execute(q.group_by(Worker.role_id)).all())
 
 
 @router.get("/wide-review")
-def wide_review(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def wide_review(db: Session = Depends(get_db), _: User = Depends(require_company_admin)):
     reviews, counts = _reviews(db).value, _counts(db)
     roles = db.scalars(select(Role).order_by(Role.sort_order, Role.id))
     return [item for r in roles if (item := _review_item(r, reviews, counts))]
 
 
 @router.post("/{role_id}/wide-review")
-def confirm_wide(role_id: int, body: ReviewIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def confirm_wide(role_id: int, body: ReviewIn, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     begin_sqlite_write(db)
     r = db.get(Role, role_id, with_for_update=True)
     if r is None:
@@ -128,7 +131,7 @@ def confirm_wide(role_id: int, body: ReviewIn, db: Session = Depends(get_db), ad
     if not item:
         raise HTTPException(422, "invalid permission")
     key = str(r.id)
-    saved = dict(keys=item["keys"], at=utcnow().isoformat(), by=admin.full_name, user_id=admin.id)
+    saved = dict(keys=item["keys"], at=utcnow().isoformat(), by=admin.full_name, user_id=admin.id, plant_id=r.plant_id)
     audit.log(db, user_id=admin.id, action="update", entity="role", entity_id=r.id,
               field=REVIEWS, old=row.value.get(key), new=saved)
     row.value = row.value | {key: saved}
@@ -192,18 +195,29 @@ def presets(_: User = Depends(get_current_user)):
 def list_roles(include_all: bool = Query(False, alias="all"), db: Session = Depends(get_db),
                user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     q = select(Role).order_by(Role.sort_order, Role.id)
-    if not include_all:
-        q = q.where(Role.department_id.is_(None) | (Role.department_id == dept))
-    # 借调时需要其他车间的角色名，权限只给系统管理员看。
     w = who(db, user)
-    admin = include_all and w.is_admin
-    return [_out(db, r, admin or r.department_id in (None, dept)).model_copy(update={"account_ok": controls(db, w, r)})
+    admin = include_all and w.is_company_admin
+    plants = None
+    if not admin:
+        # 单厂仍给公司直属人员带出默认单位的角色。多厂不能因默认单位看到别厂的角色。
+        pid = single_plant(db)
+        if pid is None:
+            selected = w.scope("task.view") == "all" and str(dept) == user.acting_header
+            pid = plant_of(db, dept, None, None) if w.dept_id or w.is_company_admin or selected else w.home_plant
+            plants = {pid} - {None}
+        q = q.where(Role.plant_id.is_(None) | (Role.plant_id == pid))
+        local = select(Department.id).where(Department.plant_id == pid)
+        if not include_all:
+            local = local.where(Department.id == dept)
+        q = q.where(Role.department_id.is_(None) | Role.department_id.in_(local))
+    counts = _counts(db, None if w.is_company_admin else plants)
+    return [_out(db, r, admin or r.department_id in (None, dept), counts).model_copy(update={"account_ok": controls(db, w, r)})
             for r in db.scalars(q)]
 
 
 def _manager(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> Who:
     w = who(db, user)
-    if not w.is_admin:
+    if not w.is_company_admin:
         mine = role_of(db, db.get(Worker, w.worker_id)) if w.worker_id else None
         require(w.has("role.manage") and w.dept_id is not None)
         require(mine is not None and mine.login_mode != "pin", "this permission needs password login")
@@ -212,8 +226,10 @@ def _manager(db: Session = Depends(get_db), user: User = Depends(get_current_use
 
 def _own_role(db: Session, w: Who, r: Role) -> None:
     """班组管理员能不能动这个角色：本班组专用、不是内置、不是自己的、权限没有超过自己。"""
-    if w.is_admin:
+    if w.is_company_admin:
         return
+    if (r.plant_id or plant_of(db, r.department_id, None, None)) not in (None, w.acting_plant or w.home_plant):
+        raise HTTPException(404, "role not found")
     require(r.department_id == w.dept_id and not r.is_builtin, "only your own group's roles")
     mine = role_of(db, db.get(Worker, w.worker_id)) if w.worker_id else None
     require(mine is None or mine.id != r.id, "cannot edit your own role")
@@ -221,7 +237,7 @@ def _own_role(db: Session, w: Who, r: Role) -> None:
 
 
 def _grant_ok(w: Who, dept: int | None, perms: dict, login_mode: str) -> None:
-    if w.is_admin:
+    if w.is_company_admin:
         return
     require(dept == w.dept_id, "only your own group's roles")
     require(within(w, perms), "cannot grant more than your own permissions")
@@ -234,7 +250,13 @@ def _grant_ok(w: Who, dept: int | None, perms: dict, login_mode: str) -> None:
             "this permission needs password login")
 
 
-def _check_department(db: Session, dept: int | None) -> None:
+def _check_scope(db: Session, w: Who, dept: int | None, plant: int | None) -> None:
+    if plant is not None:
+        require(w.is_company_admin, "only your own group's roles")
+        if dept is not None:
+            raise HTTPException(400, "choose only one place")
+        if db.get(Plant, plant) is None:
+            raise HTTPException(400, "plant not found")
     if dept is not None and db.get(Department, dept) is None:
         raise HTTPException(400, "department not found")
 
@@ -256,14 +278,15 @@ def _fields(body: RoleIn) -> dict:
 @router.post("", response_model=RoleOut, status_code=201)
 def create_role(body: RoleCreate, db: Session = Depends(get_db), w: Who = Depends(_manager),
                 dept: int | None = Depends(get_dept)):
-    department_id = body.department_id if "department_id" in body.model_fields_set else dept
-    _check_department(db, department_id)
+    department_id = body.department_id if "department_id" in body.model_fields_set or body.plant_id is not None else dept
+    _check_scope(db, w, department_id, body.plant_id)
     if body.copy_from_role_id is not None:
         source = db.get(Role, body.copy_from_role_id)
-        if source is None:
+        if source is None or (not w.is_company_admin and (source.department_id not in (None, w.dept_id)
+                                                or source.plant_id not in (None, w.acting_plant or w.home_plant))):
             raise HTTPException(404, "role not found")
         body.permissions = (source.permissions or {}) | body.permissions
-    d = _fields(body) | {"department_id": department_id}
+    d = _fields(body) | {"department_id": department_id, "plant_id": body.plant_id}
     _grant_ok(w, department_id, d["permissions"], d["login_mode"])
     n = (db.scalar(select(func.max(Role.id))) or 0) + 1
     r = Role(code=f"r{n}", sort_order=(db.scalar(select(func.max(Role.sort_order))) or 0) + 1, is_builtin=False, **d)
@@ -275,29 +298,30 @@ def create_role(body: RoleCreate, db: Session = Depends(get_db), w: Who = Depend
 
 
 @router.put("/{role_id}")
-def outdated(role_id: int, admin: User = Depends(require_admin)):
+def outdated(role_id: int, admin: User = Depends(require_company_admin)):
     raise HTTPException(409, "page outdated, please refresh")
 
 
 @router.patch("/{role_id}", response_model=RoleOut)
 def update_role(role_id: int, body: RolePatch, db: Session = Depends(get_db), w: Who = Depends(_manager)):
+    begin_sqlite_write(db)
     r = db.get(Role, role_id)
     if r is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND)
+        raise HTTPException(404, "role not found")
+    _own_role(db, w, r)
     if r.revision != body.revision:
         raise HTTPException(409, "role changed by someone else")
     if any(k not in PERMS or v not in PERMS[k] for k, v in body.permissions.items()):
         raise HTTPException(422, "invalid permission")
-    _own_role(db, w, r)
     old_perms = normalize(r.permissions or {})
     perms = old_perms | body.permissions
     target = body.department_id if "department_id" in body.model_fields_set else r.department_id
+    plant = body.plant_id if "plant_id" in body.model_fields_set else r.plant_id
+    _check_scope(db, w, target, plant)
     _grant_ok(w, target, perms, body.login_mode if "login_mode" in body.model_fields_set else r.login_mode)
     d = body.model_dump(exclude_unset=True, exclude={"permissions", "revision"})
-    if body.department_id is not None:
-        _check_department(db, body.department_id)
-        if r.code == "member":
-            raise HTTPException(400, "member role must stay shared")
+    if r.code == "member" and (target is not None or plant is not None):
+        raise HTTPException(400, "member role must stay shared")
     names = ("name_zh", "name_sr", "name_en")
     if any(k in d for k in names):
         values = {k: d.get(k, getattr(r, k)).strip() for k in names}
@@ -313,6 +337,12 @@ def update_role(role_id: int, body: RolePatch, db: Session = Depends(get_db), w:
         other = select(Worker.id).where(Worker.role_id == r.id, Worker.department_id.is_distinct_from(body.department_id))
         if db.scalar(other.limit(1)) is not None:
             raise HTTPException(409, "role used by another department")
+    if plant is not None and plant != r.plant_id:
+        people = plant_scope.worker_plants().subquery()
+        other = select(Worker.id).join(people, people.c.id == Worker.id).where(
+            Worker.role_id == r.id, people.c.plant.is_distinct_from(plant))
+        if db.scalar(other.limit(1)) is not None:
+            raise HTTPException(409, "role used outside this plant")
     audit.log_changes(db, r, d, user_id=w.user.id, entity="role", entity_id=r.id)
     for k in PERMS:  # 权限逐项留痕：「班长 task.edit: team → self」
         if old_perms.get(k) != perms.get(k):
@@ -328,7 +358,7 @@ def delete_role(role_id: int, db: Session = Depends(get_db), w: Who = Depends(_m
     begin_sqlite_write(db)
     r = db.get(Role, role_id, with_for_update=True)
     if r is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND)
+        raise HTTPException(404, "role not found")
     _own_role(db, w, r)
     if r.is_builtin:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "built-in role cannot be deleted")

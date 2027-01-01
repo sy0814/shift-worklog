@@ -39,6 +39,7 @@ class DocOut(BaseModel):
 
 
 class DocList(BaseModel):
+    read_only: bool = Field(default=False, exclude_if=lambda v: not v)
     items: list[DocOut]
     can_upload: bool
     can_download: bool
@@ -71,12 +72,15 @@ def _out(d: EquipmentDoc, can: bool) -> DocOut:
 @router.get("/{eid}/docs", response_model=DocList)
 def list_docs(eid: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     who = permissions.who(db, user)
-    e = _equipment(db, eid, who)
-    can = access.allowed(who, "equipment.docs_upload", e)
+    e = db.get(Equipment, eid)
+    if not e:
+        raise HTTPException(404, "equipment not found")
+    readonly = access.read_only(db, who, eid)
+    can = not readonly and access.allowed(who, "equipment.docs_upload", e)
     rows = db.scalars(select(EquipmentDoc).where(EquipmentDoc.equipment_id == eid, EquipmentDoc.is_active.is_(True))
                       .order_by(EquipmentDoc.kind, EquipmentDoc.title))
-    return DocList(items=[_out(d, access.allowed(who, "equipment.docs_delete", e)) for d in rows],
-                   can_upload=can, can_download=_can_download(who, e))
+    return DocList(items=[_out(d, not readonly and access.allowed(who, "equipment.docs_delete", e)) for d in rows],
+                   read_only=readonly, can_upload=can, can_download=not readonly and _can_download(who, e))
 
 
 Lang = Literal["en", "sr"]
@@ -105,7 +109,9 @@ class DocSearch(BaseModel):
 def search_docs(eid: int, q: str, doc_id: int | None = None,
                 lang: Literal["original", "en", "sr"] | None = None, db: Session = Depends(get_db),
                 user: User = Depends(get_current_user)):
-    _equipment(db, eid, permissions.who(db, user))
+    if not db.get(Equipment, eid):
+        raise HTTPException(404, "equipment not found")
+    access.read_only(db, permissions.who(db, user), eid)
     if not 1 <= len(q.strip()) <= 100:
         raise HTTPException(422)
     if doc_id is not None:
@@ -146,12 +152,15 @@ def upload_doc(eid: int, background: BackgroundTasks, file: UploadFile = File(..
     return result
 
 
-def _previewable(db, doc_id, who, *, cad=False):
+def _previewable(db, doc_id, who, *, cad=False, reading=False):
     doc = db.get(EquipmentDoc, doc_id)
     if not doc or not doc.is_active:
         raise HTTPException(404)
     if who is not None:  # 已签发的短期预览令牌由 preview_user 校验
-        _equipment(db, doc.equipment_id, who)
+        if reading:
+            access.read_only(db, who, doc.equipment_id)
+        else:
+            _equipment(db, doc.equipment_id, who)
     if cad and doc.content_type not in knowledge.CAD_TYPES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "unsupported file type")
     if doc.content_type not in {
@@ -208,7 +217,7 @@ def _may_redo(db: Session, doc: EquipmentDoc, who: permissions.Who) -> None:
 
 @router.get("/docs/{doc_id}/translation")
 def translation_state(doc_id: int, lang: Lang, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    _previewable(db, doc_id, permissions.who(db, user))
+    _previewable(db, doc_id, permissions.who(db, user), reading=True)
     return _state(db, doc_id, lang)
 
 
@@ -303,15 +312,17 @@ def start_preview(doc_id: int, request: Request, response: Response, lang: Lang 
                   user: User = Depends(get_current_user)):
     """tab = 在新标签页打开：那里能直接另存，和下载一样核对权限、留痕。"""
     who = permissions.who(db, user)
-    doc = _previewable(db, doc_id, who)
-    download = _can_download(who, db.get(Equipment, doc.equipment_id))
+    doc = _previewable(db, doc_id, who, reading=True)
+    readonly = access.read_only(db, who, doc.equipment_id)
+    download = not readonly and _can_download(who, db.get(Equipment, doc.equipment_id))
     if tab:
         permissions.require(download)
     name = _translated_file(db, doc, lang)[1] if lang else doc.filename
     if tab:
         _log_download(db, user, doc, name, lang)
     path = f"/api/equipment/docs/{doc_id}/preview"
-    response.set_cookie("doc_preview", preview_token(user.id, doc_id), path=path, httponly=True,
+    token = preview_token(user.id, doc_id, readonly_user=user if readonly else None)
+    response.set_cookie("doc_preview", token, path=path, httponly=True,
                         secure=request.url.scheme == "https", samesite="strict", max_age=PREVIEW_SECONDS)
     response.headers["Cache-Control"] = "no-store"
     return {"url": path + (f"?lang={lang}" if lang else ""),
@@ -320,8 +331,8 @@ def start_preview(doc_id: int, request: Request, response: Response, lang: Lang 
 
 @router.api_route("/docs/{doc_id}/preview", methods=["GET", "HEAD"], include_in_schema=False)
 def preview_doc(doc_id: int, request: Request, lang: Lang | None = None, db: Session = Depends(get_db)):
-    preview_user(request.cookies.get("doc_preview", ""), doc_id, db)
-    doc = _previewable(db, doc_id, None)
+    user = preview_user(request.cookies.get("doc_preview", ""), doc_id, db, request)
+    doc = _previewable(db, doc_id, permissions.who(db, user) if user else None, reading=True)
     path, name = _translated_file(db, doc, lang) if lang else (knowledge.file_path(doc), doc.filename)
     return FileResponse(path, filename=name, media_type=doc.content_type,
                         content_disposition_type="inline", headers={

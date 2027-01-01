@@ -32,6 +32,8 @@ const form = reactive({
 })
 const configured = ref(true)
 const list = ref([])
+const scope = ref('here')
+const historyPlants = computed(() => auth.scope('analysis') === 'all' ? auth.plants : auth.plants.filter((p) => p.code === auth.user?.home_plant))
 const current = ref(null)
 const starting = ref(false)
 const reportHtml = ref('')
@@ -39,6 +41,7 @@ const htmlFailed = ref(false)
 const htmlId = computed(() => current.value?.status === 'done' && current.value.has_html ? current.value.id : null)
 const reportPath = (id) => `/analysis/${id}/html`
 let selection = 0
+let fetchId = 0
 
 watch(htmlId, async (id, _, onCleanup) => {
   reportHtml.value = ''
@@ -55,7 +58,19 @@ watch(htmlId, async (id, _, onCleanup) => {
 }, { flush: 'sync' })
 
 async function loadList() {
-  list.value = (await api.get('/analysis')).data
+  const n = ++fetchId
+  const params = scope.value === 'company' ? { company: true } : scope.value === 'here' ? {} : { plant_id: scope.value }
+  const { data } = await api.get('/analysis', { params })
+  if (n !== fetchId) return false
+  list.value = data
+  return true
+}
+async function changeScope() {
+  clearTimeout(timer)
+  selection++
+  list.value = []
+  current.value = null
+  if (await loadList() && list.value.length) open(list.value[0].id)
 }
 async function open(id) {
   const target = ++selection
@@ -66,8 +81,8 @@ async function open(id) {
   }
 }
 onMounted(async () => {
-  if (auth.isAdmin) configured.value = (await api.get('/settings/llm')).data.api_key_set
-  await loadList()
+  if (auth.isOps) configured.value = (await api.get('/settings/llm')).data.api_key_set
+  if (!await loadList()) return
   // 飞书消息里的「查看完整报告」链接：/analysis?open=报告编号
   const wanted = Number(route.query.open)
   if (wanted) open(wanted).catch(() => {}) // 打不开时由 api.js 提示，不能换成别的报告
@@ -78,7 +93,7 @@ async function resendFeishu() {
   resending.value = true
   try {
     const { data } = await api.post(`/analysis/${current.value.id}/feishu`)
-    current.value = { ...current.value, feishu_status: data.feishu_status }
+    if (current.value?.id === data.id) current.value = { ...current.value, feishu_status: data.feishu_status }
     loadList()
   } finally {
     resending.value = false
@@ -89,16 +104,17 @@ const by = (r) => (r.kind && r.kind !== 'manual' ? t('rs.auto', { kind: t(`rs.ki
 async function start() {
   starting.value = true
   try {
-    const { data } = await api.post('/analysis', { start: form.range[0], end: form.range[1], team_id: form.team_id, lang: form.lang })
-    await loadList()
-    await open(data.id)
+    const { data } = await api.post('/analysis', { plant_id: auth.currentPlant?.id, start: form.range[0], end: form.range[1], team_id: form.team_id, lang: form.lang })
+    scope.value = 'here'
+    if (await loadList()) await open(data.id)
   } finally {
     starting.value = false
   }
 }
 async function retry() {
-  await api.post(`/analysis/${current.value.id}/retry`)
-  await open(current.value.id)
+  const id = current.value.id
+  await api.post(`/analysis/${id}/retry`)
+  if (current.value?.id === id) await open(id)
 }
 
 // 分析中：每 3 秒刷新
@@ -118,17 +134,26 @@ function poll() {
 }
 onUnmounted(() => {
   selection++
+  fetchId++
   clearTimeout(timer)
 })
 
 // 历史 Markdown 报告沿用原来的清洗和渲染。
 const html = computed(() => !htmlId.value && current.value?.report_md ? DOMPurify.sanitize(marked.parse(current.value.report_md)) : '')
-const teamLabel = (id) => (id ? localName(auth.teamById(id)) : t('ai.allTeams'))
+function reportLabel(r) {
+  if (r.company) return t('fsb.company')
+  const team = r.team_id ? localName(auth.teamById(r.team_id)) : t('ai.allTeams')
+  if (!auth.multiPlant) return team
+  const plant = auth.plants.find((p) => p.id === r.plant_id)
+  const unit = auth.deptById(r.department_id)
+  if (!unit || auth.plantOfDept(unit.id) !== plant?.code) return localName(plant)
+  return [localName(plant), localName(unit), team].filter(Boolean).join(' · ')
+}
 const statusType = { pending: 'info', running: 'warning', done: 'success', failed: 'danger' }
 
 function downloadMd() {
   const r = current.value
-  const blob = new Blob([`# ${t('ai.title')} ${r.start} ~ ${r.end} · ${teamLabel(r.team_id)}\n\n${r.report_md}\n`], { type: 'text/markdown;charset=utf-8' })
+  const blob = new Blob([`# ${t('ai.title')} ${r.start} ~ ${r.end} · ${reportLabel(r)}\n\n${r.report_md}\n`], { type: 'text/markdown;charset=utf-8' })
   saveBlob(blob, `ai-report-${r.start}_${r.end}.md`)
 }
 function downloadHtml() {
@@ -167,7 +192,7 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
   <div class="page">
     <h1 class="page-title">{{ t('ai.title') }}</h1>
     <el-alert v-if="!configured" type="error" :title="t('ai.notConfigured')" :closable="false" show-icon class="mb" />
-    <ReportSchedule v-if="auth.isAdmin" class="no-print" />
+    <ReportSchedule v-if="auth.isCompanyAdmin" class="no-print" />
 
     <el-card shadow="never" class="mb no-print">
       <div class="form">
@@ -185,11 +210,16 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
     <div class="cols">
       <aside v-rove="'.hitem'" class="history no-print">
         <h4>{{ t('ai.history') }}</h4>
+        <el-select v-if="auth.multiPlant && ['plant', 'all'].includes(auth.scope('analysis'))" v-model="scope" :aria-label="t('fsb.scope')" :disabled="starting" @change="changeScope">
+          <el-option value="here" :label="t('fsb.here')" />
+          <el-option v-for="p in historyPlants" :key="p.id" :value="p.id" :label="localName(p)" />
+          <el-option v-if="auth.scope('analysis') === 'all'" value="company" :label="t('fsb.company')" />
+        </el-select>
         <div v-if="!list.length" class="muted">{{ t('ai.empty') }}</div>
         <div v-for="r in list" :key="r.id" :class="['hitem', { active: current?.id === r.id }]" @click="open(r.id)">
           <div>
             <el-tag v-if="r.kind && r.kind !== 'manual'" size="small" type="primary" effect="plain">{{ t(`rs.kind.${r.kind}`) }}</el-tag>
-            <b>{{ r.start === r.end ? r.start.slice(5) : `${r.start.slice(5)} ~ ${r.end.slice(5)}` }}</b> · {{ teamLabel(r.team_id) }}
+            <b>{{ r.start === r.end ? r.start.slice(5) : `${r.start.slice(5)} ~ ${r.end.slice(5)}` }}</b> · {{ reportLabel(r) }}
           </div>
           <div class="muted small">
             <el-tag :type="statusType[r.status]" size="small">{{ t(`ai.st.${r.status}`) }}</el-tag>
@@ -202,7 +232,7 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
         <template v-if="current">
           <div class="rhead">
             <div>
-              <b>{{ current.start }} ~ {{ current.end }} · {{ teamLabel(current.team_id) }}</b>
+              <b>{{ current.start }} ~ {{ current.end }} · {{ reportLabel(current) }}</b>
               <div class="muted small">
                 {{ by(current) }} · {{ fmtFull(current.created_at) }} · <code>{{ current.model }}</code>
                 <template v-if="current.usage?.prompt_tokens"> · {{ t('ai.tokens', { i: current.usage.prompt_tokens, o: current.usage.completion_tokens }) }}</template>
@@ -215,7 +245,7 @@ const perMember = (p) => (p ? `${p.min} / ${p.median} / ${p.max}` : '—')
               <el-button v-if="htmlId" size="small" @click="downloadHtml">{{ t('ai.downloadHtml') }}</el-button>
               <el-button v-else size="small" @click="downloadMd">{{ t('ai.download') }}</el-button>
               <el-button size="small" :disabled="!!htmlId && !reportHtml" @click="printReport">{{ t('ai.print') }}</el-button>
-              <el-button v-if="auth.isAdmin" size="small" :loading="resending" @click="resendFeishu">{{ t('rs.resend') }}</el-button>
+              <el-button v-if="auth.isCompanyAdmin" size="small" :loading="resending" @click="resendFeishu">{{ t('rs.resend') }}</el-button>
             </div>
           </div>
 

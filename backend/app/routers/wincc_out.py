@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import or_, select, update
 
-from ..models import WinccAlarmLog, WinccEvent, WinccOutClient, WinccPoint
+from ..models import Plant, WinccAlarmLog, WinccEvent, WinccOutClient, WinccPoint
 from ..wincc import output
 from ..wincc.receiver import millis
 from .wincc import DB, _current_faults, _fault_item, _range, _safe
@@ -82,7 +82,7 @@ def _access(scope):
         row = None
         if re.fullmatch(r"mwo_[A-Za-z0-9_-]{43}", token):
             digest = hashlib.sha256(token.encode()).hexdigest()
-            row = db.scalar(select(c).where(c.digest == digest))
+            row = db.scalar(select(c).join(Plant).where(c.digest == digest, Plant.enabled))
         now = millis()
         if (not row or not row.enabled or row.expires_at is not None and row.expires_at <= now
                 or not _ip_ok(ip, row.allowed_ips)):
@@ -169,7 +169,7 @@ def history(db: DB, points: str, start: int, end: int, step: int | None = Query(
         query = output.point_query(client, output.sources(db, client)).where(WinccPoint.id.in_(ids))
         if len(db.scalars(query).all()) != len(ids):
             raise HTTPException(404)
-        result = _range(db, points, start, end, 1500, step, max_samples=500_000)
+        result = _range(db, points, start, end, 1500, step, plant_id=client.plant_id, max_samples=500_000)
     if format == "json":
         return JSONResponse(result)
     rows = (dict(id=s["id"], at=t, avg=a, min=lo, max=hi) for s in result["series"]

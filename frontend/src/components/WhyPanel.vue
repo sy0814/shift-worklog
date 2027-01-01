@@ -6,6 +6,7 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import api from '../api'
 import { fmtFull } from '../format'
+import { localName } from '../i18n'
 import { useAuth } from '../stores/auth'
 import { fullHours, isHours } from '../cycle'
 import dayjs from 'dayjs'
@@ -68,8 +69,9 @@ function text(s) {
         if (s.shift_kind) what += ' · ' + shift(s.shift_kind)
         if (s.team_id) what += ' · ' + t('why.coverTeam', { team: team(s.team_id) })
       }
-      return t('why.attendance', { src: t('why.src.' + (s.source === 'import' ? 'import' : 'manual')), what })
+      return t('why.attendance', { src: s.source === 'loan' ? t('co.loan') : t('why.src.' + (s.source === 'import' ? 'import' : 'manual')), what })
     }
+    case 'loan': return t('co.why', { id: s.collaboration_id, team: localName(s.host) || team(s.team_id), shift: shift(s.shift_kind) })
     case 'cover': return s.kind ? t('why.cover', { team: team(s.team_id), kind: shift(s.kind) }) : t('why.coverNone', { team: team(s.team_id) })
     case 'hours_dropped': return t('why.hoursDropped', { hours: fullHours(s.hours) })
     case 'group': {
@@ -94,10 +96,11 @@ function link(s) {
     case 'team_cycle': case 'inactive':
       return auth.deptOk('team.manage') ? go('schedule-teams', { team: s.team_id }, 'team') : null
     case 'holiday': case 'workday':
-      return auth.isAdmin ? go('schedule-holidays', {}, 'holiday') : null
+      return auth.isCompanyAdmin ? go('schedule-holidays', {}, 'holiday') : null
     case 'team_override':
       return auth.teamOk('schedule.team_shift', s.team_id) ? go('schedule', { shift: s.team_id, day: props.day }, 'override') : null
     case 'attendance':
+      if (s.source === 'loan') return null
       return wid && auth.can('attendance.edit') ? go('attendance', { worker: wid, day: props.day }, 'attendance') : null
     case 'member_shift': case 'member_ignored':
       return auth.can('attendance.edit') ? go('attendance', { team: s.team_id, month: props.day.slice(0, 7) }, 'members') : null

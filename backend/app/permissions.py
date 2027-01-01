@@ -4,7 +4,7 @@
   none = 不能；self = 只限自己（自己是带队人 / 参与人员的任务、自己传的照片）；
   team = 本班组（含当天和本班组合并显示的班组，例如常白班 ↔ 白班主班组）；dept = 本车间的所有班组；
   plant = 本厂所有单位；all = 全公司。
-管理员（users.role == "admin"）拥有全部权限，不看角色。
+独立管理员账号不看员工角色。公司业务管理拥有全部业务权限，系统运维单独核对。
 名册里没有设角色的人按「成员」角色算。
 """
 
@@ -88,27 +88,27 @@ GROUPS = {
         "analysis": ("none", "dept", "plant", "all"),  # AI 工作量分析
     },
     "topology": {
-        "topology.view": ("none", "all"),  # 网络拓扑图：看（台账全厂一份，不分车间）
-        "topology.edit": ("none", "all"),  # 网络拓扑图：修改
-        "camera.view": ("none", "all"),  # 监控视频拓扑图：看（全厂一份）
-        "camera.edit": ("none", "all"),  # 监控视频拓扑图：修改
-        "topology.export": ("none", "all"),  # 网络、监控两张图共用
-        "topology.import": ("none", "all"),
+        "topology.view": ("none", "plant", "all"),  # 网络拓扑图：看
+        "topology.edit": ("none", "plant", "all"),  # 网络拓扑图：修改
+        "camera.view": ("none", "plant", "all"),  # 监控视频拓扑图：看
+        "camera.edit": ("none", "plant", "all"),  # 监控视频拓扑图：修改
+        "topology.export": ("none", "plant", "all"),  # 网络、监控两张图共用
+        "topology.import": ("none", "plant", "all"),
     },
-    "overview": {"overview.view": ("none", "all")},  # 看运营总览（全公司的数字，只给领导和指定人员）
+    "overview": {"overview.view": ("none", "plant", "all")},  # 看本厂或全公司的运营数字
     "wincc": {  # WinCC 相关的权限都放这一组（用户 2026-12-27）
-        "wincc.view": ("none", "all"),  # WinCC 监控：看
-        "wincc.edit": ("none", "all"),  # WinCC 监控：改点名、画面、报表
-        "wincc.export": ("none", "all"),
-        "wincc.import": ("none", "all"),
-        "wincc.link": ("none", "all"),  # 给设备关联测点（还要能管那台设备）
-        "wincc.snapshot": ("none", "all"),  # 还要能看任务
-        "wincc.snapshot_edit": ("none", "all"),  # 还要能改任务
+        "wincc.view": ("none", "plant", "all"),  # WinCC 监控：看
+        "wincc.edit": ("none", "plant", "all"),  # WinCC 监控：改点名、画面、报表
+        "wincc.export": ("none", "plant", "all"),
+        "wincc.import": ("none", "plant", "all"),
+        "wincc.link": ("none", "plant", "all"),  # 给设备关联测点（还要能管那台设备）
+        "wincc.snapshot": ("none", "plant", "all"),  # 还要能看任务
+        "wincc.snapshot_edit": ("none", "plant", "all"),  # 还要能改任务
     },
 }
 PERMS = {key: scopes for group in GROUPS.values() for key, scopes in group.items()}
 
-# 运营总览、拓扑图和 WinCC 全厂一份、和车间无关：有它不算「全厂范围的角色」，否则车间管理员管不了本车间的人
+# 运营总览、拓扑图和 WinCC 与车间无关：有它不算「全厂范围的角色」，否则车间管理员管不了本车间的人
 NO_DEPT = {*GROUPS["wincc"], *GROUPS["topology"], "overview.view"}
 
 TRANSFER_PERMS = {"equipment.export", "equipment.docs_download", "topology.export", "topology.import",
@@ -123,7 +123,7 @@ def elevated_plant(perms: dict | None) -> set[str]:
 def within(who: "Who", perms: dict | None) -> bool:
     """这张权限表有没有超过这个人自己的权限（下级管理员分权限不能超过自己的）。
     内置成员人人都有的那几项（MEMBER_PERMS，例如看拓扑图）自己没有也能给。"""
-    if not who.is_admin and elevated_plant(perms):
+    if not who.is_company_admin and elevated_plant(perms):
         return False
     return all(RANK[v] <= max(RANK[who.scope(k)], RANK[MEMBER_PERMS[k]])
                for k, v in normalize(perms or {}).items() if v != "none")
@@ -132,7 +132,7 @@ def within(who: "Who", perms: dict | None) -> bool:
 def controls(db: Session, who: "Who", role: "Role | None") -> bool:
     """能不能管这个角色的人的账号（重设密码等于能用他的身份登录）：角色的权限不能超过自己的。
     「成员」和现在成员也有的权限不算超过，否则只管账号的人连普通成员都管不了。"""
-    if who.is_admin or role is None:
+    if who.is_company_admin or role is None:
         return True
     plant = elevated_plant(role.permissions)
     if role.code == "member" and not plant:
@@ -185,7 +185,7 @@ DEPT_ADMIN_PERMS["equipment.view"] = "plant"
 DEPT_ADMIN_PERMS.update(dict.fromkeys(TRANSFER_PERMS, "none"))  # 导入导出、资料下载须单独授权
 DEPT_ADMIN_PERMS["overview.view"] = "none"  # 看运营总览须单独授权
 DEPT_ADMIN_PERMS["ai.import"] = "none"  # 允许外部识别须单独授权
-DEPT_ADMIN_PERMS["topology.view"] = DEPT_ADMIN_PERMS["camera.view"] = "all"  # 修改拓扑图须单独授权（全厂一份）
+DEPT_ADMIN_PERMS["topology.view"] = DEPT_ADMIN_PERMS["camera.view"] = "all"  # 修改拓扑图须单独授权
 
 # 内置角色：班长、副班长、成员、车间管理员（「其他电工」0062 起是普通自定义角色，不再自动补）
 BUILTIN_ROLES = [
@@ -222,6 +222,7 @@ class Who:
     plant_depts: set[int] = field(default_factory=set)
     plant_teams: set[int] = field(default_factory=set)
     acting_plant: int | None = None  # 仅当前请求实际进入的代管单位，不扩大本人的 plant 权限
+    on_loan: bool = False  # 当前按跨厂协作单出勤。旧的手工顶班权限不变。
 
     @property
     def company_direct(self) -> bool:
@@ -238,11 +239,15 @@ class Who:
         return None if self.own_perms is not None else self.user.team_id
 
     @property
-    def is_admin(self) -> bool:
-        return self.user.role == "admin"
+    def is_company_admin(self) -> bool:
+        return self.user.is_company_admin
+
+    @property
+    def is_ops(self) -> bool:
+        return self.user.is_ops
 
     def scope(self, perm: str) -> str:
-        s = "all" if self.is_admin else self.perms.get(perm, "none")
+        s = "all" if self.is_company_admin else self.perms.get(perm, "none")
         if s == "plant" and self.home_plant is None:
             # 保留配置值，不把查看例外变成可以转授的 all。
             return s if perm == "equipment.view" and self.company_direct else "none"
@@ -251,16 +256,25 @@ class Who:
     def has(self, perm: str) -> bool:
         return self.scope(perm) != "none"
 
+    def plant_ok(self, perm: str, plant_id: int | None) -> bool:
+        """按厂授权只看本人所属厂，不能因代管单位或借调而扩大。"""
+        scope = self.scope(perm)
+        return scope == "all" or (scope == "plant" and plant_id is not None and plant_id == self.home_plant)
+
     def teams_in(self, perm: str) -> set[int] | None:
         """这个权限能管哪些班组：None = 全部；空集 = 没有。"""
         s = self.scope(perm)
         if s == "all":
             return None
+        group = self.group or set()
+        # 借调人员能做当班任务，不把原厂的名册、出勤、导出等权限带到用人厂。
+        if self.on_loan and not perm.startswith(("task.", "photo.")) and perm != "translation.correct":
+            group = group & self.plant_teams
         if s in ("dept", "plant"):
             teams = self.plant_teams if s == "plant" else self.dept_teams
-            return teams | (self.group or set())
+            return teams | group
         if s == "team":
-            return set(self.group or set())
+            return set(group)
         return set()
 
     def team_ok(self, perm: str, team_id: int | None) -> bool:
@@ -305,7 +319,8 @@ def role_of(db: Session, worker: Worker | None) -> Role | None:
         return None
     if worker.role_id:
         r = db.get(Role, worker.role_id)
-        if r is not None:
+        if r is not None and (r.plant_id is None or r.plant_id == plant_of(
+                db, worker.department_id, worker.workshop_id, worker.plant_id)):
             return r
     return db.scalar(select(Role).where(Role.code == "member"))
 
@@ -380,7 +395,7 @@ def as_group_admin(db: Session, own: dict, same_plant: bool = False) -> dict:
 
 def who(db: Session, user: User, *, sched: Schedule | None = None) -> Who:
     if user.role == "admin":
-        return Who(user, {}, user.worker_id, None, sched=sched)
+        return Who(user, {}, user.worker_id if user.is_company_admin else None, None, sched=sched)
     worker = db.get(Worker, user.worker_id) if user.worker_id else None
     role = role_of(db, worker)
     from . import departments
@@ -392,7 +407,8 @@ def who(db: Session, user: User, *, sched: Schedule | None = None) -> Who:
         from .schedule_service import load_schedule
 
         sched = load_schedule(db)
-    group = group_ids(db, team_id, sched) | on_duty_group(db, worker, sched)
+    duty, on_loan = on_duty_group(db, worker, sched) or (set(), False)
+    group = group_ids(db, team_id, sched) | duty
     # 旧账号可能只有班组，仍能通过班组的单位取得所属厂。
     plant = plant_of(db, dept, worker.workshop_id if worker else None, worker.plant_id if worker else None)
     depts, teams = set(), set()
@@ -409,27 +425,27 @@ def who(db: Session, user: User, *, sched: Schedule | None = None) -> Who:
         else:
             own_perms, perms, group, dept = perms, here, set(), acting
     return Who(user, perms, user.worker_id, group, dept, departments.team_ids(db, dept),
-               sched, own_perms, plant, depts, teams, acting_plant)
+               sched, own_perms, plant, depts, teams, acting_plant, on_loan)
 
 
-def on_duty_group(db: Session, worker: Worker | None, sched: Schedule | None = None) -> set[int]:
-    """此刻在当前班次在岗的人，也算这个班那一组（这个班的主班组 + 合并显示的班组；统一规则，见 app/roster.py）：
+def on_duty_group(db: Session, worker: Worker | None, sched: Schedule | None = None) -> tuple[set[int], bool] | None:
+    """在岗时返回当前这一组和是否跨厂协作借调（主班组 + 合并显示的班组；统一规则，见 app/roster.py）：
     例如常白班的人时间段跨进中班，中班时能看、能操作中班那一组的任务（权限范围是「本班组」的那些）。"""
     if worker is None:
-        return set()
+        return None
     from . import roster
     from .schedule_service import load_schedule, local_now
 
     sched = sched or load_schedule(db)
     cur = roster.current(db, sched, worker, local_now())
     if cur is None:
-        return set()
+        return None
     d, k, p = cur
     main = sched.main_team_on(d, k, roster.dept_of(sched, p, worker))
     out = {p.team_id} if p.team_id is not None else set()
     if main is not None:
         out |= {t.id for t in sched.group_of(main, d, k)}
-    return out
+    return out, bool(p.row.loan_id)
 
 
 def require(ok: bool, msg: str = "permission denied") -> None:

@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .. import audit, secretbox
 from ..db import SessionLocal
-from ..models import WinccEvent, WinccPoint, WinccPointTable, WinccSource
+from ..models import Plant, WinccEvent, WinccPoint, WinccPointTable, WinccSource
 from . import anomalies, faults, protocol, reports
 from .store import DAY, expected, history, minute_of, period_mask, settings
 
@@ -165,9 +165,11 @@ class Receiver:
             self.cfg = settings(db)
             sources = {}
             self.registered = {}
+            self.plants = {}
             self.by_ip = defaultdict(list)
-            for s in db.scalars(select(WinccSource).where(~WinccSource.deleted)):
+            for s in db.scalars(select(WinccSource).join(Plant).where(Plant.enabled, ~WinccSource.deleted)):
                 self.registered[s.code] = s.allowed_ip
+                self.plants[s.code] = s.plant_id
                 if not s.enabled:
                     continue
                 key = secretbox.decrypt(s.key_enc) if s.key_enc else None
@@ -230,13 +232,13 @@ class Receiver:
                 if self.limits.get(pid) != previous_limits.get(pid) or self.owners.get(pid) in removed:
                     del self.candidates[pid]
             # 停用的点仍可查询历史，但不再刷新实时值或报警。
-            for item in self.live.values():
+            for code, item in self.live.items():
                 for field in ("values", "alarms"):
                     if field in item:
                         item[field] = {
                             k: v
                             for k, v in item[field].items()
-                            if int(k) in (self.owners if field == "values" else self.limits)
+                            if self.owners.get(int(k)) == code and (field == "values" or int(k) in self.limits)
                         }
                 for key, direction in list(item.get("alarms", {}).items()):
                     pid = int(key)
@@ -316,6 +318,7 @@ class Receiver:
                 entity="wincc_point_table",
                 entity_id=p.source,
                 new=dict(version=p.version, points=mapping, kinds=changed),
+                extra={"plant_id": self.plants[p.source]},
             )
             db.commit()
             self.owners.update({r.id: p.source for r in known.values() if r.active})
@@ -436,7 +439,7 @@ class Receiver:
         batch = self.pending.get((t, p.source))
         for i, kind, quality, _, number in p.values:
             pid = mapping.get(i)
-            if pid not in self.owners:
+            if self.owners.get(pid) != p.source:
                 continue
             mask = seen.get(pid, 0)
             if mask & bit:
@@ -829,7 +832,6 @@ def run(stop):
                 receiver.cleanup(now)
                 _status("disk" if receiver.low else "running")
                 if not job or job.done():
-                    # reports 使用选矿厂班次，3C 再按来源分厂。
                     job = REPORT_POOL.submit(reports.run_due)
                 if not watch or watch.done():
                     watch = ANOMALY_POOL.submit(anomalies.run_due)

@@ -816,7 +816,7 @@ const copy={
  ]
 };
 const $=id=>document.getElementById(id);
-const key=HOST.key; // 浏览器草稿：每个账号一份，存上服务器后和 .confirmed 一样
+const key=HOST.key; // 浏览器草稿按账号和厂分开，存上服务器后和 .confirmed 一样
 const ipOK=s=>/^(?:\d{1,3}\.){3}\d{1,3}$/.test(s)&&s.split('.').every(x=>Number(x)<=255);
 const undoSteps=[];
 let savedRevision=null,confirmedRevision=null,editorStart=null;
@@ -899,6 +899,27 @@ const customPhotos=new Map();
 function photoRefs(n){return n.photoRefs??[]}
 function photoSrc(id){return customPhotos.get(id)?.src??equipmentPhotos[id]}
 function photoThumb(id){return customPhotos.get(id)?.src??HOST.photoThumbs[id]??equipmentPhotos[id]+'&thumb=1'}
+// 图片元素不能直接带登录头。同一张缩略图在这个窗口里只取一次，换厂时随窗口一起释放。
+const thumbUrls=new Map(),showing=new WeakMap();
+async function setPhotoSource(node,src,attr='src'){
+ showing.set(node,src);
+ if(!src||src.startsWith('data:image/')||src.startsWith('blob:')){node.setAttribute(attr,src||'');return}
+ node.removeAttribute(attr);
+ const thumb=src.includes('&thumb=1');
+ try{
+  const pending=thumbUrls.get(src)||HOST.readPhoto(src).then(r=>{if(!r.ok)throw Error('photo');return r.blob()}).then(blob=>URL.createObjectURL(blob));
+  if(thumb)thumbUrls.set(src,pending);
+  const url=await pending;
+  if(showing.get(node)===src)node.setAttribute(attr,url);
+  if(!thumb){
+   if(showing.get(node)!==src)URL.revokeObjectURL(url);
+   else node.addEventListener('load',()=>URL.revokeObjectURL(url),{once:true});
+  }
+ }catch{
+  thumbUrls.delete(src);
+  if(showing.get(node)===src)node.onerror?.();
+ }
+}
 function photoInfo(id){return customPhotos.get(id)??drawingPhotos[id]}
 function usedPhotoIds(nodes){return new Set(nodes.flatMap(photoRefs))}
 let photoRequest=null,photoBusy=false;
@@ -959,7 +980,7 @@ function gallery(n,map){
  if(owner!==n)wrap.append(el('small',t('parentPhoto')+' · '+label(owner)));
  for(const [i,id] of refs.entries()){
   const figure=el('figure'),preview=button('',()=>showPhoto(owner,id),'photo-preview'),img=el('img');
-  img.alt=label(owner)+' · '+(i+1);img.loading='lazy';img.src=photoThumb(id);preview.append(img);figure.append(preview);
+  img.alt=label(owner)+' · '+(i+1);img.loading='lazy';setPhotoSource(img,photoThumb(id));preview.append(img);figure.append(preview);
   const caption=el('figcaption');caption.append(el('span',(i+1)+' / '+refs.length));
   if(owner===n){
    const edit=button(t('replacePhoto'),()=>choosePhoto(n,id)),remove=button(t('deletePhoto'),()=>removePhoto(n,id),'danger');
@@ -973,12 +994,12 @@ function showPhoto(owner,id=photoRefs(owner)[0]){
  const picture=$('largePhoto');
  picture.onload=()=>{if($('photoDialog').open)notifyAction(true,'photoOpen',label(owner))};
  picture.onerror=()=>{if($('photoDialog').open)notifyAction(false,'photoFailed')};
- picture.src=photoSrc(id);picture.alt=label(owner);
+ setPhotoSource(picture,photoSrc(id));picture.alt=label(owner);
  $('photoTitle').textContent=t('photo')+' · '+label(owner);
  $('closePhoto').textContent=t('closePhoto');$('photoDialog').showModal();
 }
 $('closePhoto').onclick=()=>{$('photoDialog').close();notifyAction(true,'photoClosed')};
-$('photoDialog').addEventListener('close',()=>$('largePhoto').removeAttribute('src'));
+$('photoDialog').addEventListener('close',()=>{showing.delete($('largePhoto'));$('largePhoto').removeAttribute('src')});
 function render(){
  exportNotice(exportState);document.documentElement.lang=['zh-CN','en','sr-Latn'][lang];document.title=t('title');
  document.querySelectorAll('[data-t]').forEach(n=>n.textContent=t(n.dataset.t));
@@ -1166,7 +1187,7 @@ function drawPhotos(){
  const b=bundle;if(!b)return;
  $('photoTiles').replaceChildren();
  b.photos.forEach((id,i)=>{
-  const box=el('figure'),img=el('img');img.src=b.records.get(id)?.src||photoSrc(id)||'';img.alt=t('nodePhotos')+' '+(i+1);
+  const box=el('figure'),img=el('img');setPhotoSource(img,b.records.get(id)?.src||photoSrc(id));img.alt=t('nodePhotos')+' '+(i+1);
   box.append(img,button(t('rowRemove'),()=>{b.photos=b.photos.filter(k=>k!==id);b.records.delete(id);drawPhotos()}));$('photoTiles').append(box);
  });
  $('photoMsg').textContent=b.reading?t('busyPhotos'):b.photoError?t('photoFailed'):'';
@@ -1410,7 +1431,7 @@ async function downloadFile(blob,name){
  const url=URL.createObjectURL(blob),link=el('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();
  setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
-async function photoBytes(id,src=photoSrc(id)){const r=await fetch(src);if(!r.ok)throw Error('photo '+id);return new Uint8Array(await r.arrayBuffer())}
+async function photoBytes(id,src=photoSrc(id)){const r=await HOST.readPhoto(src);if(!r.ok)throw Error('photo '+id);return new Uint8Array(await r.arrayBuffer())}
 const jpegUrl=bytes=>{let text='';for(let i=0;i<bytes.length;i+=32768)text+=String.fromCharCode(...bytes.subarray(i,i+32768));return 'data:image/jpeg;base64,'+btoa(text)};
 // 整份数据：节点、照片、后台翻译好的译名都在里面，导入空系统后和现在一样
 async function wholeData(){
@@ -2317,7 +2338,7 @@ function drawPreview(){
   },
   line(x1,y1,x2,y2,layer,k){shape('line',{x1,y1:-y1,x2,y2:-y2,stroke:k?LINK_COLOR[k]:'#b3c0cc','vector-effect':'non-scaling-stroke','stroke-width':k?2:0.68,...(k?{'data-cable':k}:{}),...(k==='pending'?{'stroke-dasharray':'6 4'}:{})})},
   imageAt(c,p,i){
-   const {x,y,w,h}=drawingPhotoBox(c,p,i);shape('image',{x,y:-y-h,width:w,height:h,href:photoThumb(p.id),'data-id':p.nodeId});
+   const {x,y,w,h}=drawingPhotoBox(c,p,i);setPhotoSource(shape('image',{x,y:-y-h,width:w,height:h,'data-id':p.nodeId}),photoThumb(p.id),'href');
   },
   dotAt(x,y,k){shape('circle',{cx:x,cy:-y,r:1.8,fill:LINK_COLOR[k]})}
  });
@@ -3739,7 +3760,7 @@ window.camShow=(row,n)=>{document.querySelector('#detail .cam-box[data-cam]')?.r
 function camForm(getIp,getExtra=()=>[]){
  const box=el('div');box.className='cam-box cam-new';
  let touched=false,srv,ch,type,model;const chips=el('div'),warn=el('small');warn.className='cam-warn';
- const remember=(k,v)=>{try{localStorage.setItem('topology.cam.'+k,v)}catch{}},last=k=>{try{return localStorage.getItem('topology.cam.'+k)||''}catch{return ''}};
+ const remember=(k,v)=>{try{localStorage.setItem(key+'.cam.'+k,v)}catch{}},last=k=>{try{return localStorage.getItem(key+'.cam.'+k)||''}catch{return ''}};
  const used=()=>camUsed(srv.value,getIp(),getExtra());
  function check(){
   const v=camParseCh(ch.value),u=used();

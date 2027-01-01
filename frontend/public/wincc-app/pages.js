@@ -211,6 +211,7 @@
   // ---- 设置（管理员） ----
   const size = b => { if (b == null) return '—'; const g = b / 2 ** 30; return g >= 1 ? g.toLocaleString(A.locale(), { maximumFractionDigits: 1 }) + ' GB' : (b / 2 ** 20).toLocaleString(A.locale(), { maximumFractionDigits: 0 }) + ' MB'; };
   A.pages.settings = async (v, arg, here) => {
+    const multi = A.meta.multi_plant;
     const [old, bots0] = await Promise.all([A.call('/settings', { slow: true }), A.call('/bots')]); if (!here()) return; const o = structuredClone(old), src = h('tbody');
     const num = (k, min, max) => A.number(o[k], x => { o[k] = x; }, { id: 's_' + k, min, max, int: true, required: true }), row = (l, el) => [h('label', { htmlFor: el.id }, t(l)), el];
     /** 为什么没数据：每 5 秒问一次接收服务。只写已保存的来源 */
@@ -223,14 +224,14 @@
         c.replaceChildren(h('div', {}, h('span', { class: 'pill ' + (!r ? 'good' : WARN.includes(r) ? 'warn' : 'bad') }, t(!r ? 'dgGood' : WARN.includes(r) ? 'dgOff' : 'dgBad')), ' ', h('span', {}, text)));
       }
     }
-    async function loadDiag() { if (document.hidden) return; try { const r = await A.call('/sources/diagnostics'); if (here()) { diag = r; diagBad = false; fillDiag(); } } catch (e) { if (!here()) return; if (e.status === 403) { A.meta.is_admin = false; A.go('flow'); return; } diag = []; diagBad = true; fillDiag(); } }
+    async function loadDiag() { if (document.hidden) return; try { const r = await A.call('/sources/diagnostics'); if (here()) { diag = r; diagBad = false; fillDiag(); } } catch (e) { if (!here()) return; if (e.status === 403) { if (A.meta.ops_only) return A.deny(); A.meta.is_admin = false; A.go('flow'); return; } diag = []; diagBad = true; fillDiag(); } }
     const drawSrc = () => { diagRows.clear(); src.replaceChildren(...o.sources.flatMap(s => [srcRow(s), diagRow(s)]).filter(Boolean)); fillDiag(); };
     const srcRow = s => (h('tr', { class: saved(s.code) ? 'srcRow' : '' }, h('td', {}, h('b', {}, s.code)), h('td', {}, h('input', { value: s.name || '', maxLength: 60, 'aria-label': t('name'), onchange: e => { s.name = e.target.value.trim(); } })), h('td', {}, h('input', { value: s.allowed_ip || '', placeholder: '192.0.2.10', 'aria-label': t('allowedIp'), onchange: e => { s.allowed_ip = e.target.value.trim(); } })), h('td', { class: 'nw' }, h('span', { class: 'pill ' + (s.has_key ? 'good' : 'warn') }, t(s.has_key ? 'hasKey' : 'noKey')), ' ', h('button', { disabled: !old.sources.some(x => x.code === s.code), onclick: e => { const b = e.currentTarget; b.disabled = true; makeKey(s).catch(A.fail).finally(() => { b.disabled = false; }); } }, t('makeKey'))), h('td', {}, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.enabled, onchange: e => { s.enabled = e.target.checked; } }), t('enabled'))), h('td', {}, h('button', { class: 'danger', 'aria-label': `${t('del')} ${s.code}`, onclick: () => delSrc(s).catch(A.fail) }, t('del')))));
     const saved = c => old.sources.find(x => x.code === c);
     async function delSrc(s) { if (saved(s.code) && !await A.ask(t('delSource', { x: srcName(s.code) }), t('del'), true)) return; o.sources = o.sources.filter(x => x !== s); drawSrc(); if (saved(s.code)) A.toast(t('needSave'), 5000); }
     /** 加来源：用过的代号不给新来源用（会和旧数据混在一起），只能「恢复」 */
     function addSrc() {
-      const has = c => o.sources.some(s => s.code === c), back = [...old.sources.map(s => ({ ...s })), ...old.retired_sources].filter(s => !has(s.code)), free = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find(c => !has(c) && !back.some(s => s.code === c));
+      const has = c => o.sources.some(s => s.code === c), back = [...old.sources.map(s => ({ ...s })), ...old.retired_sources].filter(s => !has(s.code)), free = (old.free_codes || [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']).find(c => !has(c) && !back.some(s => s.code === c));
       const put = s => { o.sources.push(s); o.sources.sort((a, b) => a.code < b.code ? -1 : 1); drawSrc(); }, fresh = () => put({ code: free, name: '', allowed_ip: '', enabled: true, has_key: false });
       if (!back.length) { if (free) fresh(); return; }
       let pick = back[0].code; const opts = [...back.map(s => [s.code, t('restoreSrc', { x: `${s.code}${s.name ? ' ' + s.name : ''}` })]), ...(free ? [['', t('newSrc', { x: free })]] : [])];
@@ -243,19 +244,26 @@
     }
     async function save() {
       const less = (k, a = o[k] || Infinity, b = old[k] || Infinity) => a < b; if (['sec_days', 'minute_days', 'hour_days', 'alarm_days'].some(k => less(k)) && !await A.ask(t('shorter'), t('save'), true)) return;
-      const { usage, retired_sources, ...body } = o, restore_codes = o.sources.map(s => s.code).filter(c => old.retired_sources.some(x => x.code === c)); await A.call('/settings', { method: 'PUT', slow: true, body: { ...body, restore_codes, sources: o.sources.map(({ has_key, ...s }) => s) } }); A.meta = await A.call('/meta'); await A.loadPoints(); A.toast(t('saved')); if (here()) A.go('settings');
+      const { usage, retired_sources, free_codes, ...body } = o, restore_codes = o.sources.map(s => s.code).filter(c => old.retired_sources.some(x => x.code === c)); await A.call('/settings', { method: 'PUT', slow: true, body: { ...body, restore_codes, sources: o.sources.map(({ has_key, ...s }) => s) } }); A.meta = await A.call('/meta'); await A.loadPoints(); A.toast(t('saved')); if (here()) A.go('settings');
     }
     // 额外的飞书机器人：每次改动马上保存，和上面的「保存」无关
     let bots = bots0; const botCard = h('div', { class: 'card' }), KINDS = ['limit', 'offline', 'disk'];
-    const putBots = async items => { bots = await A.call('/bots', { method: 'PUT', body: { rev: bots.rev, items } }); if (here()) drawBots(); A.toast(t('saved')); };
+    const putBots = async items => {
+      bots = await A.call('/bots', { method: 'PUT', body: { rev: bots.rev, plant_id: bots.plant_id, items } });
+      if (here()) drawBots();
+      A.toast(t('saved'));
+    };
     const plain = ({ url_hint, has_secret, ...b }) => b, codes = b => b.sources.length ? b.sources.map(srcName).join(' / ') : t('allSrc');
-    const drawBots = () => botCard.replaceChildren(h('h2', {}, t('bots')), h('p', { class: 'muted', style: 'margin-bottom:8px' }, t('botsHint')),
+    const drawBots = () => {
+      botCard.replaceChildren(h('h2', {}, t('bots')), h('p', { class: 'muted', style: 'margin-bottom:8px' }, t(multi ? 'botScope' : 'botsHint')));
+      botCard.append(
       ...(bots.items.length ? [h('div', { class: 'scroll' }, h('table', {}, h('tbody', {}, bots.items.map(b => h('tr', {}, h('td', {}, h('b', {}, b.name), h('br'), h('span', { class: 'muted' }, b.url_hint)), h('td', {}, h('span', { class: 'pill ' + (b.enabled ? 'good' : '') }, t(b.enabled ? 'enabled' : 'offT'))), h('td', { class: 'muted' }, b.kinds.length ? `${codes(b)} · ${b.kinds.map(k => t('bk_' + k)).join(' / ')}` : t('bk_none')),
         h('td', { class: 'nw right' }, h('button', { onclick: e => { const x = e.currentTarget; x.disabled = true; A.call(`/bots/${b.id}/test`, { method: 'POST', slow: true }).then(() => A.toast(t('sent'))).catch(A.fail).finally(() => { x.disabled = false; }); } }, t('botTest')), ' ', h('button', { onclick: () => botForm(b) }, t('editR')), ' ', h('button', { class: 'danger', onclick: async () => { if (await A.ask(t('delBot', { x: b.name }), t('del'), true)) putBots(bots.items.filter(x => x !== b).map(plain)).catch(A.fail); } }, t('del'))))))))] : []),
       h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { disabled: bots.items.length >= 10, onclick: () => botForm(null) }, t('addBot'))));
+    };
     function botForm(b) {
       const f = b ? structuredClone(plain(b)) : { name: '', enabled: true, lang: A.code(), sources: [], kinds: ['limit', 'offline'] }, err = h('div', { class: 'err' }); let url = '', secret = '', clear = false;
-      const tick = (list, x, l) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: list().includes(x), onchange: e => { const a = list(); if (e.target.checked) a.push(x); else a.splice(a.indexOf(x), 1); } }), l), src = [...new Set([...A.meta.sources.map(s => s.code), ...f.sources])];
+      const tick = (list, x, l) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: list().includes(x), onchange: e => { const a = list(); if (e.target.checked) a.push(x); else a.splice(a.indexOf(x), 1); } }), l), src = [...new Set([...bots.sources, ...f.sources])];
       const sec = h('input', { value: '', autocomplete: 'off', placeholder: b?.has_secret ? t('keepAs') : t('optional'), 'aria-label': t('botSecret'), oninput: e => { secret = e.target.value.trim(); } });
       A.dialog(t(b ? 'editR' : 'addBot'), h('div', {}, h('div', { class: 'form' }, h('label', {}, t('name')), h('input', { value: f.name, maxLength: 80, 'aria-label': t('name'), oninput: e => { f.name = e.target.value.trim(); } }),
         h('label', {}, t('botUrl')), h('input', { value: '', autocomplete: 'off', placeholder: b ? t('keepAs') + ' ' + b.url_hint : 'https://open.feishu.cn/open-apis/bot/v2/hook/…', 'aria-label': t('botUrl'), oninput: e => { url = e.target.value.trim(); } }),
@@ -268,9 +276,9 @@
         }]]);
     }
     const u = o.usage || {}, use = (u.sec_bytes || 0) + (u.minute_bytes || 0) + (u.hour_bytes || 0);
-    v.append(h('div', { class: 'card' }, h('h2', {}, t('sources')), h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, [t('code'), t('name'), t('allowedIp'), t('key'), '', ''].map(x => h('th', {}, x)))), src)), h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: addSrc }, t('addSource')), row('port', num('port', 1024, 65535)))),
+    v.append(h('div', { class: 'card' }, h('h2', {}, t('sources')), multi && h('p', { class: 'muted' }, t('sharedSettings')), h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, [t('code'), t('name'), t('allowedIp'), t('key'), '', ''].map(x => h('th', {}, x)))), src)), h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: addSrc }, t('addSource')), row('port', num('port', 1024, 65535)))),
       h('div', { class: 'card' }, h('h2', {}, t('keep')), h('div', { class: 'form' }, row('keepSec', num('sec_days', 1, 365)), row('keepMin', num('minute_days', 1, 3650)), row('keepHour', num('hour_days', 0, 36500)), row('keepAlarm', num('alarm_days', 1, 3650))), h('p', { class: 'muted' }, t('usage', { a: size(use), b: size(u.disk_free) }))),
-      h('div', { class: 'card' }, h('h2', {}, t('events')), h('div', { class: 'row' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: o.alarm_feishu, onchange: e => { o.alarm_feishu = e.target.checked; } }), t('alarmFeishu')), select([['zh', '中文'], ['sr', 'Srpski'], ['en', 'English']], o.alarm_lang, x => { o.alarm_lang = x; }, { 'aria-label': t('lang') }))),
+      ...(multi ? [] : [h('div', { class: 'card' }, h('h2', {}, t('events')), h('div', { class: 'row' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: o.alarm_feishu, onchange: e => { o.alarm_feishu = e.target.checked; } }), t('alarmFeishu')), select([['zh', '中文'], ['sr', 'Srpski'], ['en', 'English']], o.alarm_lang, x => { o.alarm_lang = x; }, { 'aria-label': t('lang') })))]),
       h('div', { class: 'row gap' }, h('button', { class: 'primary', onclick: e => { const b = e.currentTarget; if (!A.valid(v)) return; b.disabled = true; save().catch(A.fail).finally(() => { b.disabled = false; }); } }, t('save'))), botCard, A.out.card(here));
     drawSrc(); drawBots(); loadDiag(); const dgTimer = setInterval(loadDiag, 5000); A.cleanup = () => clearInterval(dgTimer); if (arg === 'bots') botCard.scrollIntoView({ block: 'center' });
   };

@@ -12,6 +12,7 @@ import feishuMessages from './feishuMessages'
 import { auditMessages } from './auditMessages'
 import homeInspectionMessages from './homeInspectionMessages'
 import changeMessages from './changeMessages'
+import collaborationMessages from './collaborationMessages'
 
 // 塞尔维亚语一律用拉丁字母（sr-Latn）。塞语文案请塞方同事校对。
 const messages = {
@@ -21,6 +22,9 @@ const messages = {
     exam: examMessages.zh,
     fb: feedbackMessages.zh,
     fsb: feishuMessages.zh,
+    activation: { preparing: '准备中', enabled: '已启用', enable: '启用', enableTitle: '启用「{name}」',
+      roles: '还没确认的「全公司」角色', checked: '都已确认', times: '班次时间', seen: '已看过', unseen: '还没看过',
+      counts: '在用单位 {units} 个，班组 {teams} 个', notice: '清单只作提醒。启用后可以录入业务数据，不能改回准备中。' },
     app: { title: '工作记录系统', tagline: '矿智协同AI — 让语言无障碍，让协作更高效，让管理更智能' },
     roster: { title: '人员名册', add: '添加人员', allUnits: '全部单位', search: '姓名、工号、用户名', unit: '所在单位', company: '公司直属', direct: '{n}（直属）', account: '账号', username: '用户名', active: '在职', inactive: '已停用', hint: '直属人员不属于任何班组，不参与排班和任务，用用户名和密码登录。', revoke: '「{n}」现在是{p}的管理员。调到别的厂后，这项管理权限会自动撤掉。继续吗？' },
     plant: { overview: '运营总览', mining: '采矿厂', concentrator: '选矿厂', market: '市场处', of: '所属厂', home: 'MICA 首页', shop: '所属车间', none: '不归任何车间', shopAdd: '添加车间', shopName: '车间', units: '{n} 个单位', unit: '班组', allPlant: '全厂', date: '日期', shift: '当前班次', onDuty: '在岗', inProgress: '进行中', notStarted: '未开始', overdue: '超期未完成', faults: '本月故障', sparePending: '待确认备件申请', lowStock: '低于最低库存', tasks: '任务（现有数据）', people: '人员与设备备件（现有数据）', toFill: '待填报', today: '当日', month: '月累计', year: '年累计', admin: '系统管理', oreOut: '出矿量', ore: '处理矿量', cu: '产铜金属', au: '产金金属', cuSale: '销售铜金属', auSale: '销售金金属', cuGrade: '入选铜品位', cuRec: '铜回收率', auRec: '金回收率', conc: '铜精矿产量', manage: '厂部管理', open: '管理', ask: 'AI问答', fixedButtons: '固定按钮', topRow: '顶部一排', shopRow: '选矿厂的车间一排', left: '前移', right: '后移', rename: '改名', show: '显示', hide: '隐藏', fixedHint: '只改按钮的名称、位置和是否显示，不改谁能看。系统管理不能隐藏。名称清空 = 恢复默认名。', shopManage: '车间管理', back: '返回', backTo: '返回{n}', adminAll: '系统管理（全公司）', unitRoles: '角色与权限', plantAdmins: '厂部管理员', shopAdmins: '车间管理员', noAdmin: '还没有指定', adminPick: '选账号', adminHint: '只能选用密码登录的账号。厂部管理员管本厂部的车间和班组，车间管理员管本车间的班组。', adminRemove: '取消「{n}」的管理员身份？', notYours: '没有权限管理这里。', groups: '班组', groupAdd: '新增班组', groupName: '班组名称', groupDel: '删除班组「{n}」？只能删除空班组（没有小组、员工、设备……）。', groupHint: '厂部 → 车间 → 班组。每个班组有自己的小组（如 1班、2班）和排班，首页、交接班、出勤、项目、巡查、设备都按班组分开；班组之间可以移交任务、借调人员。', divisions: '厂部', divisionAdd: '添加厂部', up: '上移', down: '下移', belt: '皮带运输量', backfill: '充填量', tunnel: '掘进进尺', highGrade: '高品位矿量', waste: '主井提升废石', shipped: '铜精矿发运', concStock: '铜精矿库存', pyriteStock: '硫精矿库存', noUnits: '还没有班组', logout: '退出登录', chooseUnit: '请选择班组', soon: '每日生产数据的填报和汇总正在开发中。', empty: '这里还没有车间。' },
@@ -51,6 +55,9 @@ const messages = {
     home: { welcome: '你好，{name}', myTeam: '我的班组', today: '今日排班', tasksSoon: '任务与交接功能将在下一步加入', nextShiftTag: '下一个班', viewing: '正在看', back: '回到当前', todayHint: '点班组可以在下面看它的交接班' },
     team: { rotating: '倒班', day: '常白班' },
     users: {
+      access: '权限', system_ops: '系统运维', company_admin: '公司业务管理',
+      accessHint: '只能授予或收回自己已有的权限。每个账号至少选一项，每项至少留一名能登录的人。',
+      accessConfirm: '确认「{n}」的权限为以下设置？{rights}',
       leavers: '已离职仍可登录（{n}）', leaversHint: '名册里已经离职，但账号还能登录。核对后请停用',
       adminName: '管理员',
       deleteConfirm: '删除账号「{n}」？只有没登录过的账号能删，用过的请停用。',
@@ -170,6 +177,7 @@ const messages = {
       test: '测试连接', testing: '正在测试用到的每个模型…', testOk: '连接正常，用时 {ms} 毫秒', testFail: '测试没通过', save: '保存', reset: '恢复默认',
       confirmReset: '恢复为服务器默认的 DeepSeek 设置？后台保存的 API Key 会被删除。', source: '当前生效', srcEnv: '服务器默认（.env）', srcDb: '后台设置',
       fixedNote: '提示词、温度、超时和重试等基本设置固定不变；这里只改接口、Key、模型和思考开关。', saveHint: '建议先「测试连接」通过再保存',
+      testAccess: '测试连接会使用术语表，还需公司业务管理权限。',
       models: '{n} 个模型',
       extQa: 'AI 问答发给外部服务', extQaNote: '打开时（默认），问题和查到的工单、设备、网络资料发给上面的服务商，发出前把人名、账号、工号、电话、邮箱、IP、MAC、设备位号、网络设备名换成代号，回来再换回；故障描述和资料正文照原样发送。关闭后只能用公司内网的模型。', extQaLocal: '当前接口在内网，数据不出公司，AI 问答可直接使用。', extQaConfirm: '打开后，工单、设备、网络等公司资料会发给外部服务商。确定打开吗？',
       featTitle: '每项功能用的模型和思考', featName: '功能', featModel: '模型', thinking: '思考', testCol: '测试', testBad: '没通过', useDefault: '默认：{m}',
@@ -445,6 +453,9 @@ const messages = {
     exam: examMessages.sr,
     fb: feedbackMessages.sr,
     fsb: feishuMessages.sr,
+    activation: { preparing: 'U pripremi', enabled: 'Aktivno', enable: 'Aktiviraj', enableTitle: 'Aktivirati „{name}“?',
+      roles: 'Nepotvrđene uloge sa pravima za celo preduzeće', checked: 'Sve su potvrđene', times: 'Početak smena', seen: 'Pregledano', unseen: 'Nije pregledano',
+      counts: 'Aktivne jedinice ({units}), ekipe ({teams})', notice: 'Spisak služi kao podsetnik. Aktiviranje omogućava unos poslovnih podataka. Povratak u pripremu nije moguć.' },
     app: { title: 'Radni dnevnik', tagline: 'Rudarska inteligencija i kolaborativna AI — Bez jezičkih barijera, bolja saradnja, pametnije upravljanje' },
     roster: { title: 'Spisak radnika', add: 'Dodaj radnika', allUnits: 'Sve jedinice', search: 'Ime, matični broj, korisničko ime', unit: 'Jedinica', company: 'Direktno u preduzeću', direct: '{n} (direktno)', account: 'Nalog', username: 'Korisničko ime', active: 'Aktivan', inactive: 'Neaktivan', hint: 'Radnici koji su direktno u preduzeću, celini ili pogonu nisu ni u jednoj grupi: nisu u rasporedu ni zadacima i prijavljuju se korisničkim imenom i lozinkom.', revoke: '{n} je administrator u celini: {p}. Posle premeštaja u drugu celinu to pravo se automatski ukida. Nastaviti?' },
     plant: { overview: 'Pregled poslovanja', mining: 'Rudnik', concentrator: 'Flotacija', market: 'Prodaja', of: 'Deo preduzeća', home: 'MICA početna', shop: 'Pripada pogonu', none: 'Ne pripada pogonu', shopAdd: 'Dodaj pogon', shopName: 'Pogon', units: 'Jedinice: {n}', unit: 'Jedinice', allPlant: 'Cela flotacija', date: 'Datum', shift: 'Trenutna smena', onDuty: 'Na smeni', inProgress: 'U toku', notStarted: 'Nije započeto', overdue: 'Prekoračen rok', faults: 'Kvarovi ovog meseca', sparePending: 'Zahtevi za delove na čekanju', lowStock: 'Ispod minimalne zalihe', tasks: 'Zadaci (postojeći podaci)', people: 'Ljudi i rezervni delovi (postojeći podaci)', toFill: 'Nije uneto', today: 'Danas', month: 'Mesec', year: 'Godina', admin: 'Upravljanje sistemom', oreOut: 'Iskopana ruda', ore: 'Prerađena ruda', cu: 'Proizveden bakar', au: 'Proizvedeno zlato', cuSale: 'Prodat bakar', auSale: 'Prodato zlato', cuGrade: 'Sadržaj bakra na ulazu', cuRec: 'Iskorišćenje bakra', auRec: 'Iskorišćenje zlata', conc: 'Koncentrat bakra', manage: 'Upravljanje celinom', open: 'Uredi', ask: 'AI pitanja', fixedButtons: 'Stalna dugmad', topRow: 'Gornji red', shopRow: 'Red pogona u flotaciji', left: 'Levo', right: 'Desno', rename: 'Preimenuj', show: 'Prikaži', hide: 'Sakrij', fixedHint: 'Menja samo naziv, mesto i vidljivost dugmeta, ne i to ko šta vidi. Upravljanje sistemom ne može da se sakrije. Prazan naziv = podrazumevani.', shopManage: 'Upravljanje pogonom', back: 'Nazad', backTo: 'Nazad: {n}', adminAll: 'Upravljanje sistemom (cela firma)', unitRoles: 'Uloge i prava', plantAdmins: 'Administratori celine', shopAdmins: 'Administratori pogona', noAdmin: 'Niko nije određen', adminPick: 'Izaberite nalog', adminHint: 'Mogu se izabrati samo nalozi sa lozinkom. Administrator celine upravlja pogonima i grupama svoje celine, administrator pogona grupama svog pogona.', adminRemove: 'Ukloniti administratora „{n}”?', notYours: 'Nemate pravo da upravljate ovim.', groups: 'Grupe', groupAdd: 'Nova grupa', groupName: 'Naziv grupe', groupDel: 'Obrisati grupu „{n}”? Može se obrisati samo prazna grupa (bez ekipa, radnika, opreme…).', groupHint: 'Celina → pogon → grupa. Svaka grupa ima svoje ekipe i raspored, a početna strana, primopredaja, prisustvo, projekti, obilasci i oprema su odvojeni po grupama. Između grupa se mogu predavati zadaci i pozajmljivati ljudi.', divisions: 'Celine preduzeća', divisionAdd: 'Dodaj celinu', up: 'Gore', down: 'Dole', belt: 'Transport trakom', backfill: 'Zapunjavanje', tunnel: 'Izrada hodnika', highGrade: 'Bogata ruda', waste: 'Jalovina (glavno okno)', shipped: 'Otpremljen koncentrat', concStock: 'Zalihe koncentrata', pyriteStock: 'Zalihe pirita', noUnits: 'Još nema ekipa', logout: 'Odjava', chooseUnit: 'Izaberite ekipu', soon: 'Unos i zbirni prikaz dnevnih podataka o proizvodnji su u izradi.', empty: 'Ovde još nema pogona.' },
@@ -475,6 +486,9 @@ const messages = {
     home: { welcome: 'Zdravo, {name}', myTeam: 'Moja smena', today: 'Današnji raspored', tasksSoon: 'Zadaci i primopredaja dolaze u sledećem koraku', nextShiftTag: 'sledeća smena', viewing: 'Prikaz', back: 'Nazad na trenutnu', todayHint: 'Kliknite ekipu da vidite njenu primopredaju ispod' },
     team: { rotating: 'Smenski rad', day: 'Dnevna smena' },
     users: {
+      access: 'Prava', system_ops: 'Održavanje sistema', company_admin: 'Poslovna administracija preduzeća',
+      accessHint: 'Možete dodeliti ili oduzeti samo prava koja i sami imate. Za svaki nalog izaberite bar jedno pravo. Za svako pravo mora ostati bar jedna osoba koja može da se prijavi.',
+      accessConfirm: 'Potvrđujete li prava za nalog „{n}”? {rights}',
       leavers: 'Otišli, a nalog radi ({n})', leaversHint: 'U spisku više nisu aktivni, a nalog i dalje radi. Proverite i isključite nalog',
       adminName: 'Administrator',
       deleteConfirm: 'Obrisati nalog „{n}”? Može se obrisati samo nalog koji se nikad nije prijavio; inače ga deaktivirajte.',
@@ -594,6 +608,7 @@ const messages = {
       test: 'Testiraj vezu', testing: 'Testiraju se svi modeli koji se koriste…', testOk: 'Veza radi, {ms} ms', testFail: 'Test nije uspeo', save: 'Sačuvaj', reset: 'Vrati podrazumevano',
       confirmReset: 'Vratiti na podrazumevani DeepSeek sa servera? Sačuvani API ključ biće obrisan.', source: 'Trenutno važi', srcEnv: 'Podrazumevano (.env)', srcDb: 'Podešeno ovde',
       fixedNote: 'Prompt, temperatura, vremensko ograničenje i ponavljanja ostaju isti; ovde se menjaju samo servis, ključ, modeli i razmišljanje.', saveHint: 'Preporuka: prvo testirajte vezu',
+      testAccess: 'Za proveru veze koristi se rečnik, pa je potrebno i pravo „Poslovna administracija preduzeća”.',
       models: '{n} modela',
       extQa: 'AI pitanja ka spoljnom servisu', extQaNote: 'Kada je uključeno (podrazumevano), pitanje i pronađeni podaci o nalozima, opremi i mreži šalju se gornjem servisu. Pre slanja imena, nalozi, brojevi zaposlenih, telefoni, e-pošta, IP, MAC, oznake opreme i nazivi mrežnih uređaja zamenjuju se šiframa i vraćaju u odgovoru; opisi kvarova i tekst dokumenata šalju se kakvi jesu. Kada je isključeno, radi samo model u mreži preduzeća.', extQaLocal: 'Servis je u internoj mreži, podaci ne napuštaju preduzeće; AI pitanja su dostupna.', extQaConfirm: 'Podaci preduzeća o nalozima, opremi i mreži biće slani spoljnom servisu. Uključiti?',
       featTitle: 'Model i razmišljanje po funkciji', featName: 'Funkcija', featModel: 'Model', thinking: 'Razmišljanje', testCol: 'Test', testBad: 'Greška', useDefault: 'Podrazumevano: {m}',
@@ -869,6 +884,9 @@ const messages = {
     exam: examMessages.en,
     fb: feedbackMessages.en,
     fsb: feishuMessages.en,
+    activation: { preparing: 'In preparation', enabled: 'Active', enable: 'Activate', enableTitle: 'Activate “{name}”?',
+      roles: 'Unconfirmed roles with company-wide access', checked: 'All confirmed', times: 'Shift start times', seen: 'Reviewed', unseen: 'Not reviewed',
+      counts: 'Active units ({units}), teams ({teams})', notice: 'These checks are reminders. Activation allows business entries and cannot be reversed.' },
     app: { title: 'Work Log', tagline: 'Mining Intelligence and Collaborative AI — Breaking Language Barriers, Enhancing Collaboration, Enabling Smarter Management' },
     roster: { title: 'People', add: 'Add person', allUnits: 'All units', search: 'Name, employee no., username', unit: 'Unit', company: 'Company staff', direct: '{n} (direct)', account: 'Account', username: 'Username', active: 'Active', inactive: 'Inactive', hint: 'Direct staff belong to no team group: they are not scheduled or given tasks and sign in with a username and password.', revoke: '{n} is an admin of {p}. After moving to another division this appointment is removed automatically. Continue?' },
     plant: { overview: 'Operations overview', mining: 'Mine', concentrator: 'Concentrator', market: 'Marketing', of: 'Division', home: 'MICA home', shop: 'Belongs to workshop', none: 'No workshop', shopAdd: 'Add workshop', shopName: 'Workshop', units: '{n} units', unit: 'Units', allPlant: 'Whole plant', date: 'Date', shift: 'Current shift', onDuty: 'On duty', inProgress: 'In progress', notStarted: 'Not started', overdue: 'Overdue', faults: 'Faults this month', sparePending: 'Spare requests pending', lowStock: 'Below minimum stock', tasks: 'Tasks (live data)', people: 'People and spares (live data)', toFill: 'Not entered', today: 'Today', month: 'Month to date', year: 'Year to date', admin: 'System', oreOut: 'Ore mined', ore: 'Ore processed', cu: 'Copper produced', au: 'Gold produced', cuSale: 'Copper sold', auSale: 'Gold sold', cuGrade: 'Feed copper grade', cuRec: 'Copper recovery', auRec: 'Gold recovery', conc: 'Copper concentrate', manage: 'Division management', open: 'Manage', ask: 'AI Q&A', fixedButtons: 'Fixed buttons', topRow: 'Top row', shopRow: 'Workshop row of the concentrator', left: 'Move left', right: 'Move right', rename: 'Rename', show: 'Show', hide: 'Hide', fixedHint: 'Changes only the name, position and visibility of a button, not who may see what. System cannot be hidden. Clear the name to restore the default.', shopManage: 'Workshop management', back: 'Back', backTo: 'Back to {n}', adminAll: 'System (whole company)', unitRoles: 'Roles and permissions', plantAdmins: 'Division admins', shopAdmins: 'Workshop admins', noAdmin: 'Nobody assigned', adminPick: 'Choose an account', adminHint: 'Only password accounts can be chosen. A division admin manages its workshops and team groups, a workshop admin its team groups.', adminRemove: 'Remove admin “{n}”?', notYours: 'You may not manage this.', groups: 'Team groups', groupAdd: 'Add team group', groupName: 'Team group name', groupDel: 'Delete team group “{n}”? Only an empty one (no teams, workers, equipment…) can be deleted.', groupHint: 'Division → workshop → team group. Each team group has its own teams and schedule, and the home page, handover, attendance, projects, inspections and equipment are kept per team group. Tasks can be handed over and people lent between team groups.', divisions: 'Divisions', divisionAdd: 'Add division', up: 'Up', down: 'Down', belt: 'Belt haulage', backfill: 'Backfill', tunnel: 'Tunnelling', highGrade: 'High-grade ore', waste: 'Waste hoisted', shipped: 'Concentrate shipped', concStock: 'Concentrate stock', pyriteStock: 'Pyrite concentrate stock', noUnits: 'No teams yet', logout: 'Sign out', chooseUnit: 'Choose a team group', soon: 'Daily production entry and summaries are under development.', empty: 'No workshops here yet.' },
@@ -899,6 +917,9 @@ const messages = {
     home: { welcome: 'Hello, {name}', myTeam: 'My team', today: "Today's schedule", tasksSoon: 'Tasks and handover come in the next step', nextShiftTag: 'next shift', viewing: 'Viewing', back: 'Back to current', todayHint: 'Click a team to see its handover below' },
     team: { rotating: 'Rotating', day: 'Day team' },
     users: {
+      access: 'Access', system_ops: 'System operations', company_admin: 'Company administration',
+      accessHint: 'You can only grant or revoke access you hold yourself. Select at least one permission per account. Each permission must stay with someone who can sign in.',
+      accessConfirm: 'Confirm access for “{n}”? {rights}',
       leavers: 'Left, can still sign in ({n})', leaversHint: 'Inactive in the roster but the account still works. Check and disable it',
       adminName: 'Administrator',
       deleteConfirm: 'Delete account “{n}”? Only an account that never logged in can be deleted; otherwise deactivate it.',
@@ -1018,6 +1039,7 @@ const messages = {
       test: 'Test connection', testing: 'Testing every model in use…', testOk: 'Works, {ms} ms', testFail: 'Test failed', save: 'Save', reset: 'Restore default',
       confirmReset: 'Restore the server default DeepSeek settings? The saved API key will be deleted.', source: 'In effect', srcEnv: 'Server default (.env)', srcDb: 'Set here',
       fixedNote: 'Prompt, temperature, timeout and retries stay fixed; only the API, key, models and thinking change here.', saveHint: 'Test the connection before saving',
+      testAccess: 'Testing the connection uses the glossary and also requires Company administration.',
       models: '{n} models',
       extQa: 'AI Q&A with an external service', extQaNote: 'When on (default), the question and the looked-up work orders, equipment and network data are sent to the provider above. Names, accounts, employee numbers, phones, e-mails, IP and MAC addresses, equipment tags and network device names are replaced with codes first and restored in the answer; fault descriptions and document text are sent as they are. When off, only a model on the company network works.', extQaLocal: 'The service is on the internal network, data stays in the company; AI Q&A is available.', extQaConfirm: 'Company work order, equipment and network data will be sent to an external provider. Turn it on?',
       featTitle: 'Model and thinking per feature', featName: 'Feature', featModel: 'Model', thinking: 'Thinking', testCol: 'Test', testBad: 'Failed', useDefault: 'Default: {m}',
@@ -1325,6 +1347,7 @@ for (const lang of ['zh', 'sr', 'en']) {
   Object.assign(messages[lang].log.field, audit.field)
   Object.assign(messages[lang].log, { val: audit.val, item: audit.item, list: audit.list, ui: audit.ui })
   messages[lang].guard = changeMessages[lang]
+  messages[lang].co = collaborationMessages[lang]
   Object.assign(messages[lang].log.field, { technical_parameters: spareMessages[lang].technicalParameters, manufacturer: spareMessages[lang].manufacturer })
 }
 

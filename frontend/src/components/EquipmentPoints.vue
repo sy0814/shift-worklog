@@ -7,11 +7,14 @@ import {
   ElButton, ElCheckbox, ElDialog, ElInput, ElMessage, ElOption, ElRadioButton, ElRadioGroup, ElSelect, ElTag,
 } from 'element-plus'
 import api from '../api'
+import { useAuth } from '../stores/auth'
 import { translateError } from '../apiErrors'
 import { confirmBox } from '../confirm'
 import { localText } from '../i18n'
 
 const props = defineProps({ equipment: { type: Object, default: null } })
+const auth = useAuth()
+let params
 const open = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
 const MAX = 200 // 一次最多画这么多行，再多就搜索
@@ -52,13 +55,14 @@ function fill(body) {
 watch(open, async (v) => {
   const mine = ++request
   if (!v) return
+  params = { plant_id: auth.currentPlant?.id }
   data.value = null
   links.value = new Map()
   saved = state()
   q.value = ''
   loading.value = true
   try {
-    const r = await api.get(`/equipment/${props.equipment.id}/wincc-points`)
+    const r = await api.get(`/equipment/${props.equipment.id}/wincc-points`, { params })
     if (mine !== request) return
     fill(r.data)
     view.value = links.value.size ? 'chosen' : 'pick'
@@ -100,7 +104,7 @@ async function save() {
   saving.value = true
   try {
     const body = { rev: data.value.rev, items: [...links.value].map(([point_id, l]) => ({ point_id, part_id: l.part_id || null, role: l.role })) }
-    fill((await api.put(`/equipment/${props.equipment.id}/wincc-points`, body, { silent: true })).data)
+    fill((await api.put(`/equipment/${props.equipment.id}/wincc-points`, body, { params, silent: true })).data)
     ElMessage.success(t('common.saved'))
     open.value = false
   } catch (err) {

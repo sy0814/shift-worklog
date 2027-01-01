@@ -13,14 +13,15 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
 from . import attendance_service as att, work_periods
-from . import ai_terms, app_settings, llm_config, outbound, overtime_service, planning_service, translation_service
+from . import ai_terms, app_settings, llm_config, outbound, overtime_service, planning_service, plant_scope, translation_service
 from .analysis_html import KINDS, LABELS, PRIORITIES
-from .db import SessionLocal
-from .models import AiReport, Task, TaskHandover, Team, Worker, utcnow
+from .db import SessionLocal, begin_sqlite_write
+from .departments import single_plant
+from .models import AiReport, Department, Plant, Task, TaskHandover, Team, Worker, utcnow
 from .pseudonym import Pseudonyms
 from .schedule_service import load_schedule
 from .translator import to_latin
@@ -49,36 +50,56 @@ def _text(t: Task, lang: str) -> str:
 
 
 def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: str,
-                dept_id: int | None = None) -> dict:
+                dept_id: int | None = None, *, plant_id: int | None = None, company=False) -> dict:
     """按人、按班组汇总。按班次日期筛选，每日任务工时按任务计一次。
     个人工时按单独设置的时段计算，未设置时按整段计算。同一人多项任务重叠的时间只计一次。
     没选班组时：dept_id 给了就只算这个车间。"""
     tq = select(Team)
-    if dept_id is not None and not team_id:
+    units = {}
+    if company:
+        units = {d.id: f"{getattr(p, 'name_' + lang)} · {getattr(d, 'name_' + lang)}"
+                 for d, p in db.execute(select(Department, Plant).join(Plant).where(Plant.enabled, Department.is_active))}
+        tq = tq.where(Team.department_id.in_(units))
+    elif dept_id is not None and not team_id:
         tq = tq.where(Team.department_id == dept_id)
     teams = {t.id: t for t in db.scalars(tq)}
-    tname = lambda tid: getattr(teams[tid], f"name_{lang}") if tid in teams else "-"
+    def tname(tid):
+        if tid not in teams:
+            return "-"
+        t = teams[tid]
+        name = getattr(t, f"name_{lang}")
+        return f"{units[t.department_id]} · {name}" if company else name
     now = utcnow()
     thresholds = app_settings.thresholds(db)
 
     q = select(Task).options(selectinload(Task.workers)).where(Task.shift_date >= start, Task.shift_date <= end)
+    if plant_id is not None:
+        q = q.where(Task.plant_id == plant_id)
     if team_id:
         q = q.where(Task.team_id == team_id)
-    elif dept_id is not None:
+    elif dept_id is not None or company:
         q = q.where(Task.team_id.in_(set(teams)))
     tasks = list(db.scalars(q))
 
     wq = select(Worker).where(Worker.is_active.is_(True))
-    if team_id:
+    if company:
+        wq = wq.where(Worker.department_id.in_({t.department_id for t in teams.values()}))
+    elif team_id:
         wq = wq.where(Worker.team_id == team_id)
     elif dept_id is not None:
         wq = wq.where(Worker.department_id == dept_id)
     workers = {w.id: w for w in db.scalars(wq)}
+    allowed = None
+    if plant_id is not None and single_plant(db) is None:
+        people = plant_scope.worker_plants().subquery()
+        allowed = set(db.scalars(select(people.c.id).where(people.c.plant == plant_id)))
     tasks_by_worker = defaultdict(list)
     tasks_by_team = defaultdict(list)
     for t in tasks:
         tasks_by_team[t.team_id].append(t)
         for w in t.workers:
+            if allowed is not None and w.id not in allowed:
+                continue
             tasks_by_worker[w.id].append(t)
             workers.setdefault(w.id, w)  # 来帮忙的其他班组员工也算
     roster = list(workers.values())
@@ -113,13 +134,14 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
     mixed = any(thresholds.get(pid, app_settings.DEFAULTS) != cfg_overdue for pid in pids)
 
     ids = [t.id for t in tasks]
-    periods = work_periods.load(db, ids)
-    people = []
+    loans = work_periods.loan_work(db, list(workers), start, end, plant_id, lang)
+    periods = work_periods.load(db, ids + [t.id for rows in loans.values() for t in rows])
+    people, members_by_team = [], defaultdict(list)
     for w in sorted(workers.values(), key=lambda x: (x.team_id or 999, x.name)):
         mine = tasks_by_worker.get(w.id, ())
         row = eff[w.id]
         present = sum(1 for a in row.values() if a.status == "present")
-        hours = round(work_periods.person_total_hours(mine, w.id, periods), 1)
+        hours = round(work_periods.person_total_hours([*mine, *loans.get(w.id, [])], w.id, periods), 1)
         people.append({
             "name": w.name,
             "team": tname(w.team_id),
@@ -143,9 +165,7 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
             "sample_tasks": [_text(t, lang) for t in sorted(mine, key=lambda t: t.created_at)[:SAMPLES_PER_PERSON]],
         })
 
-    members_by_name = defaultdict(list)
-    for p in people:
-        members_by_name[p["team"]].append(p)
+        members_by_team[w.team_id].append(people[-1])
     hos = list(db.scalars(select(TaskHandover).where(
         TaskHandover.kind == "handover",
         TaskHandover.from_task_id.in_(ids) | TaskHandover.to_task_id.in_(ids)))) if ids else []
@@ -155,7 +175,7 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
     for tid in sorted(tasks_by_team.keys() | ({team_id} if team_id else set(teams))):
         tt = tasks_by_team.get(tid, ())
         done_h = [h for t in tt if t.status == "done" and (h := _hours(t)) is not None]
-        members = members_by_name.get(tname(tid), ())
+        members = members_by_team.get(tid, ())
         counts = [p["tasks"] for p in members]
         team_rows.append({
             "team": tname(tid),
@@ -414,21 +434,53 @@ def call_model(messages: list[dict], parse=parse_report, *, feature: str, attemp
     raise AnalysisError(f"failed after {attempts} tries: {last}")
 
 
+def lock(db: Session) -> None:
+    """手动分析、失败重试和自动补跑共用短事务，锁只持有到认领任务。"""
+    begin_sqlite_write(db)
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(7394, 1)"))
+
+
+def busy(db: Session) -> bool:
+    return db.scalar(select(AiReport.id).where(AiReport.status.in_(("pending", "running"))).limit(1)) is not None
+
+
+def same_scope(db: Session, rep: AiReport) -> bool:
+    if rep.company:
+        return rep.plant_id is None and rep.department_id is None and rep.team_id is None
+    dept = rep.department_id
+    if rep.team_id is not None:
+        team_dept = db.scalar(select(Team.department_id).where(Team.id == rep.team_id))
+        if dept is not None and dept != team_dept:
+            return False
+        dept = team_dept
+    return dept is not None and rep.plant_id is not None and app_settings.plant_for(db, dept) == rep.plant_id
+
+
 def run_report(report_id: int) -> None:
     """后台执行：算统计 → 调模型 → 存报告。"""
     with SessionLocal() as db:
-        rep = db.get(AiReport, report_id)
-        if rep is None or rep.status not in ("pending", "failed"):
+        begin_sqlite_write(db)
+        rep = db.get(AiReport, report_id, with_for_update=True)
+        if rep is None or rep.status != "pending":
             return
         rep.status = "running"
         db.commit()
         try:
-            stats = build_stats(db, rep.start, rep.end, rep.team_id, rep.lang, rep.department_id)
+            if not same_scope(db, rep):
+                raise AnalysisError("record changed by others")
+            stats = build_stats(db, rep.start, rep.end, rep.team_id, rep.lang, rep.department_id,
+                                plant_id=rep.plant_id, company=rep.company)
+            if not same_scope(db, rep):
+                raise AnalysisError("record changed by others")
             rep.stats = stats
             db.commit()
             if stats["totals"]["tasks"] == 0:
                 raise AnalysisError("no tasks in the selected period")
             roster = list(db.scalars(select(Worker.name)))
+            if rep.company:
+                # 公司汇总只给模型统计数字，个人明细与任务样例留在内网。
+                stats = stats | {"people": [], "teams": [t | {"members_present_but_no_tasks": []} for t in stats["teams"]]}
             if mask_names(db):
                 masked, ps = mask_stats(stats, roster)  # 发出去的只有代号，不带真名（pseudonym.py）
                 report, usage, model = call_model(build_messages(masked, rep.lang, kind=rep.kind), feature="analysis")
@@ -445,9 +497,9 @@ def run_report(report_id: int) -> None:
             rep.usage, rep.model = usage, model
             rep.status = "done"
         except Exception as e:  # noqa: BLE001  记录任何失败原因，页面上显示
-            log.warning("analysis %s failed: %s", report_id, e)
+            log.warning("analysis %s failed: %s", report_id, type(e).__name__)
             rep.status = "failed"
-            rep.error = str(e)[:1000]
+            rep.error = str(e)[:1000] if isinstance(e, AnalysisError) else "analysis failed"
         rep.finished_at = utcnow()
         db.commit()
         if rep.kind != "manual":

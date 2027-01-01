@@ -67,13 +67,13 @@ def test_migrations_match_models(engine):
         assert migrate.schema_diff(c) == []
 
 
-def test_0099_preserves_wincc_events(engine):
+def test_0102_preserves_wincc_events(engine):
     cfg = migrate.alembic_config()
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn
-        command.upgrade(cfg, "0099-1")
+        command.upgrade(cfg, "0102-1")
         conn.execute(text("INSERT INTO wincc_events (kind, source, at) VALUES ('offline', 'Q', 12345)"))
-        command.upgrade(cfg, "0099")
+        command.upgrade(cfg, "0102")
         assert conn.execute(text("SELECT at, cause, detail FROM wincc_events")).one() == (12345, None, None)
         conn.execute(text("UPDATE wincc_events SET cause='worker', detail='DEMO'"))
         command.downgrade(cfg, "-1")

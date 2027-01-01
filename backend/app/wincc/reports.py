@@ -11,12 +11,12 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from sqlalchemy import select, update
 
-from .. import audit, feishu, outbound, report_schedule, schedule_service
+from .. import audit, departments, feishu, report_schedule, schedule_service
 from ..config import get_settings
 from ..db import SessionLocal
-from ..models import WinccPoint, WinccReport, WinccScreen, WinccSource
+from ..models import Plant, WinccPoint, WinccReport, WinccScreen, WinccSource
 from ..shifts import NIGHT
-from . import ai
+from . import ai, scope
 from .store import Summary, expected, history, periods
 
 log = logging.getLogger("wincc")
@@ -71,7 +71,8 @@ def _epoch(local):
 
 
 def period(db, report, now, scheduled=False):
-    sched = schedule_service.load_schedule(db).for_dept(None)  # 选矿厂，3C 再按来源分厂
+    pid = getattr(report, "plant_id", None) or departments.legacy_plant(db)
+    sched = schedule_service.load_schedule(db).for_plant(pid)
     if report.kind == "hourly":
         # 本班开始到最近一个满的小时；刚交班、本班还没满一小时就是整个上一班
         # 定时发送看 5 分钟前（等 MES 把上一小时写进来），班次也按这个时刻定。
@@ -177,12 +178,24 @@ def belts(screens):
     return found
 
 
+def plant_belts(db, pid, screens=None):
+    query = select(WinccScreen) if screens is None else screens
+    if pid is not None:
+        query = query.where(WinccScreen.plant_id == pid)
+    panels = belts(db.scalars(query.order_by(WinccScreen.sort, WinccScreen.id)))
+    if not panels or pid is None or departments.single_plant(db) == pid:
+        return panels
+    # 第二个读数（累计点）不在报表选点里，也必须属于本厂。
+    ids = set(db.scalars(scope.point_ids(db, pid)))
+    return [(s, slots) for s, slots in panels
+            if all(p in ids for pair in slots.values() for p in pair if p is not None)]
+
+
 def _chosen(db, report, screens=None):
     """报表里选的皮带面板，按选的先后。面板的重量点全部在报表里才算选了它；同样的一组点只出一次。"""
     order = {pid: n for n, pid in enumerate(report.point_ids)}
-    query = select(WinccScreen).order_by(WinccScreen.sort, WinccScreen.id) if screens is None else screens
     picked = {}
-    for screen, slots in belts(db.scalars(query)):
+    for screen, slots in plant_belts(db, getattr(report, "plant_id", None), screens):
         weights = frozenset(weight for weight, _ in slots.values())
         if weights <= order.keys():
             picked.setdefault(weights, (min(order[w] for w in weights), screen, slots))
@@ -268,6 +281,8 @@ def _hourly(db, report, start, end, screens=None):
 def _stats(db, report, window):
     start, end, label = window
     query = select(WinccPoint).where(WinccPoint.active, WinccPoint.id.in_(report.point_ids))
+    if pid := getattr(report, "plant_id", None):
+        query = query.where(scope.source_in(db, pid))
     points = {p.id: p for p in db.scalars(query)}
     # 保留上一段末秒，统计恰好在交班时启动的设备。
     previous = {r.pid: r.tail for r in history().rows("minute", points, start - 60, start)}
@@ -365,8 +380,29 @@ def ai_input(db, report, body):
     return ai.payload(db, report, body, preview(db, report, (2 * start - end, start, "")))
 
 
+def _targets(db, report):
+    """发送前再查各测点的来源。小时报表还可能用到面板上的累计点。"""
+    pid = report.plant_id
+    if pid is None:
+        return []
+    ids = set(report.point_ids)
+    if report.kind == "hourly":
+        for screen, slots in _chosen(db, report):
+            if screen.plant_id != pid:
+                return []
+            ids.update(p for pair in slots.values() for p in pair if p is not None)
+    owners = dict(db.execute(select(WinccPoint.id, WinccSource.plant_id)
+                             .outerjoin(WinccSource, WinccPoint.source == WinccSource.code)
+                             .where(WinccPoint.id.in_(ids))).all())
+    if any(p is not None and p != pid for p in owners.values()):
+        return []
+    if (len(owners) != len(ids) or None in owners.values()) and departments.single_plant(db) != pid:
+        return []
+    return feishu.targets(db, "wincc_report", pid)
+
+
 def send(db, report, user_id, window=None, *, failed_names=None):
-    bots = feishu.targets(db, "wincc_report")
+    bots = _targets(db, report)
     result = "unconfigured"
     end = None
     ai_ok = None
@@ -388,10 +424,15 @@ def send(db, report, user_id, window=None, *, failed_names=None):
                 extra, ai_ok = ai.scheduled(content, names, lang)
                 texts += extra
             texts.append(LABELS["skipped"][LANGS.index(lang)].format(n=skipped))
+            # 等模型时机器人可能已停用、换厂或更换地址。只发给开始时就选中的、现在仍匹配的群。
+            db.expire_all()
+            current = _targets(db, report)
+            bots = [b for b in bots if b in current]
+            db.commit()
         else:
             db.commit()  # 等飞书时同样释放连接
-        result = "empty"
-        if texts:
+        result = "empty" if bots else "unconfigured"
+        if texts and bots:
             failures = feishu.broadcast(bots, lambda config: _post(config, body["title"], texts), report.lang)
             result = "sent" if not failures else "failed" if len(failures) == len(bots) else "partial"
             if failed_names is not None:
@@ -402,18 +443,19 @@ def send(db, report, user_id, window=None, *, failed_names=None):
         action="feishu",
         entity="wincc_report",
         entity_id=report.id,
+        extra={"plant_id": report.plant_id},
         new=dict(result=result, period=end) | ({} if ai_ok is None else dict(ai=ai_ok)),
     )
     db.commit()
     return result
 
 
-def _missed_shift(db, kind, last, window, lang):
+def _missed_shift(db, kind, last, window, lang, plant_id=None):
     """每小时报表：停机跨过了交班，上一班的最后一份（整班）没发出去 → 补这一份。
     更早的不补；本班内漏的几个小时下一份本来就带着。"""
     if kind != "hourly" or last is None:
         return None
-    sched = schedule_service.load_schedule(db).for_dept(None)  # 选矿厂，3C 再按来源分厂
+    sched = schedule_service.load_schedule(db).for_plant(plant_id or departments.legacy_plant(db))
     day, shift = sched.shift_at(datetime.fromtimestamp(window[0], get_settings().tz).replace(tzinfo=None))
     day, shift = sched.prev_shift(day, shift)
     start, end = map(_epoch, sched.shift_window(day, shift))
@@ -426,7 +468,7 @@ def run_due(now=None):
     now = now or schedule_service.local_now()
     with SessionLocal() as db:
         enabled = (WinccReport.enabled.is_(True), WinccReport.feishu.is_(True))
-        for r in db.scalars(select(WinccReport).where(*enabled)).all():
+        for r in db.scalars(select(WinccReport).join(Plant).where(Plant.enabled, *enabled)).all():
             try:
                 # 最后一分钟在结束后约 10 秒入库。
                 window = period(db, r, now - timedelta(seconds=15) if r.kind == "shift" else now, True)
@@ -439,11 +481,11 @@ def run_due(now=None):
                 last = r.last_period
                 claimed = db.execute(
                     update(WinccReport)
-                    .where(WinccReport.id == r.id, *enabled, WinccReport.last_period == r.last_period)
+                    .where(WinccReport.id == r.id, WinccReport.plant_id == r.plant_id, *enabled, WinccReport.last_period == r.last_period)
                     .values(last_period=end)
                 ).rowcount
                 if claimed:
-                    missed = _missed_shift(db, r.kind, last, window, r.lang)
+                    missed = _missed_shift(db, r.kind, last, window, r.lang, r.plant_id)
                     db.commit()
                     if missed:
                         send(db, r, None, missed)
@@ -465,12 +507,16 @@ def _deliver(key):
             if not _queues[key]:
                 del _queues[key]
                 return
-            config, lines = _queues[key].popleft()
+            config, lines, snapshot = _queues[key].popleft()
+        if snapshot is not None:
+            with SessionLocal() as db:
+                if snapshot not in feishu.enabled_bots(db):
+                    continue
         if feishu.deliver(key, config, lambda target: _post(target, "MICA · WinCC", lines)):
             log.warning("WinCC 报警发送失败，机器人 %s", key)
 
 
-def _enqueue(key, config, lines):
+def _enqueue(key, config, lines, snapshot=None):
     with _lock:
         if key not in _queues:
             _queues[key] = deque(maxlen=60)
@@ -478,12 +524,17 @@ def _enqueue(key, config, lines):
         queue = _queues[key]
         if len(queue) == queue.maxlen:
             log.warning("WinCC 报警队列已满，机器人 %s", key)
-        queue.append((config, lines))
+        queue.append((config, lines, snapshot))
 
 
-def _matches(bot, event):
+def _matches(bot, event, owners, points):
     if event["kind"] == "disk":
         return "disk" in bot.kinds
+    if not bot.accepts(owners.get(event["source"])):
+        return False
+    point = points.get(event.get("point_id"))
+    if event.get("point_id") is not None and (not point or point.source != event["source"]):
+        return False
     group = "offline" if event["kind"] in ("online", "offline") else "limit"
     return group in bot.kinds and (not bot.sources or event["source"] in bot.sources)
 
@@ -539,20 +590,18 @@ def _alarm_line(e, lang, points, sources):
 def notify(events, cfg):
     jobs = []
     with SessionLocal() as db:
-        targets = []
-        for bot in feishu.enabled_bots(db, cfg):
-            selected = [e for e in events if _matches(bot, e)]
-            if selected:
-                targets.append((bot.id, bot.config, bot.lang, selected))
-        if not targets:
-            return
-        sources = dict(db.execute(select(WinccSource.code, WinccSource.name)).all())
-        if any(e["kind"] in ("online", "offline") for _, _, _, selected in targets for e in selected):
-            redactor = outbound.Redactor(*outbound._people())
-            sources = {code: name if redactor.mask(name) == name else code for code, name in sources.items()}
+        active = set(db.scalars(select(Plant.id).where(Plant.enabled)))
+        sources, owners = {}, {}
+        for code, name, pid in db.execute(select(WinccSource.code, WinccSource.name, WinccSource.plant_id)
+                                          .where(WinccSource.plant_id.in_(active))):
+            sources[code], owners[code] = name, pid
         ids = {e["point_id"] for e in events if e.get("point_id")}
         points = {p.id: p for p in db.scalars(select(WinccPoint).where(WinccPoint.id.in_(ids)))}
-        for key, config, lang, selected in targets:
-            jobs.append((key, config, [_alarm_line(e, lang, points, sources) for e in selected]))
+        for bot in feishu.enabled_bots(db, cfg):
+            if bot.plant_id is not None and bot.plant_id not in active:
+                continue
+            lines = [_alarm_line(e, bot.lang, points, sources) for e in events if _matches(bot, e, owners, points)]
+            if lines:
+                jobs.append((bot.id, bot.config, lines, bot))
     for job in jobs:
         _enqueue(*job)

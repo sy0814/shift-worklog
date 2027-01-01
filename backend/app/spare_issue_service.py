@@ -20,7 +20,7 @@ from .schedule_service import local_now
 
 
 BASE_MODULES = ["spares", "equipment", "tasks", "projects", "workers", "stock"]
-ADMIN_MODULES = ["roles", "accounts", "configuration", "storage"]
+ADMIN_MODULES = ["roles", "accounts"]
 
 
 def safe_raw(value):
@@ -44,10 +44,17 @@ def source_name(value):
     return (value or "").replace("\\", "/").rsplit("/", 1)[-1] or None
 
 
+def business_issue():
+    """业务管理员能看的自检结果，操作记录里的快照也按此范围筛。"""
+    return or_(SpareIssue.visibility != "admin", SpareIssue.raw["module"].as_string().in_(ADMIN_MODULES))
+
+
 def visible_query(who, dept):
     query = select(SpareIssue).where(SpareIssue.department_id == dept)
-    if not who.is_admin:
+    if not who.is_company_admin:
         query = query.where(SpareIssue.visibility != "admin")
+    elif not who.is_ops:
+        query = query.where(business_issue())
     if equipment_access.view_plants(who) is not None:
         # 自检原始数据里也有部件名称和型号。列表、搜索、计数、详情和批量处理共用此范围。
         query = query.where(or_(SpareIssue.equipment_id.is_(None),
@@ -158,7 +165,7 @@ def outputs(db, rows, who):
             "created_by_name": people.get(row.created_by, ""), "updated_by_name": people.get(row.updated_by, ""),
             "resolved_by_name": people.get(row.resolved_by),
             "can_manage": who.dept_ok("spare.manage", row.department_id) and
-                          (row.visibility != "admin" or who.is_admin)})
+                          (row.visibility != "admin" or who.is_company_admin)})
     return result
 
 
@@ -315,7 +322,11 @@ def recheck_related(db, user, dept, *, spare_ids=(), item_ids=()):
 def self_check(db, user, dept):
     """Inspect current-workshop data and, for system admins, basic global health."""
     db.scalar(select(Department.id).where(Department.id == dept).with_for_update())
-    modules = list(BASE_MODULES) + (list(ADMIN_MODULES) if user.role == "admin" else [])
+    modules = list(BASE_MODULES)
+    if user.is_company_admin:
+        modules += ADMIN_MODULES
+        if user.is_ops:
+            modules += ["configuration", "storage"]
     counts = dict.fromkeys(modules, 0)
     findings = {}
     parts = list(db.scalars(select(SparePart).where(SparePart.department_id == dept, spare_service.current_catalog())))
@@ -327,7 +338,8 @@ def self_check(db, user, dept):
     own_teams = {item.id for item in teams if item.department_id == dept}
     workers = list(db.scalars(select(Worker).where(Worker.department_id == dept)))
     roles = list(db.scalars(select(Role)))
-    role_ids = {r.id for r in roles if r.department_id in (None, dept)}
+    plant = db.scalar(select(Department.plant_id).where(Department.id == dept))
+    role_ids = {r.id for r in roles if r.department_id in (None, dept) and r.plant_id in (None, plant)}
     users = list(db.scalars(select(User)))
     user_map = {item.id: item for item in users}
     tasks = list(db.scalars(select(Task).where(Task.team_id.in_(own_teams))))
@@ -490,8 +502,8 @@ def self_check(db, user, dept):
                 Task.project_id == item.id, Task.status.in_(("not_started", "in_progress"))).limit(1)) is not None:
             finding("projects", "project", item.id, "closed_with_open_tasks", "已结束项目仍有未完成子任务", category="system")
 
-    if user.role == "admin":
-        counts.update(roles=len(roles), accounts=len(users), configuration=1, storage=1)
+    if user.is_company_admin:
+        counts.update(roles=len(roles), accounts=len(users))
         for role in roles:
             value = role.permissions
             invalid = ({str(k): str(v) for k, v in value.items() if k not in permissions.PERMS or v not in permissions.PERMS[k]}
@@ -509,6 +521,8 @@ def self_check(db, user, dept):
             if invalid:
                 finding("accounts", "user", account.id, "invalid_link", "账号缺少有效人员、班组或登录关联", category="system",
                         admin=True, raw={"problems": invalid})
+    if user.is_company_admin and user.is_ops:
+        counts.update(configuration=1, storage=1)
         try:
             actual, expected = migrate.current_revision(db.connection()), migrate.head_revision()
             if actual != expected:
@@ -548,7 +562,7 @@ def self_check(db, user, dept):
                 continue
         elif row.raw.get("module") not in modules or row.source_key in findings:
             continue
-        if row.visibility == "admin" and user.role != "admin":
+        if row.visibility == "admin" and not user.is_company_admin:
             continue
         _auto_resolve(db, user, row)
         resolved += 1

@@ -83,9 +83,9 @@ On a computer, use the top navigation bar. The top bar order is Home, Tasks, Pro
 | "Projects" | "Projects" / "Scheduled inspections" / "Shutdown planning" | Everyone |
 | "Equipment" | Equipment list and tasks for each piece of equipment | Everyone |
 | "Spare parts" | Parts catalog, pending material, stock records, issues and Excel | Users with spare viewing permission, in the current workshop |
-| "Topology" (drop-down) | "Network topology": network devices, connections and fibre routes of the whole plant; "Camera topology": cameras, switches, IPs and photos | Everyone can view; editing needs a separate permission |
+| "Topology" (drop-down) | "Network topology": network devices, connections and fibre routes in the selected division; "Camera topology": cameras, switches, IPs and photos | Everyone can view; editing needs a separate permission |
 | "MPP MES" | Process diagrams, live values, trends and alarms (view only, see 10.5) | Users with MPP MES permission |
-| "Admin" (drop-down) | "Roles and permissions", "Training & exams", "Menu settings"…; at the bottom, "System (whole company)" links to "Settings", "Accounts & permissions", "Glossary", "Audit log" and "Feedback" | System administrators (a team group admin sees only what they may use, without "System") |
+| "Admin" (drop-down) | "Roles and permissions", "Training & exams", "Menu settings"…; at the bottom, "System (whole company)" links to "Settings", "Accounts & permissions", "Glossary", "Audit log" and "Feedback" | Company administrators (a team group admin sees only what they may use, without "System") |
 
 > With multiple workshops, the current workshop appears beside the system name in the top bar. Home, handover, tasks, attendance, schedule, projects, inspections and equipment show only the current workshop (see section 12).
 
@@ -137,7 +137,7 @@ By default, members can see their team's tasks, **start and finish tasks they ta
 ### 5.4 Shift log
 Below the task details, use **"Shift log"** to write notes while you work. Examples: "Oil pump pressure 0.15 MPa, low. Replaced filter element" and "One seal missing. Waiting for stores".
 - Write in any of the three languages. The system **translates automatically** into the other two and records who wrote each entry, at what time and on which shift.
-- You can write as many entries as needed. After **handover**, the next shift can see all earlier entries in its new task and add more.
+- You can write as many entries as needed. After **handover** within a division, the next shift can see earlier entries from that division in its new task and add more.
 - **📝 N** on a task card is the total number of log entries for the task, including earlier shifts. You can see at a glance whether the previous shift left notes.
 - If you made a mistake, you can delete your own entries. The deletion is recorded.
 - You can write entries offline. They are stored on the phone and uploaded automatically when you reconnect. The shift is based on when you wrote the entry.
@@ -238,7 +238,7 @@ Open "Tasks" or "Home" → "New task".
 - If a translation is inaccurate, use "Correct translation" to edit it. Edited translations are marked "Corrected". Machine translation will not overwrite them.
 
 ### 6.4 Hand over work between shifts
-One job forms one handover chain, with each shift working on one part. If your shift cannot finish the job:
+For a handover to another division, see 12.6. Within a division, each shift works on one part of a job. If your shift cannot finish the job:
 
 1. In task details, use “Add entry” under “Shift log” to record your progress and anything the next shift should know.
 2. In task details, click “Hand over”, or select several tasks under “Handover” on the home page and click “Hand over selected”.
@@ -447,13 +447,13 @@ If a result is unclear, tap "Why?". It lists each step **in the order it applies
 - **"Add equipment".** Equipment codes must be unique within the division. Name, area and note can be entered in just one language. The system translates the other two after saving. Editing a translation keeps your edit. Editing the original triggers translation again.
 - When you create or edit a task, you can select equipment (more than one if needed). The task card shows the first piece of equipment as "⚙ Code Name", followed by a count such as "+2" when there are more; task details list all of them. A task counts for every piece of equipment it is linked to.
 - Under “Actions”, open **“Components” → “Add part”**. Enter a name in one language. The system translates empty fields after saving. You can also enter a “Model” (saved as typed, not translated), a “Manufacturer” (used with the model to find the matching spare, see “Spare parts → Alerts”), tick “No spare needed” and add one “Photo” (on a phone you can take it directly); click the small photo in the table to enlarge it, and the model is also shown when you pick a part in a task. Use “Edit part” to edit the names, model and photo and clear any fields you want translated again. Use “Move up” and “Move down” under “⋯”. Use “Deactivate” for a part linked to a task and “Delete” for an unused part.
-- **Documents (drawings, manuals).** Under “Actions”, click **“Documents”**. Everyone in the division can preview them on screen; downloading the original needs “Download original documents” (system administrators only by default). Without it there is no “Download” button, and files that cannot be previewed, such as Word and Excel, cannot be opened. Uploading needs the role permission “Upload equipment documents” and deleting needs “Delete equipment documents” (the administrator assigns them under “Admin → Accounts & permissions → Roles & permissions”). Choose the type (Manual / Drawing / Other), optionally a title, then “Upload” and pick the file (PDF, Word, Excel, text, image, DWG / DXF, ZIP, max 200 MB). The system reads the text from PDF, Word and text files (“Searchable”); images and scanned PDFs are only stored (“Not searchable”).
-- **WinCC points.** Under “Actions”, click **“WinCC points”** to link WinCC points to this equipment. You need the role permission “WinCC points: link to equipment” and permission to edit equipment; at first only the system administrator has it.
+- **Documents (drawings, manuals).** Under “Actions”, click **“Documents”**. Everyone in the division can preview them on screen; downloading the original needs “Download original documents” (company administrators only by default). Without it there is no “Download” button, and files that cannot be previewed, such as Word and Excel, cannot be opened. Uploading needs the role permission “Upload equipment documents” and deleting needs “Delete equipment documents” (the administrator assigns them under “Admin → Accounts & permissions → Roles & permissions”). Choose the type (Manual / Drawing / Other), optionally a title, then “Upload” and pick the file (PDF, Word, Excel, text, image, DWG / DXF, ZIP, max 200 MB). The system reads the text from PDF, Word and text files (“Searchable”); images and scanned PDFs are only stored (“Not searchable”).
+- **WinCC points.** Under “Actions”, click **“WinCC points”** to link WinCC points to this equipment. You need the role permission “WinCC points: link to equipment” and permission to edit equipment; at first only the company administrator has it.
 - **Linking in bulk.** When there are many points with inconsistent tags, click **“Link points in bulk”** above the list. Points are grouped by the start of their tag; choose one piece of equipment per group. “Suggested” holds the groups for which the system found equipment, with the reason (symbol on a screen, equipment code, abbreviation and number, comment…); under “Not recognised” you choose it yourself. Open “Points” to leave out points you do not need or change the use of on/off points. Nothing is saved until you tick groups and click “Link selected”. Existing links are not changed; edit them in the “WinCC points” window of that equipment. Totals and status words are not ticked, because they would cause false anomaly warnings. Pinyin initials of Chinese names are recognised automatically; enter other abbreviations under “Abbreviations”. Permissions are the same as for “WinCC points”.
   1. Tick points under “All points”. “suggested” means the tag or name contains the equipment code; you can click “Tick all suggestions”. **A suggestion can be wrong, so check each one.**
   2. Under “Selected”, choose the use of each point (Running signal / Fault signal / Other) and a part (optional). Running signal: 1 = running, fault signal: 1 = fault; on/off points only.
   3. Click “Save”. One point can be linked to several pieces of equipment. Equipment with linked points cannot be deleted until you remove them here.
-- **Fault snapshot**: when equipment with linked WinCC points has a fault, the system saves the curves before and after the fault within a few minutes; nothing has to be filled in. Open it in the task details under “Fault snapshot”, or on the timeline of that equipment in the equipment statistics. You need the role permission “Fault snapshots: view” and access to that task; at first only the system administrator has it.
+- **Fault snapshot**: when equipment with linked WinCC points has a fault, the system saves the curves before and after the fault within a few minutes; nothing has to be filled in. Open it in the task details under “Fault snapshot”, or on the timeline of that equipment in the equipment statistics. You need the role permission “Fault snapshots: view” and access to that task; at first only the company administrator has it.
   1. Each point has its own curve. **The red line is the fault time**, and a break in the line means no data. Point at a curve (touch it on a phone) to see the value at that moment (over longer periods it is the average, with the minimum and maximum in brackets); on a computer the ← → keys also work.
   2. Above the curves choose “± 10 min”, “Per second, all”, “± 1 day” or “7 days before – 1 day after”.
   3. The fault time is estimated by the program and can be wrong. People with permission click **“Change time”** and enter the real time; the data is then captured again. **Per-second data is kept for only a few days, so change it soon.**
@@ -472,7 +472,7 @@ If a result is unclear, tap "Why?". It lists each step **in the order it applies
 - **"Check result"** in the task details lists every piece of equipment of the task. Anyone who can start / complete or edit the task can click "OK", "Problem fixed" or "Problem not fixed" there and choose "Part" and "Fault category"; it is saved at once (needs a connection to the server). The task card shows "⚠ N problem(s) not fixed".
 - **"AI guess"** next to a part or category means the system guessed it from the work text (separately for each piece of equipment). Once you change it, your choice is kept and not overwritten; on handover each piece of equipment's result moves to the next segment.
 - Click the **task count** to see that equipment's tasks (open / all).
-- **"Export Excel"** (needs "Export equipment list and statistics to Excel", system administrators only by default). Each language has its own column so Serbian colleagues can check the entries.
+- **"Export Excel"** (needs "Export equipment list and statistics to Excel", company administrators only by default). Each language has its own column so Serbian colleagues can check the entries.
 - **"Import Excel".** Rows are matched by equipment code. Existing codes are updated and new codes are added. Check the file, then confirm. One bad row blocks the whole import.
   - Headers can be in Chinese, Serbian or English.
   - To specify a language, use a header such as "Name sr". A column with no language uses the current interface language.
@@ -495,7 +495,7 @@ Next to the "Equipment" page title, switch to **"Statistics"**. Administrators, 
 
 ### 10.2 Spare parts
 
-Open "Spare parts" in the top navigation, or "More" on a phone. There are three tabs: "Parts catalog", "Stock records" and "Issues". Members can view their workshop's stock and request material for their own tasks. Catalog management, stock confirmation, counts and Excel operations require the relevant permissions. System administrators can authorize designated stock handlers in Roles & permissions.
+Open "Spare parts" in the top navigation, or "More" on a phone. There are three tabs: "Parts catalog", "Stock records" and "Issues". Members can view their workshop's stock and request material for their own tasks. Catalog management, stock confirmation, counts and Excel operations require the relevant permissions. Company administrators can authorize designated stock handlers in Roles & permissions.
 
 Create the part first, then receive stock into a location. When adding or editing a part, "Name" and "Model" have a red asterisk and must be filled in (if you do not know the model yet, enter "待确认", "未知" or "-": the part saves, the catalog still shows "Missing: model" and the check keeps reminding you; "/" or "*" also save, but the system treats them as a real model and stops reminding). Main technical parameters, manufacturer and applicable equipment may stay empty. Also choose the unit; photos are optional and an empty code is generated automatically. The location has three boxes: "Store / area" (required), "Shelf" and "No." (optional), saved as for example "Main store / A / 12". Store names already used in the workshop are suggested, and the part's existing locations are listed below; click one to fill it in. One code can have several locations, with a total shown. Editing catalog information never overwrites stock. **Units** are pcs, set, unit, m, kg and l, chosen when adding or editing a part; a part that has never been received can also change its unit in the "Receive" dialog, but not after the first receipt. Pcs, sets and units use whole numbers; metres, kilograms and litres allow decimals. Negative stock is not allowed.
 
@@ -508,7 +508,7 @@ The details drawer has separate "Main technical parameters" and "Manufacturer" f
 2. In task material, search a model such as `6ES7532-5HF00-0AB0`, select a location and quantity 1, and press "Request material". This reserves availability. The task and stock page show the same pending request; it is not yet an issue.
 3. An authorized handler presses "Confirm issue" on that request. Repeated confirmation, retrying or confirming from another entry point does not deduct again. Do not register a second manual issue for the same task use: the system returns the existing record. Explicitly add further material, with a reason, only when another item is actually needed.
 4. With 5 on hand, requesting 1 gives 5 on hand, 1 reserved and 4 available. Confirmation gives 4 on hand, 0 reserved and still 4 available. Cancelling a pending request releases its reservation.
-5. Return unused, serviceable material against the original issue, up to its remaining quantity. Handovers and continuing work retain the complete task-chain material history without another deduction. Equipment matching is a recommendation and never issues material automatically.
+5. Return unused, serviceable material against the original issue, up to its remaining quantity. Handovers and continuing work retain the material history within the same division without another deduction. Equipment matching is a recommendation and never issues material automatically.
 
 Manual requests on the stock page use the same confirmation flow. Counts record the actual quantity and a reason, creating adjustment records rather than overwriting history. Counts cannot reduce stock below reserved quantities. Location transfers keep the total unchanged. Authorized corrections reverse receipts, counts or transfers while retaining the original record; issued material uses returns.
 
@@ -550,7 +550,7 @@ Open "Issues" to review "Needs review" findings, switch to "Resolved", or search
 
 At the end it shows how many were processed and how many skipped (already in that state or not applicable). At most 5,000 at once.
 
-Users with part-management permission can select "Run self-check" for current-workshop part information, equipment, task / project / worker links, and consistency between balances, reservations and movement records. System administrators also check roles / accounts, the database migration version, and existing backup / disk health information. The page shows the scope actually checked and when it finished. The check records findings and does not automatically change quantities, equipment ownership or source information.
+Users with part-management permission can select "Run self-check" for current-workshop part information, equipment, task / project / worker links, and consistency between balances, reservations and movement records. Company administrators also check roles and accounts. Checking the database version, backups and disk health requires both administrator permissions. The page shows the scope actually checked and when it finished. The check records findings and does not automatically change quantities, equipment ownership or source information.
 
 For part information the check requires only the **name and model** (enough to find the part among existing parts). Code, manufacturer, main technical parameters and applicable equipment may stay empty and raise no finding; see what is missing under "Data to complete" in the parts catalog (above).
 
@@ -561,14 +561,18 @@ For part information the check requires only the **name and model** (enough to f
 
 For the last two, click “Unlink with note” in “Alerts” and enter a reason (default “The equipment has been decommissioned”): disabled and other-workshop equipment is removed from the applicable equipment, the reason is stored in “Reason there is no equipment part”, the alert closes and the check no longer reports it. Only this step stops the alert; to be reminded again, clear the reason when editing the spare.
 
-Repeated checks reuse an existing finding. A self-check finding resolves when a later check confirms the correction. A finding you mark as "Resolved" stays closed while the problem is exactly the same. It reopens only if the problem changes (for example another field goes missing or a quantity difference changes) or returns after being fixed. For imported findings linked to an active part of this workshop, the check marks clearly recognizable old "资料待补" / "备件资料缺少" reminders as resolved, keeping the original text, raw data and notes; if the name or model is still missing, the check reminds you about that separately. Manual entries, equipment mapping, unlinked parts and unrecognized imported findings still need review. Manual and imported notes and their review status are retained. Global role / account, database and backup / disk findings are visible only to system administrators; current-workshop findings follow the viewing permissions.
+Repeated checks reuse an existing finding. A self-check finding resolves when a later check confirms the correction. A finding you mark as "Resolved" stays closed while the problem is exactly the same. It reopens only if the problem changes (for example another field goes missing or a quantity difference changes) or returns after being fixed. For imported findings linked to an active part of this workshop, the check marks clearly recognizable old "资料待补" / "备件资料缺少" reminders as resolved, keeping the original text, raw data and notes; if the name or model is still missing, the check reminds you about that separately. Manual entries, equipment mapping, unlinked parts and unrecognized imported findings still need review. Manual and imported notes and their review status are retained. Company administrators see role and account findings. Database, backup and disk findings require both permissions. Access to other findings follows the viewing permissions for the current workshop.
 
 **Upgrade compatibility:** technical information held in older notes using the compatibility format is placed into the new fields during upgrade, retaining its source. The drawer and edit form show only the user-written note; saving them preserves the internal source record. An upgrade does not convert installed equipment quantities into stock or overwrite receipt, issue or count records.
 
 Stock changes need online confirmation. Offline values may be cached; saved input is not a successful issue. Reconnect, refresh availability and confirm.
 
 ### 10.3 Network topology
-On a computer: hover over "Topology" and choose "Network topology". On a phone: "More" → "Network topology". There is one register for the whole plant. The language follows the system; remarks stay in the original language.
+On a computer, hover over “Topology” and choose “Network topology”. On a phone, open “More” and tap “Network topology”. The map follows your interface language. Remarks stay in their original language.
+
+Each division has its own network and camera maps. Both open in the division of the current workshop. If you have access to several divisions, choose one above the map. The selector stays hidden when only one division is in use. New maps start blank. Previous maps, versions and drafts stay with the concentrator.
+
+Save before switching, or follow the prompt to keep a draft. To resume, open the original division in the same browser and account. If you sign in again with the same account, you can continue saving. Reopen the page if you switch accounts. Undo applies to the open map. Check the division before importing or saving. If the workshop moved or someone saved a new version, back up your changes and reopen the map to compare.
 
 - **"Site map"**: fibre cables between areas and to other places. Click an area for details, double-click to open its diagram.
 - **"Area diagram"**: "Topology" shows where a line goes; "Cabinet panels" shows every port by cabinet. Click a device for its connections, click a port for the whole line.
@@ -589,10 +593,10 @@ On a computer: hover over "Topology" and choose "Network topology". On a phone: 
 - **Export**: "Export xlsx" and "Download HTML" (offline copy) in the file menu; CAD drawings in Chinese, English, Serbian or bilingual on the area diagram.
 - **First use**: someone with edit and import permission chooses "Import register HTML" in the file menu, picks the old file, confirms and clicks "Save".
 
-Permissions are in "Roles & permissions": everyone has "Network topology: view"; "Network topology: edit" is for system administrators only by default. Exporting and importing files have their own permissions, "Both topologies: export" and "Both topologies: import files", also for system administrators only by default; importing needs the edit permission too.
+Permissions are in "Roles & permissions": everyone has "Network topology: view"; "Network topology: edit" is for company administrators only by default. Exporting and importing files have their own permissions, "Both topologies: export" and "Both topologies: import files", also for company administrators only by default; importing needs the edit permission too.
 
 ### 10.4 Camera topology
-"Topology" → "Camera topology" (on a phone under "More"). There is one for the whole plant. The language follows the system; camera names stay as they are.
+"Topology" → "Camera topology" (on a phone under "More"). Each division has its own photos, translations and version history. See 10.3 to switch divisions. The language follows the system; camera names stay as they are. The browser can cache photos and thumbnails for the same account and division for 12 hours.
 
 - **Line colours**: blue is copper cable, gold is fiber, dashed red is to be verified. Until someone changes it, a link to a device in another area shows as fiber and a link within the same area as copper. To change it, click the device and choose under “Cable to uplink” on the right; it is saved automatically and can be undone. Moving a device to another uplink resets it to the rule. A stretch shared by several devices is shown as fiber if any of them uses fiber.
 - **Search**: every search box follows the same rules. Entries that start with your text come first and the matching letters are marked orange; matches inside a word come last (for “MI”, KeraMIcka is at the end). “MI-” with the dash lists only names starting with MI-. “D1” lists D01, then D10–D19; “D01” lists only D01. Several words separated by spaces must all match; Serbian letters can be typed without diacritics. In “Unassigned”, partial matches are listed under a note and “Select all” skips them.
@@ -610,10 +614,10 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 - **Someone saved first**: a red bar appears. Choose "Download my changes", then "Load the latest version". Offline changes stay on this computer and are saved when the connection returns.
 - **Moving to another system**: "Export data" in the import / export menu, then "Import data" on the other system. Map, photos and names in all three languages come along. If the other system already has data, you are warned that it will be replaced. For first use you can also pick the old stand-alone HTML.
 
-**Who can edit.** By default everyone can view and only system administrators can edit, export and import (export and import are separate permissions: "Both topologies: export" and "Both topologies: import files"). People without the permission do not see the edit buttons, and the server refuses their changes. To let others edit, a system administrator opens "Admin" → "Accounts & permissions" → "Roles & permissions":
+**Who can edit.** By default everyone can view and only company administrators can edit, export and import (export and import are separate permissions: "Both topologies: export" and "Both topologies: import files"). People without the permission do not see the edit buttons, and the server refuses their changes. To let others edit, a company administrator opens "Admin" → "Accounts & permissions" → "Roles & permissions":
 
-- **Managers**: choose "Team group manager", open "Topology", set "Camera topology: edit" to "whole company" and click "Review & save". There is one map for the plant, so every team group manager can then edit all of it.
-- **Selected people**: create a new role, set "Camera topology: edit" to "whole company", save it, then give that role to the person in the worker roster. Each person has one role only, so choose their present role under "Starting permissions" when you create the new one, then set the same sign-in method.
+- **Managers**. Choose “Team group manager”, open “Topology”, set “Camera topology: edit” to “own division” and click “Review & save”. Managers can then edit the entire map of their own division. Choose “whole company” only for people who maintain maps across divisions.
+- **Selected people**: create a new role, set "Camera topology: edit" to "own division", save it, then give that role to the person in the worker roster. Each person has one role only, so choose their present role under "Starting permissions" when you create the new one, then set the same sign-in method.
 
 **After deploying the system to a new server** the map is empty. Import the data once:
 
@@ -625,7 +629,11 @@ Permissions are in "Roles & permissions": everyone has "Network topology: view";
 The exported files (the downloaded HTML too) contain real IP addresses and site photos. Do not share them publicly.
 
 ### 10.5 MPP MES (formerly WinCC monitoring)
-"MPP MES", in the top row of the "Concentrator" page, and an item in the top menu of your team group (on a phone, under "More"). The collector sends WinCC data to this server in one direction only, and you view it on this page. **You can only look; equipment cannot be controlled from here.** At first only the system administrator sees it. Give other roles access under "Roles & permissions → MPP MES".
+Open "MPP MES" from the top row of your division’s page, such as "Concentrator". You can also find it in your team group’s top menu (on a phone, under "More"). The collector sends WinCC data to this server in one direction only, and you view it on this page. **This page is read-only. You cannot control equipment from here.** At first only the company administrator sees it. Give other roles access under "Roles & permissions → MPP MES".
+
+If you can view several divisions, select one at the top and save your changes before switching. Each division has its own diagrams, points, trend groups, alarm history and reports. Equipment links and fault snapshots use points from that division. Changes to the shared parts library can affect diagrams in other divisions. Each source letter must be unique across the company.
+
+Shift reports and alarm counts use the shift times of the division that owns the source. When setting up data output or alarms for a division’s bot, leave the source list empty to include all sources in that division. Sources added to other divisions stay out. Existing addresses and access keys still work.
 
 - **Top right** shows the state of each source and how much data arrived in the last hour. When it says "Offline" or "Data not updating", the equipment fades and values show "—". Old values are never shown as current.
 - **Process diagram**: green is running (and moves), grey is stopped, blinking red is a fault, faded means no data. Zoom with the wheel or two fingers, drag to move (you can zoom out only as far as the whole diagram, and cannot drag past its edges). Click a machine for its values, then "Show trend"; **double-click a machine to open its trend directly**. "Full screen" keeps just the diagram and the row for switching diagrams; on a phone it turns to landscape by itself (hold the phone sideways). Return with "Exit full screen" or the back key. The numbers next to "Running", "Stopped" and "Fault" count the devices on this diagram; click to jump to one, click again for the next. A ⚠ after a diagram name shows how many faults it has. "‹" and "›" change the diagram. On a computer, tablet or unfolded foldable phone, full screen (when there is more than one diagram) lists all diagrams as buttons above the diagram; click one to switch to it, and the red number is its fault count. Buttons with a dashed border are data panels and open in a window.
@@ -633,12 +641,12 @@ The exported files (the downloaded HTML too) contain real IP addresses and site 
 - **Download HTML** (needs "MPP MES: export"; with edit permission it is under "Manage diagrams"): saves the diagram and the current values as one file that opens without a network. It contains real tags, so do not publish it.
 - **List**: search tags and names. "Problems only" keeps bad, outdated and out-of-limit points. Tick up to 8 points, then "Show trends". For points you do not need, tick them and click "Disable selected" (edit permission): they are no longer shown, recorded or alarmed, and their history is kept. Find them under "Disabled points" and click "Restore selected" to bring them back.
 - **Comment**: when a variable has a comment, it is shown in the list, diagrams, trends, alarms and reports; without one the variable name is shown. In the list click "Edit" and fill in any one language, the other two are translated automatically and can be corrected. If you change only one language, the other two are translated again; untick "If only one language changed, translate the other two again" to avoid that.
-- **Export variables, Import variables**: above the list; they need "MPP MES: export" and "MPP MES: import", system administrators only by default. Exporting trends to CSV needs the export permission too. Export saves the filtered points as CSV. Edit it in Excel, then click "Import variables" (edit permission); rows are matched by the variable name in the first column. Put the comment in the Comment column in any one language. The changes are listed first and saved only when you click "Import". Rows that match the same variable, or whose column count differs from the header, are marked and not imported. If a variable name is only digits (such as 001), Excel drops the leading zeros when it opens the file directly; use "Data → From Text/CSV" and set the first column to text. Empty cells change nothing; existing comments are kept unless you tick "Replace existing comments too". Variables that are not in the system are not created, add them in the collector first. The other languages are translated in the background, a few minutes for several hundred points.
+- **Export variables, Import variables**: above the list; they need "MPP MES: export" and "MPP MES: import", company administrators only by default. Exporting trends to CSV needs the export permission too. Export saves the filtered points as CSV. Edit it in Excel, then click "Import variables" (edit permission); rows are matched by the variable name in the first column. Put the comment in the Comment column in any one language. The changes are listed first and saved only when you click "Import". Rows that match the same variable, or whose column count differs from the header, are marked and not imported. If a variable name is only digits (such as 001), Excel drops the leading zeros when it opens the file directly; use "Data → From Text/CSV" and set the first column to text. Empty cells change nothing; existing comments are kept unless you tick "Replace existing comments too". Variables that are not in the system are not created, add them in the collector first. The other languages are translated in the background, a few minutes for several hundred points.
 - **Getting comments from WinCC**: ① In MICA click "Export variables", then "Import variables → Download WinCC comment script". ② Copy both files to the computer with the WinCC project and, under the Windows account that opens the project, right-click the script, choose "Run with PowerShell" and pick that CSV; if the table has several sources, enter the code of the source on that computer, and run the script once on each WinCC. The script only reads and changes nothing in WinCC. ③ Copy the resulting `wincc-comments-….csv` back and click "Import variables". Tag comments exist since WinCC V7.4 SP1. If the script does not work, export the tags from WinCC to CSV (name in the first column) and import that file.
 - **Trends**: each point has its own lane on a shared time axis. Hover to read a moment. Where data did not arrive the line breaks; it is not zero. The last minute or so is dashed at first and turns solid once stored. Drag left or right with the mouse (on a phone, drag the time axis at the bottom) to see other times, use "＋" and "－" to zoom, and "Back to live" to return to now. "Export CSV" opens in Excel.
 - **Trend window**: double-click a machine to open it; the diagram behind keeps updating. Drag the title bar to move it and the bottom-right corner to resize it; on a phone it stays in the lower half of the screen. Slide across the curve to read values. Tick the signals to show at the top; with "Compare" on, double-clicking another machine adds its curves (8 at most). Readings in a data panel can be double-clicked too. Values match the diagram; "Raw value ×0.01" beside the title means they have already been converted by that factor, while the "Trends" page still shows raw values.
 - **Display settings** (edit permission): set "Whole plant (default)" first. For a workshop that differs, choose it under "Applies to", tick "Custom" and change the item. You can choose which diagrams the workshop sees, whether diagram names show the prefix (folder name) and suffix (such as ".json"), which pages and columns appear, and more. Each employee gets the settings of the workshop their unit belongs to. Only diagrams are limited, not the tag list or trends.
-- **Data output API** (system administrator, at the bottom of "Settings"): lets other systems read data. "Add a system" creates a key that is shown only once, so copy it straight away. "Add a push target" sends the latest values to a URL at a set interval; click "Send a test" first. Data can only be read; equipment cannot be controlled.
+- **Data output API** (system operator, at the bottom of "Settings"): lets other systems read data. "Add a system" creates a key that is shown only once, so copy it straight away. "Add a push target" sends the latest values to a URL at a set interval; click "Send a test" first. Data can only be read; equipment cannot be controlled.
 - **Trend groups**: choose points and a time span, click "Save as group" and name it. Later just pick the group; after changing the points click "Update group". Groups and your last selection belong to your account, so they are there on any computer, and others do not see them.
 - **Alarms**: three tabs.
   - **Active faults**: faults reported by WinCC itself that have not cleared, newest first, updated automatically. Messages are shown exactly as in WinCC. Acknowledge them in WinCC; here you can only look.
@@ -685,15 +693,15 @@ If you chose the wrong file (password book, raw WinCC export, a file that still 
 
 **Alarms**: in "List" click "Edit", enter the low and high limits, "for … s" for each, and tick "Alarm outside limits". For example, low limit 20 for 10 s means the alarm comes after the value has been below 20 for 10 seconds. If the value comes back, the count restarts; 0 = at once. Yellow in the list means the limit has just been passed, red means the alarm is confirmed.
 
-**Alarms to more Feishu groups** (administrator): "Settings → More Feishu bots → Add bot", enter the address of the group's custom bot, choose what it gets (limits, offline, disk nearly full) and the sources, then click "Send a test".
+**Alarms to more Feishu groups** (system operator): under “Settings → More Feishu bots”, check the division, click “Add bot”, enter the address of the group's custom bot, choose what it gets (limits, offline, disk nearly full) and the sources, then click "Send a test".
 
 **Anomalies (trial)**: open “Alarm log → Anomalies (trial)”. First link WinCC points to the equipment (Equipment → Actions → WinCC points) and mark the running signal. Once an hour the system records values that are high or low compared with normal running over the last 30 days, and unexpected stops. It only records and sends no notifications. Checking starts after 48 running hours; the page shows how far each equipment has got. Please mark each entry “Real” or “False alarm”.
 
-**Reports to Feishu**: "Reports → New report", then choose every hour / every shift / daily / weekly / monthly, the time, language and points. "Preview" shows the latest period and "Send now" sends it at once. "Every hour" is for belt tonnage: instead of points you choose belt data panels (rows named like "7-8", the first value being that hour's weight), and the numbers are the hourly weights the MES already collects. As soon as the MES writes the value after each hour, it posts the hours of the shift so far and their average; the last one covers the whole shift, only values refreshed after that hour count (the panel keeps them for a day), otherwise "—" (sent anyway five minutes before the next hour), and no AI summary is added. An administrator sets up the Feishu bot once.
+**Reports to Feishu**: "Reports → New report", then choose every hour / every shift / daily / weekly / monthly, the time, language and points. "Preview" shows the latest period and "Send now" sends it at once. "Every hour" is for belt tonnage: instead of points you choose belt data panels (rows named like "7-8", the first value being that hour's weight), and the numbers are the hourly weights the MES already collects. As soon as the MES writes the value after each hour, it posts the hours of the shift so far and their average; the last one covers the whole shift, only values refreshed after that hour count (the panel keeps them for a day), otherwise "—" (sent anyway five minutes before the next hour), and no AI summary is added. A system operator sets up the Feishu bot once.
 
 Preview and Feishu show the sample arrival rate and valid data rate for each point. Both use the expected sample count as the denominator. Bad samples count only toward arrivals. Valid zeros count in statistics. Below the provisional 80% valid data threshold or with no expected samples, the report shows “Insufficient data, assessment deferred”. Missing samples do not imply equipment failure. Other points are assessed as usual.
 
-**First setup (administrator)**:
+**First setup**. A system operator handles steps 1–3. A user with permission to edit MPP MES handles step 4.
 1. "Settings → Add source", enter a name and the collector's IP, tick "Enabled" and click "Save".
 2. Click "Generate key" and enter it in the program on the collector. The key is shown only once.
 3. Install the collector program (64-bit, OPC DA and OPC UA, starts with Windows). See `collector/README.md`. If the collector cannot read WinCC, an operator station can read it and the collector only forwards the data; that is described there too.
@@ -707,7 +715,10 @@ You can change how long data is kept; a shorter time deletes the older data. The
 
 ## 11. Administrators
 
-Open "Admin".
+Existing system administrators keep both permissions after the upgrade. Their sign-in stays the same.
+
+- **Company administration** covers divisions, workshops, people, appointments, accounts, roles, business settings, the glossary, feedback and the audit log. Use the Admin menu. In this guide, a company administrator is someone with this permission.
+- **System operations** covers the server address, storage, backup and restore, updates, API keys, Feishu bots and MPP MES data reception and output. If this is your only permission, you land on System settings. The top bar opens MPP MES settings and lets you change your password. With multiple divisions, choose one before configuring sources or output.
 
 ### 11.1 Worker roster
 Open "People & schedule" → "Workers".
@@ -719,9 +730,10 @@ Open "People & schedule" → "Workers".
 - "Open accounts for people without one" creates accounts for everyone in the roster who still needs one.
 - Use "Add column" to add custom columns, such as phone or certificate. You can rename or delete them.
 - "Import Excel" / "Export Excel". Rows are matched by employee number. Check then confirm. People missing from the sheet are kept. Unrecognized headers become new columns. Marking a person inactive also disables their account; if they return, enable the account separately.
+- Imports keep existing roles. New workers start as Team members. To change a role, assign it in the roster.
 - Buttons on each row:
   - "Photo": uploaded photos are cropped to a square automatically.
-  - "Account": open an account, reset the password, disable or unlock it. Except for the system administrator, you do not see this button for people with more permissions than you.
+  - "Account": open an account, reset the password, disable or unlock it. Except for the company administrator, you do not see this button for people with more permissions than you.
   - "Long-term schedule": set a personal cycle or change teams.
   - **"Delete"** (red and last): deletes only people **whose records have never been used**, such as test entries or mistakes, along with their accounts. If the person has tasks, attendance, overtime, sign-ins or audit records, the system tells you where the record was used. Turn off "Active" to keep their history.
 - In the "Role" column, choose "Shift leader", "Deputy leader", "Team member" or a custom role.
@@ -751,35 +763,49 @@ Scopes:
   - **"own workshop"**: all teams in the person's workshop.
   - **"own division"**: all workshops of the person's own division. People with "View tasks" at this scope (for example, a plant manager) can switch between them in the top bar.
   - **"whole company"** (previously "whole plant"): all workshops of every division. People with "View tasks" at this scope can switch to any workshop.
-  - System administrators can click "Company-wide permissions" at the top right to see which roles have permissions at this scope, and choose "Keep company-wide" or "Own division only" for each. The topologies, MPP MES and the overview exist only once for the whole company, so a role with only these can only be kept. Nothing is changed automatically.
+  - Company administrators can click "Company-wide permissions" at the top right to see which roles have permissions at this scope, and choose "Keep company-wide" or "Own division only" for each. You can limit permissions for both maps, MPP MES and the operations overview to the person’s own division. Nothing is changed automatically.
 
 - Use "Search permissions" or tick "Allowed only" to shorten the list.
 - **"Name & settings"**: the role name, the sign-in method ("Management account (username + password)" / "Personal account (photo + personal password)") and "Show on its own on home page", which lists the role separately at the top of the shift's people list. Roles you created are also deleted here.
-- **"Who can use it"** (only with several workshops, also under "Name & settings"): a "Built-in (whole company)" role can be chosen in every workshop, and permission changes apply company-wide; a role for one workshop is not in the other workshops' role list and cannot be chosen there (people on loan still show their own role name). Roles are listed in these two groups on the left. If people in other workshops still have the role, change their role first. "Team member" always stays company-wide.
-- **"New role"**: enter a name and choose the starting permissions (minimum, or a copy of an existing role). With several workshops, a new role is for the current workshop by default; you can also choose "Built-in (whole company)". Then give the role to people in "Workers".
+- **Who can use it**. Under “Name & settings”, company administrators can choose “Shared company-wide”, share a role within one division or limit it to one workshop. Change the roles of people outside the new scope first, including inactive workers. “Team member” always stays company-wide.
+  - A role shared within a division is available to its workshops and to staff who report directly to that division or one of its subdivisions. People keep it when moving within the division. When they leave, they revert to Team member. A workshop-only role ends when the person leaves the workshop.
+  - Check each permission too. For example, to let local staff edit only their own maps, share the role within the division and set the edit permission to “own division”.
+- **"New role"**: enter a name and choose the starting permissions (minimum, or a copy of an existing role). With several workshops, a new role is for the current workshop by default; you can change who can use it. Then give the role to people in "Workers".
 - On a computer, **"Compare roles"** shows all roles in one table; tick "Differences only" to see where they differ. The table is read-only.
 - If you are told that someone else just changed the role, the page already shows the latest version; make your changes again. If you are told that the page is outdated, refresh it.
-- System administrators are unrestricted. The built-in "Workshop manager" role can manage almost everything in its workshop, including the roster and teams. See [12.3](#123-workshop-administrators).
-- **See exam results in the worker roster**: no / own team / own workshop. By default only system administrators and workshop managers see them; choose "own team" to let team leaders see them. Only the result is shown, not the questions or answers.
+- Company administrators have all business permissions. The built-in "Workshop manager" role can manage almost everything in its workshop, including the roster and teams. See [12.3](#123-workshop-administrators).
+- **See exam results in the worker roster**: no / own team / own workshop. By default only company administrators and workshop managers see them; choose "own team" to let team leaders see them. Only the result is shown, not the questions or answers.
 - The roster has four separate permissions: details, assigning roles, accounts and personal long-term schedules. They can go to different people.
 
 ### 11.3 Accounts
-Open "Admin" → "Accounts & permissions" → "Accounts". This page lists all sign-in accounts. Create **system administrator** accounts here. Open other accounts in the worker roster. Click "Account" to change the username or password (the same window as in the roster); you can also unlock and disable accounts. Use "Relink" to link an account to the right person in the roster. For example, link an old team leader account such as t1_leader1 to the actual team leader. The username, password and history stay the same. If the account automatically opened when that person became a team leader has never been used to sign in, it is automatically deleted. Then delete or disable the old roster entry (the person with the same name as the account). You can **delete** administrator accounts that have never signed in. Accounts linked to roster entries are deleted together with the person in the roster.
+In “Accounts & permissions”, find the administrator by username and click “Access”. Select a permission to grant it or clear it to revoke it. Click “Save”, check the username and the permissions before and after the change, then confirm. The change applies on the next request. Refresh an older page to see the new controls.
+
+- You can grant or revoke only the permissions you hold. With System operations alone, you see only administrator accounts here. You cannot create accounts, reset another person's password or edit staff roles. Managing an account with System operations, including resetting its password, disabling it or deleting it, requires both permissions.
+- Select at least one permission per administrator account. Grant access to the next person and check that they can sign in before giving up your own access. Each permission must stay with at least one active user who can sign in. Temporarily locked accounts do not count. You cannot disable or delete your own account.
+
+Company administrators can view all sign-in accounts under "Admin" → "Accounts & permissions" → "Accounts". Create separate administrator accounts here. Open other accounts in the worker roster. Click "Account" to change the username or password (the same window as in the roster); you can also unlock and disable accounts. Use "Relink" to link an account to the right person in the roster. For example, link an old team leader account such as t1_leader1 to the actual team leader. The username, password and history stay the same. If the account automatically opened when that person became a team leader has never been used to sign in, it is automatically deleted. Then delete or disable the old roster entry (the person with the same name as the account). You can **delete** administrator accounts that have never signed in. Accounts linked to roster entries are deleted together with the person in the roster.
 
 If "**Left, can still sign in**" appears next to the heading, tick it, check the people and disable their accounts (earlier Excel imports did not disable the account).
 
-With several workshops, the accounts of the current workshop are shown first; use the list at the top right to choose another workshop or "All workshops". System administrator accounts are always shown.
+With several workshops, the accounts of the current workshop are shown first; use the list at the top right to choose another workshop or "All workshops". Separate administrator accounts are always shown.
 
 ### 11.4 Settings
+
+The page shows only settings you can manage. Company administration covers the system name, default staff password, overdue alerts, inter-division requests and repair cards. System operations covers access addresses, updates, storage, backups, API settings and Feishu bots.
+
+
+- **Inter-division requests** are off by default. When at least two divisions are enabled, the company administrator can switch on "Allow staff loans and task handovers between divisions" for the company. Before switching it off, resolve the pending requests listed here. Wait for approved loans to end or withdraw them first (see 12.6).
 - **"System name".** Shown in the top bar, on the sign-in page, in the browser tab and as the name of the app installed on the desktop or the phone home screen. When the name is MICA, the browser tab and the desktop app window title show the full name and slogan in the interface language. The browser usually updates an installed app (new name and icon) by itself within a few days, sometimes after asking you to confirm; if it doesn't, uninstall it and install it again. Enter it in any language and the system translates it automatically.
 - To rename or hide top menu items, use "Admin" → "Menu settings"; see section 12.3.
 - **"Alert settings".** Set "Open longer than (hours)" and "Still open after N handovers".
 - **"Default password for new workers"** (at least 6 characters). Change `123456` before going live. "Show the default password on the sign-in page" helps new workers sign in for the first time. Anyone on the factory network can see it. Turn it off once everyone has changed their password.
-- **"AI API".** Set "Base URL", "API key" (only the last 4 characters are shown), "Standard model" and "Analysis model". Under "Model and thinking per feature" you can choose a model and switch "Thinking" for each feature: an empty model uses the default; thinking can make answers more accurate but slower and more expensive, so leave it off for translation. Click "Test connection" first (every model in use is tested), then "Save".
+- **"AI API".** Set "Base URL", "API key" (only the last 4 characters are shown), "Standard model" and "Analysis model". Under "Model and thinking per feature" you can choose a model and switch "Thinking" for each feature: an empty model uses the default; thinking can make answers more accurate but slower and more expensive, so leave it off for translation. Testing the connection uses the company glossary and requires both permissions. With both permissions you can click "Test connection" to check all models before clicking "Save".
 - **"Access address (server IP)".** This changes only the address of the system, not the computer's (Windows) IP. If the server IP changes, update it here. After you click "Save and apply", wait about 10 seconds and open the new address. Phones can keep the same certificate. If you have yet to change the computer's IP, enter both addresses first: "old address, new address". If the IP has changed and the old address no longer opens, use `http://127.0.0.1:8000` on the server computer to edit it. See deployment guide 9.4.
 - **"System update".** Click "Check for updates" to see whether there is a new version and what changed. Then click "Update…", enter your administrator password and click "Start update"; you do not need to go to the server. The system keeps working during download and preparation, is then down for a few minutes, and the page reloads by itself at the end. A backup is made first, and if the update fails the previous version is put back. Avoid shift handover. The server needs internet access; Windows server only. "Update history" shows when each update was made, by whom and what changed (described in Chinese); records are kept permanently, including updates run by script on the server. If the list of changes was not downloaded, click "Try again". If the program repository is private, first click "Set token…" and enter a read-only GitHub token; a warning appears here when it is about to expire, so replace it in time. See deployment guide 9.3.
 - **"Feishu bots".** All Feishu group bots are managed here, up to 10 (the existing "Shared bot" is not counted).
   - Click "Add bot", enter a name and the address of the group's custom bot, tick the reports and alarms this group gets, save, then click "Send test". The same message can go to several groups.
+  - With several divisions, choose a “Scope”. A division bot only receives messages from its own division. For “Whole company”, tick the divisions and message types the bot may receive. Disk warnings apply to the entire server. When changing scope, select the messages again and check the recipient group.
+  - Leaving WinCC alarm sources blank selects all sources in the allowed divisions. A report and its points must belong to the same division. Check the recipient group because messages retain equipment tags, names and intranet links.
   - "Last sent" under each bot shows the time and result. To stop messages for a while, click "Disable"; the settings are kept.
   - "Sending is not on yet" means the report itself is not turned on; WinCC reports are turned on under "Reports".
 - **"Storage & backup".**
@@ -792,7 +818,7 @@ With several workshops, the accounts of the current workshop are shown first; us
 
   The system backs up automatically every day at 03:40. Check once a week that the latest backup succeeded.
 
-- **Alerts.** Administrators see a **red warning at the top of the home page** if a backup fails, there has been no successful backup for more than a day, or the disk has less than 5 GB or 10% free. If the service stops, the page will not open. The server watchdog checks every 5 minutes, restarts a stopped service automatically and shows a pop-up on the server computer (see deployment guide 9.5).
+- **Alerts.** System operators see a **red warning** (at the top of the home page with both permissions, in System settings with operations alone) if a backup fails, there has been no successful backup for more than a day, or the disk has less than 5 GB or 10% free. If the service stops, the page will not open. The server watchdog checks every 5 minutes, restarts a stopped service automatically and shows a pop-up on the server computer (see deployment guide 9.5).
 
 **Repair cards**: “Let AI draft a card when a task is done” is on at first. If turned off, no new cards are drafted; existing ones can still be viewed and confirmed. Tasks done while it is off are not drafted later.
 
@@ -802,7 +828,7 @@ The glossary lists technical terms such as ball mill, flotation machine and conv
 **Translation table** (the second tab on the same page): translations of diagram text, equipment names and drawing phrases. The same text is translated only once. Click "Edit" to fix a wrong translation; it is never overwritten. Diagrams change the next time they are opened; change saved names on the equipment itself, and drawings use the new translation only after they are translated again.
 
 ### 11.6 Audit log
-Every change, sign-in, handover and export is recorded here as "who did what to which item: old → new". Filter by account, type or date, or search by the code or name of a spare / equipment part. Click a record to see which fields changed. Records cannot be edited or deleted.
+Every change, sign-in, handover and export is recorded here as "who did what to which item: old → new". Filter by account, type or date, or search by the code or name of a spare / equipment part. Click a record to see which fields changed. Records cannot be edited or deleted. Without System operations, you can still see who changed an operational setting and when. The configuration values are hidden.
 
 Click any record to open it. A task opens its task details. Everything else (parts, spares, spare part alerts, people, settings and so on) opens "Change details", which lists everything that changed, including what was recorded when an item was created or deleted. If the item still exists, the "Open: …" button at the bottom right shows it as it is now. Passwords, keys and server addresses are only marked "changed".
 
@@ -817,7 +843,7 @@ In the task list or Attendance, click "Export to Excel". Choose "Period", "Team"
 When several people take part in a task, each gets the time they took part: the whole stage by default, or only their own periods if set (see “Time per person” under hand-over). If one person worked on several tasks at the same time, the overlapping time counts only once in their total (e.g. two tasks from 8:00 to 10:00 = 2 hours in total).
 
 ### 11.8 Training & exams: question bank
-Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to system administrators, workshop managers and people whose role has "Question bank and answers". Each workshop has its own bank. It contains the answers, so **do not give this permission to people who will take the exam**. Building exams and results are described in 11.9, taking exams in 5.6.
+Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to company administrators, workshop managers and people whose role has "Question bank and answers". Each workshop has its own bank. It contains the answers, so **do not give this permission to people who will take the exam**. Building exams and results are described in 11.9, taking exams in 5.6.
 
 **Import questions**
 1. Click "Import" → "Choose Excel" → "Check". Pictures are read too.
@@ -833,7 +859,7 @@ Open "Manage" → "Training & exams" (under "More" on a phone). It is visible to
 - Use "Disable" for questions you do not need; they are not deleted.
 
 ### 11.9 Training & exams: build and assign exams
-Open "Manage" → "Training & exams" → "Exams". It is visible to system administrators, workshop managers and people whose role has "Build and assign exams, see results". People without the question bank permission do not see answers.
+Open "Manage" → "Training & exams" → "Exams". It is visible to company administrators, workshop managers and people whose role has "Build and assign exams, see results". People without the question bank permission do not see answers.
 
 1. Click "New exam" and enter the name, opening time (empty = opens when published), closing time, time limit and pass mark.
    - "Show correct answers and explanations after the exam": if off, candidates still see which questions they got wrong, but not the correct answers. You can change it under "Open" after publishing and after the exam.
@@ -860,9 +886,9 @@ Open "Manage" → "Training & exams" → "Exams". It is visible to system admini
 - With many different answers, click "Ask AI" first: each one gets a suggestion and a reason. If you agree, click "Accept AI suggestions"; mark the ones the AI is unsure about yourself. **The AI only suggests; nothing is scored until you confirm.**
 - "Paper": correct rate per question. If the stored answer is wrong, click "Fix answer", correct it or cancel the question and enter a reason; everyone is rescored at once. Fix the question bank separately.
 - The comment is first written by the program and replaced by an AI comment a few minutes after the exam ends. Use "Edit comment" to change it; editing one language is enough. When a score changes, the AI comment goes out of date; click "Rewrite AI comments".
-- This needs the permission "Review, fix answers, edit comments", which by default only system administrators and workshop managers have. System administrators can turn off "AI comments and suggestions" above the exam list.
+- This needs the permission "Review, fix answers, edit comments", which by default only company administrators and workshop managers have. Company administrators can turn off "AI comments and suggestions" above the exam list.
 
-### 11.10 Feedback (system administrators)
+### 11.10 Feedback (company administrators)
 "Admin → Feedback" lists everyone's problems and suggestions with the sender, the page they were on and pictures. Click "Handle" to change the status ("New" / "In progress" / "Solved" / "Declined") and write a reply; the sender sees it under "My feedback". The system does not notify you of new feedback, so open this page now and then.
 
 ## 12. Multiple workshops (plant-wide use)
@@ -873,17 +899,25 @@ The whole factory uses one system. Each workshop (for example, electrical, miner
 
 Company-wide functions are under “System” in the top bar: divisions, system settings, accounts and permissions, glossary, audit log, feedback. The last five can also be opened from the bottom of the “Admin” menu on a team group page (on a phone, “More”); use “← Back to …” to return.
 
-Management by level: the system administrator appoints division and workshop admins on their pages (password accounts only). A division admin uses “Division management” on the division page (workshops and team groups); a workshop admin uses “Workshop management” on the workshop page (team groups). A group admin uses “Management → Roles and permissions” inside the group to set up that group’s roles, granting no more than their own permissions.
+Management by level: the company administrator appoints division and workshop admins on their pages (password accounts only). A division admin uses “Division management” on the division page (workshops and team groups); a workshop admin uses “Workshop management” on the workshop page (team groups). A group admin uses “Management → Roles and permissions” inside the group to set up that group’s roles, granting no more than their own permissions.
 
-People lists exist at four levels: the system administrator uses “System → People” for the whole company; division and workshop admins use “People” on “Division management” and “Workshop management” to add people, open accounts and assign roles (up to group admin). A person can belong directly to the company, a division or a workshop (not scheduled, no tasks) and signs in with a username and password. Only the system administrator can change an administrator’s account.
+People lists exist at four levels: the company administrator uses “System → People” for the whole company; division and workshop admins use “People” on “Division management” and “Workshop management” to add people, open accounts and assign roles (up to group admin). A person can belong directly to the company, a division or a workshop (not scheduled, no tasks) and signs in with a username and password. Only the company administrator can change an administrator’s account.
 
 Inside a team group of their area, division and workshop admins have the same rights as that group’s admin (tasks, schedule, attendance and so on); switch groups with the group name at the top left.
 
-The fixed buttons in the top row and workshop row (overview, System, MPP MES, whole plant) can be renamed, hidden and moved by the system administrator under “System → Divisions”, card “Fixed buttons” (“System” cannot be hidden).
+The fixed buttons in the top row and workshop row (overview, System, MPP MES, whole plant) can be renamed, hidden and moved by the company administrator under “System → Divisions”, card “Fixed buttons” (“System” cannot be hidden).
 
-The system administrator can add, rename and delete divisions and workshops under “System settings”, and reorder them with “Up” and “Down”. A division with workshops or a workshop with team groups cannot be deleted; the concentrator always stays.
+With “Own division” access, **Operations overview** shows only the units and figures for your division. The company heading and totals require company-wide access.
 
-### 12.1 Workshops (system administrators)
+Company administrators manage divisions under “System → Divisions” and workshops under “Division management”. You cannot delete a division with workshops, a workshop with team groups or the concentrator.
+
+**Activating a division** (company administrators only)
+
+1. A new division starts as “In preparation”. Set up its units, staff list, accounts and teams. Open its shift settings to check the start times. Task, project, attendance and stock entries are blocked, and automatic inspections are on hold.
+2. Under “System → Divisions”, find the division and select “Activate”. Check any roles still awaiting review for company-wide access, whether shift times have been reviewed and how many active units and teams there are. These are reminders. You can go back or confirm now.
+3. Once the status is “Active”, staff can enter business records. Activation cannot be reversed. The concentrator is always active. Divisions with units or data before the upgrade are already active.
+
+### 12.1 Workshops (company administrators)
 Open "Settings" → "Workshops". Add a workshop (enter its name in one language and the system translates it), rename, disable or delete it.
 - With one workshop, workshop names and controls stay hidden, just as before. After you add a second workshop, the personal-account tab of the sign-in page shows the workshop name and “Switch workshop”.
 - Existing teams, workers and equipment stay in the original workshop. After an upgrade it is called "Default workshop". Rename it to its actual name.
@@ -891,15 +925,15 @@ Open "Settings" → "Workshops". Add a workshop (enter its name in one language 
 - **"Default fault category"** (optional): the category preselected when people in this workshop fill in check results, for example "Electrical" for the electrical workshop, "Mechanical" for the mechanical workshop. It is only a preselection and can be changed; empty = no preselection.
 
 ### 12.2 Add teams and workers to a new workshop
-1. Click the workshop name in the top bar and switch to the new workshop. System administrators can switch. "Plant overview" is also in this menu.
+1. Click the workshop name in the top bar and switch to the new workshop. Company administrators can switch. "Plant overview" is also in this menu.
 2. Add that workshop's teams under "Schedule" → "Teams" (for example, four rotating main teams and a day team). Each workshop has its own main teams, handover order and schedule checks.
 3. Add people under "People & schedule" → "Workers". New people belong to the current workshop. Set the person in charge to "Workshop manager".
 
 ### 12.3 Workshop administrators
 The built-in "Workshop manager" role has all permissions set to "own workshop". It uses a management account.
 - Within the workshop, the role can manage all tasks, handovers, attendance, shift changes, overtime, projects, inspections, equipment and exports. It also has access to **"Workers"** (add people, edit details, change teams, set roles, open accounts, set personal schedules, import and export) and **"Teams"**. When creating a task, the administrator can choose a team and assign anyone in the workshop.
-- The role cannot manage other workshops or assign roles with "own division" or "whole company" access. Workshop management, roles and permissions, accounts, glossary, settings and the audit log are for system administrators.
-- Only system administrators can add or remove custom columns in the roster.
+- The role cannot manage other workshops or assign roles with "own division" or "whole company" access. Workshop management, roles and permissions, accounts, glossary, settings and the audit log are for company administrators.
+- Only company administrators can add or remove custom columns in the roster.
 - **"Menu settings"** ("Admin" → "Menu settings"): rename, hide and show items in your workshop's top menu. Other workshops are not affected.
   - "Edit" changes the name. Enter one language and the others are translated automatically; all empty means the default name.
   - "Hide" takes the item out of the menu; no data is lost. "Show" brings it back. Home and Admin can only be renamed.
@@ -907,20 +941,39 @@ The built-in "Workshop manager" role has all permissions set to "own workshop". 
   - Others see the change after they refresh the page. "Roles & permissions" keeps the original names.
 
 ### 12.4 Work between workshops
+These steps apply to workshops in the same division.
 - **Hand over to another workshop.** Choose a team under "Other workshops" during handover. The receiving workshop sees the task under "Received from previous shift" on the home page. The card shows its origin, for example "← Electrical workshop · Team 3". After handover, team leaders in the original workshop cannot see the new task unless they take part in it.
 - **Borrow staff.** In Attendance, use "Batch assign" to assign people from another workshop to cover a team in yours. They appear among your workshop's people on duty and can be assigned tasks. Hours are credited to the people who worked them.
-- **Move someone to another workshop.** Change their team in the worker roster to a team in the other workshop. System administrators and anyone who can manage both workshops can do this. Earlier attendance stays the same.
+- **Move someone to another workshop.** Change their team in the worker roster to a team in the other workshop. Company administrators and anyone who can manage both workshops can do this. Earlier attendance stays the same.
 
 ### 12.5 View the whole plant
-- System administrators and roles with "View tasks" set to "own division" or "whole company" can switch workshops in the top bar. Within that scope they can see each workshop's home page, handover, attendance and schedule. You can add a role like "Plant manager" in "Roles & permissions".
+- Company administrators and roles with "View tasks" set to "own division" or "whole company" can switch workshops in the top bar. Within that scope they can see each workshop's home page, handover, attendance and schedule. You can add a role like "Plant manager" in "Roles & permissions".
 - Other people can see only their own workshop.
 - People from other workshops of your division are shown only by name and team (needed for borrowing), without employee number, custom columns, attendance or equipment repair history. Everyone in the division can see its equipment list and documents.
 - **With several divisions:**
-  - Equipment documents and people lists show your own division only. To let someone see equipment of all divisions, the system administrator sets "View equipment and documents" to "whole company" in the role. To let all divisions see one item, tick "Shared company-wide" when editing it (requires managing equipment for the whole company); other divisions can only view it.
-  - Handovers, loans and assignments between divisions need the other division's approval. This is not available yet, so they cannot be made directly. Moving someone permanently to another division still works.
+  - Equipment documents and people lists show your own division only. To let someone see equipment of all divisions, the company administrator sets "View equipment and documents" to "whole company" in the role. To let all divisions see one item, tick "Shared company-wide" when editing it (requires managing equipment for the whole company); other divisions can only view it.
+  - Request approval from the other division before handing over work or assigning tasks to staff on loan (see 12.6). Moving someone permanently to another division still works.
 - Each browser tab remembers its own workshop, so tabs do not affect each other.
 - The default password, the glossary and custom roster columns are shared by the whole company: a change applies to every workshop. Shift times, holidays and overdue alerts are set separately for each division: you change those of the division the current workshop belongs to, and other divisions stay the same. The pages say which applies.
 - Equipment codes must be unique within a division. The code of equipment "Shared company-wide" must not be used in any division.
+
+### 12.6 Inter-division requests
+
+Once enabled, open **Inter-division requests** on the team's home page. People who can handle requests see a pending count. Connect to the server to check "Received" and "Sent". Each request shows who sent it and when. Once it has been processed, you can also see who handled it and when. A request stays pending until someone acts on it. The sender can withdraw it. You cannot approve your own request.
+
+**Hand over a task**
+
+1. Open "Hand over". Under "Other divisions", choose the division, unit and team, add a handover note and click "Send request". Each task gets a separate request. The original team can keep working, editing and handing over as usual while it waits.
+2. In the receiving division, someone with "Hand over" permission for at least their own workshop opens "Review request". Check the task and the note. Select a device to view its documents. If the task changed, review the latest version and tick the box. Add an optional response and choose "Approve" or "Reject".
+3. Approval ends the original segment using the original division's shift times. The receiving team gets a new segment on its own schedule. The request expires if the task was completed, discarded or already handed over. Rejection and withdrawal leave the task unchanged.
+4. After approval the team can see the photos and read the documents for equipment linked at approval. Links to task photos and component images work for 12 hours. Equipment added later is not shared automatically. Each division sees its own shift logs, work segments and parts issued. Automatic handover and "Continue work" stay within one division.
+
+**Request staff**
+
+1. Click "Request staff". Select the host team, lending division and unit. Enter the shift date, shift, number of people and requirements. For a night shift select the day it ends. Click "Send request". The lending division's roster is not shown.
+2. In the lending unit, someone with "Attendance & swaps" permission for at least their own workshop opens "Review request". Select the requested number of workers. Check existing shifts, leave and swaps. Tick the box to replace the attendance shown. If someone is already on loan, choose another worker. You can also reject the request.
+3. Approval puts the selected workers on the host team's shift for the requested date. They can now be assigned work on that shift. Imports, swaps, resetting to schedule and individual or batch edits cannot overwrite the loan before it ends. To make changes, either side can open the request and click "Withdraw". The system checks each entry and restores the previous attendance or the regular schedule. It stops if the entries have changed.
+4. Hours already worked remain with the worker's home division. The workload sheet shows the host division and hours worked there. Parts are charged to the division that issued them. Stock cannot be transferred between divisions.
 
 ## 13. When there is no network
 

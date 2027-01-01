@@ -69,7 +69,7 @@ async function unlock() {
         <el-tag v-else type="success">{{ t('acc.active') }}</el-tag>
         <el-tag v-if="acc.must_change_password" type="warning" effect="plain">{{ t('dp.mustChange') }}</el-tag>
         <span class="muted small">{{ t('users.lastLogin') }}: {{ acc.last_login_at ? dayjs(acc.last_login_at).format('MM-DD HH:mm') : '—' }}</span>
-        <el-button v-if="acc.locked && auth.isAdmin" link type="warning" @click="unlock">{{ t('acc.unlock') }}</el-button>
+        <el-button v-if="acc.locked && auth.isCompanyAdmin" link type="warning" @click="unlock">{{ t('acc.unlock') }}</el-button>
       </div>
       <div v-else class="muted mb">{{ t('acc.none') }}</div>
       <el-form label-position="top" @submit.prevent>

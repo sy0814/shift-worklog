@@ -17,10 +17,10 @@ from .. import audit, departments
 from ..db import get_db
 from ..schedule_service import load_schedule
 from ..shifts import check_hours, parse_hours
-from ..models import Attendance, Overtime, Task, Team, User, Worker, utcnow
+from ..models import Attendance, Collaboration, Overtime, Task, Team, User, Worker, utcnow
 from ..schemas import TaskOut, WorkerOut
 from .. import plant_scope
-from ..security import get_current_user, require_admin
+from ..security import get_current_user
 from ..departments import get_dept, get_view_dept
 
 router = APIRouter(prefix="/api", tags=["attendance"])
@@ -29,6 +29,7 @@ MAX_DAYS = 62
 
 
 class Cell(BaseModel):
+    loan_locked: bool = Field(default=False, exclude_if=lambda v: not v)
     status: str | None
     shift_kind: str | None
     team_id: int | None
@@ -106,6 +107,11 @@ def _workers(db: Session, team_id: int | None, include_inactive: bool = False, d
     return list(db.scalars(q))
 
 
+def _locked_loans(db, ids):
+    return set(db.scalars(select(Collaboration.id).where(
+        Collaboration.id.in_(ids), Collaboration.ends_at > utcnow()))) if ids else set()
+
+
 @router.get("/attendance", response_model=AttendanceGrid)
 def grid(start: date, end: date, team_id: int | None = None, db: Session = Depends(get_db),
          user: User = Depends(get_current_user), dept: int | None = Depends(get_view_dept)):
@@ -113,6 +119,7 @@ def grid(start: date, end: date, team_id: int | None = None, db: Session = Depen
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"range must be 1..{MAX_DAYS} days")
     if team_id:
         departments.require_team_visible(db, user, team_id)
+        unit = departments.dept_of_team(db, team_id)
     # 指定班组时：这段时间里属于过这个班组的人（换过班组的按变更记录，以前的出勤不变）；不指定 = 当前车间的人
     workers = worker_history.members(db, team_id, start, end) if team_id else _workers(db, None, dept=dept)
     guests: list[Worker] = []
@@ -126,18 +133,36 @@ def grid(start: date, end: date, team_id: int | None = None, db: Session = Depen
         guests.sort(key=lambda w: (w.team_id or 999, w.name))
     eff = att.effective(db, workers + guests, start, end)
     days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    # 跨厂顶班只带来本班组当天这一格，不带本人别的出勤、账号角色和头像。
+    foreign = set()
+    if guests:
+        foreign = set(db.scalars(select(Worker.id).where(Worker.id.in_([w.id for w in guests]),
+                                 Worker.id.not_in(plant_scope.local_workers(unit)))))
+        for wid in foreign:
+            # 旧网页按日期直接取格子，未开放的日期仍保留空格。
+            for d, c in eff[wid].items():
+                if c.team_id != team_id or c.status != "present":
+                    eff[wid][d] = att.DayAttendance(None, None, None, "default")
+    active = _locked_loans(db, {c.loan_id for row in eff.values() for c in row.values() if c.loan_id})
     return AttendanceGrid(
-        days=days, workers=[WorkerOut.model_validate(w) for w in workers + guests],
+        days=days, workers=[WorkerOut.guest(w) if w.id in foreign else WorkerOut.model_validate(w) for w in workers + guests],
         guest_ids=[w.id for w in guests],
-        cells={wid: {d: Cell(**vars(c)) for d, c in row.items()} for wid, row in eff.items()},
+        cells={wid: {d: Cell(**vars(c), loan_locked=c.loan_id in active) for d, c in row.items()} for wid, row in eff.items()},
     )
 
 
 def _apply(db: Session, worker: Worker, day: date, status_: str, shift_kind: str | None, team_id: int | None,
            note: str, source: str, user_id: int, code: str | None = None, hours: str | None = None) -> bool:
     """写一条例外（status_ = default：删掉例外，恢复按排班）。返回有没有改动。"""
-    existing = db.scalar(select(Attendance).where(Attendance.worker_id == worker.id, Attendance.day == day))
+    existing = db.scalar(select(Attendance).where(Attendance.worker_id == worker.id, Attendance.day == day)
+                         .with_for_update().execution_options(populate_existing=True))
     eid = f"{worker.id}:{day}"
+    if existing and existing.collaboration_id:
+        loan = db.get(Collaboration, existing.collaboration_id)
+        if task_service.aware(loan.ends_at) > utcnow() or team_id == loan.from_team_id:
+            raise HTTPException(409, "withdraw the loan before changing attendance")
+        # 已结束的借调可以补正本厂出勤，但不能在原单上改成另一个跨厂班次。
+        existing.collaboration_id = None
     if status_ == "default":
         if existing is not None:
             audit.log(db, user_id=user_id, action="delete", entity="attendance", entity_id=eid,
@@ -192,6 +217,7 @@ def _check_loan(db, team_id, workers, start, end):
 
 @router.put("/attendance", response_model=Cell)
 def set_attendance(body: AttendanceSet, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    att.lock_workers(db, [body.worker_id])
     w = db.get(Worker, body.worker_id)
     if w is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
@@ -297,6 +323,7 @@ def set_batch(body: AttendanceBatch, db: Session = Depends(get_db), user: User =
     if body.end < body.start or (body.end - body.start).days >= 31:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "range must be 1..31 days")
     _validate(db, body.status, body.shift_kind, body.team_id)
+    att.lock_workers(db, body.worker_ids)
     workers = [db.get(Worker, i) for i in dict.fromkeys(body.worker_ids)]
     if any(w is None for w in workers):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "unknown worker")
@@ -344,6 +371,7 @@ def set_batch(body: AttendanceBatch, db: Session = Depends(get_db), user: User =
 @router.post("/attendance/swap", response_model=dict)
 def swap(body: AttendanceSwap, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """两人互换某一天的班：A 上 B 原来的班，B 上 A 原来的班（含休息）。"""
+    att.lock_workers(db, [body.worker_a, body.worker_b])
     a, b = db.get(Worker, body.worker_a), db.get(Worker, body.worker_b)
     if a is None or b is None or a.id == b.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "need two different workers")
@@ -355,6 +383,8 @@ def swap(body: AttendanceSwap, db: Session = Depends(get_db), user: User = Depen
         raise HTTPException(status.HTTP_403_FORBIDDEN, "neither worker is in your team")
     eff = att.effective(db, [a, b], body.day, body.day)
     ea, eb = eff[a.id][body.day], eff[b.id][body.day]
+    if _locked_loans(db, {x.loan_id for x in (ea, eb) if x.loan_id}):
+        raise HTTPException(409, "withdraw the loan before changing attendance")
     # 个人请假、病假、缺勤不是可转移的班次；在任何写入之前检查双方。
     if any(x.status in ("leave", "sick", "absent") for x in (ea, eb)):
         raise HTTPException(400, "swap protected absence")
@@ -374,7 +404,7 @@ def swap(body: AttendanceSwap, db: Session = Depends(get_db), user: User = Depen
               new={"day": body.day, "a": a.name, "b": b.name, "note": note})
     db.commit()
     eff = att.effective(db, [a, b], body.day, body.day)
-    return {str(w.id): vars(eff[w.id][body.day]) for w in (a, b)}
+    return {str(w.id): Cell(**vars(eff[w.id][body.day])).model_dump() for w in (a, b)}
 
 
 # ---------------- Excel 模板与导入 ----------------
@@ -498,6 +528,7 @@ async def import_attendance(file: UploadFile = File(...), month: str | None = Fo
     if errors:
         return ImportOut(imported=0, errors=sorted(errors, key=lambda e: e.row))
 
+    att.lock_workers(db, [w.id for w, *_ in rows])
     for w, day, status_, shift, note in rows:
         _apply(db, w, day, status_, shift, None, note, "import", admin.id)
     audit.log(db, user_id=admin.id, action="import", entity="attendance", entity_id=file.filename or "xlsx",
@@ -631,6 +662,7 @@ def _import_sheet(db: Session, ws, sap: tuple[int, int], month: str | None, by_n
     if errors:
         return ImportOut(imported=0, errors=sorted(errors, key=lambda e: e.row), month=month)
 
+    att.lock_workers(db, list(seen))
     sched = load_schedule(db)
     tl = Timelines(db, [w for w, _ in rows])
     written = cleared = 0
@@ -667,5 +699,6 @@ def person_day(worker_id: int, day: date, db: Session = Depends(get_db), user: U
                        .where(Task.workers.any(Worker.id == w.id), Task.shift_date == day)
                        .order_by(Task.created_at)).all()
     visible_tasks = [task for task in tasks if task_service.visible(who, task)]
-    return PersonDay(worker=WorkerOut.model_validate(w), day=day, attendance=Cell(**vars(c)),
+    guest = c.source == "loan" and not departments.sees(who, w.department_id)
+    return PersonDay(worker=WorkerOut.guest(w) if guest else WorkerOut.model_validate(w), day=day, attendance=Cell(**vars(c)),
                      tasks=task_service.tasks_out(db, visible_tasks, user, who=who))

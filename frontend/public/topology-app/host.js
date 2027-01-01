@@ -4,32 +4,48 @@
    writes the register through /api/topology with the login token of the surrounding page (same origin, frontend/src/views/Topology.vue). */
 const HOST = document.querySelector('meta[name="topo-host"]') ? (() => {
   const q = new URLSearchParams(location.search);
+  // 同一账号重新登录后，用新令牌继续保存。换人后不能替前一个人提交。
+  function account(token) {
+    try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub; }
+    catch { return null; }
+  }
+  const owner = account(localStorage.getItem('token'));
+  const changed = () => L3('厂或账号已变，请重新打开页面。', 'The division or account changed. Reopen the page.', 'Celina ili nalog su promenjeni. Ponovo otvorite stranicu.');
   const call = async (path, opt = {}) => {
-    const headers = { Authorization: 'Bearer ' + (localStorage.getItem('token') || '') };
+    const token = localStorage.getItem('token');
+    if (!owner || account(token) !== owner) throw Error(changed());
+    const headers = { Authorization: 'Bearer ' + token };
+    if (q.has('department')) headers['X-Department'] = q.get('department');
     if (opt.body) headers['Content-Type'] = 'application/json';
+    if (H.plantId) path += '?plant_id=' + encodeURIComponent(H.plantId);
     const r = await fetch('/api/topology' + path, { ...opt, headers, cache: 'no-store' });
     if (r.ok) return r.status === 204 ? null : r.json();
     if (r.status === 401 && window.parent !== window) window.parent.postMessage({ type: 'topology-auth' }, location.origin);
     let detail = ''; try { detail = (await r.json()).detail; } catch (_) {}
+    if (detail === 'choose a plant and reload the page' || detail === 'record changed by others') detail = changed();
+    if (r.status === 403) detail = L3('没有权限。', 'Access denied.', 'Nemate dozvolu.');
     throw Object.assign(new Error(typeof detail === 'string' && detail ? detail : 'HTTP ' + r.status), { status: r.status });
   };
   const H = {
     lang: ['zh', 'en', 'sr'].includes(q.get('lang')) ? q.get('lang') : 'zh', version: 0, canEdit: false, canExport: false, canImport: false, userId: 0, savedAt: null, ready: false,
-    pending: q.get('device') || '',
+    pending: q.get('device') || '', plantId: Number(q.get('plant_id')) || null,
     async load() {
       const d = await call('');
+      if (H.plantId && d.plant_id !== H.plantId) throw Error(changed());
+      H.plantId = d.plant_id;
+      H.draftSuffix = d.legacy_plant ? '' : '-p' + H.plantId;
       Object.assign(H, { version: d.version, canEdit: d.can_edit, canExport: d.can_export, canImport: d.can_import, userId: d.user_id, savedAt: d.saved_at });
       if (d.data) return d.data;
       return (await fetch('empty.json', { cache: 'no-cache' })).json();
     },
     // asks the server before a file is made or read in: it checks the permission and writes the operation log
-    transfer: kind => call('/../transfers', { method: 'POST', body: JSON.stringify({ kind }) }),
+    transfer: kind => call('/../transfers', { method: 'POST', body: JSON.stringify({ kind, plant_id: H.plantId }) }),
     async template() { const d = await call('/template'); return d.template || null; },
     async save(data, template, summary) {
-      const d = await call('', { method: 'PUT', body: JSON.stringify({ base_version: H.version, data, template, summary }) });
+      const d = await call('', { method: 'PUT', body: JSON.stringify({ plant_id: H.plantId, base_version: H.version, data, template, summary }) });
       H.version = d.version; H.savedAt = d.saved_at;
     },
-    cableNumbers: ({ saveHistory, ...data }, naming) => call('/cable-numbers/preview', { method: 'POST', body: JSON.stringify({ data, naming }) }),
+    cableNumbers: ({ saveHistory, ...data }, naming) => call('/cable-numbers/preview', { method: 'POST', body: JSON.stringify({ plant_id: H.plantId, data, naming }) }),
     versions: () => call('/versions'),
     version_: async v => (await call('/versions/' + encodeURIComponent(v))).data,
     time: s => s ? new Date(s).toLocaleString(L3('zh-CN', 'en-GB', 'sr-Latn'), { dateStyle: 'short', timeStyle: 'short' }) : '',

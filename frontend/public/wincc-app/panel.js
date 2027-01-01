@@ -72,7 +72,7 @@
   };
   /** 嵌到别的网页用的网址 */
   P.link = key => {
-    const u = `${location.origin}${location.pathname}?panel=${key}`, line = s => h('input', { readOnly: true, value: s, 'aria-label': t('pnEmbed'), onfocus: e => e.target.select() });
+    const u = `${location.origin}${location.pathname}?panel=${key}` + (A.meta.multi_plant ? '&plant_id=' + A.meta.plant_id : ''), line = s => h('input', { readOnly: true, value: s, 'aria-label': t('pnEmbed'), onfocus: e => e.target.select() });
     A.dialog(t('pnEmbed'), h('div', { class: 'pnLink' }, h('p', { class: 'muted' }, t('pnEmbedHow')), line(u), line(`<iframe src="${u}" style="width:100%;height:480px;border:0"></iframe>`)), [[t('close'), '', null]]);
   };
   /** 单独打开 / 嵌入：只有面板，没有标签栏 */

@@ -21,7 +21,7 @@ from ..schemas import RosterWorkerOut, WorkerBulkCreate, WorkerCreate, WorkerOut
 from ..config import get_settings
 from ..images import InvalidImage, process_avatar
 from .. import plant_scope
-from ..security import get_current_user, hash_password, require_admin, verify_avatar_token
+from ..security import get_current_user, hash_password, require_company_admin, verify_avatar_token
 
 router = APIRouter(prefix="/api/workers", tags=["workers"])
 
@@ -50,8 +50,15 @@ def _covers(db: Session, user: User, w) -> bool:
     return areas.covers(db, areas.of(db, user), w.department_id, w.workshop_id, w.plant_id)
 
 
+def _guard_admin_worker(db, w):
+    if db.scalar(areas.admin_workers().where(User.worker_id == w.id)):
+        raise HTTPException(403, "administrator account cannot be changed through the roster")
+
+
 def _guard_protected(db: Session, user: User, w: Worker) -> None:
-    if user.role != "admin" and user.worker_id != w.id and areas.protected(db, w):
+    if user.is_company_admin:
+        _guard_admin_worker(db, w)
+    elif user.worker_id != w.id and areas.protected(db, w):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "only the system administrator can change a manager")
 
 
@@ -104,13 +111,17 @@ def _team_dept(db: Session, team_id: int | None, fallback: int | None) -> int | 
     return fallback
 
 
-def _role_ok(db: Session, who: "permissions.Who", role_id: int | None, dept: int | None, how: str = "own") -> None:
+def _role_ok(db: Session, who: "permissions.Who", role_id: int | None, dept: int | None, how: str,
+             shop: int | None = None, plant: int | None = None) -> None:
     """先看角色适不适用于员工所在车间，再看分配人能否授予全厂权限。"""
     if role_id is None:
         return
     r = db.get(Role, role_id, with_for_update={"read": True}, populate_existing=True)
     if r is None:
-        raise HTTPException(400, "role not found")
+        raise HTTPException(404, "role not found")
+    owner = r.plant_id or permissions.plant_of(db, r.department_id, None, None)
+    if owner is not None and owner != permissions.plant_of(db, dept, shop, plant):
+        raise HTTPException(404, "role not found")
     if r.department_id is not None and r.department_id != dept:
         raise HTTPException(400, "role belongs to another department")
     if how == "area":
@@ -190,14 +201,14 @@ def _add_field(db: Session, label: str, user_id: int) -> WorkerField:
 
 
 @router.post("/fields", response_model=FieldOut, status_code=201)
-def add_field(body: FieldIO, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def add_field(body: FieldIO, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     f = _add_field(db, body.label, admin.id)
     db.commit()
     return FieldOut(id=f.id, label=f.label, sort_order=f.sort_order)
 
 
 @router.put("/fields/{fid}", response_model=FieldOut)
-def rename_field(fid: int, body: FieldIO, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def rename_field(fid: int, body: FieldIO, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     f = db.get(WorkerField, fid)
     if f is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
@@ -213,7 +224,7 @@ def rename_field(fid: int, body: FieldIO, db: Session = Depends(get_db), admin: 
 
 
 @router.delete("/fields/{fid}", status_code=204)
-def delete_field(fid: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def delete_field(fid: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     """删除一列（连同这一列所有人的值；删除前的值记在留痕里）。"""
     f = db.get(WorkerField, fid)
     if f is None:
@@ -241,7 +252,7 @@ def list_workers(include_inactive: bool = False, db: Session = Depends(get_db),
         q = q.where(Worker.is_active.is_(True))
     if for_assignment:
         q = q.where(Worker.id.in_(plant_scope.local_workers(dept)))
-    if who.is_admin:
+    if who.is_company_admin:
         managed = areas.managed_plants()
         rows = db.execute(q.add_columns(managed.c.code).outerjoin(managed, managed.c.worker_id == Worker.id)
                           .order_by(Worker.id, managed.c.code))
@@ -291,7 +302,7 @@ def create_worker(body: WorkerCreate, db: Session = Depends(get_db), admin: User
     # 不能分角色的人带了 role_id：和以前一样忽略
     if body.role_id is not None and (how == "area" or who.scope("worker.assign_role") == "all"
                                      or who.dept_ok("worker.assign_role", dept_id)):
-        _role_ok(db, who, body.role_id, dept_id, how)
+        _role_ok(db, who, body.role_id, dept_id, how, shop, plant)
         w.role_id = body.role_id
     db.add(w)
     db.flush()
@@ -368,7 +379,7 @@ def update_worker(worker_id: int, body: WorkerUpdate, db: Session = Depends(get_
     begin_sqlite_write(db)
     changes = body.model_dump(exclude_unset=True)
     member = None
-    if "role_id" in changes and body.role_id is None and admin.role != "admin":
+    if "role_id" in changes and body.role_id is None and not admin.is_company_admin:
         # 清空角色实际是分配成员，一起查权限。
         perms = select(Role.permissions).where(Role.code == "member").with_for_update(read=True)
         w, member = db.execute(select(Worker, perms.scalar_subquery()).where(Worker.id == worker_id)
@@ -419,9 +430,10 @@ def update_worker(worker_id: int, body: WorkerUpdate, db: Session = Depends(get_
     extra = changes.pop("extra", None)
     if role_changed or ("role_id" in changes and "department_id" in changes):
         # 厂部 / 车间管理员不能改自己的角色（即使同时是本班组的管理员）
-        if admin.role != "admin" and admin.worker_id == w.id and (how == "area" or areas.of(db, admin) != areas.Areas()):
+        if not admin.is_company_admin and admin.worker_id == w.id and (how == "area" or areas.of(db, admin) != areas.Areas()):
             raise HTTPException(403, "cannot edit your own role")
-        _role_ok(db, who, changes["role_id"], changes.get("department_id", w.department_id), how)
+        _role_ok(db, who, changes["role_id"], changes.get("department_id", w.department_id), how,
+                 changes.get("workshop_id", w.workshop_id), changes.get("plant_id", w.plant_id))
     _check(db, changes.get("team_id", w.team_id), changes.get("employee_no"), exclude_id=w.id)
     new_team = changes.pop("team_id", w.team_id)
     if new_team != w.team_id:  # 换班组：从今天起生效，以前的出勤还按原班组算
@@ -504,11 +516,11 @@ def _account_out(db: Session, w: Worker) -> AccountOut:
 
 
 def _can_manage_account(db: Session, user: User, w: Worker, who=None, scope=None, protected=None) -> bool:
-    """系统管理员：任何人；车间管理员（员工账号权限）：本车间的人（全厂范围角色的人除外）；
+    """公司业务管理：所有员工账号；车间管理员（员工账号权限）：本车间的人（全厂范围角色的人除外）；
     有「重设成员个人密码」权限的班长：本班组用班组账号登录的人。
-    除系统管理员外，对方的权限都不能超过自己的（permissions.controls，用户 2026-12-31）。"""
-    if user.role == "admin":
-        return True
+    除公司业务管理外，对方的权限都不能超过自己的（permissions.controls，用户 2026-12-31）。"""
+    if user.is_company_admin:
+        return w.id not in protected if protected is not None else not db.scalar(areas.admin_workers().where(User.worker_id == w.id))
     if user.worker_id != w.id and (areas.protected(db, w) if protected is None else w.id in protected):
         return False
     who = who or permissions.who(db, user)
@@ -531,7 +543,7 @@ def _can_manage_account(db: Session, user: User, w: Worker, who=None, scope=None
 
 
 def _can_rename_account(db: Session, user: User, w: Worker) -> bool:
-    if user.role == "admin":
+    if user.is_company_admin:
         return True
     if not _can_manage_account(db, user, w):
         return False
@@ -762,6 +774,7 @@ async def import_workers(file: UploadFile = File(...), dry_run: bool = False, db
 
     teams = _team_lookup(db, dept)
     existing = list(db.scalars(select(Worker)))
+    protected = set(db.scalars(areas.admin_workers())) if who.is_company_admin else set()
     by_no = {w.employee_no: w for w in existing if w.employee_no}
     by_name: dict[str, list[Worker]] = {}
     for w in existing:
@@ -806,7 +819,7 @@ async def import_workers(file: UploadFile = File(...), dry_run: bool = False, db
             errors.append(f"{n}: {no} belongs to another department")
             continue
         extra = {custom[i]: s(r[i]) if i < len(r) else "" for i in custom}
-        if target is not None and not who.is_admin:
+        if target is not None and (not who.is_company_admin or target.id in protected):
             old = target.extra or {}
             # 导出后原样导回来的行不算改，不拦
             if (name != target.name or (no and no != target.employee_no)
@@ -823,7 +836,7 @@ async def import_workers(file: UploadFile = File(...), dry_run: bool = False, db
         return ImportResult(created=0, updated=0, unchanged=0, columns_added=[], errors=errors)
 
     added = [lbl for lbl in dict.fromkeys(custom.values()) if lbl not in fields]
-    if added and not who.is_admin:
+    if added and not who.is_company_admin:
         return ImportResult(created=0, updated=0, unchanged=0, columns_added=[],
                             errors=[f"unknown column: {', '.join(added)}"])
     if dry_run:
@@ -920,6 +933,7 @@ def put_schedule(worker_id: int, body: ScheduleEntryIn, db: Session = Depends(ge
     if w is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     _manager(db, admin, w.department_id, "worker.schedule")
+    _guard_admin_worker(db, w)
     if body.team_id is not None and body.team_id != w.team_id:
         previous = db.scalar(select(WorkerSchedule.team_id).where(
             WorkerSchedule.worker_id == w.id, WorkerSchedule.effective_from == body.effective_from))
@@ -946,6 +960,7 @@ def delete_schedule(worker_id: int, effective_from: date, db: Session = Depends(
     if w is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     _manager(db, admin, w.department_id, "worker.schedule")
+    _guard_admin_worker(db, w)
     if not worker_history.remove(db, w, effective_from, admin.id, local_now().date()):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "cannot delete this entry")
     db.commit()
@@ -962,7 +977,8 @@ def open_all_accounts(db: Session = Depends(get_db), admin: User = Depends(get_c
                       dept: int | None = Depends(get_dept)):
     """给当前车间名册里还没有账号的在职员工都开账号（默认密码，第一次登录必须改）。"""
     who = _manager(db, admin, dept, "worker.account")
-    scope, guarded = areas.of(db, admin), areas.protected_ids(db)
+    scope = areas.of(db, admin)
+    guarded = set(db.scalars(areas.admin_workers())) if admin.is_company_admin else areas.protected_ids(db)
     n = 0
     for w in db.scalars(select(Worker).where(Worker.is_active.is_(True), Worker.department_id == dept)):
         if _can_manage_account(db, admin, w, who, scope, guarded) and ensure_account(db, w, admin.id) is not None:

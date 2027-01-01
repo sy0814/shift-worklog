@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import permissions, topology, topology_naming, topology_store
+from .. import app_settings, permissions, topology, topology_naming, topology_store
 from ..db import get_db
 from ..models import TopologyLedger, TopologyVersion, User, Worker
 from ..schemas import UTCDateTime
@@ -20,6 +20,8 @@ MAX_TEMPLATE = 8 * 1024 * 1024
 
 
 class LedgerOut(BaseModel):
+    plant_id: int
+    legacy_plant: bool
     version: int
     data: dict | None
     can_edit: bool
@@ -30,6 +32,7 @@ class LedgerOut(BaseModel):
 
 
 class SaveIn(BaseModel):
+    plant_id: int | None = None
     base_version: int
     data: dict
     template: str | None = Field(default=None, max_length=MAX_TEMPLATE)
@@ -37,6 +40,7 @@ class SaveIn(BaseModel):
 
 
 class PreviewIn(BaseModel):
+    plant_id: int | None = None
     data: object
     naming: dict | None = None
 
@@ -53,32 +57,30 @@ class VersionOut(BaseModel):
     saved_by: str
 
 
-def viewer(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> permissions.Who:
+def viewer(plant_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     w = permissions.who(db, user)
-    permissions.require(transfers.can_view(w, "topology"))
-    return w
-
-
-def editor(w: permissions.Who = Depends(viewer)) -> permissions.Who:
-    permissions.require(w.has("topology.edit"))
-    return w
+    return w, transfers.map_plant(db, w, "topology", plant_id)
 
 
 @router.get("", response_model=LedgerOut)
-def read(w: permissions.Who = Depends(viewer), db: Session = Depends(get_db)):
-    row = db.get(TopologyLedger, 1)
-    return LedgerOut(version=row.version if row else 0, data=row.data if row else None, can_edit=w.has("topology.edit"),
-                     can_export=transfers.can_export(w, "topology"), can_import=transfers.can_import(w, "topology"),
+def read(view=Depends(viewer), db: Session = Depends(get_db)):
+    w, pid = view
+    row = db.scalar(select(TopologyLedger).where(TopologyLedger.plant_id == pid))
+    return LedgerOut(plant_id=pid, legacy_plant=pid == app_settings.plant_for(db, None),
+                     version=row.version if row else 0, data=row.data if row else None,
+                     can_edit=w.plant_ok("topology.edit", pid),
+                     can_export=transfers.can_export(w, "topology", pid), can_import=transfers.can_import(w, "topology", pid),
                      user_id=w.user.id, saved_at=row.saved_at if row else None)
 
 
 @router.get("/template")
-def template(_: permissions.Who = Depends(viewer), db: Session = Depends(get_db)):
-    return {"template": db.scalar(select(TopologyLedger.template).where(TopologyLedger.id == 1))}
+def template(view=Depends(viewer), db: Session = Depends(get_db)):
+    return {"template": db.scalar(select(TopologyLedger.template).where(TopologyLedger.plant_id == view[1]))}
 
 
 @router.post("/cable-numbers/preview")
-def preview(body: PreviewIn, _: permissions.Who = Depends(editor)):
+def preview(body: PreviewIn, plant_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    transfers.map_plant(db, permissions.who(db, user), "topology", plant_id, write=True, shown=body.plant_id)
     data = body.data
     if not topology.valid(data) or (body.naming is not None and not topology_naming.valid_shape(body.naming)):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "bad topology data")
@@ -91,28 +93,31 @@ def preview(body: PreviewIn, _: permissions.Who = Depends(editor)):
 
 
 @router.put("", response_model=SavedOut)
-def save(body: SaveIn, w: permissions.Who = Depends(editor), db: Session = Depends(get_db)):
+def save(body: SaveIn, plant_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    w = permissions.who(db, user)
+    pid = transfers.map_plant(db, w, "topology", plant_id, write=True, shown=body.plant_id)
     if not topology.valid(body.data):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "bad topology data")
     data = {k: v for k, v in body.data.items() if k != "saveHistory"}  # 历史由服务器记
-    row = topology_store.locked(db)
+    row = topology_store.locked(db, pid)
     if body.base_version != (row.version if row else 0):
         raise HTTPException(status.HTTP_409_CONFLICT, "topology was changed by someone else")
-    row = topology_store.store(db, w.user.id, row, data, body.template)
+    row = topology_store.store(db, w.user.id, pid, row, data, body.template)
     return SavedOut(version=row.version, saved_at=row.saved_at)
 
 
 @router.get("/versions", response_model=list[VersionOut])
-def versions(_: permissions.Who = Depends(viewer), db: Session = Depends(get_db)):
+def versions(view=Depends(viewer), db: Session = Depends(get_db)):
     rows = db.execute(select(TopologyVersion.version, TopologyVersion.summary, TopologyVersion.saved_at, User.username,
                              Worker.name).outerjoin(User, User.id == TopologyVersion.saved_by)
-                      .outerjoin(Worker, Worker.id == User.worker_id).order_by(TopologyVersion.version.desc()))
+                      .outerjoin(Worker, Worker.id == User.worker_id)
+                      .where(TopologyVersion.plant_id == view[1]).order_by(TopologyVersion.version.desc()))
     return [VersionOut(version=v, summary=m, saved_at=at, saved_by=name or username or "") for v, m, at, username, name in rows]
 
 
 @router.get("/versions/{version}")
-def version_data(version: int, _: permissions.Who = Depends(viewer), db: Session = Depends(get_db)):
-    row = db.get(TopologyVersion, version)
+def version_data(version: int, view=Depends(viewer), db: Session = Depends(get_db)):
+    row = db.get(TopologyVersion, (view[1], version))
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     return {"data": row.data}

@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import attendance_service as att
-from .. import audit, overtime_service, permissions, work_periods
+from .. import app_settings, audit, overtime_service, permissions, plant_scope, work_periods
 from ..config import get_settings
 from .. import equipment_access as access
 from ..db import get_db
@@ -32,6 +32,7 @@ router = APIRouter(prefix="/api", tags=["export"])
 
 L = {
     "zh": {
+        "worked_at": "借调工作厂及工时",
         "continue": "接着干",
         "sheet_tasks": "任务明细", "sheet_devices": "设备检查", "device": "设备", "sheet_load": "人员工作量", "sheet_att": "出勤", "sheet_logs": "班次日志",
         "logs": ["任务编号", "记录时间", "班次日期", "班次", "班组", "记录人", "内容", "原文", "工作内容"],
@@ -49,6 +50,7 @@ L = {
         "legend": "白/中/夜 = 出勤班次，休 = 休息，假 = 请假，病 = 病假，缺 = 缺勤；斜体 = 手工修改或导入",
     },
     "sr": {
+        "worked_at": "Pogon i sati rada na ispomoći",
         "continue": "Nastavi rad",
         "sheet_tasks": "Zadaci", "sheet_devices": "Provera opreme", "device": "Oprema", "sheet_load": "Opterećenje", "sheet_att": "Prisustvo", "sheet_logs": "Dnevnik smene",
         "logs": ["Br. zadatka", "Vreme", "Datum smene", "Smena", "Ekipa", "Upisao", "Sadržaj", "Original", "Opis posla"],
@@ -67,6 +69,7 @@ L = {
         "legend": "P/D/T = prva/druga/treća smena, S = slobodno, O = odsustvo, B = bolovanje, I = izostanak; kurziv = ručno ili uvezeno",
     },
     "en": {
+        "worked_at": "Host plant and hours worked",
         "continue": "Continue work",
         "sheet_tasks": "Tasks", "sheet_devices": "Equipment checks", "device": "Equipment", "sheet_load": "Workload", "sheet_att": "Attendance", "sheet_logs": "Shift log",
         "logs": ["Task no.", "Time", "Shift date", "Shift", "Team", "Written by", "Note", "Original", "Work"],
@@ -216,9 +219,14 @@ def build_workbook(db: Session, start: date, end: date, team_id: int | None, wor
             q = q.where(Worker.department_id == dept_id)
         workers = list(db.scalars(q))
     seen = {w.id for w in workers}
+    unit = departments.dept_of_team(db, team_id) if team_id else dept_id
+    pid = app_settings.plant_for(db, unit) if unit is not None else None
+    local = set(db.scalars(plant_scope.local_workers(unit))) if unit is not None else None
     tasks_by_worker = defaultdict(list)
     for t in tasks:
         for w in t.workers:
+            if local is not None and w.id not in local:
+                continue
             tasks_by_worker[w.id].append(t)
             if not worker_id and not team_id and w.id not in seen:  # 来帮忙的其他班组员工也算进来
                 workers.append(w)
@@ -227,17 +235,24 @@ def build_workbook(db: Session, start: date, end: date, team_id: int | None, wor
     sched = load_schedule(db)
     eff = att.effective(db, workers, start, end, sched)
     ot_hours = overtime_service.hours_by_worker(db, start, end, workers)
-    periods = work_periods.load(db, ids)
+    loans = work_periods.loan_work(db, seen, start, end, pid, lang)
+    periods = work_periods.load(db, ids + [t.id for rows in loans.values() for t in rows])
     planned = att.scheduled_counts(db, workers, start, end, sched)
 
     # ---- 人员工作量 ----
     ws2 = wb.create_sheet(T["sheet_load"])
-    _header(ws2, T["load"])
+    _header(ws2, T["load"] + ([T["worked_at"]] if loans else []))
     for w in workers:
         sched_n = planned[w.id]  # 按排班应上的班次
         present = sum(1 for a in eff[w.id].values() if a.status == "present")
         mine = tasks_by_worker.get(w.id, ())
-        hours = work_periods.person_total_hours(mine, w.id, periods)
+        away = loans.get(w.id, [])
+        hours = work_periods.person_total_hours([*mine, *away], w.id, periods)
+        places = defaultdict(list)
+        for row in away:
+            places[row.plant].append(row)
+        worked = ", ".join(f"{name} ({work_periods.person_total_hours(rows, w.id, periods):.2f} h)"
+                           for name, rows in sorted(places.items()))
         ws2.append([
             w.name, w.employee_no or "", tname(w.team_id), sched_n, present,
             sum(1 for a in eff[w.id].values() if a.status == "leave"),
@@ -245,11 +260,13 @@ def build_workbook(db: Session, start: date, end: date, team_id: int | None, wor
             sum(1 for a in eff[w.id].values() if a.status == "absent"),
             len(mine), sum(1 for t in mine if t.status == "done"),
             sum(1 for t in mine if t.status in ("not_started", "in_progress")), round(hours, 2),
-            ot_hours.get(w.id, 0),
+            ot_hours.get(w.id, 0), *([worked] if loans else []),
         ])
     for i, wdt in enumerate([20, 12, 10, 10, 10, 8, 8, 8, 9, 9, 9, 14, 12], start=1):
         ws2.column_dimensions[get_column_letter(i)].width = wdt
     ws2.append([])
+    if loans:
+        ws2.column_dimensions["N"].width = 38
     ws2.append([T["note_hours"]])
     ws2.freeze_panes = "B2"
 

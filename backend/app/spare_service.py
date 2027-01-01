@@ -376,6 +376,11 @@ def request_usage(db, user, dept, body):
     else:
         balance = owned_balance(db, part, body.balance_id)
     equipment_id = body.equipment_id or (task.equipment_id if task else None)
+    if task and task.collaboration_id and equipment_id and equipment_id == task.equipment_id:
+        # 旧网页会把任务第一台设备一起传回。接收段用本单位的库，只关联本段，不把外厂设备挂进本库。
+        device = db.get(Equipment, equipment_id)
+        if device and device.plant_id != task.plant_id and not device.company_shared:
+            equipment_id = None
     check_equipment(db, equipment_id, dept, who)
     worker_id = body.worker_id or who.worker_id
     if worker_id is not None:

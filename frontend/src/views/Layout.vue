@@ -50,7 +50,7 @@ const topology = computed(() => (menuHidden('topo_menu') ? [] : [
 ]))
 const examAdmin = computed(() => ['exam.manage', 'exam.assign', 'exam.grade'].some((p) => auth.can(p)))
 const examTotal = ref(0)
-onMounted(async () => { if (!auth.isAdmin) try { examTotal.value = (await api.get('/exams/mine/summary', { silent: true })).data.total } catch { /* 离线时不显示 */ } })
+onMounted(async () => { if (!auth.isCompanyAdmin) try { examTotal.value = (await api.get('/exams/mine/summary', { silent: true })).data.total } catch { /* 离线时不显示 */ } })
 const main = computed(() => [
   ...item('home', House),
   ...item('tasks', Document),
@@ -63,11 +63,11 @@ const main = computed(() => [
   ...item('wincc', Monitor, auth.can('wincc.view') || auth.can('wincc.edit'), 'unit-mes'), // MPP MES（用户 2026-12-30 加回班组，手机在「更多」里）
   ...item('people', Calendar, peopleTabs(auth).length > 0), // 出勤 / 排班 / 员工名册
   ...(examTotal.value && !examAdmin.value ? [{ name: 'exams', label: t('exam.title'), icon: Reading }] : []), // 被安排过考试的人；管理的人在「管理」下拉里
-  ...(menuHidden('people') && !auth.isAdmin && !auth.canRoster && canSeeRoster(auth) ? [{ name: 'workers', label: t('nav2.workers'), icon: User }] : []), // 班长：给成员重设个人密码、看成绩
+  ...(menuHidden('people') && !auth.isCompanyAdmin && !auth.canRoster && canSeeRoster(auth) ? [{ name: 'workers', label: t('nav2.workers'), icon: User }] : []), // 班长：给成员重设个人密码、看成绩
 ])
 // 员工名册平时在「人员与排班」里；本车间把那个菜单隐藏了，能管名册的人从「管理」进
-const roster = computed(() => (menuHidden('people') && canSeeRoster(auth) && (auth.isAdmin || auth.canRoster) ? [{ name: 'workers', label: t('nav2.workers') }] : []))
-const admin = computed(() => auth.isAdmin ? [
+const roster = computed(() => (menuHidden('people') && canSeeRoster(auth) && (auth.isCompanyAdmin || auth.canRoster) ? [{ name: 'workers', label: t('nav2.workers') }] : []))
+const admin = computed(() => auth.isCompanyAdmin ? [
   ...roster.value, { name: 'unit-roles', label: t('plant.unitRoles') }, { name: 'exams', label: t('exam.title') }, { name: 'analysis', label: t('ai.title') }, { name: 'menus', label: t('mm.title') },
 ] : [ // 车间管理员：本车间的名册、AI 分析
   ...roster.value,
@@ -77,7 +77,7 @@ const admin = computed(() => auth.isAdmin ? [
   ...(auth.deptOk('menu.manage') ? [{ name: 'menus', label: t('mm.title') }] : []),
 ])
 // 公司级的几页在「系统管理」里（用户 2026-12-30），这里只放入口：点了到那边，那边有「← 返回班组」。只给系统管理员
-const company = computed(() => (auth.isAdmin ? [
+const company = computed(() => (auth.isCompanyAdmin ? [
   { name: 'settings', label: t('sys.title') }, { name: 'users', label: t('people.accounts') }, { name: 'glossary', label: t('nav2.glossary') },
   { name: 'audit', label: t('nav.audit') }, { name: 'feedback', label: t('fb.title') },
 ] : []))
@@ -237,7 +237,7 @@ async function changePassword() {
         </div>
         <div v-rove="'.dlink'" class="links">
           <button type="button" class="dlink theme" @click="toggleTheme"><el-icon><Sunny v-if="isDark" /><Moon v-else /></el-icon>{{ t(isDark ? 'theme.toDay' : 'theme.toDark') }}</button>
-          <a v-if="!auth.isAdmin" class="dlink" @click="openFeedback">{{ t('fb.title') }}</a>
+          <a v-if="!auth.isCompanyAdmin" class="dlink" @click="openFeedback">{{ t('fb.title') }}</a>
           <a class="dlink" @click="pwDialog = true; drawer = false">{{ t('nav.password') }}</a>
           <a v-if="inApp" class="dlink" @click="openAppSetup">{{ t('mapp.server') }}</a>
           <a v-if="inApp" class="dlink" @click="checkUpdate">{{ t('mapp.checkUpdate') }}</a>

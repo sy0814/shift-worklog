@@ -41,6 +41,8 @@ class Plant(Base):
 
     __tablename__ = "plants"
 
+    enabled: Mapped[bool] = mapped_column(default=False, server_default=false())
+
     # 仅预留。空值表示 APP_TIMEZONE，当前不接接口，所有计算仍统一使用 APP_TIMEZONE。
     timezone: Mapped[str | None] = mapped_column(String(64))
 
@@ -131,6 +133,7 @@ class Role(Base):
     """角色（班长、副班长、成员……）：能做什么（权限表）、怎么登录、首页是否单独显示。管理员在「角色权限」页维护。"""
 
     __tablename__ = "roles"
+    __table_args__ = (CheckConstraint("department_id IS NULL OR plant_id IS NULL", name="scope"),)
     revision: Mapped[int] = mapped_column(server_default="1")
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -144,7 +147,8 @@ class Role(Base):
     show_on_top: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 首页人员状态里单独列在上面
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 标准角色，不能删除
-    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"), nullable=True)  # 空 = 全厂共用
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"))
+    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))  # 两列都空 = 全公司共用
 
 
 class User(Base):
@@ -157,7 +161,9 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(100))  # 个人账号的密码，或班组公共账号里这个人的个人密码
     full_name: Mapped[str] = mapped_column(String(100))
-    role: Mapped[str] = mapped_column(String(10))  # admin（系统管理员）/ staff（名册里的人，权限看角色）
+    role: Mapped[str] = mapped_column(String(10))  # admin 独立账号 / staff 名册账号。账号类别本身不授权。
+    system_ops: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    company_admin: Mapped[bool] = mapped_column(Boolean, server_default=false())
     team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     worker_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"), nullable=True, unique=True)
     lang: Mapped[str] = mapped_column(String(5), default="zh")  # zh / sr / en
@@ -171,6 +177,14 @@ class User(Base):
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     team: Mapped[Team | None] = relationship()
+
+    @property
+    def is_ops(self) -> bool:
+        return self.role == "admin" and self.system_ops
+
+    @property
+    def is_company_admin(self) -> bool:
+        return self.role == "admin" and self.company_admin
 
 
 class ShiftConfig(Base):
@@ -431,6 +445,8 @@ TASK_STATUSES = ("not_started", "in_progress", "done", "handed_over", "discarded
 class Task(Base):
     __tablename__ = "tasks"
     plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    # 接收的段及此后厂内各段共用确认时的设备范围。
+    collaboration_id: Mapped[int | None] = mapped_column(ForeignKey("collaborations.id", use_alter=True))
 
     # 服务端收到完成的时刻（离线补传时区别于实际点按时间），迁移前任务留空。
     experience_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
@@ -534,6 +550,8 @@ class TaskWorker(Base):
 
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
     worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"), primary_key=True)
+    # 记录派工时的借调，撤回或事后调厂不改变已发生的工时归属。
+    loan_id: Mapped[int | None] = mapped_column(ForeignKey("collaborations.id"))
 
 
 class TaskWorkPeriod(Base):
@@ -618,6 +636,48 @@ class TaskHandover(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Collaboration(Base):
+    """跨厂协作单。借调的发起方是用人方，接收方是出人方。"""
+
+    __tablename__ = "collaborations"
+    __table_args__ = (
+        UniqueConstraint("created_by", "request_key"),
+        CheckConstraint("from_plant_id <> to_plant_id", name="different_plants"),
+        CheckConstraint("kind IN ('handover', 'loan')", name="kind"),
+        CheckConstraint("status IN ('pending','approved','rejected','withdrawn','expired')", name="status"),
+        Index("ix_collaborations_inbox", "to_plant_id", "status"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_key: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(12))
+    from_plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"), index=True)
+    to_plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
+    from_department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
+    to_department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
+    from_team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"))
+    to_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"))
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"), index=True)
+    snapshot: Mapped[dict] = mapped_column(JSON)  # 发起时的内容，永不回写
+    outcome: Mapped[dict | None] = mapped_column(JSON)  # 确认的版本 / 借调前后的出勤，只在服务器核对
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 用人厂的下班时刻
+    status: Mapped[str] = mapped_column(String(12), server_default="pending")
+    note: Mapped[str] = mapped_column(Text, server_default="")
+    lang: Mapped[str] = mapped_column(String(5))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    handled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reply: Mapped[str | None] = mapped_column(Text)
+
+
+class CollaborationEquipment(Base):
+    """协作单可查资料的设备。确认后固定，不沿任务链动态扩大。"""
+
+    __tablename__ = "collaboration_equipment"
+    collaboration_id: Mapped[int] = mapped_column(ForeignKey("collaborations.id"), primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), primary_key=True)
+
+
 class AppSetting(Base):
     """可在后台修改的配置（key → JSON 值）。"""
 
@@ -663,12 +723,13 @@ ATTENDANCE_STATUSES = ("present", "leave", "sick", "absent", "off")
 
 
 class Attendance(Base):
-    """出勤例外记录。默认出勤按排班推算、不存库；这里只存导入或手工改过的。"""
+    """出勤例外记录。默认出勤按排班推算、不存库；这里只存导入、手工更改和已确认借调。"""
 
     __tablename__ = "attendance"
     __table_args__ = (UniqueConstraint("worker_id", "day", name="uq_attendance_worker_day"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    collaboration_id: Mapped[int | None] = mapped_column(ForeignKey("collaborations.id"), index=True)
     worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"), index=True)
     day: Mapped[date] = mapped_column(Date, index=True)  # 班次日期（夜班归属下班那天）
     # present 出勤 / leave 请假 / sick 病假 / absent 缺勤 / off 休息
@@ -680,7 +741,7 @@ class Attendance(Base):
     note: Mapped[str] = mapped_column(String(200), default="")
     # 工厂出勤月表里的原始写法（AL、SL、BT……），出勤页原样显示；手工改的没有
     code: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    source: Mapped[str] = mapped_column(String(10))  # import / manual
+    source: Mapped[str] = mapped_column(String(10))  # import / manual / loan
     updated_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -690,6 +751,7 @@ class AiReport(Base):
 
     __tablename__ = "ai_reports"
     plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    company: Mapped[bool] = mapped_column(default=False, server_default=false())  # 只有明确开启的公司汇总
 
     id: Mapped[int] = mapped_column(primary_key=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)  # 定期报表：系统自动生成，为空
@@ -1026,6 +1088,8 @@ class AiQuestion(Base):
     """AI 智能问答的每一次提问和回答（用户 2026-12-15）：用来以后改进回答（👍 / 👎）。"""
 
     __tablename__ = "ai_questions"
+    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))  # 提问时所在单位的厂
+    topology_plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))  # 查过哪份网络台账
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
@@ -1038,19 +1102,19 @@ class AiQuestion(Base):
     error: Mapped[str | None] = mapped_column(Text)
     tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     rating: Mapped[int | None] = mapped_column(Integer)  # 1 = 有用 / -1 = 没用
-    # AI 提出的改动 {kind, status: pending / applied / cancelled, ops, changes, day}，提问的人确认后才执行（ai_changes.py）
+    # AI 提出的改动 {kind, status, ops, changes, day, plant_id}，提问的人确认后才执行（ai_changes.py）
     proposal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
 class TopologyLedger(Base):
-    """网络拓扑台账（用户 2026-12-22）：全厂一份，整份 JSON 存一行（设备、连接、待核对、光缆去向、词库……）。
+    """网络拓扑台账（用户 2026-12-22）：每厂一份，整份 JSON 存一行（设备、连接、待核对、光缆去向、词库……）。
     读写见 routers/topology.py；查询（AI 问答用）见 topology.py。数据只在数据库里，仓库里没有真实台账。"""
 
     __tablename__ = "topology_ledger"
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"), unique=True)
 
-    id: Mapped[int] = mapped_column(primary_key=True)  # 只有 1
+    id: Mapped[int] = mapped_column(primary_key=True)
     version: Mapped[int] = mapped_column(Integer)
     data: Mapped[dict] = mapped_column(JSON)
     template: Mapped[str | None] = mapped_column(Text)  # 导出 xlsx 用的模板（base64）；空 = 用自带的空模板
@@ -1062,7 +1126,7 @@ class TopologyVersion(Base):
     """网络拓扑台账的历史版本（每次保存一条，只留最近 100 个）。"""
 
     __tablename__ = "topology_versions"
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"), primary_key=True)
 
     version: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     data: Mapped[dict] = mapped_column(JSON)
@@ -1072,13 +1136,13 @@ class TopologyVersion(Base):
 
 
 class CameraTopology(Base):
-    """监控视频拓扑图（用户 2026-12-22）：全厂一份，{nodes, device_max} 存一行。字段名见 camera_topology.py。
+    """监控视频拓扑图（用户 2026-12-22）：每厂一份，{nodes, device_max} 存一行。字段名见 camera_topology.py。
     读写见 routers/camera_topology.py。数据只在数据库里，仓库里没有真实的 IP 和照片。"""
 
     __tablename__ = "camera_topology"
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"), unique=True)
 
-    id: Mapped[int] = mapped_column(primary_key=True)  # 只有 1
+    id: Mapped[int] = mapped_column(primary_key=True)
     version: Mapped[int] = mapped_column(Integer)
     data: Mapped[dict] = mapped_column(JSON)
     saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -1089,7 +1153,7 @@ class CameraTopologyVersion(Base):
     """监控视频拓扑图的历史版本。页面每改一处就保存，同一个人 10 分钟内的连续保存合成一条；只留最近 100 条。"""
 
     __tablename__ = "camera_topology_versions"
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"), primary_key=True)
 
     version: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     data: Mapped[dict] = mapped_column(JSON)
@@ -1103,6 +1167,7 @@ class CameraPhoto(Base):
     """监控视频拓扑图的照片：文件在 upload_dir/camera/，存进去就不再改（换照片 = 新编号），历史版本才能恢复。"""
 
     __tablename__ = "camera_photos"
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"), primary_key=True)
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)  # D01 或 p-<uuid>，和节点里的 photo_refs 对应
     path: Mapped[str] = mapped_column(String(300))  # 相对 upload_dir
@@ -1118,10 +1183,12 @@ class CameraText(Base):
     只补空着的语言：图里人工填的译名在 camera_topology.data 里，永远优先。"""
 
     __tablename__ = "camera_texts"
+    __table_args__ = (UniqueConstraint("plant_id", "source"),)
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     shared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 只有明确是短标签的才共用
-    source: Mapped[str] = mapped_column(String(500), unique=True)
+    source: Mapped[str] = mapped_column(String(500))
     source_lang: Mapped[str] = mapped_column(String(5))
     text_zh: Mapped[str | None] = mapped_column(Text)
     text_sr: Mapped[str | None] = mapped_column(Text)
@@ -1388,6 +1455,7 @@ class SystemUpdate(Base):
 class WinccBot(Base):
     __tablename__ = "wincc_bots"
     plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_ids: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")  # 全公司机器人另外订阅的厂
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80))
@@ -1415,7 +1483,7 @@ class WinccOutSelection:
 class WinccOutClient(WinccOutSelection, Base):
     __tablename__ = "wincc_out_clients"
     __table_args__ = {"sqlite_autoincrement": True}
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     digest: Mapped[str] = mapped_column(String(64), unique=True)
     hint: Mapped[str] = mapped_column(String(4))
@@ -1430,7 +1498,7 @@ class WinccOutClient(WinccOutSelection, Base):
 class WinccOutPush(WinccOutSelection, Base):
     __tablename__ = "wincc_out_pushes"
     __table_args__ = {"sqlite_autoincrement": True}
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     url_enc: Mapped[str] = mapped_column(Text)
     secret_enc: Mapped[str | None] = mapped_column(Text)
@@ -1442,7 +1510,7 @@ class WinccOutPush(WinccOutSelection, Base):
 
 class WinccSource(Base):
     __tablename__ = "wincc_sources"
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     deleted: Mapped[bool] = mapped_column(default=False, server_default=false())
 
@@ -1532,7 +1600,7 @@ class WinccPartImage(Base):
 
 class WinccScreen(Base):
     __tablename__ = "wincc_screens"
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     html: Mapped[str | None] = mapped_column(Text, deferred=True)
 
@@ -1560,7 +1628,9 @@ class WinccScreenCheck(Base):
 
 class WinccTrendGroup(Base):
     __tablename__ = "wincc_trend_groups"
-    __table_args__ = (UniqueConstraint("user_id", "name"),)
+    __table_args__ = (UniqueConstraint("user_id", "plant_id", "name"),)
+
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -1571,7 +1641,7 @@ class WinccTrendGroup(Base):
 
 class WinccReport(Base):
     __tablename__ = "wincc_reports"
-    plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(Text)
@@ -1593,6 +1663,7 @@ class WinccAnomaly(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id", ondelete="CASCADE"))
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))  # 停机没有单个点，记下运行信号所属厂
     point_id: Mapped[int | None]  # 空 = 整台设备（停机）
     kind: Mapped[str] = mapped_column(String(5))  # low / high / stop
     start: Mapped[int] = mapped_column(BigInteger, index=True)  # UTC 秒，整点

@@ -7,24 +7,26 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import audit, feishu, report_schedule
+from .. import audit, departments, feishu, report_schedule
 from ..db import get_db
-from ..models import AppSetting, User, WinccBot, WinccReport, WinccSource
-from ..security import require_admin
+from ..models import AppSetting, Plant, User, WinccBot, WinccReport, WinccSource
+from ..security import require_ops
 from ..wincc import store
 from ..wincc.views import revision
 
 router = APIRouter(prefix="/api/feishu", tags=["feishu"])
 DB = Annotated[Session, Depends(get_db)]
-Admin = Annotated[User, Depends(require_admin)]
+Ops = Annotated[User, Depends(require_ops)]
 
 
 class BotIn(BaseModel):
     rev: int
+    plant_id: int | None = None
+    plant_ids: list[int] = []
     name: str | None = Field(min_length=1, max_length=80)  # 只有共用机器人能空着 = 用默认名
     enabled: bool
     lang: Literal["zh", "sr", "en"]
-    topics: list[Literal["daily", "weekly", "monthly", "wincc_report"]]
+    topics: list[Literal["daily", "weekly", "monthly", "wincc_report", "manual"]]
     kinds: list[Literal["limit", "offline", "disk"]]
     sources: list[str]
     url: str | None = None
@@ -39,7 +41,7 @@ class BotIn(BaseModel):
             raise ValueError("name")
         return value.strip()
 
-    @field_validator("topics", "kinds")
+    @field_validator("topics", "kinds", "plant_ids")
     @classmethod
     def unique(cls, value):
         if len(set(value)) != len(value):
@@ -50,13 +52,14 @@ class BotIn(BaseModel):
 def _item(bot, last):
     return dict(
         id=bot.id, shared=bot.id == 0, name=bot.name, enabled=bot.enabled, lang=bot.lang,
+        plant_id=bot.plant_id, plant_ids=bot.plant_ids,
         topics=bot.topics, kinds=bot.kinds, sources=bot.sources,
         url_hint="…" + bot.config[0][-4:] if bot.config else None, has_secret=bot.has_secret, last=last,
     )
 
 
 @router.get("/bots")
-def bots(db: DB, admin: Admin):
+def bots(db: DB, admin: Ops):
     rev = revision(db, feishu.REV)
     items = []
     if common := feishu.shared(db):
@@ -65,11 +68,23 @@ def bots(db: DB, admin: Admin):
     for row in db.scalars(select(WinccBot).order_by(WinccBot.id)):
         last = None if row.last_at is None else dict(at=row.last_at, ok=row.last_ok, error=row.last_error)
         items.append(_item(feishu.bot(row), last))
-    active = {k: v["enabled"] and v["feishu"] for k, v in report_schedule.settings(db).items()}
-    active["wincc_report"] = bool(db.scalar(select(WinccReport.id).where(WinccReport.enabled, WinccReport.feishu).limit(1)))
-    sources = db.scalars(select(WinccSource).where(~WinccSource.deleted).order_by(WinccSource.code))
+    plans = report_schedule.schedules(db)
+    active = {k: any(p[k]["enabled"] and p[k]["feishu"] for p in plans.values()) for k in report_schedule.KINDS}
+    wincc = set(db.scalars(select(WinccReport.plant_id).where(WinccReport.enabled, WinccReport.feishu)))
+    active["wincc_report"] = bool(wincc)
+    # 旧网页仍读 active。新页面逐个群提示，不能拿另一个厂的开关当作本厂在发送。
+    active_bots = {}
+    for item in items:
+        targets = {item["plant_id"], *item["plant_ids"]}
+        keys = {k for pid, plan in plans.items() if pid in targets for k, cfg in plan.items()
+                if cfg["enabled"] and cfg["feishu"] and ("bot_ids" not in cfg or item["id"] in cfg["bot_ids"])}
+        if wincc & targets - {None}:
+            keys.add("wincc_report")
+        active_bots[item["id"]] = sorted(keys)
+    sources = db.scalars(select(WinccSource).where(~WinccSource.deleted).order_by(WinccSource.code)).all()
     return dict(rev=rev, max=feishu.MAX_BOTS, items=items,
-                sources=[dict(code=s.code, name=s.name) for s in sources], active=active)
+                source_plants={s.code: s.plant_id for s in sources},
+                sources=[dict(code=s.code, name=s.name) for s in sources], active=active, active_bots=active_bots)
 
 
 def _check_rev(db, rev):
@@ -106,23 +121,36 @@ def _save(db, admin, body, id=None):
             raise HTTPException(422, "too many feishu bots")
     else:
         row = _get(db, id)
+    if "plant_id" not in body.model_fields_set:
+        body.plant_id = departments.legacy_plant(db)
+        if id is not None and row.plant_id != body.plant_id:
+            raise HTTPException(409, "record changed by others")
+    if body.plant_id is not None and (body.plant_ids or "manual" in body.topics):
+        raise HTTPException(422, "invalid feishu bot plants")
+    plants = {body.plant_id} if body.plant_id is not None else set(body.plant_ids)
+    if not plants <= set(db.scalars(select(Plant.id))) or (
+            not plants and (set(body.kinds) - {"disk"} or {"manual", "wincc_report"}.intersection(body.topics))):
+        raise HTTPException(422, "invalid feishu bot plants")
     if id != 0 and body.name is None:
         raise HTTPException(422)
     if not body.topics and not body.kinds:
         raise HTTPException(422, "feishu bot has nothing to send")
     # 保留已隐藏的来源。自动删掉最后一个会误变成“全部来源”。
     sources = set(body.sources)
-    if len(sources) != len(body.sources) or not sources <= set(db.scalars(select(WinccSource.code))):
+    valid = select(WinccSource.code).where(WinccSource.plant_id.in_(plants))
+    if len(sources) != len(body.sources) or not sources <= set(db.scalars(valid)):
         raise HTTPException(422, "invalid feishu bot sources")
     # 长度也在这里校验，避免框架在 422 的 input 里回显地址、密钥。
     if (body.url is not None and (not body.url.strip() or len(body.url) > 500)) or len(body.secret or "") > 200:
         raise HTTPException(422, "invalid feishu webhook")
 
     fields = body.model_dump(exclude={"rev", "url", "secret"})
+    if id is not None and row.plant_id != body.plant_id:
+        report_schedule.remove_bot(db, id)
     if id == 0:
         options = fields.copy()
         del options["lang"]
-        if not body.kinds:
+        if not body.kinds and body.plant_id is not None and row.plant_id == body.plant_id:
             del options["kinds"]  # 旧设置页重新打开报警时恢复原来的种类
         try:
             feishu.save(db, url=body.url, secret=body.secret, options=options)
@@ -145,35 +173,37 @@ def _save(db, admin, body, id=None):
     audit.log(
         db, user_id=admin.id, entity=_entity(id), entity_id=0 if id == 0 else row.id,
         action="create" if id is None else "update", new=fields,
-        extra=dict(url_changed=body.url is not None, secret_changed=body.secret is not None),
+        extra=dict(plant_id=body.plant_id, url_changed=body.url is not None, secret_changed=body.secret is not None),
     )
     return _finish(db, admin)
 
 
 @router.post("/bots", status_code=201)
-def create_bot(body: BotIn, db: DB, admin: Admin):
+def create_bot(body: BotIn, db: DB, admin: Ops):
     return _save(db, admin, body)
 
 
 @router.put("/bots/{id}")
-def update_bot(id: int, body: BotIn, db: DB, admin: Admin):
+def update_bot(id: int, body: BotIn, db: DB, admin: Ops):
     return _save(db, admin, body, id)
 
 
 @router.delete("/bots/{id}")
-def delete_bot(id: int, rev: int, db: DB, admin: Admin):
+def delete_bot(id: int, rev: int, db: DB, admin: Ops):
     _check_rev(db, rev)
     row = _get(db, id)
+    report_schedule.remove_bot(db, id)
     if id == 0:
         feishu.save(db, url="", secret=None)
     else:
         db.delete(row)
-    audit.log(db, user_id=admin.id, entity=_entity(id), entity_id=id, action="delete", old=dict(name=row.name))
+    audit.log(db, user_id=admin.id, entity=_entity(id), entity_id=id, action="delete", old=dict(name=row.name),
+              extra={"plant_id": row.plant_id})
     return _finish(db, admin)
 
 
 @router.post("/bots/{id}/test")
-def test_bot(id: int, db: DB, admin: Admin):
+def test_bot(id: int, db: DB, admin: Ops):
     row = _get(db, id)
     bot = row if id == 0 else feishu.bot(row)
     uid = admin.id
@@ -182,7 +212,8 @@ def test_bot(id: int, db: DB, admin: Admin):
     error = feishu.deliver(
         id, bot.config, lambda config: feishu.post_message(*config, "MICA", [[dict(tag="text", text=text)]])
     )
-    audit.log(db, user_id=uid, entity=_entity(id), entity_id=id, action="test", new=dict(ok=error is None))
+    audit.log(db, user_id=uid, entity=_entity(id), entity_id=id, action="test", new=dict(ok=error is None),
+              extra={"plant_id": bot.plant_id})
     db.commit()
     if error:
         raise HTTPException(502, f"feishu: {error}")

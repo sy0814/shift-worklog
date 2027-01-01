@@ -214,6 +214,12 @@ This means:
 
 Open `https://YOUR-IP`. The address bar should show a lock and no "Not secure" warning. Log in as **admin** with your password.
 
+**Web permissions.** A new `admin` account and all existing administrator accounts, including disabled ones, start with both permissions. Current sessions stay valid. Windows administrator rights and emergency commands on the server are unchanged.
+
+- **Company administration** covers organization, appointments, accounts and roles, business settings, the glossary and audit log.
+- **System operations** covers the server address, storage, backups and restores, updates and tokens, API keys, Feishu bots, and WinCC reception and output. Users with only this permission go straight to System settings after sign-in.
+- Use “Accounts & permissions → Accounts → Access” to hand over a permission you hold. Check that the new holder can sign in before confirming revocation. Each permission must stay with at least one active user who can sign in. Resetting the password of an account with System operations, disabling it or deleting it requires both permissions. Recheck access after restoring the entire database, which also restores the permissions at the time of the backup.
+
 The menu language can be switched at the top right (中文 / Srpski / English).
 
 ### 7.3 Settings you must do first
@@ -226,9 +232,10 @@ After logging in, use **People & schedule** (steps 1 and 2) and the **Admin** me
 2. **People & schedule → Workers:** click "Bulk add", choose a team, paste one name per line, and save. Do this for each team.
    - Fill in the **employee no.** (the Sap No. in the attendance sheet): attendance import and sign-in use it.
    - In the "Role" column choose the right role for team leaders and deputies. Adding a person **opens an account automatically**: leaders sign in with username + password, the username is the employee no. (either works); members use the "Personal account" (choose team → tap own photo → personal password). The password is "Settings → Default password for new workers" (default `123456`) and **must be changed at first sign-in**.
-   - What each role may do is set under "Admin → Accounts & permissions → Roles & permissions". The "Accounts" tab next to it is only for creating system administrator accounts.
+   - What each role may do is set under "Admin → Accounts & permissions → Roles & permissions". Company administrators use the “Accounts” tab to create separate administrator accounts and choose their permissions.
 3. **Settings → Default password for new workers:** change it from `123456` before adding people.
 4. **Settings:**
+   - Testing the connection uses the company glossary and requires both permissions.
    - If you did not enter the DeepSeek key during installation, enter it under "API key", click "**Test connection**", and when you see the green "Works" with sample translations, click "**Save**".
    - Under "Alert settings" you can change after how many hours an unfinished task is marked red.
 5. **Glossary:** 51 mineral-processing and electrical terms are already included. Ask a Serbian colleague to check them: click "Export CSV", send it to them, then "Import CSV" when they are done.
@@ -305,7 +312,7 @@ There are two services. They **start automatically when the PC starts** and rest
 
 **Easiest: update from the web page, without going to the server** (the server needs internet access)
 
-1. An administrator logs in on their own computer or phone → "Manage → Settings → System update" and clicks "Check for updates". If there is a new version, the changes are listed.
+1. A system operator logs in on their own computer or phone → "Manage → Settings → System update" and clicks "Check for updates". If there is a new version, the changes are listed.
 2. Click "Update…", read the warning, enter **your own administrator password** and click "Start update".
 3. The system keeps working during download and preparation, then it is down for a few minutes. When it is done the page reloads by itself and the "Last update" line shows the result.
 4. If the update fails, **the previous version is put back automatically** and no data is lost. The reason is shown in "Last update"; details are on the server in `C:\WorkRecord\logs\update.log`.
@@ -316,7 +323,7 @@ There are two services. They **start automatically when the PC starts** and rest
 1. Sign in to GitHub with the repository owner's account, open Settings → Developer settings → Personal access tokens → Fine-grained tokens and click "Generate new token".
 2. **Expiration**: choose the expiry date (at most one year). **Repository access**: "Only select repositories", only this system's repository. **Permissions**: add only **Contents** and leave it **Read-only**.
 3. Copy the token (starts with `github_pat_`, shown only once). Do not post it in chat groups.
-4. On the page "Settings → System update" click "Set token…", paste it and save. The system checks it with GitHub first.
+4. With System operations access, on the page "Settings → System update" click "Set token…", paste it and save. The system checks it with GitHub first.
 5. When it is about to expire, that line shows a warning; create a new token and set it again before then.
 
 > The order matters: first update the server to a version that has "Set token…", set the token and make sure "Check for updates" works, and only **then** make the repository private.
@@ -366,9 +373,9 @@ Changing the address has two parts: first the PC must **really get the new IP**,
 
 **② Tell the system the new address** (choose one):
 
-**Way 0: on the web page (easiest).** Under "Settings → Access address" enter the new address, click "Save and apply", and after about 10 seconds open the new address. Mind the order:
+**Way 0: on the web page (easiest).** With System operations access, under "Settings → Access address" enter the new address, click "Save and apply", and after about 10 seconds open the new address. Mind the order:
 - IP not changed yet: first enter both "old, new" and save; then do ①; finally come back and remove the old address.
-- IP already changed (the old address no longer opens): on the **server computer itself** open `http://127.0.0.1:8000`, sign in as administrator and change it there.
+- IP already changed (the old address no longer opens): on the **server computer itself** open `http://127.0.0.1:8000`, sign in as a system operator and change it there.
 - The page lists this server's current IPs; click one to fill it in.
 - If it says the scheduled task did not start: run `update.ps1` on the server once and save again, or use way A below.
 
@@ -425,7 +432,7 @@ The install / update script creates a scheduled task **WorkRecordWatchdog** that
 - When a service cannot be started the alert says "可能原因 (likely causes): 1) …; 2) …". The watchdog checks for itself: the service set to "Disabled", the error Windows returned when starting it, program files missing (e.g. PostgreSQL half uninstalled), data directory missing, a port taken by another program (5432 / 8000 / 80 / 443), Python, `.venv`, `.env` or `caddy.exe` missing, disk full, a service it depends on not running, the last error in the log, and the service error Windows recorded. Each cause says what to do. A failed backup alert also explains the exit code (e.g. `-1073741515` = the program is missing a DLL, the installation is incomplete).
 - **Alert language**: Chinese by default. To switch to Serbian or English, choose "Srpski" or "English" on the web page under "System settings → Storage and backup → Server alert language" and save. It takes effect at the next check (within 5 minutes); no restart needed. Error texts that come from Windows itself (the "Error recorded by Windows" cause) are in the Windows system language and cannot be translated.
 - The same problem pops up **at most once every 60 minutes**; when it is fixed you get one more message saying it has recovered.
-- Failed backups and low disk space are **also shown as a red notice on the home page** when an administrator logs in.
+- Failed backups and low disk space trigger **red warnings** for system operators. They appear on the home page for users with both permissions and in System settings for operations-only users.
 - During an update the script pauses the watchdog and turns it back on at the end, also after a failed update has been rolled back automatically. **If the power fails or the window is force-closed in the middle of an update, the watchdog stays paused**: follow the next item.
 - When a service keeps crashing, the update / restore script shows "等 40 秒，确认 Windows 不会再把崩溃的服务拉起来" (waiting 40 seconds to make sure Windows does not restart the crashed service). This is normal, do not close the window. **If the power fails or the window is closed right then, the services stay "Disabled"** and the watchdog is off. First check where it stopped (for an update started from the web page, see the last lines of `C:\WorkRecord\logs\update.log`):
   - It already showed "自动退回原来的版本" (rolling back to the previous version), or you are not sure: **do not start the services and do not run `update.ps1` again** (it would overwrite the previous program in `C:\WorkRecord\app-previous` with the broken version). Keep `app-previous` and the database backups in the `db` folder of the backup location (`C:\WorkRecord\backups` unless you changed it) and contact the technical person in charge.
@@ -463,7 +470,7 @@ Every night at **03:40** a backup is saved to the folder chosen during installat
 
 **Also copy the backup somewhere else** (USB stick, another PC, network drive). If the backup is on the same disk as the server, a disk failure destroys both.
 
-**Set it up on the web page (recommended):** log in as administrator →「管理 → 系统设置 → 存储与备份」(Admin → System settings → Storage & backup):
+**Set it up on the web page (recommended):** log in as a system operator →「管理 → 系统设置 → 存储与备份」(Admin → System settings → Storage & backup):
 
 - **Backup folder**: where backups go (e.g. `D:\WorkRecordBackup`); "Check" shows whether it is writable and how much space is free.
 - **Second copy**: after each backup, another copy is made here automatically – a USB / external disk, a network share, or **a cloud client's sync folder** (OneDrive etc.; the client uploads it). The backup contains the database password, so keep the cloud folder private.
@@ -485,7 +492,7 @@ powershell -ExecutionPolicy Bypass -File C:\WorkRecord\app\deploy\windows\backup
 
 **Option 1: on the web page (recommended)**
 
-1. Sign in as administrator → "Admin → Settings → Storage & backup", section "Restore from backup".
+1. Sign in as a system operator → "Admin → Settings → Storage & backup", section "Restore from backup".
 2. Choose a backup (by time, e.g. `2026-11-22 03:40`) and click "Restore…".
 3. Read the warning, enter **your own administrator password** and the word "RESTORE", then click "Start restore".
 4. The system is down for a few minutes (nobody can use it), then the page reloads by itself. The "Last restore" line shows the result and which backup was made before restoring.
@@ -573,9 +580,9 @@ powershell -ExecutionPolicy Bypass -File C:\WorkRecord\app\deploy\windows\uninst
 
 ### Optional WinCC monitoring
 
-Installation and updates register the automatic `WorkRecordWincc` service. It runs as LocalSystem by default under WinSW and shares the web application's Python environment. Only system administrators have access initially. They can grant viewing and editing separately in role permissions.
+Installation and updates register the automatic `WorkRecordWincc` service. It runs as LocalSystem by default under WinSW and shares the web application's Python environment. Only company administrators can view the monitoring pages initially. They can assign viewing and editing separately in role permissions. System operators manage sources, diagnostics, keys and output.
 
-1. In WinCC settings, enter each source code and its collector's individual IPv4 address, enable it and save. Generate a key and immediately copy it to the corresponding collector. It is shown once. Generating a replacement invalidates the old key.
+1. As a system operator, open “MPP MES → Settings”, enter each source code and its collector's individual IPv4 address, enable it and save. Generate a key and immediately copy it to the corresponding collector. It is shown once. Generating a replacement invalidates the old key.
 2. Every five seconds the receiver checks the configuration. When the port or addresses change it updates the inbound `WorkRecordWincc-UDP` rule for enabled sources with keys, using UDP 5100 by default. With no eligible sources it removes the rule and closes the port. No manual port opening is needed. Signatures do not encrypt data. Keep the networks isolated.
 3. Check `logs\WorkRecordWincc.err.log` if reception fails. Below 15 GB free, the service raises an alert and removes the oldest second-level data first. Check free space on the system and PostgreSQL drives before enabling collection.
 

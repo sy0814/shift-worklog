@@ -19,7 +19,7 @@ from ..models import Task, TaskLog, User, Worker, utcnow
 from ..schedule_service import load_schedule
 from ..schemas import Lang, Trilingual, UTCDateTime
 from ..security import get_current_user
-from ..task_service import TERMINAL, get_task_or_404, require_detail, task_perms, to_utc
+from ..task_service import TERMINAL, chain_task_ids, get_task_or_404, require_detail, require_plant_view, task_perms, to_utc
 
 router = APIRouter(prefix="/api", tags=["task-logs"])
 UUID = r"^[0-9a-fA-F-]{36}$"
@@ -48,15 +48,11 @@ class LogOut(BaseModel):
 
 def chain_ids(db: Session, task: Task) -> list[int]:
     """这条任务和它移交前的各条（沿 source_task_id 往回找）。"""
-    ids, cur = [task.id], task.source_task_id
-    while cur and cur not in ids and len(ids) < 100:
-        ids.append(cur)
-        cur = db.scalar(select(Task.source_task_id).where(Task.id == cur))
-    return ids
+    return chain_task_ids(db, task, ancestors=True)
 
 
 def _can_delete(w: "permissions.Who", task: Task, x: TaskLog) -> bool:
-    if w.user.role == "admin":
+    if w.is_company_admin:
         return True
     if task.status in TERMINAL:
         return False
@@ -97,8 +93,9 @@ def list_logs(task_id: int, db: Session = Depends(get_db), user: User = Depends(
 
 @router.post("/tasks/{task_id}/logs", response_model=LogOut, status_code=201)
 def add_log(task_id: int, body: LogIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    task = get_task_or_404(db, task_id, lock=bool(body.client_id))
+    task = get_task_or_404(db, task_id, lock=True)
     w = permissions.who(db, user)
+    require_plant_view(w, task)
     text = body.content.strip()
     if not text:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "content is empty")

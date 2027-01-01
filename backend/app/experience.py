@@ -13,7 +13,7 @@ from sqlalchemy.orm import raiseload
 from . import ai_terms, analysis, llm_config, task_equipment
 from .db import SessionLocal, begin_sqlite_write
 from .fault_snapshots import endpoints
-from .models import (AppSetting, Equipment, EquipmentPart, ExperienceCard as Card, SparePart,
+from .models import (AppSetting, Equipment, EquipmentPart, ExperienceCard as Card, Plant, SparePart,
                      SpareUsage, Task, TaskLog, User, Worker, utcnow)
 from .pseudonym import Pseudonyms, pinyin_name
 from .task_service import aware
@@ -66,7 +66,9 @@ def fault(db, task, eid):
 
 def chain(root):
     ids = select(Task.id).where(Task.id == root).cte(recursive=True)
-    return ids.union_all(select(Task.id).join(ids, Task.source_task_id == ids.c.id))
+    unit = select(Task.collaboration_id).where(Task.id == root).correlate(None).scalar_subquery()
+    return ids.union_all(select(Task.id).join(ids, Task.source_task_id == ids.c.id)
+                         .where(Task.collaboration_id.is_not_distinct_from(unit)))
 
 
 def latest_change(db, root):
@@ -250,8 +252,8 @@ def _discover(db, now):
     global _cursor
     since = datetime.fromisoformat(db.get(AppSetting, SINCE).value)
     cutoff = now - QUIET
-    q = (select(Task.id, Task.experience_at)
-         .where(Task.experience_at >= since, Task.experience_at <= cutoff)
+    q = (select(Task.id, Task.experience_at).join(Plant)
+         .where(Plant.enabled, Task.experience_at >= since, Task.experience_at <= cutoff)
          .order_by(Task.experience_at.desc(), Task.id.desc()).limit(PAGE))
     tasks = list(db.execute(q))
     older = tasks
@@ -418,7 +420,8 @@ def run_due(now=None):
         db.flush()
         q, _ = valid_cards()
         due = Card.next_at.is_(None) | (Card.next_at <= at)
-        ids = db.scalars(q.with_only_columns(Card.id).where(Card.status == "queued", due)
+        ready = select(Task.id).join(Plant).where(Plant.enabled)
+        ids = db.scalars(q.with_only_columns(Card.id).where(Card.status == "queued", due, Card.task_id.in_(ready))
                          .order_by(Card.next_at, Card.id).limit(3)).all()
         db.commit()
     for ident in ids:

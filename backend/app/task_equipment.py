@@ -184,6 +184,9 @@ def completed_faults():
     """经验卡首页计数、相关推荐与起草共用的末段故障条件，对应 is_fault。"""
     return (select(Row.task_id, Row.equipment_id, Row.equipment_part_id, Task.team_id, Task.end_at)
             .join(Task, Task.id == Row.task_id)
+            # 跨厂移交只授予资料阅读权，不把对方的设备交给本厂起草经验卡。
+            .where(or_(Task.collaboration_id.is_(None), Row.equipment_id.in_(
+                select(Equipment.id).where(Equipment.plant_id == Task.plant_id).correlate(Task))))
             .where(Task.status == "done", or_(Row.result.in_(PROBLEM),
                    (Task.kind == "fault") & (Row.result.is_(None) | (Row.result != "normal"))))
             .subquery())

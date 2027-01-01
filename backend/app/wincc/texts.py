@@ -9,6 +9,7 @@ from ..db import SessionLocal, begin_sqlite_write
 from ..drawing_pdf import CJK
 from ..models import WinccPoint, WinccScreen
 from ..translator import LANGS
+from . import scope
 from .screens import shapes
 
 
@@ -74,7 +75,7 @@ def point_snapshot(db, texts):
     return {row.id: point_names(row) for row in db.execute(query)}
 
 
-def fill_points(texts, before=None):
+def fill_points(texts, before=None, *, plant_id=None):
     """只补占位文字。等模型期间新导入的点也要查，不能只按之前的编号查。"""
     with SessionLocal.begin() as db:
         known = {t: v for t, v in translations.lookup(db, texts).items() if all(v.values())}
@@ -82,6 +83,8 @@ def fill_points(texts, before=None):
             return
         begin_sqlite_write(db)
         query = select(WinccPoint).where(_matching(db, known.keys())).order_by(WinccPoint.id).with_for_update()
+        if plant_id is not None:  # 页面保存只回填本厂，后台翻译仍按共用词库的队列工作。
+            query = query.where(scope.source_in(db, plant_id))
         for row in db.scalars(query):
             text = point_source(row)
             if text not in known:

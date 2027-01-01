@@ -85,9 +85,9 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 | „Projekti" | „Projekti" / „Periodični obilasci" / „Plan remonta" | Svi |
 | „Oprema" | Spisak opreme i zadatke po opremi | Svi |
 | „Rezervni delovi" | Delove, zahteve za potvrdu, promene zaliha, nepravilnosti i Excel | Osobe sa pravom pregleda, za trenutni pogon |
-| „Topologija" (padajući meni) | „Topologija mreže": mrežni uređaji, veze i trase optike cele fabrike; „Topologija video-nadzora": kamere, svičevi, IP adrese i fotografije | Svi mogu da gledaju; za izmene treba posebno pravo |
+| „Topologija" (padajući meni) | „Topologija mreže": mrežni uređaji, veze i trase optike izabrane celine; „Topologija video-nadzora": kamere, svičevi, IP adrese i fotografije | Svi mogu da gledaju; za izmene treba posebno pravo |
 | „MPP MES" | Šema procesa, trenutne vrednosti, trendovi i alarmi (samo pregled, vidi 10.5) | Osobe sa pravom za MPP MES |
-| „Upravljanje" (padajući meni) | „Uloge i prava", „Obuka i testovi", „Podešavanje menija"…; na dnu, pod „Upravljanje sistemom (cela firma)", su „Podešavanja", „Nalozi i prava", „Rečnik", „Evidencija izmena" i „Povratne informacije" | Administratori sistema (administrator grupe vidi samo ono za šta ima pravo, bez „Upravljanje sistemom") |
+| „Upravljanje" (padajući meni) | „Uloge i prava", „Obuka i testovi", „Podešavanje menija"…; na dnu, pod „Upravljanje sistemom (cela firma)", su „Podešavanja", „Nalozi i prava", „Rečnik", „Evidencija izmena" i „Povratne informacije" | Poslovni administratori preduzeća (administrator grupe vidi samo ono za šta ima pravo, bez „Upravljanje sistemom") |
 
 > Kad ima više pogona, trenutni pogon piše u gornjoj traci pored naziva sistema. Početna strana, primopredaja, zadaci, prisustvo, raspored, projekti, obilasci i oprema prikazuju podatke samo za trenutni pogon (vidi odeljak 12).
 
@@ -139,7 +139,7 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 ### 5.4 Dnevnik smene
 Ispod detalja zadatka je **„Dnevnik smene"**. Tokom rada upišite belešku, na primer „Pritisak uljne pumpe 0.15 MPa, nizak. Zamenjen uložak filtera" ili „Nedostaje jedan zaptivni prsten. Čekamo magacin".
 - Pišite na bilo kom od tri jezika. Sistem **automatski prevodi** na druga dva i beleži ko je pisao, u koliko sati i u kojoj smeni.
-- Možete upisati više beležaka. Posle **predaje** sledeća smena vidi sve ranije beleške na novom zadatku i može da nastavi da piše.
+- Možete upisati više beležaka. Posle **predaje** u istoj celini sledeća smena vidi ranije beleške iz te celine na novom zadatku i može da nastavi da piše.
 - **📝 N** na kartici zadatka je ukupan broj beležaka o tom zadatku, uključujući ranije smene. Pri primopredaji odmah vidite da li je prethodna smena nešto upisala.
 - Ako ste pogrešili, možete obrisati svoju belešku. Brisanje ostaje zabeleženo.
 - Možete pisati i bez mreže. Beleška se čuva na telefonu i automatski šalje kad se veza vrati. Smena se određuje prema vremenu pisanja.
@@ -210,7 +210,7 @@ Otvorite „Zadaci" ili početnu stranu → „Novi zadatak".
   - Za opremu sa problemom (i za zadatke „Kvar" i „Planirano održavanje") možete izabrati „Deo" te opreme; za opremu sa problemom i za zadatke „Kvar" i „Kategorija kvara".
   - Možete popuniti i kasnije, u detaljima zadatka (vidi dole).
   - Ako pogon ima „Podrazumevana kategorija kvara" (na primer elektro pogon: „Električni"), kad označite problem ili dodate opremu zadatku „Kvar", „Kategorija kvara" je unapred izabrana; promenite je ako nije tačna.
-- **„Vođa ekipe" i „Učesnici".** Možete izabrati sve ljude na ovoj smeni u pogonu, bez obzira na ekipu. Tu su i oni koji su „Pauza" za ručak i oni kojima radno vreme prelazi u ovu smenu. Na primer, radnici dnevne ekipe sa radnim vremenom 06:00-18:00 mogu se birati u drugoj smeni od 15:00-18:00. Ako je neko na odsustvu, slobodan ili radi drugu smenu, prvo ga rasporedite u ovu smenu u „Prisustvo". Administratori sistema i pogona mogu da biraju radnike u okviru svojih prava.
+- **„Vođa ekipe" i „Učesnici".** Možete izabrati sve ljude na ovoj smeni u pogonu, bez obzira na ekipu. Tu su i oni koji su „Pauza" za ručak i oni kojima radno vreme prelazi u ovu smenu. Na primer, radnici dnevne ekipe sa radnim vremenom 06:00-18:00 mogu se birati u drugoj smeni od 15:00-18:00. Ako je neko na odsustvu, slobodan ili radi drugu smenu, prvo ga rasporedite u ovu smenu u „Prisustvo". Poslovni administratori preduzeća i upravnici pogona mogu da biraju radnike u okviru svojih prava.
 - **Predlog ljudi.** Ispod „Učesnici” kliknite „Predlog ljudi ▾”. Lista prikazuje ljude koje možete rasporediti u ovoj smeni, poređane po zapisima iz poslednje godine: koliko puta su radili na ovoj opremi / delu, prosečno vreme, slični poslovi, ista vrsta zadatka i da li su sada „Zauzet / Raspoređen / Slobodan”. Klik na ime dodaje osobu u zadatak (ako nema vođe ekipe, postaje vođa). To je samo predlog iz zapisa u sistemu; što više zapisa, to tačnije.
 - **Ko može da napravi zadatak.** Šef smene glavne ekipe i svi koji rade u toj smeni i imaju pravo „Novi zadatak".
 - **„Status".** Za naknadni unos možete odmah postaviti „U toku" ili „Završeno".
@@ -221,7 +221,7 @@ Otvorite „Zadaci" ili početnu stranu → „Novi zadatak".
     - Došli ste ranije, a vaša smena još nije počela (na primer, radite od 06:30, a zadatak unosite na sastanku u 06:45): vaša smena (prva).
     - Danas menjate nekoga u drugoj ekipi: ekipa u kojoj radite zamenu, i do 2 sata posle te smene.
     - Do 2 sata posle završetka smene: smena koja se upravo završila. Kasnije: sledeća smena vaše ekipe.
-  - **Ako izaberete ekipu, zadatak ide toj ekipi.** Izbor ekipe imaju samo administratori sistema i pogona; za ostale je uvek automatski.
+  - **Ako izaberete ekipu, zadatak ide toj ekipi.** Izbor ekipe imaju samo poslovni administratori preduzeća i upravnici pogona; za ostale je uvek automatski.
   - Ako ta ekipa sada ne radi, izaberite **„naknadno"** (smena koja se završila, najviše 12 sati unazad) ili **„sledeća"**; uz obe piše datum. Na primer, u 17:30 izaberite „naknadno" da upišete posao iz današnje prve smene.
   - Ako je status „U toku" ili „Završeno", a smena još nije počela, žuta napomena vas podseća da proverite smenu.
   - Ako pri čuvanju piše da smena više ne može da se izabere, smena se promenila dok je obrazac bio otvoren. Proverite novu smenu i sačuvajte ponovo.
@@ -240,7 +240,7 @@ Otvorite „Zadaci" ili početnu stranu → „Novi zadatak".
 - Ako prevod nije tačan, izaberite „Ispravi prevod" i ispravite ga ručno. Takav prevod dobija oznaku „Ručno ispravljeno". Automatski prevod ga više neće prepisati.
 
 ### 6.4 Predaja posla sledećoj smeni
-Jedan posao čini jedan niz predaja, a svaka smena radi jedan deo. Ako posao nije završen u vašoj smeni:
+Za predaju drugoj celini pogledajte 12.6. U istoj celini svaka smena radi jedan deo posla. Ako posao nije završen u vašoj smeni:
 
 1. U detaljima zadatka, pod „Dnevnik smene”, kliknite na „Dodaj zapis” i zabeležite dokle ste stigli i na šta sledeća smena treba da obrati pažnju.
 2. U detaljima zadatka kliknite na „Predaj” ili označite više zadataka pod „Primopredaja” na početnoj strani i kliknite na „Predaj izabrano”.
@@ -449,13 +449,13 @@ Na strani „Oprema" su „Šifra opreme", „Naziv", „Lokacija", „Model / t
 - **„Nova oprema".** Šifra opreme mora biti jedinstvena u okviru celine. Naziv, oblast i napomenu unesite na jednom jeziku. Posle čuvanja sistem prevodi na druga dva. Ako promenite prevod, vaša izmena se čuva. Ako promenite original, sistem ponovo prevodi.
 - Pri kreiranju ili izmeni zadatka možete izabrati opremu (i više komada). Na kartici piše prva oprema „⚙ Šifra Naziv", a kada ih ima više, iza stoji broj, na primer „+2"; u detaljima zadatka vidi se sva oprema. Zadatak se računa kod svake opreme sa kojom je povezan.
 - U koloni „Radnje” otvorite **„Delovi opreme” → „Dodaj deo”**. Unesite naziv na jednom jeziku. Sistem posle čuvanja prevodi prazna polja. Možete upisati i „Model / tip” (čuva se kako je upisan, bez prevoda), „Proizvođač” (zajedno sa modelom služi da se nađe odgovarajući rezervni deo, vidi „Rezervni delovi → Upozorenja”), označiti „Nije potreban rezervni deo” i dodati jednu „Sliku” (na telefonu možete odmah fotografisati); kliknite malu sliku u tabeli da je uvećate, a model se prikazuje i kada birate deo u zadatku. „Izmeni deo” menja naziv, model i sliku. Ispraznite polja koja treba ponovo prevesti. U meniju „⋯” koristite „Pomeri gore” i „Pomeri dole”. Za deo sa zadacima izaberite „Deaktiviraj”, a za nekorišćeni deo „Obriši”.
-- **Dokumentacija (crteži, uputstva).** U koloni „Radnje” kliknite **„Dokumentacija”**. Svi u celini mogu da pregledaju na ekranu; za preuzimanje je potrebno pravo „Preuzimanje originalne dokumentacije” (podrazumevano samo administrator sistema), bez njega nema dugmeta „Preuzmi”, a Word i Excel fajlovi se ne mogu otvoriti; za otpremanje je potrebno pravo „Otpremanje dokumentacije opreme”, a za brisanje „Brisanje dokumentacije opreme” (administrator ih dodeljuje u „Upravljanje → Nalozi i prava → Uloge i prava”). Izaberite vrstu (Uputstvo / Crtež / Ostalo), po želji naslov, pa „Otpremi” i fajl (PDF, Word, Excel, tekst, slika, DWG / DXF, ZIP, najviše 200 MB). Tekst iz PDF, Word i tekstualnih fajlova sistem čita („Pretraživo”); slike i skenirani PDF se samo čuvaju („Nije pretraživo”).
-- **WinCC tačke.** U koloni „Radnje” kliknite **„WinCC tačke”** da povežete WinCC tačke sa ovom opremom. Potrebni su pravo „WinCC tačke: povezivanje sa opremom” i pravo za izmenu opreme; na početku ih ima samo administrator sistema.
+- **Dokumentacija (crteži, uputstva).** U koloni „Radnje” kliknite **„Dokumentacija”**. Svi u celini mogu da pregledaju na ekranu; za preuzimanje je potrebno pravo „Preuzimanje originalne dokumentacije” (podrazumevano samo poslovni administrator preduzeća), bez njega nema dugmeta „Preuzmi”, a Word i Excel fajlovi se ne mogu otvoriti; za otpremanje je potrebno pravo „Otpremanje dokumentacije opreme”, a za brisanje „Brisanje dokumentacije opreme” (administrator ih dodeljuje u „Upravljanje → Nalozi i prava → Uloge i prava”). Izaberite vrstu (Uputstvo / Crtež / Ostalo), po želji naslov, pa „Otpremi” i fajl (PDF, Word, Excel, tekst, slika, DWG / DXF, ZIP, najviše 200 MB). Tekst iz PDF, Word i tekstualnih fajlova sistem čita („Pretraživo”); slike i skenirani PDF se samo čuvaju („Nije pretraživo”).
+- **WinCC tačke.** U koloni „Radnje” kliknite **„WinCC tačke”** da povežete WinCC tačke sa ovom opremom. Potrebni su pravo „WinCC tačke: povezivanje sa opremom” i pravo za izmenu opreme; na početku ih ima samo poslovni administrator preduzeća.
 - **Grupno povezivanje.** Kada ima mnogo tačaka sa neujednačenim oznakama, iznad liste kliknite **„Grupno poveži tačke”**. Tačke su grupisane po početku oznake; za svaku grupu izaberite jednu opremu. Pod „Sa predlogom” su grupe za koje je sistem našao opremu, sa navedenim razlogom (simbol na šemi, šifra opreme, skraćenica i broj, komentar…); pod „Neprepoznato” opremu birate sami. Pod „Tačke” možete isključiti nepotrebne tačke i promeniti namenu tačaka uključeno / isključeno. Veza se čuva tek kada označite grupe i kliknete „Poveži izabrano”. Postojeće veze se ne menjaju; menjaju se u prozoru „WinCC tačke” te opreme. Zbirne vrednosti i statusne reči nisu označene, jer bi izazvale lažna upozorenja o odstupanju. Početna slova pinjina kineskog naziva prepoznaju se sama, a ostale skraćenice unesite pod „Skraćenice”. Prava su ista kao za „WinCC tačke”.
   1. U „Sve tačke” označite tačke. Oznaka „predlog” znači da oznaka ili naziv tačke sadrži šifru opreme; možete kliknuti „Izaberi sve predloge”. **Predlog može biti pogrešan, proverite svaki.**
   2. U „Izabrano” za svaku tačku izaberite namenu (Signal rada / Signal kvara / Ostalo) i deo (nije obavezno). Signal rada: 1 = radi, signal kvara: 1 = kvar; samo za tačke uključeno / isključeno.
   3. Kliknite „Sačuvaj”. Jedna tačka može da pripada većem broju opreme. Oprema sa povezanim tačkama ne može da se obriše dok ih ovde ne uklonite.
-- **Snimak kvara**: kad oprema sa povezanim WinCC tačkama ima kvar, sistem za nekoliko minuta sam sačuva krive pre i posle kvara; ništa se ne popunjava. Otvara se u detaljima zadatka, „Snimak kvara”, ili u statistici opreme, na vremenskoj liniji te opreme. Potrebno je pravo „Snimak kvara: pregled” i pristup tom zadatku; na početku ga ima samo administrator sistema.
+- **Snimak kvara**: kad oprema sa povezanim WinCC tačkama ima kvar, sistem za nekoliko minuta sam sačuva krive pre i posle kvara; ništa se ne popunjava. Otvara se u detaljima zadatka, „Snimak kvara”, ili u statistici opreme, na vremenskoj liniji te opreme. Potrebno je pravo „Snimak kvara: pregled” i pristup tom zadatku; na početku ga ima samo poslovni administrator preduzeća.
   1. Svaka tačka ima svoju krivu. **Crvena linija je vreme kvara**, a prekid linije znači da nema podataka. Postavite miš (na telefonu prst) na krivu da vidite vrednost u tom trenutku (za duži period to je prosek, a u zagradi su najmanja i najveća vrednost); na računaru rade i tasteri ← →.
   2. Iznad krivih birate „± 10 min”, „Po sekundi, sve”, „± 1 dan” ili „7 dana pre – 1 dan posle”.
   3. Vreme kvara procenjuje program i može biti netačno. Ko ima pravo, klikne **„Izmeni vreme”** i unese tačno vreme, a podaci se snime ponovo. **Podaci po sekundi čuvaju se samo nekoliko dana, zato izmenite što pre.**
@@ -474,7 +474,7 @@ Na strani „Oprema" su „Šifra opreme", „Naziv", „Lokacija", „Model / t
 - **„Rezultat provere"** u detaljima zadatka prikazuje svu opremu ovog zadatka. Ko može da pokrene / završi ili izmeni zadatak, može odmah da klikne „Ispravno", „Problem otklonjen" ili „Problem nije otklonjen" i izabere „Deo" i „Kategorija kvara"; čuva se odmah (potrebna je veza sa serverom). Na kartici zadatka stoji upozorenje „⚠ Neotklonjen problem: N".
 - **„AI procena"** uz deo ili kategoriju znači da je sistem pogodio na osnovu opisa posla (posebno za svaku opremu). Kad ih promenite, sistem čuva ručni izbor i više ga ne menja; pri predaji rezultat svake opreme prelazi na sledeći segment.
 - Dodirnite **broj zadataka** da vidite zadatke te opreme (otvoreni / svi).
-- **„Izvoz u Excel"** (potrebno je pravo „Izvoz opreme i statistike u Excel”, podrazumevano samo administrator sistema). Svaki jezik ima svoju kolonu da kolege iz Srbije mogu da provere unose.
+- **„Izvoz u Excel"** (potrebno je pravo „Izvoz opreme i statistike u Excel”, podrazumevano samo poslovni administrator preduzeća). Svaki jezik ima svoju kolonu da kolege iz Srbije mogu da provere unose.
 - **„Uvoz iz Excela".** Redovi se povezuju po šifri opreme. Postojeće šifre se ažuriraju, nove se dodaju. Prvo proverite, pa potvrdite. Ako jedan red ima grešku, ništa se ne uvozi.
   - Zaglavlja mogu biti na kineskom, srpskom ili engleskom.
   - Za određeni jezik koristite zaglavlje kao „Naziv sr". Za kolonu bez oznake jezika koristi se trenutni jezik interfejsa.
@@ -484,7 +484,7 @@ Na strani „Oprema" su „Šifra opreme", „Naziv", „Lokacija", „Model / t
 Administratori, šefovi smena i zamenici podrazumevano mogu da upravljaju opremom. Svi u celini mogu da je pregledaju.
 
 ### 10.1 Statistika opreme
-Pored naslova strane „Oprema" pređite na **„Statistika"**. Vide je administratori sistema i pogona, šefovi smena i zamenici.
+Pored naslova strane „Oprema" pređite na **„Statistika"**. Vide je poslovni administratori preduzeća i upravnici pogona, šefovi smena i zamenici.
 - Izaberite period. Podrazumevano je poslednjih 90 dana. Koristite „Poslednjih 30 dana", „Poslednjih 90 dana" ili „Poslednjih 365 dana".
 - Gore su četiri broja za taj period: „Kvarovi", „Oprema sa ponovljenim kvarovima", „Otvoreno" i „Oprema bez zadataka". Zadatak povezan sa više opreme računa se kod svake opreme u tabeli, ali u „Kvarovi" i „Otvoreno" gore samo jednom.
 - **Kvarovi se broje po opremi**: oprema u zadatku „Kvar" (osim ako je označena „Ispravno") i oprema kod koje je pri obilasku ili drugom poslu nađen problem („Problem otklonjen" ili „Problem nije otklonjen") računa se po jednom. Ako se u obilasku pregleda 8 mašina i samo jedna ima problem, kvar se upisuje samo njoj.
@@ -497,7 +497,7 @@ Pored naslova strane „Oprema" pređite na **„Statistika"**. Vide je administ
 
 ### 10.2 Rezervni delovi
 
-Otvorite „Rezervni delovi" u gornjoj traci ili preko „Još" na telefonu. Postoje tri kartice: „Spisak delova", „Promene zaliha" i „Nepravilnosti". Članovi vide zalihe svog pogona i traže materijal za svoje zadatke. Upravljanje podacima, potvrda izdavanja, popis i Excel zahtevaju odgovarajuća prava; administrator sistema može ovlastiti osobe koje izdaju materijal.
+Otvorite „Rezervni delovi" u gornjoj traci ili preko „Još" na telefonu. Postoje tri kartice: „Spisak delova", „Promene zaliha" i „Nepravilnosti". Članovi vide zalihe svog pogona i traže materijal za svoje zadatke. Upravljanje podacima, potvrda izdavanja, popis i Excel zahtevaju odgovarajuća prava; poslovni administrator preduzeća može ovlastiti osobe koje izdaju materijal.
 
 Prvo dodajte deo, pa unesite prijem na lokaciju. Pri dodavanju ili izmeni dela „Naziv" i „Model / specifikacija" imaju crvenu zvezdicu i moraju se popuniti (ako model još ne znate, upišite „待确认", „未知" ili „-": deo se čuva, u spisku i dalje piše „Nedostaje: model" i provera vas podseća; „/" ili „*" se takođe čuvaju, ali ih sistem smatra pravim modelom i više ne podseća). Glavni tehnički podaci, proizvođač i odgovarajuća oprema mogu ostati prazni. Unesite i jedinicu; slika nije obavezna, a prazna šifra se automatski dodeljuje. Lokacija ima tri polja: „Magacin / zona" (obavezno), „Polica" i „Broj" (nisu obavezni), čuva se npr. kao „Glavni magacin / A / 12". Predlažu se nazivi magacina koji se već koriste u pogonu, a ispod su postojeće lokacije dela; klik ih popunjava. Ista šifra može imati više lokacija i zbirnu količinu. Izmena naziva ili modela ne menja stanje zaliha. **Jedinice** su kom, set, uređaj, m, kg i l, biraju se pri dodavanju ili izmeni dela; deo koji nikad nije primljen može da promeni jedinicu i u prozoru „Prijem", ali ne posle prvog prijema. Komadi, kompleti i uređaji su celi brojevi; metri, kilogrami i litri mogu imati decimale. Negativne zalihe nisu dozvoljene.
 
@@ -510,7 +510,7 @@ U detaljima su odvojena polja „Glavni tehnički podaci" i „Proizvođač"; du
 2. U materijalu zadatka potražite model, na primer `6ES7532-5HF00-0AB0`, izaberite lokaciju i količinu 1, pa „Zatraži materijal". Ovo rezerviše raspoloživu količinu. Zadatak i zalihe prikazuju isti zahtev koji čeka potvrdu.
 3. Ovlašćena osoba bira „Potvrdi izdavanje" na istom zahtevu. Ponovljena potvrda, pokušaj ili druga ulazna strana ne skidaju količinu ponovo. Ne pravite posebno ručno izdavanje za istu upotrebu: sistem vraća postojeći zapis. Dodatnu količinu izričito dodajte, uz razlog, samo kad zaista treba još materijala.
 4. Ako ima 5 komada, zahtev za 1 daje: stanje 5, rezervisano 1, raspoloživo 4. Potvrda daje: stanje 4, rezervisano 0, raspoloživo i dalje 4. Otkazivanje zahteva oslobađa rezervaciju.
-5. Neupotrebljen i ispravan višak vratite preko prvobitnog izdavanja, najviše do preostale količine. Predaja i nastavak rada čuvaju istoriju materijala cele radne celine bez novog skidanja. Izbor opreme samo preporučuje delove i ne izdaje ih automatski.
+5. Neupotrebljen i ispravan višak vratite preko prvobitnog izdavanja, najviše do preostale količine. Predaja i nastavak rada čuvaju evidenciju utrošenih delova u istoj celini bez novog skidanja. Izbor opreme samo preporučuje delove i ne izdaje ih automatski.
 
 I ručni zahtev sa strane zaliha prolazi istu potvrdu. Popis unosi stvarnu količinu i razlog, pa pravi korektivni zapis; ne prepisuje istoriju i ne sme spustiti stanje ispod rezervisane količine. Premeštanje čuva ukupan broj. Ovlašćena ispravka stornira prijem, popis ili premeštanje, uz očuvan original; za izdat materijal koristite povrat.
 
@@ -552,7 +552,7 @@ Otvorite „Nepravilnosti" za nalaze „Za proveru", pređite na „Rešeno" ili
 
 Na kraju se prikazuje koliko je obrađeno i koliko preskočeno (već u tom stanju ili ne odgovara). Najviše 5000 stavki odjednom.
 
-Osobe sa pravom upravljanja delovima biraju „Pokreni proveru" radi provere podataka o delovima, opreme, veza zadataka / projekata / radnika i usklađenosti stanja, rezervacija i prometa svog pogona. Administrator sistema dodatno proverava uloge / naloge, verziju migracije baze, kao i postojeće informacije o rezervnim kopijama i disku. Strana prikazuje stvarno proverene oblasti i vreme završetka. Provera beleži nalaze i ne menja automatski količine, pripadnost opreme ili izvorne podatke.
+Osobe sa pravom upravljanja delovima biraju „Pokreni proveru" radi provere podataka o delovima, opreme, veza zadataka / projekata / radnika i usklađenosti stanja, rezervacija i prometa svog pogona. Poslovni administrator preduzeća dodatno proverava uloge i naloge. Za proveru verzije baze, rezervnih kopija i stanja diska potrebna su oba prava. Strana prikazuje stvarno proverene oblasti i vreme završetka. Provera beleži nalaze i ne menja automatski količine, pripadnost opreme ili izvorne podatke.
 
 Za podatke o delu provera traži samo **naziv i model / specifikaciju** (dovoljno da se deo nađe među postojećim delovima). Šifra, proizvođač, glavni tehnički parametri i odgovarajuća oprema mogu ostati prazni i ne izazivaju upozorenje; šta nedostaje vidi se u „Spisku delova" preko „Podaci za dopunu" (vidi gore).
 
@@ -563,14 +563,18 @@ Za podatke o delu provera traži samo **naziv i model / specifikaciju** (dovoljn
 
 Za poslednja dva u „Upozorenjima” kliknite „Ukloni vezu uz napomenu” i upišite razlog (podrazumevano „Oprema je ukinuta”): isključena oprema i oprema iz drugog pogona uklanjaju se iz odgovarajuće opreme, razlog se čuva u polju „Razlog zašto nema dela opreme”, upozorenje se zatvara i provera ga više ne prijavljuje. Upozorenje nestaje samo posle ovog koraka; da bi se opet prijavljivalo, ispraznite razlog u izmeni rezervnog dela.
 
-Ponovljena provera koristi isti zapis problema. Nalaz automatske provere prelazi u „Rešeno” kad sledeća provera potvrdi ispravku. Nalaz koji ste u „Napomena i obrada” označili kao „Rešeno” ostaje zatvoren dok je problem potpuno isti. Ponovo se otvara samo ako se problem promeni (na primer nedostaje još jedan podatak ili se promeni razlika u količini) ili se ponovo pojavi posle popravke. Za uvezene nalaze vezane za aktivan deo ovog pogona provera označava kao „Rešeno” jasno prepoznatljive stare podsetnike „资料待补” / „备件资料缺少”, uz čuvanje originalnog teksta, izvornih podataka i napomena; ako i dalje nedostaje naziv ili model, provera na to podseća posebno. Ručni unosi, mapiranje opreme, nepovezani delovi i neprepoznati uvezeni nalazi i dalje traže proveru. Ručne i uvezene napomene i njihovo stanje obrade ostaju sačuvani. Globalne nalaze o ulogama / nalozima, bazi i rezervnim kopijama / disku vidi samo administrator sistema; nalazi trenutnog pogona prikazuju se prema pravima pregleda.
+Ponovljena provera koristi isti zapis problema. Nalaz automatske provere prelazi u „Rešeno” kad sledeća provera potvrdi ispravku. Nalaz koji ste u „Napomena i obrada” označili kao „Rešeno” ostaje zatvoren dok je problem potpuno isti. Ponovo se otvara samo ako se problem promeni (na primer nedostaje još jedan podatak ili se promeni razlika u količini) ili se ponovo pojavi posle popravke. Za uvezene nalaze vezane za aktivan deo ovog pogona provera označava kao „Rešeno” jasno prepoznatljive stare podsetnike „资料待补” / „备件资料缺少”, uz čuvanje originalnog teksta, izvornih podataka i napomena; ako i dalje nedostaje naziv ili model, provera na to podseća posebno. Ručni unosi, mapiranje opreme, nepovezani delovi i neprepoznati uvezeni nalazi i dalje traže proveru. Ručne i uvezene napomene i njihovo stanje obrade ostaju sačuvani. Poslovni administrator preduzeća vidi nalaze o ulogama i nalozima. Za nalaze o bazi, rezervnim kopijama i disku potrebna su oba prava. Nalazi trenutnog pogona prikazuju se prema pravima pregleda.
 
 **Kompatibilnost nadogradnje:** tehnički podaci sačuvani u ranijim napomenama u kompatibilnom formatu pri nadogradnji prelaze u nova polja, uz sačuvan izvor. Detalji i obrazac prikazuju samo napomenu koju je korisnik uneo; njeno čuvanje ne briše interne izvorne podatke. Ugrađene količine se ne pretvaraju u skladišne zalihe i ne prepisuju se prijemi, izdavanja ili popisi.
 
 Promene zaliha potvrđuju se uz mrežu. Bez mreže podaci mogu biti keširani; sačuvan unos nije uspešno izdavanje. Po povratku veze osvežite raspoloživu količinu i potvrdite.
 
 ### 10.3 Topologija mreže
-Na računaru: pređite mišem preko „Topologija" i izaberite „Topologija mreže". Na telefonu: „Još" → „Topologija mreže". Evidencija je jedna za celu fabriku. Jezik prati jezik sistema, a napomene ostaju na izvornom jeziku.
+Na računaru pređite mišem preko „Topologija” i izaberite „Topologija mreže”. Na telefonu otvorite „Još” i dodirnite „Topologija mreže”. Jezik prati jezik sistema, a napomene ostaju na izvornom jeziku.
+
+Svaka celina ima svoje šeme mreže i video-nadzora. Prvo se otvara šema celine kojoj pripada trenutni pogon. Ako imate pristup većem broju celina, izaberite celinu iznad šeme. Kad se koristi samo jedna celina, izbor se ne prikazuje. Nove šeme su prazne. Dosadašnje šeme, verzije i nacrti ostaju u Flotaciji.
+
+Pre prelaska u drugu celinu sačuvajte izmene ili pratite uputstvo na ekranu da zadržite nacrt. Da biste nastavili rad, otvorite prvobitnu celinu u istom pregledaču i sa istim nalogom. Posle ponovne prijave na isti nalog možete nastaviti da čuvate izmene. Ako promenite nalog, ponovo otvorite stranicu. Poništavanje izmena važi za otvorenu šemu. Pre uvoza i čuvanja proverite celinu. Ako je pogon premešten ili postoji novija verzija, napravite kopiju svojih izmena i ponovo otvorite šemu radi provere.
 
 - **„Mapa"**: optički kablovi između zona i ka drugim mestima. Klik na zonu prikazuje detalje, dvoklik otvara šemu.
 - **„Šema zone"**: „Topologija" pokazuje odakle dokle ide linija, „Paneli u ormaru" pokazuje portove po ormarima. Klik na uređaj pokazuje njegove veze, klik na port celu liniju.
@@ -591,10 +595,10 @@ Na računaru: pređite mišem preko „Topologija" i izaberite „Topologija mre
 - **Izvoz**: „Fajl" → „Izvezi xlsx" ili „Preuzmi HTML" (rad bez mreže); „Šema zone" → „Izvoz" za CAD na kineskom, engleskom, srpskom ili dvojezično.
 - **Prvo korišćenje**: osoba sa pravom izmene i uvoza bira „Fajl" → „Uvezi HTML evidenciju", bira stari fajl, potvrđuje i klikne „Sačuvaj".
 
-Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Topologija mreže: izmena" podrazumevano samo administrator sistema. Za izvoz i uvoz datoteka postoje posebna prava „Obe topologije: izvoz” i „Obe topologije: uvoz datoteka”, takođe podrazumevano samo za administratora sistema; za uvoz je potrebno i pravo izmene.
+Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Topologija mreže: izmena" podrazumevano samo poslovni administrator preduzeća. Za izvoz i uvoz datoteka postoje posebna prava „Obe topologije: izvoz” i „Obe topologije: uvoz datoteka”, takođe podrazumevano samo za poslovnog administratora preduzeća; za uvoz je potrebno i pravo izmene.
 
 ### 10.4 Topologija video-nadzora
-„Topologija“ → „Topologija video-nadzora“ (na telefonu: „Još“). Postoji jedna za celu fabriku. Jezik prati sistem; nazivi kamera ostaju u originalu.
+„Topologija“ → „Topologija video-nadzora“ (na telefonu: „Još“). Svaka celina ima svoje fotografije, prevode i istoriju verzija. Promena celine je opisana u odeljku 10.3. Jezik prati sistem; nazivi kamera ostaju u originalu. Pregledač može da čuva fotografije i njihove umanjene prikaze 12 sati za isti nalog i istu celinu.
 
 - **Boje veza**: plava je bakarni kabl, zlatna je optika, crvena isprekidana linija znači „za proveru“. Dok se ne promeni, veza sa uređajem u drugoj oblasti prikazuje se kao optika, a u istoj oblasti kao bakar. Za izmenu kliknite na uređaj i desno izaberite u polju „Kabl do nadređenog“; čuva se automatski i može da se opozove. Ako se promeni nadređeni uređaj, ponovo važi pravilo. Deo linije koji deli više uređaja prikazuje se kao optika ako je bar jedna veza optička.
 - **Pretraga**: sva polja za pretragu rade isto. Prvo su stavke koje počinju unetim tekstom, a pronađena slova su označena narandžasto; pogoci u sredini reči su na kraju (za „MI“, KeraMIcka je poslednja). „MI-“ sa crticom daje samo nazive koji počinju sa MI-. „D1“ daje D01, pa D10–D19; „D01“ daje samo D01. Više reči razdvojenih razmakom moraju sve da se poklope; kvačice nisu obavezne. U „Neraspoređeno“ su delimična poklapanja ispod napomene i „Izaberi sve“ ih preskače.
@@ -612,10 +616,10 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 - **Neko je sačuvao pre vas**: pojavi se crvena traka. Izaberite „Preuzmi moje izmene“, pa „Učitaj najnoviju verziju“. Izmene bez mreže ostaju na računaru i čuvaju se kad se veza vrati.
 - **Prenos u drugi sistem**: „Izvezi podatke“ u meniju za uvoz / izvoz, pa „Uvezi podatke“ u drugom sistemu. Prenose se crtež, fotografije i nazivi na sva tri jezika. Ako tamo već ima podataka, sistem upozorava da će biti zamenjeni. Za prvi uvoz može i stari samostalni HTML.
 
-**Ko može da menja.** Podrazumevano svi mogu da gledaju, a samo administratori sistema mogu da menjaju, izvoze i uvoze (izvoz i uvoz su posebna prava „Obe topologije: izvoz” i „Obe topologije: uvoz datoteka”). Ko nema pravo, ne vidi dugmad za izmene, a server odbija njegove izmene. Da bi i drugi mogli da menjaju, administrator sistema otvara „Upravljanje" → „Nalozi i prava" → „Uloge i prava":
+**Ko može da menja.** Podrazumevano svi mogu da gledaju, a samo poslovni administratori preduzeća mogu da menjaju, izvoze i uvoze (izvoz i uvoz su posebna prava „Obe topologije: izvoz” i „Obe topologije: uvoz datoteka”). Ko nema pravo, ne vidi dugmad za izmene, a server odbija njegove izmene. Da bi i drugi mogli da menjaju, poslovni administrator preduzeća otvara „Upravljanje" → „Nalozi i prava" → „Uloge i prava":
 
-- **Rukovodioci**: izaberite „Upravnik grupe", otvorite „Topologija", postavite „Topologija video-nadzora: izmena" na „celo preduzeće" i kliknite „Pregledaj i sačuvaj". Šema je jedna za celu fabriku, pa svaki upravnik grupe tada može da menja celu šemu.
-- **Određene osobe**: napravite novu ulogu, postavite „Topologija video-nadzora: izmena" na „celo preduzeće" i sačuvajte, pa u spisku radnika dodelite tu ulogu osobi. Svako ima samo jednu ulogu, zato pri pravljenju nove pod „Početna prava" izaberite dosadašnju ulogu te osobe, pa podesite isti način prijave.
+- **Rukovodioci**. Izaberite „Upravnik grupe”, otvorite „Topologija”, postavite „Topologija video-nadzora: izmena” na „svoja celina” i kliknite „Pregledaj i sačuvaj”. Upravnik tada može da menja celu šemu svoje celine. Izaberite „celo preduzeće” samo za osobe koje održavaju šeme različitih celina.
+- **Određene osobe**: napravite novu ulogu, postavite „Topologija video-nadzora: izmena" na „svoja celina” i sačuvajte, pa u spisku radnika dodelite tu ulogu osobi. Svako ima samo jednu ulogu, zato pri pravljenju nove pod „Početna prava" izaberite dosadašnju ulogu te osobe, pa podesite isti način prijave.
 
 **Posle postavljanja sistema na novi server** šema je prazna. Podatke uvezite jednom:
 
@@ -627,7 +631,11 @@ Prava su u „Uloge i prava": „Topologija mreže: pregled" imaju svi, a „Top
 Izvezene datoteke (i preuzeti HTML) sadrže stvarne IP adrese i fotografije sa terena. Ne objavljujte ih javno.
 
 ### 10.5 MPP MES (ranije WinCC nadzor)
-„MPP MES”, dugme u gornjem redu strane „Flotacija” i stavka u gornjem meniju grupe (na telefonu u „Još”). Kolektor šalje podatke iz WinCC-a na ovaj server, samo u jednom smeru, a pregledaju se na stranici. **Podaci se samo gledaju, opremom se odavde ne upravlja.** Na početku stranicu vidi samo administrator sistema. Drugim ulogama pristup se daje u „Uloge i prava → MPP MES”.
+Na stranici svoje celine (npr. „Flotacija”) izaberite „MPP MES” u gornjem redu. Ova opcija je i u gornjem meniju grupe (na telefonu u „Još”). Kolektor šalje podatke iz WinCC-a na ovaj server, samo u jednom smeru, a pregledaju se na stranici. **Podaci se samo gledaju, opremom se odavde ne upravlja.** Na početku stranicu vidi samo poslovni administrator preduzeća. Drugim ulogama pristup se daje u „Uloge i prava → MPP MES”.
+
+Ako imate pristup većem broju celina, na vrhu izaberite celinu. Sačuvajte izmene pre prelaska u drugu celinu. Svaka celina ima svoje šeme, tačke, grupe trendova, istoriju alarma i izveštaje. Veze sa opremom i snimci kvarova koriste tačke te celine. Biblioteka delova je zajednička pa izmene mogu uticati i na šeme drugih celina. Svako slovo izvora može se upotrebiti samo jednom u celom preduzeću.
+
+Za izveštaje po smenama i broj alarma važi vreme smena celine kojoj izvor pripada. Ako pri podešavanju izlaza podataka ili alarma za bota jedne celine ne označite nijedan izvor, obuhvaćeni su svi izvori te celine. Izvori naknadno dodati u drugim celinama ostaju van tog izbora. Postojeće adrese i ključevi i dalje važe.
 
 - **Gore desno** je stanje svakog izvora i koliko je podataka primljeno u poslednjih sat vremena. Kod „Prekid veze” i „Podaci ne stižu” uređaji na šemi izblede i umesto vrednosti stoji „—”. Stare vrednosti se ne prikazuju kao trenutne.
 - **Šema procesa**: zeleno radi (i pokreće se), sivo stoji, crveno trepće kad je kvar, izbledelo nema podatke. Uvećajte točkićem ili sa dva prsta, pomerajte prevlačenjem (najviše se umanjuje do cele šeme; van šeme se ne može). Kliknite uređaj da vidite vrednosti, pa „Prikaži trend”; **dvoklik na uređaj odmah otvara trend**. „Ceo ekran” ostavlja samo šemu i red za izbor šeme; na telefonu se prikaz sam okreće vodoravno (držite telefon položeno). Vraćate se dugmetom „Izađi iz celog ekrana” ili tasterom za nazad. Pored „Radi”, „Stoji” i „Kvar” stoji broj uređaja na ovoj šemi; klik vodi na jedan od njih, sledeći klik na naredni. Znak ⚠ uz naziv šeme pokazuje broj kvarova na njoj. „‹” i „›” menjaju šemu. Na računaru, tabletu i otvorenom preklopnom telefonu, u prikazu preko celog ekrana (kad ima više šema) sve šeme su poređane kao dugmad iznad šeme; klik prelazi na izabranu, a crveni broj je broj kvarova na njoj. Dugmad sa isprekidanim okvirom su paneli podataka i otvaraju se u prozoru.
@@ -635,12 +643,12 @@ Izvezene datoteke (i preuzeti HTML) sadrže stvarne IP adrese i fotografije sa t
 - **Preuzmi HTML** (potrebno je pravo „MPP MES: izvoz”; uz pravo izmene je u „Upravljanje šemama”): šema i trenutne vrednosti u jednoj datoteci koja se otvara i bez mreže. Sadrži stvarne oznake, zato je ne objavljujte.
 - **Lista**: pretraga oznaka i naziva. „Samo neispravno” ostavlja loše, neosvežene i vrednosti van granica. Označite do 8 tačaka, pa „Prikaži trendove”. Tačke koje ne trebaju označite i kliknite „Isključi izabrane” (uz pravo izmene): više se ne prikazuju, ne beleže i ne daju alarme, a istorija ostaje. Nalaze se pod „Isključene tačke”, a vraća ih „Vrati izabrane”.
 - **Komentar**: kada promenljiva ima komentar, on se prikazuje u listi, šemama, trendovima, alarmima i izveštajima; bez njega se prikazuje naziv promenljive. U listi kliknite „Izmeni” i unesite ga na jednom jeziku, ostala dva se prevode automatski, a prevod možete ispraviti. Ako izmenite samo jedan jezik, ostala dva se ponovo prevode; ako to ne želite, isključite „Ako je izmenjen samo jedan jezik, ponovo prevedi ostala dva”.
-- **Izvezi promenljive, Uvezi promenljive**: iznad liste; potrebna su prava „MPP MES: izvoz” i „MPP MES: uvoz”, podrazumevano samo administrator sistema. Isto pravo za izvoz važi i za CSV krivih. Izvoz čuva filtrirane tačke u CSV. Izmenite ga u Excelu, pa kliknite „Uvezi promenljive” (uz pravo izmene); povezuje se po nazivu promenljive u prvoj koloni. Komentar se unosi u kolonu Comment na jednom jeziku. Prvo se prikaže šta će se izmeniti, a čuva se tek na „Uvezi”. Redovi koji se odnose na istu promenljivu ili čiji se broj kolona ne slaže sa zaglavljem ne uvoze se i posebno su označeni. Ako je naziv promenljive samo broj (npr. 001), Excel pri običnom otvaranju briše početne nule; koristite „Podaci → Iz teksta/CSV” i prvu kolonu postavite kao tekst. Prazna polja se ne menjaju; postojeći komentari ostaju, osim ako uključite „Zameni i postojeće komentare”. Promenljive kojih nema u sistemu se ne dodaju, prvo ih dodajte u kolektoru. Ostali jezici se prevode u pozadini, za nekoliko stotina tačaka to traje nekoliko minuta.
+- **Izvezi promenljive, Uvezi promenljive**: iznad liste; potrebna su prava „MPP MES: izvoz” i „MPP MES: uvoz”, podrazumevano samo poslovni administrator preduzeća. Isto pravo za izvoz važi i za CSV krivih. Izvoz čuva filtrirane tačke u CSV. Izmenite ga u Excelu, pa kliknite „Uvezi promenljive” (uz pravo izmene); povezuje se po nazivu promenljive u prvoj koloni. Komentar se unosi u kolonu Comment na jednom jeziku. Prvo se prikaže šta će se izmeniti, a čuva se tek na „Uvezi”. Redovi koji se odnose na istu promenljivu ili čiji se broj kolona ne slaže sa zaglavljem ne uvoze se i posebno su označeni. Ako je naziv promenljive samo broj (npr. 001), Excel pri običnom otvaranju briše početne nule; koristite „Podaci → Iz teksta/CSV” i prvu kolonu postavite kao tekst. Prazna polja se ne menjaju; postojeći komentari ostaju, osim ako uključite „Zameni i postojeće komentare”. Promenljive kojih nema u sistemu se ne dodaju, prvo ih dodajte u kolektoru. Ostali jezici se prevode u pozadini, za nekoliko stotina tačaka to traje nekoliko minuta.
 - **Preuzimanje komentara iz WinCC-a**: ① U MICA kliknite „Izvezi promenljive”, zatim „Uvezi promenljive → Preuzmi skriptu za WinCC komentare”. ② Oba fajla prenesite na računar sa WinCC projektom i, pod Windows nalogom kojim se projekat otvara, desnim klikom pokrenite skriptu („Run with PowerShell”) i izaberite taj CSV; ako tabela ima više izvora, unesite oznaku izvora za taj računar i pokrenite skriptu posebno na svakom WinCC-u. Skripta samo čita i ništa ne menja u WinCC-u. ③ Dobijeni `wincc-comments-….csv` vratite i kliknite „Uvezi promenljive”. Komentari promenljivih postoje od verzije WinCC V7.4 SP1. Ako skripta ne radi, izvezite promenljive iz WinCC-a u CSV (naziv u prvoj koloni) i uvezite taj fajl.
 - **Trendovi**: svaka tačka ima svoj red, a vremenska osa je zajednička. Pređite mišem za vrednost u tom trenutku. Gde podaci nisu stigli linija je prekinuta, to nije nula. Poslednji minut je najpre isprekidana linija, a kad se sačuva postaje puna. Prevucite mišem levo-desno (na telefonu prstom po vremenskoj osi) za drugo vreme, „＋” i „－” menjaju raspon, a „Uživo” vraća na sadašnjost. „Izvezi CSV” otvara se u Excelu.
 - **Prozor trenda**: otvara se dvoklikom na uređaj, a šema iza njega se i dalje osvežava. Pomerajte ga za naslov, veličinu menjajte u donjem desnom uglu; na telefonu stoji u donjoj polovini ekrana. Pređite levo-desno preko krive za vrednosti. Gore označite signale koje želite; kad je „Poređenje” uključeno, dvoklik na drugi uređaj dodaje i njegove krive (najviše 8). Dvoklik radi i na vrednostima u panelu podataka. Vrednosti su iste kao na šemi; oznaka „Izvorna vrednost ×0,01” znači da su već preračunate tim koeficijentom, a na strani „Trendovi” ostaju izvorne vrednosti.
 - **Podešavanje prikaza** (uz pravo izmene): prvo podesite „Cela fabrika (podrazumevano)”. Za poseban pogon izaberite ga pod „Za koga”, označite „Posebno” i izmenite. Možete odrediti koje šeme pogon vidi, da li se u nazivu šeme prikazuju prefiks (naziv fascikle) i sufiks (npr. „.json”), koje strane i kolone se vide i drugo. Za zaposlene važi pogon kome pripada njihova jedinica. Ograničavaju se samo šeme, ne i lista tačaka i trendovi.
-- **Izlaz podataka (API)** (administrator sistema, na dnu strane „Podešavanja”): za čitanje podataka iz drugih sistema. „Dodaj sistem” pravi ključ koji se prikazuje samo jednom, pa ga odmah kopirajte. „Dodaj odredište” redovno šalje najnovije vrednosti na zadatu adresu; prvo kliknite „Probno slanje”. Podaci se samo čitaju, opremom se ne upravlja.
+- **Izlaz podataka (API)** (osoba zadužena za održavanje sistema, na dnu strane „Podešavanja”): za čitanje podataka iz drugih sistema. „Dodaj sistem” pravi ključ koji se prikazuje samo jednom, pa ga odmah kopirajte. „Dodaj odredište” redovno šalje najnovije vrednosti na zadatu adresu; prvo kliknite „Probno slanje”. Podaci se samo čitaju, opremom se ne upravlja.
 - **Grupe trendova**: izaberite tačke i period, pa „Sačuvaj kao grupu” i upišite naziv. Kasnije je dovoljno izabrati grupu; posle izmene tačaka kliknite „Ažuriraj grupu”. Grupe i poslednji izbor vezani su za vaš nalog i dostupni na svakom računaru, a drugi ih ne vide.
 - **Alarmi**: tri kartice.
   - **Aktivni kvarovi**: kvarovi koje javlja sam WinCC i koji još traju, najnoviji na vrhu, osvežavaju se sami. Poruka je prikazana kao u WinCC-u. Potvrđuje se u WinCC-u, ovde se samo gleda.
@@ -687,15 +695,15 @@ Ako je izabrana pogrešna datoteka (knjiga šifara, izvoz iz WinCC-a, datoteka s
 
 **Alarmi**: u „Listi” kliknite „Izmeni”, unesite donju i gornju granicu, za svaku „duže od … s”, i označite „Alarm van granica”. Na primer, donja granica 20 i 10 s znači: alarm kad je vrednost ispod 20 punih 10 sekundi. Kad se vrednost vrati, vreme kreće ispočetka; 0 = odmah. Žuto u listi znači da je granica upravo pređena, crveno da je alarm potvrđen.
 
-**Alarmi u više Feishu grupa** (administrator): „Podešavanja → Dodatni Feishu botovi → Dodaj bota”, unesite adresu prilagođenog bota iz Feishu grupe, izaberite šta prima (van granica, prekid veze, disk skoro pun) i izvore, pa kliknite „Pošalji probu”.
+**Alarmi u više Feishu grupa** (održavanje sistema): u „Podešavanja → Dodatni Feishu botovi” proverite celinu, kliknite „Dodaj bota”, unesite adresu prilagođenog bota iz Feishu grupe, izaberite šta prima (van granica, prekid veze, disk skoro pun) i izvore, pa kliknite „Pošalji probu”.
 
 **Upozorenja o odstupanju (probno)**: „Alarmi → Upozorenja o odstupanju (probno)”. Prvo povežite WinCC tačke sa opremom (Oprema → Radnje → WinCC tačke) i označite signal rada. Sistem jednom na sat beleži previsoke i preniske vrednosti u odnosu na normalan rad u poslednjih 30 dana, kao i neočekivane zastoje. Samo beleži, bez obaveštenja. Procena počinje posle 48 sati rada; na stranici se vidi dokle je svaka oprema stigla. Molimo da svaki zapis označite kao „Stvarno odstupanje” ili „Lažna uzbuna”.
 
-**Izveštaji u Feishu**: „Izveštaji → Novi izveštaj”, izaberite svakog sata / svaku smenu / dnevno / nedeljno / mesečno, vreme, jezik i tačke. „Pregled” prikazuje poslednji period, „Pošalji sada” šalje odmah. „Svakog sata” služi za tonažu traka: umesto tačaka birate panele traka (redovi nazvani npr. „7-8”, prva vrednost je težina za taj sat), a brojevi su satne težine koje MES već prikuplja. Čim MES upiše vrednost posle svakog sata, šalju se sati od početka smene i njihov prosek; poslednja poruka obuhvata celu smenu, računaju se samo vrednosti osvežene posle tog sata (panel ih čuva jedan dan), inače „—” (najkasnije pet minuta pre sledećeg sata poruka se ipak šalje), bez AI rezimea. Feishu bot jednom podešava administrator.
+**Izveštaji u Feishu**: „Izveštaji → Novi izveštaj”, izaberite svakog sata / svaku smenu / dnevno / nedeljno / mesečno, vreme, jezik i tačke. „Pregled” prikazuje poslednji period, „Pošalji sada” šalje odmah. „Svakog sata” služi za tonažu traka: umesto tačaka birate panele traka (redovi nazvani npr. „7-8”, prva vrednost je težina za taj sat), a brojevi su satne težine koje MES već prikuplja. Čim MES upiše vrednost posle svakog sata, šalju se sati od početka smene i njihov prosek; poslednja poruka obuhvata celu smenu, računaju se samo vrednosti osvežene posle tog sata (panel ih čuva jedan dan), inače „—” (najkasnije pet minuta pre sledećeg sata poruka se ipak šalje), bez AI rezimea. Feishu bot jednom podešava osoba zadužena za održavanje sistema.
 
 Pregled i Feishu prikazuju procenat primljenih uzoraka i procenat važećih uzoraka za svaku tačku. Oba se računaju u odnosu na očekivani broj uzoraka. Uzorci lošeg kvaliteta računaju se samo kao primljeni. Važeće nule ulaze u statistiku. Ako je procenat važećih uzoraka ispod privremenog praga od 80% ili nema očekivanih uzoraka, prikazuje se „Nedovoljno podataka, procena je odložena”. Nedostatak uzoraka ne znači kvar opreme. Ostale tačke se procenjuju kao i obično.
 
-**Prvo podešavanje (administrator)**:
+**Prvo podešavanje**. Korake 1–3 obavlja osoba zadužena za održavanje sistema, a korak 4 osoba koja ima pravo izmene u MPP MES-u.
 1. „Podešavanja → Dodaj izvor”, unesite naziv i IP kolektora, označite „Uključeno” i kliknite „Sačuvaj”.
 2. Kliknite „Napravi ključ” i unesite ga u program na kolektoru. Ključ se prikazuje samo jednom.
 3. Na kolektoru instalirajte program (64-bitni, OPC DA i OPC UA, pokreće se sa Windowsom). Koraci su u `collector/README.md`. Ako kolektor ne može da čita WinCC, podatke može da čita operaterska stanica, a kolektor ih samo prosleđuje; i to je tamo opisano.
@@ -709,7 +717,10 @@ Rok čuvanja podataka može da se menja; kraći rok briše starije podatke. Izgu
 
 ## 11. Administratori
 
-Otvorite meni „Upravljanje".
+Postojeći administratori sistema posle ažuriranja zadržavaju oba prava. Prijavljuju se kao i ranije.
+
+- **Poslovna administracija preduzeća** obuhvata celine, pogone, zaposlene, imenovanja, naloge, uloge, poslovna podešavanja, rečnik, povratne informacije i evidenciju izmena. Ove stranice su u meniju „Upravljanje”. U ovom uputstvu poslovni administrator preduzeća je osoba sa ovim pravom.
+- **Održavanje sistema** obuhvata adresu servera, skladištenje, izradu i vraćanje rezervnih kopija, ažuriranja, API ključeve, Feishu botove i prijem i slanje podataka u MPP MES-u. Ako imate samo ovo pravo, nakon prijave otvaraju se podešavanja sistema. U gornjoj traci možete otvoriti podešavanja MPP MES-a ili promeniti svoju lozinku. Ako postoji više celina, izaberite celinu pre podešavanja izvora i izlaza.
 
 ### 11.1 Spisak radnika
 Otvorite „Ljudi i raspored" → „Radnici".
@@ -721,9 +732,10 @@ Otvorite „Ljudi i raspored" → „Radnici".
 - „Otvori naloge onima bez naloga" jednom radnjom otvara naloge svima iz spiska koji ih još nemaju.
 - Pomoću „Dodaj kolonu" dodajte prilagođene kolone (na primer, telefon ili sertifikat). Možete da ih preimenujete ili obrišete.
 - „Uvezi Excel" / „Izvezi Excel". Redovi se povezuju po broju radnika. Prvo proverite, pa potvrdite. Osobe kojih nema u tabeli ostaju u spisku. Nepoznata zaglavlja automatski postaju nove kolone. Kada osobu označite kao neaktivnu, isključuje se i njen nalog; kada je ponovo aktivirate, nalog uključite posebno.
+- Uvoz ne menja postojeće uloge. Novi radnici dobijaju ulogu „Član ekipe”. Po potrebi promenite ulogu u spisku radnika.
 - Dugmad u svakom redu:
   - „Slika": poslata slika se automatski iseče u kvadrat.
-  - „Nalog": otvorite nalog, resetujte lozinku, isključite ili otključajte nalog. Osim administratora sistema, dugme nemate za osobu koja ima veća prava od vas.
+  - „Nalog": otvorite nalog, resetujte lozinku, isključite ili otključajte nalog. Osim poslovnog administratora preduzeća, dugme nemate za osobu koja ima veća prava od vas.
   - „Dugoročni raspored": podesite lični ciklus ili promenite ekipu.
   - **„Obriši"** (crveno i poslednje): sa nalogom briše samo osobu **čiji zapis nikada nije korišćen**, na primer greškom upisanu ili probnu osobu. Ako postoje zadaci, prisustvo, prekovremeni rad, prijave ili zapisi o radnjama, sistem pokazuje gde je zapis korišćen. Isključite „Aktivan" da sačuvate stare zapise.
 - U koloni „Uloga" izaberite „Šef smene", „Zamenik šefa", „Član ekipe" ili prilagođenu ulogu.
@@ -753,35 +765,49 @@ Obimi:
   - **„svoj pogon"**: sve ekipe u pogonu osobe.
   - **„svoja celina"**: svi pogoni celine kojoj osoba pripada. Osoba sa pravom „Pregled zadataka" u tom obimu, na primer direktor fabrike, može da bira te pogone u gornjoj traci.
   - **„celo preduzeće"** (ranije „cela fabrika"): svi pogoni svih celina. Osoba sa pravom „Pregled zadataka" u tom obimu može da izabere bilo koji pogon.
-  - Administrator sistema dugmetom „Prava za celo preduzeće" gore desno vidi koje uloge imaju prava u tom obimu i za svaku bira „Zadrži" ili „Samo svoja celina". Topologije, MPP MES i pregled poslovanja postoje samo jednom za celo preduzeće, pa se uloga koja ima samo ta prava može samo zadržati. Ništa se ne menja automatski.
+  - Poslovni administrator preduzeća dugmetom „Prava za celo preduzeće" gore desno vidi koje uloge imaju prava u tom obimu i za svaku bira „Zadrži" ili „Samo svoja celina". Prava za obe topologije, MPP MES i pregled poslovanja možete ograničiti na svoju celinu. Ništa se ne menja automatski.
 
 - Koristite „Pretraga prava" ili označite „Samo dozvoljeno" da skratite spisak.
 - **„Naziv i podešavanja"**: naziv uloge, način prijave („Nalog za rukovodstvo (korisničko ime + lozinka)" / „Lični nalog (slika + lična lozinka)") i „Posebno na početnoj", za prikaz uloge odvojeno na vrhu pregleda radnika u smeni. Uloge koje ste sami napravili ovde se i brišu.
-- **„Ko koristi ulogu"** (samo kad ima više pogona, takođe u „Naziv i podešavanja"): „Ugrađena (celo preduzeće)" mogu da izaberu svi pogoni, a izmena prava važi za celo preduzeće; ulogu „Samo …" drugi pogoni nemaju na svom spisku i ne mogu da izaberu (kod pozajmljenih radnika naziv uloge se i dalje vidi). Uloge su levo podeljene u te dve grupe. Ako ulogu koriste i ljudi iz drugih pogona, prvo im promenite ulogu. „Član ekipe" uvek važi za celo preduzeće.
-- **„Nova uloga"**: unesite naziv i izaberite početna prava (najmanja ili kopija postojeće uloge). Kad ima više pogona, nova uloga je na početku samo za trenutni pogon; možete da izaberete i „Ugrađena (celo preduzeće)". Zatim ulogu dodelite ljudima u „Radnici".
+- **Ko koristi ulogu**. U odeljku „Naziv i podešavanja” poslovni administrator preduzeća može da izabere „Za celo preduzeće”, jednu celinu ili samo jedan pogon. Prvo promenite uloge svima izvan novog obima, uključujući neaktivne radnike. Uloga „Član ekipe” uvek važi za celo preduzeće.
+  - Ulogu zajedničku za jednu celinu mogu da koriste svi njeni pogoni i osobe neposredno podređene celini ili njenim pogonima. Pri premeštaju unutar celine uloga se zadržava. Po odlasku iz celine osoba ponovo postaje član ekipe. Pravo na ulogu samo jednog pogona prestaje odlaskom iz tog pogona.
+  - Proverite i svako pravo posebno. Na primer, da bi radnici održavali samo šeme svoje celine, izaberite ulogu zajedničku za tu celinu i za izmenu šeme postavite „svoja celina”.
+- **„Nova uloga"**: unesite naziv i izaberite početna prava (najmanja ili kopija postojeće uloge). Kad ima više pogona, nova uloga je na početku samo za trenutni pogon; možete promeniti ko je koristi. Zatim ulogu dodelite ljudima u „Radnici".
 - Na računaru **„Poređenje uloga"** prikazuje sve uloge u jednoj tabeli; označite „Samo razlike" da vidite po čemu se razlikuju. Tabela je samo za pregled.
 - Ako piše da je neko upravo izmenio ulogu, strana već prikazuje najnovije podatke; unesite izmene ponovo. Ako piše da je strana zastarela, osvežite je.
-- Administrator sistema nema ograničenja. Ugrađena uloga „Upravnik pogona" može da upravlja gotovo svim u svom pogonu, uključujući spisak radnika i ekipe. Vidi [12.3](#123-administratori-pogona).
-- **Rezultati testova u spisku radnika**: „ne" / „svoja ekipa" / „svoj pogon". Na početku ih vide samo administrator sistema i upravnik pogona; da bi ih video šef smene, izaberite „svoja ekipa". Vidi se samo rezultat, bez pitanja i odgovora.
+- Poslovni administrator preduzeća ima sva poslovna prava. Ugrađena uloga „Upravnik pogona" može da upravlja gotovo svim u svom pogonu, uključujući spisak radnika i ekipe. Vidi [12.3](#123-administratori-pogona).
+- **Rezultati testova u spisku radnika**: „ne" / „svoja ekipa" / „svoj pogon". Na početku ih vide samo poslovni administrator preduzeća i upravnik pogona; da bi ih video šef smene, izaberite „svoja ekipa". Vidi se samo rezultat, bez pitanja i odgovora.
 - Spisak radnika ima četiri odvojena prava: podaci, dodela uloga, nalozi i lični stalni raspored. Mogu se dati različitim ljudima.
 
 ### 11.3 Nalozi
-Otvorite „Upravljanje" → „Nalozi i prava" → „Nalozi". Ovde su svi nalozi za prijavu. Ovde se prave nalozi **administratora sistema**. Ostali se otvaraju u spisku radnika. Pod „Nalog" menjate korisničko ime i lozinku (isti prozor kao u spisku radnika); nalog možete i da otključate ili isključite. Pomoću „Poveži drugačije" povežite nalog sa pravom osobom iz spiska. Na primer, povežite stari nalog šefa smene kao što je t1_leader1 sa stvarnom osobom. Korisničko ime, lozinka i prethodni zapisi ostaju isti. Ako nalog, koji je toj osobi automatski otvoren kada je postala šef smene, nikada nije korišćen za prijavu, automatski se briše. Zatim u spisku obrišite ili isključite stari unos (osobu istog imena kao nalog). Administratorski nalog bez prethodnih prijava možete da **obrišete**. Nalog osobe iz spiska briše se zajedno sa osobom u spisku.
+U odeljku „Nalozi i prava” pronađite administratora po korisničkom imenu i izaberite „Prava”. Označite pravo da biste ga dodelili ili uklonite oznaku da biste ga oduzeli. Kliknite na „Sačuvaj”, proverite korisničko ime i prava pre i posle izmene, pa potvrdite. Izmena važi od sledećeg zahteva. Ako na staroj stranici nema novog dugmeta, osvežite stranicu.
+
+- Možete dodeliti ili oduzeti samo prava koja i sami imate. Ako imate samo pravo održavanja sistema, ovde vidite samo administratorske naloge. Ne možete otvarati naloge, resetovati tuđe lozinke niti menjati uloge zaposlenih. Za upravljanje nalogom koji ima pravo održavanja sistema, uključujući resetovanje lozinke, deaktiviranje ili brisanje, potrebna su oba prava.
+- Za svaki administratorski nalog izaberite bar jedno pravo. Pre nego što se odreknete svog prava, dodelite ga drugoj osobi i proverite da li može da se prijavi. Za svako pravo mora ostati bar jedna osoba sa aktivnim nalogom koja može da se prijavi. Privremeno zaključani nalozi se ne računaju. Ne možete deaktivirati ili obrisati sopstveni nalog.
+
+Poslovni administrator preduzeća vidi sve naloge u „Upravljanje” → „Nalozi i prava” → „Nalozi”. Ovde se otvaraju zasebni administratorski nalozi. Ostali se otvaraju u spisku radnika. Pod „Nalog" menjate korisničko ime i lozinku (isti prozor kao u spisku radnika); nalog možete i da otključate ili isključite. Pomoću „Poveži drugačije" povežite nalog sa pravom osobom iz spiska. Na primer, povežite stari nalog šefa smene kao što je t1_leader1 sa stvarnom osobom. Korisničko ime, lozinka i prethodni zapisi ostaju isti. Ako nalog, koji je toj osobi automatski otvoren kada je postala šef smene, nikada nije korišćen za prijavu, automatski se briše. Zatim u spisku obrišite ili isključite stari unos (osobu istog imena kao nalog). Administratorski nalog bez prethodnih prijava možete da **obrišete**. Nalog osobe iz spiska briše se zajedno sa osobom u spisku.
 
 Ako se pored naslova pojavi „**Otišli, a nalog radi**", označite to polje, proverite osobe i isključite njihove naloge (ranije uvoz iz Excel-a nije isključivao nalog).
 
-Kad ima više pogona, prvo se vide nalozi trenutnog pogona; u listi gore desno izaberite drugi pogon ili „Svi pogoni". Nalozi administratora sistema se uvek vide.
+Kad ima više pogona, prvo se vide nalozi trenutnog pogona; u listi gore desno izaberite drugi pogon ili „Svi pogoni". Zasebni administratorski nalozi se uvek vide.
 
 ### 11.4 Podešavanja
+
+Vidite samo podešavanja koja možete da menjate. Poslovna administracija preduzeća obuhvata naziv sistema, podrazumevanu lozinku za nove zaposlene, upozorenja na kašnjenje, saradnju između celina i kartice popravki. Održavanje sistema obuhvata adresu pristupa, ažuriranja, skladištenje, rezervne kopije, API podešavanja i Feishu botove.
+
+
+- **Saradnja između celina** je u početku isključena. Ako su uključene bar dve celine, poslovni administrator preduzeća može za celo preduzeće da uključi „Dozvoli zahteve za ispomoć i predaju zadataka između celina”. Pre isključivanja rešite zahteve sa spiska koji čekaju potvrdu. Sačekajte da se odobrena ispomoć završi ili je povucite (videti 12.6).
 - **„Naziv sistema".** Prikazuje se u gornjoj traci, na strani za prijavu, na kartici pregledača i kao naziv aplikacije instalirane na radnu površinu računara ili početni ekran telefona. Kada je naziv MICA, kartica pregledača i naslov prozora aplikacije prikazuju puni naziv i slogan na jeziku interfejsa. Već instaliranu aplikaciju pregledač obično sam ažurira (novi naziv i ikona) u roku od nekoliko dana, ponekad uz potvrdu; ako se to ne desi, deinstalirajte je i instalirajte ponovo. Unesite naziv na jednom jeziku i sistem će ga automatski prevesti.
 - Nazivi i sakrivanje stavki gornjeg menija: „Upravljanje" → „Podešavanje menija", vidite odeljak 12.3.
 - **„Podešavanje upozorenja".** Podesite „Nezavršeno duže od (sati)" i „Nezavršeno posle broja predaja".
 - **„Podrazumevana lozinka za nove radnike"** (najmanje 6 znakova). Pre puštanja u rad promenite `123456`. „Prikaži podrazumevanu lozinku na stranici za prijavu" olakšava prvu prijavu novim radnicima. Lozinku može videti svako na fabričkoj mreži. Isključite prikaz kad svi promene lozinku.
-- **„AI servis".** Podesite „Adresa servisa", „API ključ" (vide se samo poslednja 4 znaka), „Osnovni model" i „Model za analizu". U delu „Model i razmišljanje po funkciji" za svaku funkciju možete izabrati model i uključiti „Razmišljanje": prazan model znači podrazumevani; sa razmišljanjem odgovor može biti tačniji, ali je sporiji i skuplji, pa za prevod neka ostane isključeno. Prvo kliknite „Testiraj vezu" (testiraju se svi modeli koji se koriste), pa „Sačuvaj".
+- **„AI servis".** Podesite „Adresa servisa", „API ključ" (vide se samo poslednja 4 znaka), „Osnovni model" i „Model za analizu". U delu „Model i razmišljanje po funkciji" za svaku funkciju možete izabrati model i uključiti „Razmišljanje": prazan model znači podrazumevani; sa razmišljanjem odgovor može biti tačniji, ali je sporiji i skuplji, pa za prevod neka ostane isključeno. Pri proveri veze koristi se rečnik preduzeća, pa su potrebna oba prava. Ako imate oba prava, pre nego što kliknete na „Sačuvaj”, možete da proverite sve modele klikom na „Testiraj vezu”.
 - **„Adresa pristupa (IP servera)".** Ovo menja samo adresu sistema, ne i IP računara (Windows). Ako se promeni IP servera, promenite ga ovde. Posle „Sačuvaj i primeni" sačekajte oko 10 sekundi i otvorite novu adresu. Na telefonu ne morate ponovo instalirati sertifikat. Ako IP računara još nije promenjen, prvo unesite obe adrese: „stara adresa, nova adresa". Ako je IP već promenjen i stara adresa ne radi, otvorite `http://127.0.0.1:8000` na serverskom računaru i tamo ga promenite. Vidi vodič za instalaciju 9.4.
 - **„Ažuriranje sistema".** Kliknite „Proveri ažuriranja" da vidite da li postoji nova verzija i šta je promenjeno. Zatim kliknite „Ažuriraj…", upišite svoju administratorsku lozinku i kliknite „Pokreni ažuriranje"; ne morate da idete do servera. Tokom preuzimanja i pripreme sistem radi normalno, zatim ne radi nekoliko minuta, a na kraju se stranica sama osvežava. Pre ažuriranja se automatski pravi kopija, a ako ažuriranje ne uspe, vraća se prethodna verzija. Izbegavajte vreme primopredaje smene. Server mora imati internet; radi samo na Windows serveru. Dugme „Istorija ažuriranja" pokazuje kada je i ko pokrenuo svako ažuriranje i šta je promenjeno (opisi su na kineskom); zapisi se trajno čuvaju, i za ažuriranja pokrenuta skriptom na serveru. Ako spisak izmena nije preuzet, kliknite „Preuzmi ponovo". Ako je repozitorijum programa privatan, prvo kliknite „Podesi token…" i unesite GitHub token samo za čitanje; kada se bliži istek, ovde se pojavljuje upozorenje – zamenite ga na vreme. Vidi vodič za instalaciju 9.3.
 - **„Feishu botovi".** Ovde se vodi računa o svim botovima za Feishu grupe, najviše 10 (postojeći „Zajednički bot" se ne računa).
   - Kliknite „Dodaj bota", unesite naziv i adresu prilagođenog bota iz Feishu grupe, označite izveštaje i alarme koje ta grupa prima, sačuvajte, pa kliknite „Pošalji probu". Ista poruka može ići u više grupa.
+  - Kad postoji više celina, izaberite „Obim”. Bot jedne celine prima samo njene poruke. Ako izaberete „Celo preduzeće”, označite iz kojih celina i koje vrste poruka bot sme da prima. Upozorenje za disk važi za ceo server. Posle promene obima ponovo označite poruke i proverite grupu kojoj se šalju.
+  - Ako ne označite nijedan izvor WinCC alarma, bot prima alarme iz svih izvora dozvoljenih celina. Izveštaj i njegove tačke moraju biti iz iste celine. Proverite grupu kojoj šaljete poruke jer one sadrže originalne oznake opreme, imena i veze ka internoj mreži.
   - Ispod svakog bota piše „Poslednje slanje", sa vremenom i rezultatom. Ako privremeno ne želite poruke, kliknite „Isključi"; podešavanja ostaju.
   - „Slanje još nije uključeno" znači da sam izveštaj nije uključen; WinCC izveštaji se uključuju u odeljku „Izveštaji".
 - **„Skladište i rezervne kopije".**
@@ -794,7 +820,7 @@ Kad ima više pogona, prvo se vide nalozi trenutnog pogona; u listi gore desno i
 
   Sistem automatski pravi rezervnu kopiju svakog dana u 03:40. Jednom nedeljno proverite da li je poslednja kopija uspela.
 
-- **Upozorenja.** Ako kopiranje ne uspe, ako više od jednog dana nema uspešne kopije ili ako disk ima manje od 5 GB ili 10% slobodnog prostora, administratori vide **crveno upozorenje na vrhu početne strane**. Ako se servis zaustavi, strana se ne otvara. Nadzorni program ga proverava na svakih 5 minuta. Ako je stao, automatski ga pokreće i prikazuje poruku na serverskom računaru (vidi vodič za instalaciju 9.5).
+- **Upozorenja.** Ako kopiranje ne uspe, ako više od jednog dana nema uspešne kopije ili ako disk ima manje od 5 GB ili 10% slobodnog prostora, osobe zadužene za održavanje sistema vide **crveno upozorenje**. Sa oba prava vide ga na vrhu početne strane, a samo sa pravom održavanja u podešavanjima sistema. Ako se servis zaustavi, strana se ne otvara. Nadzorni program ga proverava na svakih 5 minuta. Ako je stao, automatski ga pokreće i prikazuje poruku na serverskom računaru (vidi vodič za instalaciju 9.5).
 
 **Kartice popravke**: „AI sam sastavlja karticu kad se zadatak završi” je na početku uključeno. Ako isključite, nove kartice se ne sastavljaju, a postojeće i dalje mogu da se gledaju i potvrđuju. Zadaci završeni dok je isključeno ne dopunjuju se kasnije.
 
@@ -804,7 +830,7 @@ Rečnik sadrži stručne izraze kao što su kuglični mlin, flotaciona mašina i
 **Tabela prevoda** (druga kartica na istoj stranici): prevodi natpisa na šemama, naziva opreme i izraza sa crteža. Isti tekst se prevodi samo jednom. Pogrešan prevod ispravite dugmetom „Izmeni”; automatski prevod ga više ne menja. Šeme se menjaju pri sledećem otvaranju; već sačuvane nazive menjate kod same opreme, a crteži koriste novi prevod tek posle ponovnog prevođenja.
 
 ### 11.6 Evidencija izmena
-Ovde se beleži svaka izmena, prijava, predaja i izvoz u obliku „ko je uradio šta i na kom zapisu: staro → novo". Pretražujte po nalogu, vrsti ili datumu, kao i po šifri ili nazivu rezervnog dela / dela opreme. Kliknite na zapis da vidite koja su polja izmenjena. Zapisi se ne mogu menjati ni brisati.
+Ovde se beleži svaka izmena, prijava, predaja i izvoz u obliku „ko je uradio šta i na kom zapisu: staro → novo". Pretražujte po nalogu, vrsti ili datumu, kao i po šifri ili nazivu rezervnog dela / dela opreme. Kliknite na zapis da vidite koja su polja izmenjena. Zapisi se ne mogu menjati ni brisati. Bez prava održavanja sistema i dalje vidite ko je menjao tehnička podešavanja i kada. Vrednosti tih podešavanja su skrivene.
 
 ### 11.7 Izvoz u Excel
 Na listi zadataka ili strani za prisustvo izaberite „Izvoz u Excel". Izaberite „Period", „Ekipa", „Radnik" i „Jezik tabele". Izvoz sadrži ove listove:
@@ -817,7 +843,7 @@ Na listi zadataka ili strani za prisustvo izaberite „Izvoz u Excel". Izaberite
 Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvovao: bez posebnog vremena cela etapa, sa posebnim vremenom samo njegovi periodi (vidi „Vreme po osobi” kod predaje). Ako je ista osoba radila na više zadataka istovremeno, vreme koje se preklapa ulazi u njen zbir samo jednom (npr. dva zadatka od 8:00 do 10:00 = ukupno 2 sata).
 
 ### 11.8 Obuka i testovi: baza pitanja
-„Upravljanje” → „Obuka i testovi” (na telefonu pod „Još”). Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Baza pitanja i odgovori”. Svaki pogon ima svoju bazu. U njoj su i odgovori, pa **to pravo nemojte davati ljudima koji polažu test**. Sastavljanje testova i rezultati su opisani u 11.9, a polaganje u 5.6.
+„Upravljanje” → „Obuka i testovi” (na telefonu pod „Još”). Vide je poslovni administrator preduzeća, upravnik pogona i osobe čija uloga ima pravo „Baza pitanja i odgovori”. Svaki pogon ima svoju bazu. U njoj su i odgovori, pa **to pravo nemojte davati ljudima koji polažu test**. Sastavljanje testova i rezultati su opisani u 11.9, a polaganje u 5.6.
 
 **Uvoz pitanja**
 1. Kliknite „Uvoz” → „Izaberi Excel” → „Proveri”. Slike se učitavaju zajedno.
@@ -833,7 +859,7 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 - Nepotrebno pitanje isključite dugmetom „Isključi”; ne briše se.
 
 ### 11.9 Obuka i testovi: sastavljanje i dodela testova
-„Upravljanje” → „Obuka i testovi” → „Testovi”. Vide je administrator sistema, upravnik pogona i osobe čija uloga ima pravo „Sastavljanje i dodela testova, rezultati”. Ko nema pravo na bazu pitanja, ne vidi odgovore.
+„Upravljanje” → „Obuka i testovi” → „Testovi”. Vide je poslovni administrator preduzeća, upravnik pogona i osobe čija uloga ima pravo „Sastavljanje i dodela testova, rezultati”. Ko nema pravo na bazu pitanja, ne vidi odgovore.
 
 1. Kliknite „Novi test” i unesite naziv, početak (prazno = odmah po objavljivanju), rok, vreme i prolaz.
    - „Posle testa prikaži tačne odgovore i objašnjenja”: ako je isključeno, kandidat vidi u kojim pitanjima je pogrešio, ali ne i tačne odgovore. Može se promeniti preko „Otvori” i posle objavljivanja i posle testa.
@@ -860,9 +886,9 @@ Ako je na zadatku radilo više ljudi, svakom se računa vreme kada je učestvova
 - Kad ima mnogo različitih odgovora, prvo kliknite „Pitaj AI”: za svaki odgovor dobijate predlog i razlog. Ako se slažete, kliknite „Prihvati predloge AI”; gde AI nije siguran, ocenjujete sami. **AI samo predlaže, boduje se tek kad vi potvrdite.**
 - „Pitanja”: tačnost po pitanju. Ako je tačan odgovor pogrešno unet, kliknite „Ispravi odgovor”, ispravite ga ili poništite pitanje i upišite razlog; bodovi se odmah preračunaju za sve. Odgovor u bazi pitanja menja se posebno.
 - Komentar prvo piše program, a nekoliko minuta posle završetka testa zameni ga AI komentar. „Izmeni komentar” služi za ispravku; dovoljno je izmeniti jedan jezik. Kad se rezultat promeni, AI komentar zastareva; kliknite „Ponovi AI komentare”.
-- Za ovo je potrebno pravo „Provera, ispravka odgovora i komentara”, koje na početku imaju samo administrator sistema i upravnik pogona. Administrator sistema može da isključi „AI komentari i predlozi” iznad spiska testova.
+- Za ovo je potrebno pravo „Provera, ispravka odgovora i komentara”, koje na početku imaju samo poslovni administrator preduzeća i upravnik pogona. Poslovni administrator preduzeća može da isključi „AI komentari i predlozi” iznad spiska testova.
 
-### 11.10 Povratne informacije (administratori sistema)
+### 11.10 Povratne informacije (poslovni administratori preduzeća)
 „Upravljanje → Povratne informacije” prikazuje sve probleme i predloge, ko ih je poslao, sa koje strane i slike. Kliknite „Obradi” da promenite status („Novo” / „U obradi” / „Rešeno” / „Odbijeno”) i napišete odgovor; pošiljalac ga vidi pod „Moje poruke”. Sistem ne obaveštava o novim porukama, pa povremeno otvorite ovu stranu.
 
 ## 12. Više pogona (za celu fabriku)
@@ -873,17 +899,25 @@ Cela fabrika koristi jedan sistem. Svaki pogon, na primer elektroodržavanje, pr
 
 Funkcije na nivou preduzeća su gore u „Upravljanje sistemom”: celine preduzeća, sistemska podešavanja, nalozi i prava, rečnik, evidencija izmena, povratne informacije. Poslednjih pet se otvara i sa dna menija „Upravljanje” na strani grupe (na telefonu „Još”); nazad se ide dugmetom „← Nazad: …”.
 
-Upravljanje po nivoima: administrator sistema određuje administratore celine i pogona na njihovim stranicama (samo nalozi sa lozinkom). Administrator celine na stranici celine otvara „Upravljanje celinom” (pogoni i grupe), administrator pogona na stranici pogona „Upravljanje pogonom” (grupe). Administrator grupe u svojoj grupi otvara „Upravljanje → Uloge i prava” i podešava uloge te grupe, najviše sa pravima koja sam ima.
+Upravljanje po nivoima: poslovni administrator preduzeća određuje administratore celine i pogona na njihovim stranicama (samo nalozi sa lozinkom). Administrator celine na stranici celine otvara „Upravljanje celinom” (pogoni i grupe), administrator pogona na stranici pogona „Upravljanje pogonom” (grupe). Administrator grupe u svojoj grupi otvara „Upravljanje → Uloge i prava” i podešava uloge te grupe, najviše sa pravima koja sam ima.
 
-Spisak radnika ima četiri nivoa: administrator sistema u „Upravljanje sistemom → Spisak radnika” vidi i uređuje sve; administratori celine i pogona u „Spisak radnika” na stranicama „Upravljanje celinom” i „Upravljanje pogonom” dodaju radnike, otvaraju naloge i dodeljuju uloge (najviše administrator grupe). Radnik može biti direktno u preduzeću, celini ili pogonu (nije u rasporedu ni zadacima) i prijavljuje se korisničkim imenom i lozinkom. Naloge administratora menja samo administrator sistema.
+Spisak radnika ima četiri nivoa: poslovni administrator preduzeća u „Upravljanje sistemom → Spisak radnika” vidi i uređuje sve; administratori celine i pogona u „Spisak radnika” na stranicama „Upravljanje celinom” i „Upravljanje pogonom” dodaju radnike, otvaraju naloge i dodeljuju uloge (najviše administrator grupe). Radnik može biti direktno u preduzeću, celini ili pogonu (nije u rasporedu ni zadacima) i prijavljuje se korisničkim imenom i lozinkom. Naloge administratora menja samo poslovni administrator preduzeća.
 
 Administratori celine i pogona u grupama svoje celine imaju ista prava kao administrator grupe (zadaci, raspored, prisustvo i ostalo); grupa se menja preko naziva grupe u gornjem levom uglu.
 
-Stalnu dugmad u gornjem redu i redu pogona (pregled poslovanja, upravljanje sistemom, MPP MES, cela flotacija) administrator sistema u „Upravljanje sistemom → Celine preduzeća”, kartica „Stalna dugmad”, preimenuje, sakriva i pomera („Upravljanje sistemom” se ne može sakriti).
+Stalnu dugmad u gornjem redu i redu pogona (pregled poslovanja, upravljanje sistemom, MPP MES, cela flotacija) poslovni administrator preduzeća u „Upravljanje sistemom → Celine preduzeća”, kartica „Stalna dugmad”, preimenuje, sakriva i pomera („Upravljanje sistemom” se ne može sakriti).
 
-Administrator sistema u „Sistemska podešavanja” dodaje, preimenuje i briše celine preduzeća i pogone, a redosled menja sa „Gore” i „Dole”. Celina sa pogonima i pogon sa ekipama ne mogu se obrisati; „Flotacija” uvek ostaje.
+Uz pravo „Svoja celina”, **Pregled poslovanja** prikazuje samo jedinice i podatke vaše celine. Naslov i zbirove za celo preduzeće vide samo osobe sa pravom „Celo preduzeće”.
 
-### 12.1 Upravljanje pogonima (administratori sistema)
+Poslovni administrator preduzeća uređuje celine u „Upravljanje sistemom → Celine preduzeća”, a pogone u „Upravljanje celinom”. Nije moguće obrisati celinu koja ima pogone, pogon koji ima grupe ili „Flotaciju”.
+
+**Aktiviranje celine** (samo poslovni administrator preduzeća)
+
+1. Nova celina ima status „U pripremi”. Unesite jedinice, radnike, naloge i ekipe. Otvorite podešavanja smena te celine i proverite vreme početka smena. Unos zadataka, projekata, prisustva i prometa rezervnih delova još nije moguć. Sistem ne dodeljuje automatski obilaske.
+2. U „Upravljanje sistemom → Celine preduzeća” pronađite celinu i izaberite „Aktiviraj”. Proverite koje uloge sa pravima za celo preduzeće još nisu potvrđene, da li je pregledano vreme smena i koliko ima aktivnih jedinica i ekipa. Spisak služi kao podsetnik. Možete se vratiti ili odmah potvrditi.
+3. Kada se prikaže „Aktivno”, dozvoljen je unos poslovnih podataka. Povratak u pripremu nije moguć. „Flotacija” je uvek aktivna. Celine koje su pre nadogradnje imale jedinice ili podatke već su aktivne.
+
+### 12.1 Upravljanje pogonima (poslovni administratori preduzeća)
 Otvorite „Podešavanja" → „Pogoni". Dodajte pogon (unesite naziv na jednom jeziku i sistem će ga prevesti), preimenujte ga, isključite ili obrišite.
 - Ako ima samo jedan pogon, nazivi i komande za pogone se ne prikazuju, kao ranije. Kad dodate drugi pogon, na kartici za lični nalog pojavljuju se naziv pogona i „Promeni pogon”.
 - Postojeće ekipe, radnici i oprema ostaju u prvobitnom pogonu. Posle nadogradnje zove se „Podrazumevani pogon". Preimenujte ga u stvarni naziv.
@@ -891,15 +925,15 @@ Otvorite „Podešavanja" → „Pogoni". Dodajte pogon (unesite naziv na jednom
 - **„Podrazumevana kategorija kvara"** (neobavezno): kategorija koja se unapred bira kad ljudi iz ovog pogona popunjavaju rezultat provere, na primer „Električni" za elektro pogon, „Mehanički" za mašinsku radionicu. Samo je predizbor i može se promeniti; prazno = bez predizbora.
 
 ### 12.2 Dodavanje ekipa i radnika novom pogonu
-1. U gornjoj traci dodirnite naziv pogona i pređite na novi pogon. Administratori sistema mogu da menjaju pogone. U tom meniju je i „Pogoni fabrike".
+1. U gornjoj traci dodirnite naziv pogona i pređite na novi pogon. Poslovni administratori preduzeća mogu da menjaju pogone. U tom meniju je i „Pogoni fabrike".
 2. Pod „Raspored" → „Ekipe" dodajte ekipe pogona (na primer, četiri glavne ekipe koje se smenjuju i dnevnu ekipu). Svaki pogon ima svoje glavne ekipe, redosled primopredaje i provere rasporeda.
 3. Pod „Ljudi i raspored" → „Radnici" dodajte ljude. Novi ljudi pripadaju trenutnom pogonu. Odgovornoj osobi postavite ulogu „Upravnik pogona".
 
 ### 12.3 Administratori pogona
 Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje se nalogom za rukovodstvo.
 - Može da upravlja svim zadacima, predajama, prisustvom, promenama smena, prekovremenim radom, projektima, obilascima, opremom i izvozom u svom pogonu. Može da koristi **„Radnici"** (dodavanje radnika, izmena podataka, promena ekipe, podešavanje uloga, otvaranje naloga, lični raspored, uvoz i izvoz) i **„Ekipe"**. Pri kreiranju zadatka može da izabere ekipu i dodeli ga bilo kome u pogonu.
-- Ne može da upravlja drugim pogonima ni da dodeli ulogu obima „svoja celina" ili „celo preduzeće". Upravljanje pogonima, uloge i prava, nalozi, rečnik, podešavanja i evidencija radnji dostupni su administratoru sistema.
-- Samo administrator sistema može da dodaje ili uklanja prilagođene kolone u spisku radnika.
+- Ne može da upravlja drugim pogonima ni da dodeli ulogu obima „svoja celina" ili „celo preduzeće". Upravljanje pogonima, uloge i prava, nalozi, rečnik, podešavanja i evidencija radnji dostupni su poslovnom administratoru preduzeća.
+- Samo poslovni administrator preduzeća može da dodaje ili uklanja prilagođene kolone u spisku radnika.
 - **„Podešavanje menija"** („Upravljanje" → „Podešavanje menija"): stavke gornjeg menija svog pogona mogu da se preimenuju, sakriju i ponovo prikažu. Drugi pogoni se ne menjaju.
   - „Izmeni" menja naziv. Unesite naziv na jednom jeziku, ostali se prevode automatski; sve prazno znači podrazumevani naziv.
   - „Sakrij" sklanja stavku iz menija; podaci ostaju. „Prikaži" je vraća u meni. „Početna" i „Upravljanje" mogu samo da se preimenuju.
@@ -907,20 +941,39 @@ Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje 
   - Drugi vide izmenu kad osveže stranicu. U „Uloge i prava" ostaju prvobitni nazivi.
 
 ### 12.4 Rad između pogona
+Ova uputstva važe za pogone u istoj celini.
 - **Predaja drugom pogonu.** Pri predaji izaberite ekipu pod „Drugi pogoni". Pogon koji prima vidi zadatak na početnoj strani pod „Predato od prethodne smene". Na kartici piše odakle je stigao, na primer „← Elektroodržavanje · Smena 3". Posle predaje šef smene prvobitnog pogona ne vidi novi zadatak, osim ako u njemu učestvuje.
 - **Pozajmljivanje radnika.** Na strani za prisustvo koristite „Grupno raspoređivanje" da ljude iz drugog pogona rasporedite kao zamenu za ekipu svog pogona. Pojavljuju se među radnicima na smeni u vašem pogonu i mogu da dobiju zadatke. Sati rada se računaju tim osobama.
-- **Premeštaj u drugi pogon.** U spisku radnika prebacite osobu u ekipu drugog pogona. To radi administrator sistema ili osoba koja može da upravlja oba pogona. Ranije prisustvo se ne menja.
+- **Premeštaj u drugi pogon.** U spisku radnika prebacite osobu u ekipu drugog pogona. To radi poslovni administrator preduzeća ili osoba koja može da upravlja oba pogona. Ranije prisustvo se ne menja.
 
 ### 12.5 Pregled cele fabrike
-- Administratori sistema i uloge sa pravom „Pregled zadataka" obima „svoja celina" ili „celo preduzeće" mogu da menjaju pogone u gornjoj traci. U tom obimu vide početnu stranu, primopredaju, prisustvo i raspored svakog pogona. U „Uloge i prava" možete dodati takvu ulogu, na primer „Direktor fabrike".
+- Poslovni administratori preduzeća i uloge sa pravom „Pregled zadataka" obima „svoja celina" ili „celo preduzeće" mogu da menjaju pogone u gornjoj traci. U tom obimu vide početnu stranu, primopredaju, prisustvo i raspored svakog pogona. U „Uloge i prava" možete dodati takvu ulogu, na primer „Direktor fabrike".
 - Ostali mogu da vide samo svoj pogon.
 - Ljudi iz drugih pogona svoje celine vide se samo po imenu i ekipi (zbog pozajmljivanja), bez broja radnika, dodatnih kolona, prisustva i istorije popravki opreme. Spisak opreme i dokumentaciju celine vide svi u toj celini.
 - **Kad ima više celina:**
-  - Dokumentacija opreme i spisak ljudi prikazuju samo svoju celinu. Da neko vidi opremu svih celina, administrator sistema u ulozi podesi „Pregled opreme i dokumentacije" na „celo preduzeće". Da jednu opremu vide sve celine, pri izmeni označite „Za celo preduzeće" (potrebno je pravo upravljanja opremom za celo preduzeće); druge celine mogu samo da je gledaju.
-  - Predaja, pozajmica i dodela između celina traže potvrdu druge celine. Ta mogućnost još nije uključena, pa se ne mogu uraditi direktno. Trajni premeštaj osobe u drugu celinu i dalje radi.
+  - Dokumentacija opreme i spisak ljudi prikazuju samo svoju celinu. Da neko vidi opremu svih celina, poslovni administrator preduzeća u ulozi podesi „Pregled opreme i dokumentacije" na „celo preduzeće". Da jednu opremu vide sve celine, pri izmeni označite „Za celo preduzeće" (potrebno je pravo upravljanja opremom za celo preduzeće); druge celine mogu samo da je gledaju.
+  - Druga celina mora da odobri zahtev pre nego što joj predate posao ili dodelite zadatke radnicima na ispomoći (videti 12.6). Trajni premeštaj osobe u drugu celinu i dalje radi.
 - Svaka kartica pregledača pamti svoj pogon, pa ne utiču jedna na drugu.
 - Podrazumevana lozinka, rečnik i dodatne kolone u spisku radnika zajednički su za celo preduzeće: izmena važi za sve pogone. Vreme smena, praznici i upozorenja podešavaju se posebno za svaku celinu: menjate podešavanja celine kojoj pripada trenutni pogon, a druge celine ostaju iste. Na stranama piše šta važi.
 - Šifra opreme mora biti jedinstvena u okviru celine. Šifra opreme označene „Za celo preduzeće" ne sme da se koristi ni u jednoj celini.
+
+### 12.6 Saradnja između celina
+
+Kad je saradnja uključena, na početnoj strani ekipe izaberite **Saradnja između celina**. Ko može da rešava zahteve vidi broj zahteva na čekanju. Za pregled spiskova „Primljeno” i „Poslato” potrebna je veza sa serverom. Na svakom zahtevu vidite ko ga je poslao i kada. Nakon obrade vidite i ko ga je obradio i kada. Zahtev ostaje na čekanju dok ga neko ne reši. Pošiljalac može da povuče zahtev. Ne možete odobriti sopstveni zahtev.
+
+**Predaja zadatka**
+
+1. Kliknite na „Predaj”. Pod „Druge celine” izaberite celinu, jedinicu i ekipu. Upišite napomenu i kliknite na „Pošalji zahtev”. Za svaki zadatak šalje se poseban zahtev. Dok čeka potvrdu, prvobitna ekipa može da nastavi rad, menja zadatak i obavlja redovnu predaju smene.
+2. U celini koja prima zadatak, osoba sa pravom „Predaja” najmanje za svoj pogon bira „Proveri zahtev”. Proverite zadatak i napomenu. Kliknite na opremu da pogledate dokumentaciju. Ako je zadatak izmenjen, proverite novi sadržaj i označite polje za potvrdu. Po želji dodajte napomenu i izaberite „Odobri” ili „Odbij”.
+3. Odobrenjem se završava deo posla prvobitne ekipe prema smenama njene celine. Nova ekipa dobija zadatak prema svom rasporedu. Ako je zadatak završen, odbačen ili već predat, zahtev više ne važi. Odbijanje ili povlačenje zahteva ne menja zadatak.
+4. Posle odobrenja ekipa vidi fotografije i može da čita dokumentaciju opreme povezane u trenutku odobrenja. Linkovi do fotografija zadatka i slika delova važe 12 sati. Kasnije dodata oprema ne postaje automatski dostupna. Svaka celina vidi svoj dnevnik smene, delove posla i izdate rezervne delove. Automatska predaja i „Nastavi rad” važe samo unutar iste celine.
+
+**Ispomoć**
+
+1. Kliknite na „Zatraži ispomoć”. Izaberite ekipu koja traži ispomoć, celinu i jedinicu koja šalje radnike. Unesite datum smene, smenu, broj radnika i uslove. Za noćnu smenu izaberite dan završetka. Kliknite na „Pošalji zahtev”. Ne vidite spisak radnika druge celine.
+2. U jedinici koja šalje radnike, osoba sa pravom „Prisustvo, zamene” najmanje za svoj pogon bira „Proveri zahtev”. Izaberite traženi broj radnika. Proverite postojeće smene, odsustva i zamene. Za izmenu prikazane evidencije označite polje za potvrdu. Ako je neko već na ispomoći, izaberite drugog radnika. Zahtev možete i odbiti.
+3. Posle odobrenja izabrani radnici su na smeni u ekipi koja ih je tražila, na navedeni datum. Tada mogu dobiti zadatke za tu smenu. Dok traje ispomoć, uvoz, zamena smena, vraćanje na raspored, pojedinačne i grupne izmene ne mogu promeniti taj zapis. Za izmenu bilo koja strana može otvoriti zahtev i izabrati „Povuci”. Sistem proverava svaki zapis i vraća prethodnu evidenciju ili redovan raspored. Ako su podaci u međuvremenu promenjeni, postupak se zaustavlja.
+4. Odrađeni sati ostaju u matičnoj celini radnika. Na listu opterećenja vidi se u kojoj je celini radio i koliko sati. Rezervni delovi se knjiže u celini koja ih je izdala. Prenos zaliha između celina nije moguć.
 
 ## 13. Kada nema mreže
 

@@ -1,6 +1,6 @@
 <script setup>
 // 排班 → 设置 → 班次时间（系统管理员，每个厂各一份，按当前单位所在的厂）。各班组的循环在「班组管理」里设置
-import { onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElButton, ElForm, ElFormItem, ElMessage, ElTimeSelect } from 'element-plus'
 import api from '../api'
@@ -16,6 +16,10 @@ async function loadConfig() {
   const c = (await api.get('/shifts/config')).data
   plant.value = c.plant_id
   Object.assign(cfg, { day_start: c.day_start.slice(0, 5), middle_start: c.middle_start.slice(0, 5), night_start: c.night_start.slice(0, 5) })
+  if (auth.isCompanyAdmin && auth.plants.find((p) => p.id === c.plant_id)?.enabled === false) {
+    await nextTick()
+    await api.post('/shifts/config/review', null, { params: { plant_id: c.plant_id } })
+  }
 }
 async function saveConfig() {
   await api.put('/shifts/config', cfg, { params: { plant_id: plant.value } })
