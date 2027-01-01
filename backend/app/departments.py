@@ -159,9 +159,10 @@ def switchable(db: Session, user: User, *, who: permissions.Who | None = None,
 
 
 def sees(who: permissions.Who, dept_id: int | None, team_id: int | None = None) -> bool:
-    """复用一次请求的权限上下文。借调只增加当前合并组里的班组，不开放整个车间。"""
+    """厂内支援只增加当前合并组里的班组。跨厂借调不开放用人厂的班组资料。"""
     return (who.dept_ok("task.view", dept_id) or (dept_id is not None and dept_id == who.dept_id)
-            or (team_id is not None and team_id in (who.group or ())))
+            or (team_id is not None and team_id in (who.group or ())
+                and (not who.on_loan or dept_id in who.plant_depts)))
 
 
 def require_team_visible(db: Session, user: User, team_id: int) -> None:

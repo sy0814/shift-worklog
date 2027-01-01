@@ -144,7 +144,7 @@ function cadReady(texts) {
   cadOpen.value = true
   cadBroken.value = searching.value = false
   const id = doc.value.id
-  if (texts && doc.value.equipment_id && (doc.value.text_status === 'unread' || shown.value)) {
+  if (!doc.value.read_only && texts && doc.value.equipment_id && (doc.value.text_status === 'unread' || shown.value)) {
     sendTexts(id, texts).then(saved => emit('read', id, saved.text_status)).catch(() => {}) // 没存上不影响看图，下次打开再交
   }
   const text = wanted
@@ -207,7 +207,7 @@ async function load() {
   try {
     const query = showing && isPdf(row.filename) ? '?lang=' + showing : ''
     const { data } = await api.post('/equipment/docs/' + row.id + '/preview' + query)
-    if (doc.value?.id === row.id) doc.value.can_download = data.can_download // 按这份资料所在车间算，问答里点开的也准
+    if (doc.value?.id === row.id) doc.value.can_download = !row.read_only && data.can_download // 按这份资料所在车间算，问答里点开的也准
     if (current !== loadId || !doc.value || showing !== shown.value) return
     url.value = data.url + (query && '&v=' + turn) + (Number.isInteger(row.page) && row.page > 0 ? '#page=' + row.page : '')
   } catch {
@@ -319,7 +319,7 @@ defineExpose({ show, close })
         <el-button v-if="canDownload" size="small" @click="download('/equipment/docs/' + doc.id + '/file', fileQuery, fileName)">{{ t('docs.download') }}</el-button>
         <el-button size="small" type="primary" plain class="preview-full" @click="toggleFull">{{ t(full ? 'docs.exitFull' : 'docs.full') }}</el-button>
       </div>
-      <div v-if="translatable" class="preview-tr">
+      <div v-if="translatable && !doc.read_only" class="preview-tr">
         <div class="preview-langs" role="group" :aria-label="t('docs.tr.label')">
           <button v-for="[value, label] in LANGS" :key="value" type="button" :aria-pressed="lang === value"
             :class="{ on: lang === value }" @click="pick(value)">{{ value ? label : t(label) }}</button>

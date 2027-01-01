@@ -45,7 +45,7 @@ watch(visible, async (v) => {
     api.get('/workers', { params: { for_assignment: true }, silent: true }).then((r) => r.data).catch(() => []),
     api.get('/assignable', { params: { task_id: s.id }, silent: true }).then((r) => r.data).catch(() => null),
   ])
-  workers.value = ws
+  workers.value = [...ws, ...(asg?.guests || [])]
   assignable.value = asg
 }, { immediate: true })
 

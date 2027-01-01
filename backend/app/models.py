@@ -435,6 +435,8 @@ TASK_STATUSES = ("not_started", "in_progress", "done", "handed_over", "discarded
 class Task(Base):
     __tablename__ = "tasks"
     plant_id: Mapped[int | None] = mapped_column(ForeignKey("plants.id"))
+    # 接收的段及此后厂内各段共用确认时的设备范围。
+    collaboration_id: Mapped[int | None] = mapped_column(ForeignKey("collaborations.id", use_alter=True))
 
     # 服务端收到完成的时刻（离线补传时区别于实际点按时间），迁移前任务留空。
     experience_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
@@ -538,6 +540,8 @@ class TaskWorker(Base):
 
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
     worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"), primary_key=True)
+    # 记录派工时的借调，撤回或事后调厂不改变已发生的工时归属。
+    loan_id: Mapped[int | None] = mapped_column(ForeignKey("collaborations.id"))
 
 
 class TaskWorkPeriod(Base):
@@ -622,6 +626,48 @@ class TaskHandover(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Collaboration(Base):
+    """跨厂协作单。借调的发起方是用人方，接收方是出人方。"""
+
+    __tablename__ = "collaborations"
+    __table_args__ = (
+        UniqueConstraint("created_by", "request_key"),
+        CheckConstraint("from_plant_id <> to_plant_id", name="different_plants"),
+        CheckConstraint("kind IN ('handover', 'loan')", name="kind"),
+        CheckConstraint("status IN ('pending','approved','rejected','withdrawn','expired')", name="status"),
+        Index("ix_collaborations_inbox", "to_plant_id", "status"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_key: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(12))
+    from_plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"), index=True)
+    to_plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
+    from_department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
+    to_department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
+    from_team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"))
+    to_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"))
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"), index=True)
+    snapshot: Mapped[dict] = mapped_column(JSON)  # 发起时的内容，永不回写
+    outcome: Mapped[dict | None] = mapped_column(JSON)  # 确认的版本 / 借调前后的出勤，只在服务器核对
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 用人厂的下班时刻
+    status: Mapped[str] = mapped_column(String(12), server_default="pending")
+    note: Mapped[str] = mapped_column(Text, server_default="")
+    lang: Mapped[str] = mapped_column(String(5))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    handled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reply: Mapped[str | None] = mapped_column(Text)
+
+
+class CollaborationEquipment(Base):
+    """协作单可查资料的设备。确认后固定，不沿任务链动态扩大。"""
+
+    __tablename__ = "collaboration_equipment"
+    collaboration_id: Mapped[int] = mapped_column(ForeignKey("collaborations.id"), primary_key=True)
+    equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id"), primary_key=True)
+
+
 class AppSetting(Base):
     """可在后台修改的配置（key → JSON 值）。"""
 
@@ -667,12 +713,13 @@ ATTENDANCE_STATUSES = ("present", "leave", "sick", "absent", "off")
 
 
 class Attendance(Base):
-    """出勤例外记录。默认出勤按排班推算、不存库；这里只存导入或手工改过的。"""
+    """出勤例外记录。默认出勤按排班推算、不存库；这里只存导入、手工更改和已确认借调。"""
 
     __tablename__ = "attendance"
     __table_args__ = (UniqueConstraint("worker_id", "day", name="uq_attendance_worker_day"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    collaboration_id: Mapped[int | None] = mapped_column(ForeignKey("collaborations.id"), index=True)
     worker_id: Mapped[int] = mapped_column(ForeignKey("workers.id"), index=True)
     day: Mapped[date] = mapped_column(Date, index=True)  # 班次日期（夜班归属下班那天）
     # present 出勤 / leave 请假 / sick 病假 / absent 缺勤 / off 休息
@@ -684,7 +731,7 @@ class Attendance(Base):
     note: Mapped[str] = mapped_column(String(200), default="")
     # 工厂出勤月表里的原始写法（AL、SL、BT……），出勤页原样显示；手工改的没有
     code: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    source: Mapped[str] = mapped_column(String(10))  # import / manual
+    source: Mapped[str] = mapped_column(String(10))  # import / manual / loan
     updated_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

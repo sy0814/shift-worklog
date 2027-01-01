@@ -80,6 +80,7 @@ class MeOut(UserOut):
     role_info: RoleBrief | None = None
     perms: dict[str, str] = {}
     group_team_ids: list[int] = []
+    on_loan: bool = Field(default=False, exclude_if=lambda v: not v)
     department_id: int | None = None  # 自己的车间（系统管理员为空）
     can_switch_dept: bool = False  # 能不能在各车间之间切换（系统管理员、看任务范围为「全厂」的角色）
     manage_plants: list[str] = []  # 是哪些厂部的管理员（系统管理员为空：本来就都能管）
@@ -196,6 +197,11 @@ class WorkerOut(ORM):
     department_id: int | None = None
     plant_id: int | None = None  # 厂部直属
     workshop_id: int | None = None  # 车间直属
+
+    @classmethod
+    def guest(cls, w):
+        """借调只给用人班组姓名，不带原单位、角色、头像。"""
+        return cls(id=w.id, name=w.name, team_id=None, is_active=w.is_active)
 
     @model_validator(mode="before")
     @classmethod
@@ -379,6 +385,7 @@ class HandoverDefault(BaseModel):
     team_id: int
     to_team_id: int | None
     segment_end_default: datetime | None = None
+    cross_teams: list[dict] = Field(default=[], exclude_if=lambda v: not v)
 
 
 class WorkPeriodIO(BaseModel):
@@ -491,6 +498,7 @@ class ProjectBrief(BaseModel):
 
 class TaskDeviceOut(BaseModel):
     equipment: "EquipmentBrief"
+    read_only_docs: bool = Field(default=False, exclude_if=lambda v: not v)
     result: DeviceResult | None = None
     part_id: int | None = None
     part: Trilingual | None = None

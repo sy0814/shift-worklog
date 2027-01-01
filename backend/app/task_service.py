@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Sequence
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -13,7 +13,7 @@ from . import plant_scope
 from . import app_settings, departments, permissions, planning_service, project_service, roster
 from .config import get_settings
 from .db import begin_sqlite_write
-from .models import Attachment, InspectionTemplate, Task, TaskHandover, User, Worker, utcnow
+from .models import Attachment, InspectionTemplate, Task, TaskHandover, TaskWorker, User, Worker, utcnow
 from .schemas import (AttachmentOut, EquipmentBrief, HandoverInfo, ProjectBrief, TaskDeviceOut, TaskOut, TaskShift,
                       Trilingual, WorkerOut)
 from .security import file_token
@@ -80,16 +80,23 @@ def task_perms(w: "permissions.Who | None", task: Task) -> dict[str, bool]:
     }
 
 
-def chain_task_ids(db: Session, task: Task) -> list[int]:
-    """整条移交链上各段的任务 id，从第一段到最后一段。"""
+def chain_task_ids(db: Session, task: Task, *, ancestors=False) -> list[int]:
+    """移交链在本厂的连续各段。跨厂只交接任务，历史、人员工时和用料不随链放开。"""
     ids = [task.id]
     parent_id = task.source_task_id
+    same = Task.collaboration_id == task.collaboration_id
     while parent_id is not None and parent_id not in ids:
+        row = db.execute(select(Task.id, Task.source_task_id).where(Task.id == parent_id, same)).first()
+        if not row:
+            break
         ids.append(parent_id)
-        parent_id = db.scalar(select(Task.source_task_id).where(Task.id == parent_id))
+        parent_id = row.source_task_id
+    if ancestors:
+        return ids
     ids.reverse()
     while True:
-        child_id = db.scalar(select(TaskHandover.to_task_id).where(TaskHandover.from_task_id == ids[-1]))
+        child_id = db.scalar(select(Task.id).join(TaskHandover, Task.id == TaskHandover.to_task_id)
+                             .where(TaskHandover.from_task_id == ids[-1], same))
         if child_id is None or child_id in ids:
             break
         ids.append(child_id)
@@ -195,7 +202,9 @@ class OutCtx:
     projects: dict  # 项目 id → ProjectBrief
     devices: dict[int, list]  # 任务 id → [TaskEquipment]（按顺序）
     equipment: dict  # 设备 id → EquipmentBrief
+    received: dict  # 按协作单单独授权的设备，不能由同批其他任务带出
     parts: dict
+    loans: set[tuple[int, int]]
     rounds: dict[int, int]
     sched: Schedule | None
     takeovers: dict[int, project_service.HandoverTarget]
@@ -241,17 +250,19 @@ def log_counts(db: Session, tasks: list[Task]) -> dict[int, int]:
     from .models import TaskLog
 
     parent = {t.id: t.source_task_id for t in tasks}
+    tickets = {t.id: t.collaboration_id for t in tasks}
     todo = {p for p in parent.values() if p and p not in parent}
     while todo:
-        rows = db.execute(select(Task.id, Task.source_task_id).where(Task.id.in_(todo))).all()
-        parent.update(dict(rows))
-        todo = {s for _i, s in rows if s and s not in parent}
+        rows = db.execute(select(Task.id, Task.source_task_id, Task.collaboration_id).where(Task.id.in_(todo))).all()
+        parent.update({i: s for i, s, _ in rows})
+        tickets.update({i: c for i, _, c in rows})
+        todo = {s for _, s, _ in rows if s and s not in parent}
     cnt = dict(db.execute(select(TaskLog.task_id, func.count()).where(
         TaskLog.task_id.in_(list(parent)), TaskLog.deleted_at.is_(None)).group_by(TaskLog.task_id)).all()) if parent else {}
     out = {}
     for t in tasks:
         n, cur, seen = 0, t.id, set()
-        while cur and cur not in seen:
+        while cur and cur not in seen and tickets.get(cur) == t.collaboration_id:
             seen.add(cur)
             n += cnt.get(cur, 0)
             cur = parent.get(cur)
@@ -406,6 +417,19 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
     from . import task_equipment
 
     devices = task_equipment.rows(db, tasks)
+    equipment = equipment_briefs(db, {r.equipment_id for rs in devices.values() for r in rs}, who)
+    received = {}
+    cids = {t.collaboration_id for t in tasks if t.collaboration_id}
+    if who and cids:
+        from . import equipment_access
+        from .models import CollaborationEquipment
+
+        grants = db.execute(equipment_access.handed_over(who).where(CollaborationEquipment.collaboration_id.in_(cids)))
+        extra = list(grants)
+        granted = equipment | equipment_briefs(db, {eid for _, eid in extra} - equipment.keys(), None)
+        for cid, eid in extra:
+            if eid in granted:
+                received.setdefault(cid, {})[eid] = granted[eid]
     targets = {}
     if active:
         allowed = continuation_teams(who, sched)
@@ -414,6 +438,8 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
             targets.setdefault(owners[tid], []).append(tid)
     return OutCtx(
         devices=devices,
+        loans=set(db.execute(select(TaskWorker.task_id, TaskWorker.worker_id).where(
+            TaskWorker.task_id.in_(ids), TaskWorker.loan_id.is_not(None)))) if ids else set(),
         rounds=round_numbers(incoming, outgoing, ids),
         sched=sched,
         takeovers=takeovers,
@@ -424,7 +450,7 @@ def make_ctx(db: Session, tasks: list[Task], user: User | None = None,
         who=who,
         projects=projects,
         parts=briefs(db, {r.equipment_part_id for rs in devices.values() for r in rs if r.equipment_part_id}),
-        equipment=equipment_briefs(db, {r.equipment_id for rs in devices.values() for r in rs}, who),
+        equipment=equipment, received=received,
         log_counts=log_counts(db, tasks),
         taken_over=taken_over_ids(db, tasks, {h.to_task_id: h for h in hos}),
         names=names(db),
@@ -522,8 +548,14 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
     age = (ctx.now - aware(task.chain_started_at)).total_seconds() / 3600
     late_start = (task.work_plan is None or task.work_plan.mode == "normal") and task.status == "not_started" and task.visible_from is not None and age >= 0
     overdue = planning_service.is_overdue(task, ctx.now, **ctx.thresholds.get(task.plant_id, app_settings.DEFAULTS))
-    rows = [r for r in ctx.devices.get(task.id, []) if r.equipment_id in ctx.equipment]
+    received = ctx.received.get(task.collaboration_id, {})
+    equipment = ctx.equipment | received if received else ctx.equipment
+    rows = [r for r in ctx.devices.get(task.id, []) if r.equipment_id in equipment]
     first = rows[0] if rows else None
+
+    def person(w):
+        return WorkerOut.guest(w) if (task.id, w.id) in ctx.loans else WorkerOut.model_validate(w)
+
     return TaskOut(
         work_plan=planning_service.out(task.work_plan, ctx.now),
         id=task.id, client_id=task.client_id,
@@ -557,20 +589,22 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
         created_by=task.created_by, created_by_name=names.get(task.created_by, ""),
         updated_by=task.updated_by, updated_by_name=names.get(task.updated_by, ""),
         recorded_at=task.recorded_at, created_at=task.created_at, updated_at=task.updated_at,
-        lead=WorkerOut.model_validate(task.lead) if task.lead_worker_id and task.lead else None,
-        workers=[WorkerOut.model_validate(w) for w in task.workers if w.id != task.lead_worker_id],
+        lead=person(task.lead) if task.lead_worker_id and task.lead else None,
+        workers=[person(w) for w in task.workers if w.id != task.lead_worker_id],
         attachments=[att_out(a, names, photo_delete_ok(ctx.who, task, a)) for a in task.attachments],
         can_edit=perms["edit"],
         can_correct=perms["correct"],
         perms=perms,
-        project=ctx.projects.get(task.project_id),
+        project=ctx.projects.get(task.project_id) if not task.collaboration_id or (
+            task.project and task.project.plant_id == task.plant_id) else None,
         **_first_device(first, ctx),
-        devices=[TaskDeviceOut(equipment=ctx.equipment[r.equipment_id], result=r.result, part_id=r.equipment_part_id,
+        devices=[TaskDeviceOut(equipment=equipment[r.equipment_id], read_only_docs=r.equipment_id in received,
+                               result=r.result, part_id=r.equipment_part_id,
                                part=ctx.parts.get(r.equipment_part_id), fault_category=r.fault_category,
                                classify_source=r.classify_source) for r in rows],
         equipment_ids=[r.equipment_id for r in rows],
-        equipments=[ctx.equipment[r.equipment_id] for r in rows],
-        equipment=ctx.equipment[first.equipment_id] if first else None, transferable=can_transfer(task), kind=task.kind or "other",
+        equipments=[equipment[r.equipment_id] for r in rows],
+        equipment=equipment[first.equipment_id] if first else None, transferable=can_transfer(task), kind=task.kind or "other",
         log_count=(ctx.log_counts or {}).get(task.id, 0),
         chain_started_at=task.chain_started_at, visible_from=task.visible_from, handover_count=task.handover_count,
         age_hours=round(age, 1), overdue=overdue, late_start=late_start, plan_auto=task.plan_auto,
@@ -603,11 +637,18 @@ def get_task_or_404(db: Session, task_id: int, *, lock: bool = False) -> Task:
     return task
 
 
+def require_plant_view(w, task):
+    """先拒绝厂外无权访问的请求，不在错误文字里带出当前状态。"""
+    if task.plant_id not in (None, w.home_plant, w.acting_plant):
+        permissions.require(visible(w, task), "not your team's task")
+
+
 def require(db: Session, task: Task, user: User, key: str = "edit") -> "permissions.Who":
     """检查对这条任务能不能做 key（edit / status / handover / discard / photo / correct），不能就抛错。"""
+    w = permissions.who(db, user)
+    require_plant_view(w, task)
     if task.status in TERMINAL and key != "correct":
         raise HTTPException(status.HTTP_409_CONFLICT, f"task is {task.status}")
-    w = permissions.who(db, user)
     if not task_perms(w, task)[key]:
         if task.status == "done" and not w.task_ok("task.edit_done", task):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "task is done; only admin can edit it")
@@ -640,23 +681,26 @@ def assignable_ids(db: Session, sched, team_id: int, d, k: str, w: permissions.W
 
 
 def assignment_lists(db: Session, sched, team_id: int, d, k: str, w: permissions.Who | None,
-                     *, include_off_duty: bool = False) -> tuple[set[int], set[int]]:
+                     *, include_off_duty: bool = False) -> tuple[set[int], set[int], dict[int, int]]:
     """返回可派名单和其中真正在岗的人。两份名单共用一次在岗判定和同一厂范围。"""
     team = sched.team(team_id)
     dept = team.dept if team else sched.depts()[0]
-    here = set(roster.on_duty(db, sched, d, k, dept))
+    present = roster.on_duty(db, sched, d, k, dept)
+    here = set(present)
+    loans = {i: p.row.loan_id for i, p in present.items() if p.row.loan_id and p.team_id == team_id}
     if not w:
-        return here, here
+        return here, here, loans
     # 推荐和派工都按任务所在厂筛。已借调的历史人员仍在出勤和原任务里显示。
     if not plant_scope.company_people(w) and dept not in w.plant_depts and w.dept_id != dept:
-        return set(), set()
+        return set(), set(), {}
     local = set(db.scalars(select(Worker.id).where(
         Worker.is_active.is_(True), Worker.id.in_(plant_scope.local_workers(dept)))))
+    local.update(loans)
     here.intersection_update(local)
     scopes = {w.scope("task.edit"), w.scope("task.create")}
     if include_off_duty or ("plant" in scopes and scopes <= {"dept", "plant", "all"}):
-        return local, here
-    return here, here
+        return local, here, loans
+    return here, here, loans
 
 
 def unrestricted(w: "permissions.Who") -> bool:
@@ -664,15 +708,35 @@ def unrestricted(w: "permissions.Who") -> bool:
     return w.scope("task.edit") in ("dept", "all") and w.scope("task.create") in ("dept", "all")
 
 
-def check_assignable(db: Session, w: permissions.Who, sched: Schedule, team_id: int, slot: Slot, new_ids: set[int]) -> None:
-    """班长只能把任务分给同一班次在岗的人（管理员 / 车间管理员不限）。"""
-    if not new_ids:
-        return
-    if unrestricted(w):
-        return
-    bad = new_ids - assignable_ids(db, sched, team_id, *slot, w)
+def check_assignable(db: Session, w: permissions.Who, sched: Schedule, team_id: int, slot: Slot,
+                     new_ids: set[int], *, changed_lead=None) -> dict[int, int]:
+    """厂外新派工只认该日、该班、该班组的借调。管理员也不能绕过。"""
+    targets = new_ids | (changed_lead or set())
+    if not targets:
+        return {}
+    from . import attendance_service
+    local = plant_scope.local_workers(sched.team(team_id).dept)
+    foreign = targets - set(db.scalars(select(Worker.id).where(Worker.id.in_(targets), Worker.id.in_(local))))
+    if foreign:
+        attendance_service.lock_workers(db, foreign)
+    if not foreign and unrestricted(w):
+        return {}
+    ids, _, loans = assignment_lists(db, sched, team_id, *slot, w)
+    if foreign:
+        plant_scope.require_same(db, teams=[team_id], workers=foreign - loans.keys())
+    bad = new_ids - ids if not unrestricted(w) else set()
     if bad:
         if "plant" in (w.scope("task.create"), w.scope("task.edit")):
             raise HTTPException(403, "not your team's worker")
         names = ", ".join(n for (n,) in db.execute(select(Worker.name).where(Worker.id.in_(bad))).all())
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{names} is not on duty in this shift")
+
+    return {i: loans[i] for i in foreign if i in loans}
+
+
+def remember_loans(db, task, loans):
+    if loans:
+        db.flush()
+        for wid, cid in loans.items():
+            db.execute(update(TaskWorker).where(TaskWorker.task_id == task.id, TaskWorker.worker_id == wid)
+                       .values(loan_id=cid))

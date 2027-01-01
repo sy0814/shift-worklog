@@ -306,7 +306,7 @@ const workerGroups = computed(() => {
   const keep = new Set([...(props.task?.workers || []), ...(props.task?.lead ? [props.task.lead] : [])].map((w) => w.id))
   const out = []
   if (ok) { // 最前面一组：这个班次在岗的人（含合并班组、来支援的）
-    const onDuty = workers.value.filter((w) => duty.has(w.id))
+    const onDuty = [...workers.value, ...(assignable.value.guests || [])].filter((w) => duty.has(w.id))
     if (onDuty.length) out.push({ label: t('assign.onDuty'), list: onDuty })
     const rest = workers.value.filter((w) => ok.has(w.id) && !duty.has(w.id))
     if (assignable.value.restricted && rest.length) out.push({ label: t('seg.others'), list: rest })

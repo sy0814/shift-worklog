@@ -241,6 +241,10 @@ def recommend(task_id: int | None = None, team_id: int | None = None, equipment_
             part_id = first.equipment_part_id if first and first.equipment_id == equipment_id else None
         kind = kind or task.kind
         text = text or (getattr(task, f"content_{task.source_lang}") or "")
+        if task.collaboration_id and equipment_id and equipment_id == task.equipment_id:
+            # 只读设备不参与维修历史匹配，仍能按本厂任务内容、工种和忙闲推荐。
+            if equipment_access.read_only(db, who, equipment_id):
+                equipment_id = part_id = None
     if equipment_id is not None:
         equipment_access.require_visible(db, who, equipment_id)
     if part_id is not None:
@@ -252,6 +256,11 @@ def recommend(task_id: int | None = None, team_id: int | None = None, equipment_
                               shift_date=shift_date, shift_kind=shift_kind, dept=dept, recommend=True)
     now = local_now()
     items = dispatch.recommend(db, set(slot.worker_ids), today=now.date(), sched=sched, now=task_service.to_utc(now),
+                               plant_id=sched.for_team(slot.team_id).plant_id,
                                equipment_id=equipment_id, part_id=part_id, kind=kind, text=text, exclude_task_id=exclude)
+    guests = {w["id"] for w in slot.guests}
+    for item in items:
+        if item["worker_id"] in guests:
+            item["team_id"] = slot.team_id
     return RecPage(shift_date=slot.shift_date.isoformat(), shift_kind=slot.shift_kind,
                    items=[RecOut(**r) for r in items])

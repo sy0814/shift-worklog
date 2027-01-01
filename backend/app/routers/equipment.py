@@ -179,7 +179,8 @@ def get_equipment(eid: int, db: Session = Depends(get_db), user: User = Depends(
     if e is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     who = permissions.who(db, user)
-    access.require_visible(db, who, eid)
+    if access.read_only(db, who, eid):
+        return _out(e, {}, who).model_copy(update=dict(can_manage=False, can_retire=False, can_share=False))
     return _out(e, _stats(db, who, [eid]), who)
 
 
@@ -374,12 +375,12 @@ def _parts_out(db, eid, user):
     from .. import task_equipment
 
     who = permissions.who(db, user)
-    access.require_visible(db, who, eid)
-    used = task_equipment.used_parts(db, eid) | set(db.scalars(
+    readonly = access.read_only(db, who, eid)
+    used = set() if readonly else task_equipment.used_parts(db, eid) | set(db.scalars(
         select(EquipmentPoint.part_id).where(EquipmentPoint.equipment_id == eid)))
     parts = _parts(db, eid)
     equipment = db.get(Equipment, eid)
-    matches = part_match.spares_by_part(db, parts, equipment)
+    matches = {} if readonly else part_match.spares_by_part(db, parts, equipment)
     out = []
     for p in parts:
         spares = matches.get(p.id, [])

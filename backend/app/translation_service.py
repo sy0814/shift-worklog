@@ -58,8 +58,10 @@ def _unclassified(db: Session, task: Task) -> list:
     """还没判断过部件 / 故障类别的设备（人填过、模型判断过的不算）。"""
     if task.status == "discarded":
         return []
-    return list(db.scalars(select(TaskEquipment).where(
-        TaskEquipment.task_id == task.id, TaskEquipment.classify_source.is_(None)).order_by(TaskEquipment.position)))
+    q = select(TaskEquipment).where(TaskEquipment.task_id == task.id, TaskEquipment.classify_source.is_(None))
+    if task.collaboration_id:
+        q = q.where(TaskEquipment.equipment_id.in_(select(Equipment.id).where(Equipment.plant_id == task.plant_id)))
+    return list(db.scalars(q.order_by(TaskEquipment.position)))
 
 
 def needs_classify(db: Session, task: Task) -> bool:

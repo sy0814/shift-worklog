@@ -302,8 +302,10 @@ def tool_worker_work(ctx: Ctx, worker: str, date_from: str = "", date_to: str = 
         q = _visible(ctx, select(Task).options(selectinload(Task.workers))).where(
             Task.workers.any(Worker.id == w.id), Task.shift_date >= d1, Task.shift_date <= d2)
         tasks = list(ctx.db.scalars(q.order_by(Task.shift_date.desc(), Task.id.desc())))
-        periods = work_periods.load(ctx.db, [t.id for t in tasks])
-        hours = work_periods.person_total_hours(tasks, w.id, periods)
+        home = None if ctx.company or not ctx.who.dept_ok("task.view", w.department_id) else ctx.sched.plant_id
+        loans = work_periods.loan_work(ctx.db, [w.id], d1, d2, home, ctx.lang).get(w.id, [])
+        periods = work_periods.load(ctx.db, [t.id for t in [*tasks, *loans]])
+        hours = work_periods.person_total_hours([*tasks, *loans], w.id, periods)
         by_kind = {}
         for t in tasks:
             by_kind[t.kind] = by_kind.get(t.kind, 0) + 1
@@ -315,7 +317,8 @@ def tool_worker_work(ctx: Ctx, worker: str, date_from: str = "", date_to: str = 
 
 
 def _busy(ctx: Ctx, ids: set[int]) -> dict[int, str]:
-    loads = dispatch.workload(ctx.db, ids, ctx.sched, to_utc(ctx.now), ctx.now.date())
+    loads = dispatch.workload(ctx.db, ids, ctx.sched, to_utc(ctx.now), ctx.now.date(),
+                              plant_id=None if ctx.company else ctx.sched.plant_id)
     return {wid: "busy" if counts["busy"] else "assigned" for wid, counts in loads.items()}
 
 
@@ -365,6 +368,7 @@ def tool_recommend_workers(ctx: Ctx, equipment: str = "", kind: str = "", descri
                     "equipment": [{"plant_id": e.plant_id, "code": outbound.tag(e.code)} for e in matches]}
     eq = _equipment_ids(ctx, equipment, 1) if equipment else []
     recs = dispatch.recommend(ctx.db, ids, today=ctx.now.date(), sched=ctx.sched, now=to_utc(ctx.now),
+                              plant_id=None if ctx.company else ctx.sched.plant_id,
                               equipment_id=eq[0].id if eq else None,
                               kind=kind if kind in KIND_NAMES else None, text=description)
     teams = _team_names(ctx)

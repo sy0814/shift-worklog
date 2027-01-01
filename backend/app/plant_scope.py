@@ -5,7 +5,7 @@ from sqlalchemy import func, inspect, select, union_all
 from sqlalchemy.orm import Session
 
 from .models import (
-    AiReport, Attendance, Department, Equipment, Exam, ExamImportBatch, ExamQuestion, InspectionRun,
+    AiReport, Attendance, Collaboration, Department, Equipment, Exam, ExamImportBatch, ExamQuestion, InspectionRun,
     InspectionTemplate, MaintenanceWindow, Overtime, Plant, Project, SpareImportBatch, SpareIssue,
     SpareMovement, SparePart, SpareUsage, Task, Team, Worker, Workshop, WorkPlan,
 )
@@ -96,7 +96,9 @@ def check_business(db, _ctx, _instances):
     """按实际写入的记录检查，不信任当前单位头。建组织、名册和设置（含巡查模板）不受限。"""
     plants, units, teams, workers, templates = set(), set(), set(), set(), set()
     for row in [*db.new, *db.dirty, *db.deleted]:
-        if isinstance(row, (Task, Project, Equipment, SpareMovement, AiReport)):
+        if isinstance(row, Collaboration):
+            plants.update((row.from_plant_id, row.to_plant_id))
+        elif isinstance(row, (Task, Project, Equipment, SpareMovement, AiReport)):
             plants.add(row.plant_id)
         elif isinstance(row, _UNIT_RECORDS):
             units.add(row.department_id)

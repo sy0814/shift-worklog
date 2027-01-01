@@ -12,7 +12,10 @@ const props=defineProps({task:{type:Object,default:null},part:{type:Object,defau
 const emit=defineEmits(['saved'])
 const {t}=useI18n(), auth=useAuth()
 const form=reactive({}), options=ref([]), selected=ref(null), tasks=ref([]), workers=ref([]), allParts=ref(false), searching=ref(false), saving=ref(false)
-const equipmentId=computed(()=>props.task?.equipment?.id || tasks.value.find(x=>x.id===form.task_id)?.equipment?.id || null)
+const equipmentId=computed(()=>{
+ const task=props.task||tasks.value.find(x=>x.id===form.task_id)
+ return task?.devices?.[0]?.read_only_docs ? null : task?.equipment?.id||null
+})
 // 领用人只能是本车间在职的（和服务器一致）
 const people=computed(()=>workers.value.filter(auth.isHere))
 async function searchParts(q='') {
@@ -25,7 +28,7 @@ watch(visible,async open=>{
  if(!open)return
  selected.value=null;options.value=[]
  Object.assign(form,{client_id:uuid(),spare_id:props.part?.id||null,balance_id:null,quantity:1,task_id:props.task?.id||null,worker_id:props.task?.lead?.id||auth.user?.worker_id||null,note:'',additional:props.additional||false})
- allParts.value=!props.task?.equipment
+ allParts.value=!equipmentId.value
  selected.value=props.part?(await api.get(`/spares/${props.part.id}`)).data:null
  if(selected.value)pickBalance()
  await Promise.all([searchParts(),props.task?Promise.resolve():searchTasks(),api.get('/workers',{silent:true}).then(r=>{workers.value=r.data}).catch(()=>{workers.value=[]})])

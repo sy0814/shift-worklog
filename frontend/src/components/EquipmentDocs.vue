@@ -14,7 +14,8 @@ import { readUnread } from '../cadIndex'
 import { splitHits, termsOf } from '../docSearch'
 import { confirmBox } from '../confirm'
 
-const props = defineProps({ equipment: { type: Object, default: null } })
+const props = defineProps({ equipment: { type: Object, default: null }, readOnly: Boolean })
+const readonly = ref(false)
 const canManage = ref(false) // 角色权限「设备资料（上传、删除）」，服务器按这台设备的车间判断
 const open = defineModel({ type: Boolean })
 const { t, locale } = useI18n()
@@ -25,7 +26,8 @@ const findable = name => isPdf(name) || isCad(name) // 预览里能接着找
 function showPreview(row, hit) {
   const search = result.value && findable(row.filename) && hitsOf(row).total_pages_matched ? result.value.query : ''
   const to = hit || (search && hitsOf(row).hits[0]) || {}
-  preview.value.show({ ...row, title: displayTitle(row), can_manage: canManage.value, can_download: canDownload.value, search, page: to.page, lang: to.lang })
+  preview.value.show({ ...row, title: displayTitle(row), can_manage: canManage.value, can_download: canDownload.value,
+    read_only: readonly.value, search, page: to.page, lang: readonly.value ? null : to.lang })
 }
 
 // ---- 搜索（用户 2026-12-25）：标题、文件名、正文；按回车或点「搜索」才查，不调 AI ----
@@ -125,12 +127,13 @@ async function load(retries = 12, silent = false) {
     const { data } = await api.get(`/equipment/${props.equipment.id}/docs`)
     if (generation !== current) return
     rows.value = data.items
-    if (retries && rows.value.some(row => row.text_status === 'pending' || !row['title_' + locale.value])) {
+    readonly.value = !!(props.readOnly || data.read_only)
+    if (!readonly.value && retries && rows.value.some(row => row.text_status === 'pending' || !row['title_' + locale.value])) {
       timer = setTimeout(() => load(retries - 1, true).catch(() => {}), 5000)
     }
-    canManage.value = data.can_upload
-    canDownload.value = data.can_download
-    readCads()
+    canManage.value = !readonly.value && data.can_upload
+    canDownload.value = !readonly.value && data.can_download
+    if (!readonly.value) readCads()
   } finally {
     if (generation === current) loading.value = false
   }
@@ -220,7 +223,7 @@ async function remove(row) {
         <el-button type="primary" native-type="submit" plain>{{ t('docs.find.go') }}</el-button>
         <div role="status">{{ searchState }}</div>
       </form>
-      <el-alert type="info" :closable="false" show-icon :title="t('docs.hint')" class="eqdocs-hint" />
+      <el-alert type="info" :closable="false" show-icon :title="t(readonly ? 'co.readOnly' : 'docs.hint')" class="eqdocs-hint" />
       <div v-if="canManage" class="eqdocs-upload">
         <el-input v-model="title" :placeholder="t('docs.titlePh')" maxlength="200" class="eqdocs-title" />
         <el-select v-model="kind" class="eqdocs-kind">
@@ -256,7 +259,7 @@ async function remove(row) {
           <el-button v-if="canPreview(row.filename)" size="small" type="primary" plain @click="showPreview(row)">{{ t('docs.preview') }}</el-button>
           <span v-if="!canDownload && !canPreview(row.filename)" class="muted small">{{ t('docs.noDownload') }}</span>
           <el-button v-if="canDownload" size="small" @click="download(`/equipment/docs/${row.id}/file`, {}, row.filename)">{{ t('docs.download') }}</el-button>
-          <el-button v-if="row.can_delete" size="small" type="danger" plain @click="remove(row)">{{ t('common.delete') }}</el-button>
+          <el-button v-if="!readonly && row.can_delete" size="small" type="danger" plain @click="remove(row)">{{ t('common.delete') }}</el-button>
         </div>
         <div v-if="hitsOf(row).hits.length" class="eqdocs-hits">
           <component :is="findable(row.filename) ? 'button' : 'div'" v-for="(hit, n) in hitsOf(row).hits" :key="n"

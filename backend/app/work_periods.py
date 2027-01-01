@@ -15,7 +15,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from .models import Task, TaskWorkPeriod
+from .models import Collaboration, Plant, Task, TaskWorker, TaskWorkPeriod
 
 MAX_PERIODS = 4
 SLACK = timedelta(minutes=5)  # 和完成时间一样：手机和服务器的钟差一点不算将来
@@ -43,6 +43,22 @@ def load(db: Session, task_ids) -> dict[int, dict[int, list[Period]]]:
                       .order_by(TaskWorkPeriod.task_id, TaskWorkPeriod.worker_id, TaskWorkPeriod.start_at))
     for r in rows:
         out.setdefault(r.task_id, {}).setdefault(r.worker_id, []).append(Period(_utc(r.start_at), _utc(r.end_at)))
+    return out
+
+
+def loan_work(db, workers, start, end, plant_id, lang):
+    """出人厂只取本人的工时区间和干活的厂，撤回后已经发生的工时仍保留。"""
+    out = {}
+    if plant_id is None or not workers:
+        return out
+    rows = (select(TaskWorker.worker_id, Task.id, Task.start_at, Task.end_at,
+                   getattr(Plant, "name_" + lang).label("plant"))
+            .join(Task, Task.id == TaskWorker.task_id).join(Collaboration, Collaboration.id == TaskWorker.loan_id)
+            .join(Plant, Plant.id == Task.plant_id)
+            .where(Collaboration.to_plant_id == plant_id, Collaboration.from_plant_id == Task.plant_id,
+                   TaskWorker.worker_id.in_(workers), Task.shift_date.between(start, end)))
+    for row in db.execute(rows):
+        out.setdefault(row.worker_id, []).append(row)
     return out
 
 

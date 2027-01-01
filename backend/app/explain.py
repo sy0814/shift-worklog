@@ -17,6 +17,7 @@ code 一览（按出现的先后）：
   member_shift   （班组）班组本身休息，但有成员被单独安排上 kind 班 → 班组也算在班（workers = 哪些人）
   member_ignored （班组）有成员被单独安排上 kind 班，但班组这天有班组调班，以调班为准，不算在班（workers）
   attendance     出勤例外记录（导入 / 手工改）：status、shift_kind、顶哪个班组 team_id、备注
+  loan           已确认跨厂借调。按协作单给定的班次和用人班组出勤，不继承原厂的个人时段。
   cover          去顶 team_id 的班、没写班次 → 按那个班组当天的 kind；kind 为空 = 那个班组这天休息，他也休息
   hours_dropped  例外改了班次，原来的自定义时间段 hours 不再适用
   group          这个班次合并显示在 main 那一组（team_ids）；alone = 他的班组当天不上这个班，是单独安排来的
@@ -61,6 +62,9 @@ def _enrich(db: Session, steps: list[dict], d: date, plant_id: int, worker: Work
         elif c == "holiday":
             h = db.get(Holiday, (plant_id, d))
             s["name"] = h.name if h else ""
+        elif c == "loan":
+            t = db.get(Team, s["team_id"])
+            s["host"] = dict(name_zh=t.name_zh, name_sr=t.name_sr, name_en=t.name_en)
     ids = {s["by"] for s in steps if s.get("by")}
     names = {u.id: u.full_name or u.username for u in db.scalars(select(User).where(User.id.in_(ids)))} if ids else {}
     for s in steps:
@@ -90,11 +94,13 @@ def worker_day(db: Session, worker: Worker, d: date) -> dict:
     a = db.scalar(select(Attendance).where(Attendance.worker_id == worker.id, Attendance.day == d))
     trace: list = []
     res = att.resolve(sched, entry, a, d, trace)
-    if res.status == "present":
+    if res.status == "present" and not res.loan_id:
         _group(sched, trace, res.team_id, d, res.shift_kind)
     for x in expand_overtime(db, d, d, [worker]):
         note(trace, "overtime", kind=x.shift_kind, until=x.until_local, hours=x.hours, whole_team=x.whole_team)
-    return {"day": d, "result": dataclasses.asdict(res), "steps": _enrich(db, trace, d, sched.for_team(entry.team_id, worker.department_id).plant_id, worker)}
+    result = dataclasses.asdict(res)
+    result.pop("loan_id")
+    return {"day": d, "result": result, "steps": _enrich(db, trace, d, sched.for_team(entry.team_id, worker.department_id).plant_id, worker)}
 
 
 def _member_workers(db: Session, sched: Schedule, team_id: int, d: date, kind: str) -> list[dict]:

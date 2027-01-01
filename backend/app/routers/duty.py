@@ -4,11 +4,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import attendance_service as att, permissions, roster, work_hours
+from .. import attendance_service as att, collaboration, permissions, roster, work_hours
 from ..config import get_settings
 from ..db import get_db
 from ..models import Role, Task, User, Worker, utcnow
@@ -72,6 +72,7 @@ class DutyCounts(BaseModel):
 
 
 class DutyOut(BaseModel):
+    collaboration: dict | None = Field(default=None, exclude_if=lambda v: v is None)
     which: str
     shift_date: date
     shift_kind: str
@@ -117,6 +118,7 @@ class _Placed:
     back: dict = field(default_factory=dict)  # 员工 id → 午休后几点回来
     overlap: dict = field(default_factory=dict)  # 员工 id → (从, 到)：算在别的班、这段时间落在本班次
     extra_slots: dict[int, set[tuple[date, str]]] = field(default_factory=dict)  # 加班、跨班的任务归属
+    loans: set[int] = field(default_factory=set)
 
     def add(self, team_id, w: Worker, status: str, support: bool) -> None:
         self.rows.setdefault(team_id, []).append((w, status, support))
@@ -144,6 +146,11 @@ def _place(db: Session, slot: _Slot, workers: list[Worker], eff: dict, ot: dict,
         a = days[d]
         # 算不算这个班次在岗：和能分配任务、录任务归哪个班同一套（app/roster.py）
         p = roster.presence(sched, days, w, d, k, slot.start, slot.end, now if slot.current else None)
+        if p and p.row.loan_id:
+            out.loans.add(w.id)
+            ot.pop(w.id, None)  # 原厂的加班不带到用人班组
+        if w.id in ot and ot[w.id][1] and days[pd].loan_id:
+            ot.pop(w.id)  # 上个班的借调不延伸到下一班
         if p is not None and p.how in ("now", "overlap"):
             own_day = next(day for day, row in days.items() if row is p.row)
             out.extra_slots[w.id] = {(own_day, p.row.shift_kind)}
@@ -197,6 +204,8 @@ def _row(w: Worker, st: str, support: bool, tid, placed: _Placed, ot: dict, mine
     earliest = min(map(slot_order, slots))
     current, leftover = [], []
     for t, task_slot in sorted(mine, key=lambda pair: (pair[0].status != "in_progress", pair[0].id)):
+        if t.plant_id is not None and t.plant_id != slot.sched.plant_id:
+            continue
         if task_slot in slots:
             if t.status != "in_progress" or t.end_at is None:
                 current.append(t)
@@ -209,8 +218,10 @@ def _row(w: Worker, st: str, support: bool, tid, placed: _Placed, ot: dict, mine
         else:
             st = "assigned" if current else "idle"
     ov = placed.overlap.get(w.id, (None, None))
+    guest = w.id in placed.loans
     return DutyWorker(
-        worker=WorkerOut.model_validate(w), status=st, support=support, team_id=tid, role_id=w.role_id or member_role,
+        worker=WorkerOut.guest(w) if guest else WorkerOut.model_validate(w), status=st, support=support,
+        team_id=tid, role_id=None if guest else w.role_id or member_role,
         hours=placed.hours.get(w.id), back_at=_local(placed.back.get(w.id)), overlap_from=_local(ov[0]),
         overlap_until=_local(ov[1]), overtime_until=_local(ot[w.id][0]) if w.id in ot else None,
         overtime_prev=ot.get(w.id, (None, False))[1],
@@ -218,13 +229,12 @@ def _row(w: Worker, st: str, support: bool, tid, placed: _Placed, ot: dict, mine
     )
 
 
-def _can_add(db: Session, user: User, slot_ids: set, sched) -> bool:
+def _can_add(w, slot_ids: set) -> bool:
     """能不能在首页这个班次快捷添加任务。"""
-    w = permissions.who(db, user, sched=sched)
     # 这个班在岗的人也算这个班那一组（permissions.on_duty_group），能新建任务就能在这里加
     return w.has("task.create") and (w.is_admin or w.scope("task.create") in ("team", "dept", "plant", "all")
                                      and any(w.team_ok("task.create", t) for t in slot_ids)
-                                     or user.team_id in slot_ids)
+                                     or w.user.team_id in slot_ids)
 
 
 @router.get("/duty", response_model=DutyOut)
@@ -284,7 +294,7 @@ def duty(which: str = Query(default="current", pattern="^(current|next)$"), db: 
                 counts["off_hours"] += 1
             else:
                 counts["absent"] += 1
-            (top if on_top(w) else out).append(r)
+            (top if w.id not in placed.loans and on_top(w) else out).append(r)
         out.sort(key=lambda r: (_status_order(r.status), r.worker.name))
         teams.append(DutyTeam(team_id=tid, workers=out))
     managers = sorted((row(w, st, sup, tid) for w, st, sup, tid in mgr_rows),
@@ -301,9 +311,11 @@ def duty(which: str = Query(default="current", pattern="^(current|next)$"), db: 
             Task.team_id.in_(slot_ids), Task.shift_date == d, Task.shift_kind == k,
             Task.status == "not_started", Task.visible_from > utcnow(),
         ))
+    who = permissions.who(db, user, sched=sched)
     return DutyOut(
+        collaboration=collaboration.summary(db, who, dept) if slot.current else None,
         planned_count=planned_count,
         which=which, shift_date=d, shift_kind=k, start=_local(start), end=_local(end),
         main_team_id=main.id if main else None, teams=teams, managers=managers, managers_unscheduled=unscheduled,
-        top=top, counts=DutyCounts(**counts), can_add=_can_add(db, user, slot_ids, sched),
+        top=top, counts=DutyCounts(**counts), can_add=_can_add(who, slot_ids),
     )

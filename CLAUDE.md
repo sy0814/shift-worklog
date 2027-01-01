@@ -18,7 +18,7 @@
 | [docs/SPARE_PARTS_DESIGN.md](docs/SPARE_PARTS_DESIGN.md) | 备件模块设计 |
 | [docs/WINCC_DESIGN.md](docs/WINCC_DESIGN.md) | WinCC 监控：组成、UDP 协议、存储、接口（采集端说明在 `collector/README.md`） |
 | [docs/LEARNING_DESIGN.md](docs/LEARNING_DESIGN.md) | 从现场数据里学习：四步路线、第一步方案：测点关联设备、故障快照（都已做，等现场试点）；第二步维修经验卡（已做）见 [docs/EXPERIENCE_DESIGN.md](docs/EXPERIENCE_DESIGN.md) |
-| [docs/COMPANY_DESIGN.md](docs/COMPANY_DESIGN.md) | 扩展到公司级（多厂）：「本厂」权限、数据归属、各厂设置、跨厂确认、分步顺序（第 1～3 步已做） |
+| [docs/COMPANY_DESIGN.md](docs/COMPANY_DESIGN.md) | 扩展到公司级（多厂）：「本厂」权限、数据归属、各厂设置、跨厂确认、分步顺序（第 1～4 步已做） |
 | `deploy/windows/README*.md` | 三语部署指南（面向初学者） |
 
 **改完东西要同步的地方：**
@@ -88,7 +88,7 @@
 - 改判定规则要同时改 `trace`（「为什么？」）：`note(trace, ...)`、`app/explain.py`、`WhyPanel.vue`、`i18n.js` 的 `why`。
 
 ### 出勤、在岗、权限
-- **出勤只存例外**，某人某天的判定只在 `attendance_service.resolve` 一处。
+- **出勤只存例外**，某人某天的判定只在 `attendance_service.resolve` 一处。跨厂借调用出勤例外，未结束先撤回再改。
 - **某个班次谁算在岗只在 `app/roster.py` 一处算**（首页、能选的人、任务归属、班组权限都用它，不要另写一套）。
 - **后端所有「谁能做什么」都走 `permissions.who(db, user)`**，新权限加到 `PERMS`（AI_GUIDE 不变量 1）；只给系统管理员的功能用 `require_admin` / `who.is_admin`，不进 `PERMS`。
 - **导入导出是单独的权限，默认只给系统管理员**（用户 2026-12-31；设备、资料原件、拓扑图、WinCC）：浏览器里生成的文件也要先调 `POST /api/transfers` 核对权限并留痕。
@@ -96,6 +96,7 @@
 
 ### 任务、项目、备件
 - 已完成的任务只有 `task.edit_done` 能改；完成时间不能晚于现在。
+- 跨厂协作（用户 2027-01-01，0100）默认关。在线发单，另一人用对方单位或更大范围的移交 / 改出勤权限确认后才生效。自动移交和接着干只在厂内。
 - 移交 = 移交链，每班一段；「今天先到这 / 接着干」也是一段（不加 `handover_count`）。
 - 备件**只扣一次**：申请预留、确认时才减库存并生成一笔出库流水；库存操作要联网人工确认。
 - 设备部件 ↔ 备件按「型号 + 厂家」匹配（`app/part_match.py`），不建关联表。

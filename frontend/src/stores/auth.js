@@ -45,6 +45,7 @@ export const useAuth = defineStore('auth', {
       return this.plants.filter((p) => p.enabled || codes.has(p.code))
     },
     multiPlant() { return this.activePlants.length > 1 },
+    multiEnabledPlant() { return this.multiPlant && this.plants.filter((p) => p.enabled).length > 1 },
     currentPlant() {
       const code = this.currentDept && this.allowedDept(this.dept) ? this.plantOfDept(this.dept) : this.user?.home_plant
       return this.plants.find((p) => p.code === code)
@@ -81,11 +82,13 @@ export const useAuth = defineStore('auth', {
     teamOk: (s) => (perm, teamId) => {
       if (s.user?.role === 'admin') return true
       const sc = s.user?.perms?.[perm] || 'none'
-      if (sc === 'dept') return s.allTeams.find((t) => t.id === teamId)?.department_id === s.user?.department_id
-        || (s.user?.group_team_ids || []).includes(teamId)
-      if (sc === 'plant') return !!s.user?.plant_departments?.includes(s.allTeams.find((t) => t.id === teamId)?.department_id)
-        || (s.user?.group_team_ids || []).includes(teamId)
-      return sc === 'all' || (sc === 'team' && (s.user?.group_team_ids || []).includes(teamId))
+      const dept = s.allTeams.find((t) => t.id === teamId)?.department_id
+      const local = !!s.user?.plant_departments?.includes(dept)
+      const group = (s.user?.group_team_ids || []).includes(teamId)
+        && (!s.user.on_loan || local || /^(task\.|photo\.|translation\.correct$)/.test(perm))
+      if (sc === 'dept') return dept === s.user?.department_id || group
+      if (sc === 'plant') return local || group
+      return sc === 'all' || (sc === 'team' && group)
     },
     // 范围是「本车间」「本厂」或「全公司」（相当于管理员，可以选班组）
     wide: (s) => (perm) => s.user?.role === 'admin' || ['dept', 'plant', 'all'].includes(s.user?.perms?.[perm] || 'none'),

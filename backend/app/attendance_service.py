@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .db import begin_sqlite_write
 from .models import Attendance, Worker
 from .schedule_service import load_schedule
 from .shifts import OFF, Schedule, note, parse_hours
@@ -19,10 +20,17 @@ class DayAttendance:
     status: str | None  # None：员工没有班组，无法推算
     shift_kind: str | None  # day / middle / night；没上班为 None
     team_id: int | None
-    source: str  # default / import / manual
+    source: str  # default / import / manual / loan
     note: str = ""
     hours: str | None = None  # 按排班有自定义上班时间时，例如 "07:00-12:00,14:00-17:00"
     code: str | None = None  # 出勤月表里的原始写法（AL、SL、BT……）
+    loan_id: int | None = None
+
+
+def lock_workers(db: Session, ids) -> None:
+    """例外可能尚不存在，所有出勤写入按同一顺序先锁人员，再读例外。"""
+    begin_sqlite_write(db)
+    db.scalars(select(Worker.id).where(Worker.id.in_(ids)).order_by(Worker.id).with_for_update()).all()
 
 
 def default_for(sched: Schedule, entry: Entry, d: date, trace: list | None = None) -> DayAttendance:
@@ -48,6 +56,10 @@ def resolve(sched: Schedule, entry: Entry, a: Attendance | None, d: date,
     note(trace, "attendance", status=a.status, shift_kind=a.shift_kind, team_id=a.team_id, source=a.source,
          note=a.note, by=a.updated_by, at=a.updated_at)
     kind = a.shift_kind
+    if getattr(a, "collaboration_id", None):
+        # 明确顶用人班组的整个班次。原厂个人时间即使同名班也不带过去。
+        note(trace, "loan", collaboration_id=a.collaboration_id, team_id=a.team_id, shift_kind=kind, day=d)
+        return DayAttendance(a.status, kind, a.team_id, a.source, loan_id=a.collaboration_id)
     if a.status == "present" and not kind:
         if a.team_id and a.team_id != entry.team_id:
             # 去顶别的班组、没指定班次 → 跟着被顶班组走：它当天上什么班就上什么班，它休息他也休息（用户 2026-11-28 定的）

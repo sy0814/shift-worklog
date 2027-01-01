@@ -152,7 +152,10 @@ def add_overtime(body: OvertimeIn, db: Session = Depends(get_db), user: User = D
             previous.setdefault((row.worker_id, row.shift_kind), []).append(row)
         for w in workers:
             a = eff[w.id][body.day]
-            if not (who.team_ok("overtime.edit", w.team_id) or who.team_ok("overtime.edit", a.team_id)):
+            if not (who.team_ok("overtime.edit", w.team_id) or
+                    (not a.loan_id and who.team_ok("overtime.edit", a.team_id))):
+                if who.home_plant is not None and w.department_id not in who.plant_depts:
+                    raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's worker")
                 raise HTTPException(status.HTTP_403_FORBIDDEN, f"{w.name} is not in your team")
             kind = body.shift_kind or (a.shift_kind if a.status == "present" else None)
             if kind is None:

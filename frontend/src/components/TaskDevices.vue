@@ -2,11 +2,12 @@
 // 任务里的每台设备：检查结果（正常 / 问题已处理 / 问题待处理）、部件、故障类别，一台一块。
 // 任务表单（TaskForm）和任务详情（TaskDetail）共用。行 = { equipment, result, part_id, part, fault_category, classify_source }。
 // 第二行（部件 / 类别）始终占位，用不上时隐藏，点结果时布局不跳。
-import { computed, reactive } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElButton, ElOption, ElSelect, ElTag } from 'element-plus'
 import api from '../api'
 import { localText } from '../i18n'
+import EquipmentDocs from './EquipmentDocs.vue'
 
 const props = defineProps({
   rows: { type: Array, required: true },
@@ -18,6 +19,12 @@ const props = defineProps({
 // change(index, { result? , part_id?, fault_category? })：只给改了的字段
 const emit = defineEmits(['change'])
 const { t } = useI18n()
+const docs = ref(false)
+const device = ref(null)
+function showDocs(equipment) {
+  device.value = equipment
+  docs.value = true
+}
 
 const RESULTS = [
   { key: 'normal', type: 'success' },
@@ -69,6 +76,8 @@ const eqText = (e) => `${e.code} ${localText(e.name, e.source_lang).text}`
     <div v-for="(r, i) in rows" :key="r.equipment.id" class="tdev-row">
       <div class="tdev-line">
         <span class="tdev-name" :title="eqText(r.equipment)">⚙ {{ eqText(r.equipment) }}</span>
+        <el-button v-if="r.read_only_docs" text size="small" type="primary"
+                   @click="showDocs(r.equipment)">{{ t('co.readOnly') }}</el-button>
         <div v-if="!readonly" class="tdev-results" role="group" :aria-label="t('devres.title')">
           <el-button v-for="x in RESULTS" :key="x.key" size="small" :type="r.result === x.key ? x.type : ''"
                      :plain="r.result !== x.key" :aria-pressed="r.result === x.key"
@@ -100,6 +109,7 @@ const eqText = (e) => `${e.code} ${localText(e.name, e.source_lang).text}`
         <span v-if="r.classify_source === 'ai'">· {{ t('parts.ai') }}</span>
       </div>
     </div>
+    <EquipmentDocs v-if="device" v-model="docs" :equipment="device" read-only />
   </div>
 </template>
 
