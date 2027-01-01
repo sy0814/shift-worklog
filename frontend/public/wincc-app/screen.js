@@ -318,6 +318,34 @@
     if (on && cur === s.id) cur = list.find(x => x.id !== s.id && !x.data.hidden)?.id ?? cur; // 正在看的就是它：换到别的画面
     A.toast(t(on ? 'pnHidden' : 'pnShown'), on ? 8000 : 4000);
   }
+  /** 只改画面内容（数据面板的变量表），名称和底图不动 */
+  async function saveData(s, data) {
+    const r = await A.call('/screens/' + s.id, { method: 'PUT', slow: true, body: { base_version: s.version, name_zh: s.name_zh || '', name_sr: s.name_sr || '', name_en: s.name_en || '', data } });
+    s.version = r.version; s.data = clean(data);
+  }
+  /** 打开一张流程画面，点数值框或设备取走它连的变量；取消返回 null。结果：{ point | wait, names, unit, dec, mul, bit } */
+  async function pickSignal() {
+    const flows = (list || []).filter(s => !s.data.panel); if (!flows.length) { A.toast(t('pnNoFlow'), 5000); return null; }
+    return new Promise(res => {
+      let got = null, c = null, seq = 0;
+      const stage = h('div', { class: 'stage picking pnPickStage' }), out = h('div', { class: 'pnPickOut', 'aria-live': 'polite' }), choose = x => { got = x; d.close(); };
+      const names = (o, fallback) => { const own = ['zh', 'sr', 'en'].filter(k => o['label_' + k]); return own.length ? Object.fromEntries(own.map(k => ['label_' + k, o['label_' + k]])) : { ['label_' + A.code()]: fallback.slice(0, 80) }; };
+      const from = (s, it) => [
+        ...sigs(it).map(([k, id, bit, wait]) => ({ text: t(k), point: id, wait, bit, unit: k === 'bValue' ? it.unit : undefined, dec: k === 'bValue' ? it.dec : undefined, mul: k === 'bValue' ? it.bind?.mul : undefined, names: k === 'bValue' && label(it) ? names(it, '') : names({}, k === 'bValue' ? (id != null ? A.name(A.byId.get(id)) : wait[1]) : `${title(s, it)} ${t(k)}`) })),
+        ...(it.vars || []).filter(v => v.point != null ? A.byId.has(v.point) : v.wait).map(v => ({ text: label(v) || (v.point != null ? A.name(A.byId.get(v.point)) : v.wait[1]), point: v.point, wait: v.wait, unit: v.unit, dec: v.dec, names: names(v, v.point != null ? A.name(A.byId.get(v.point)) : v.wait[1]) }))];
+      const take = (s, id) => { const it = parts(s).find(i => i.id === id), found = it ? from(s, it) : []; if (found.length === 1) choose(found[0]); else out.replaceChildren(h('span', { class: 'muted' }, t(!it ? 'pnPickHint' : found.length ? 'pnPickWhich' : 'pnPickNone')), ...found.map(x => h('button', { type: 'button', onclick: () => choose(x) }, x.text))); out.querySelector('button')?.focus(); };
+      async function show(s) {
+        const my = ++seq; c = canvas(s.data, true); stage.replaceChildren(c.svg); c.draw(); c.fit(); take(s);
+        c.svg.onpointerdown = c.down; c.svg.onpointermove = c.move; c.svg.onpointercancel = c.up;
+        c.svg.onpointerup = e => { const click = !c.moved && !e.button; c.up(e); if (click) take(s, e.target.closest('[data-id]')?.dataset.id); };
+        c.svg.onkeydown = e => { const id = e.key === 'Enter' && e.target.closest?.('[data-id]')?.dataset.id; if (id) { e.preventDefault(); e.stopPropagation(); take(s, id); } };
+        try { const html = await backOf(s); if (my === seq && html) await c.setBack(stage, html); if (my === seq) { c.draw(); c.fit(); } } catch (e) { A.fail(e); }
+      }
+      const first = flows.find(s => s.id === cur) || flows[0];
+      const pick = h('select', { 'aria-label': t('flow'), onchange: e => show(flows.find(s => s.id === +e.target.value)) }, flows.map(s => h('option', { value: s.id, selected: s === first }, A.disp.title(s))));
+      const d = A.dialog(t('pnPickTitle'), h('div', { class: 'pnPick' }, pick, stage, out), [[t('cancel'), '', null]]); d.classList.add('wide'); d.addEventListener('close', () => res(got)); show(first);
+    });
+  }
   /** 数据面板当一张画面看 */
   function viewPanel(v, here, focus) {
     if (isFull) leaveFull(); const s = list.find(x => x.id === cur), edits = A.meta.can_edit && !A.offline, box = h('div', { class: 'pn' }), all = listed(), at = all.indexOf(s), hop = d => A.go('flow', { screen: all[(at + d + all.length) % all.length].id, keep: true });
@@ -455,7 +483,7 @@
   function adopt(now) { if (!list) return 0; const m = new Map(A.points.map(p => [p.source + ':' + p.item_id, p.id])); let n = 0; for (const s of new Set(now ? [...list, now] : list)) for (const o of parts(s)) for (const k of Object.keys(o.wait || {})) { const id = m.get(o.wait[k].join(':')); if (id == null) continue; o.bind[k] = id; delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; n++; }
     for (const s of new Set(now ? [...list, now] : list)) for (const v of parts(s).flatMap(o => o.vars || [])) { const id = v.wait && m.get(v.wait.join(':')); if (id == null || v.wait == null) continue; v.point = id; delete v.wait; n++; } return n; }
   // manage.js 用
-  A.flow = { all: () => list || [], forget: () => { list = null; },  load: async () => { await load(() => !A.denied); if (list) await known(list); }, known, clean, stateOf, adopt, label, backOf, toFile, fileName, sigs, meters, shown, parts, title, word, kindOf, toCheck, loadChecks, blank: () => create({ w: 1500, h: 800, items: [], pipes: [] }), importBack: () => importNew(), saveHtml, setHidden };
+  A.flow = { all: () => list || [], forget: () => { list = null; },  load: async () => { await load(() => !A.denied); if (list) await known(list); }, known, clean, stateOf, adopt, label, backOf, toFile, fileName, sigs, meters, shown, parts, title, word, kindOf, toCheck, loadChecks, newId, saveData, pickSignal, blank: () => create({ w: 1500, h: 800, items: [], pipes: [] }), importBack: () => importNew(), saveHtml, setHidden };
 
   // ---- 编辑 ----
   async function edit(v, s, here = () => true, varsOf = null) {
@@ -732,11 +760,12 @@
         side.replaceChildren(h('h3', {}, t('t_html')), h('p', { class: 'muted' }, t(o === cand ? 'elHint' : 'elBound')), f(field('nZh', text(o, 'label_zh')), field('nSr', text(o, 'label_sr')), field('nEn', text(o, 'label_en')), autoNote(o), valueBox, runBox, faultBox, bind(o, 'level', 'bLevel'), o.bind.level != null && h('div', { class: 'two' }, field('lvMin', num(o.bind, 'min', 0)), field('lvMax', num(o.bind, 'max', 100)))),
           h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { disabled: !up, onclick: () => pickEl(up) }, t('elUp')), h('button', { class: 'danger', disabled: o === cand, onclick: remove }, t('elClear')))); return;
       }
+      const groupBtn = data.panel && o.type === 'frame' && h('div', { class: 'varBox' }, h('button', { class: 'primary', onclick: () => A.panel.editRows(data, o.id, next => { data.items = next.items; data.h = next.h; changed(); props(); }) }, t('editVars')));
       const kinds = DRAW.TYPES.filter(k => !['value', 'text', 'frame', 'button'].includes(k)); if (DRAW.isPart(o.type) && !kinds.includes(o.type)) kinds.push(o.type); // 换图形：位置、名称、信号都留着，新图形用不上的信号才去掉
       const has = (...ks) => ks.some(k => o.bind[k] != null || o.wait?.[k]);
       const swap = k => { const [dw, dh] = DRAW.size(k), z = Math.sqrt(o.w * o.h / (dw * dh)), w = Math.max(20, Math.round(dw * z)), hh = Math.max(20, Math.round(dh * z)); /* 中心不动，占地差不多，按新图形的比例 */ o.x = Math.round(o.x + (o.w - w) / 2); o.y = Math.round(o.y + (o.h - hh) / 2); o.w = w; o.h = hh; o.type = k; for (const [what, ks] of [['run', ['run', 'on', 'inv', 'runBit', 'fault', 'invF', 'faultBit']], ['level', ['level', 'min', 'max']]]) if (!DRAW.can(k, what)) for (const x of ks) { delete o.bind[x]; unwait(o, x); } if (!DRAW.tint(k)) delete o.liquid; if (k === 'orebin') { const more = (o.vars || []).filter(v => v.show).slice(MAX_PROBES); for (const v of more) delete v.show; if (more.length) A.toast(t('pileCut', { x: MAX_PROBES, y: more.length }), 6000); delete o.card; delete o.flip; for (const x of ['value', 'mul']) delete o.bind[x]; unwait(o, 'value'); } else { for (const x of ['high', 'drop', 'span', 'angle']) delete o[x]; for (const v of o.vars || []) delete v.pos; } if (!DRAW.turns(k)) delete o.rev; if (o.rot && !DRAW.angles(k).includes(o.rot)) { delete o.rot; delete o.neat; } if (k === 'lamp') { delete o.bind.value; delete o.bind.mul; unwait(o, 'value'); } changed(); props(); };
       const varBox = (hasVars(o.type) || o.vars?.length) && !data.panel && h('div', { class: 'varBox' }, h('h3', {}, t('vars')), h('p', { class: 'muted' }, o.vars?.length ? t('varsN', { x: o.vars.length, y: isPile(o) ? probes(o).length : onCard(o).length }) : t('varsNone')), h('button', { class: 'primary', onclick: () => editVars(o) }, t('editVars')), isPile(o) && h('p', { class: 'muted' }, t('pileHint')), isPile(o) && o.vars?.filter(v => v.show).length > MAX_PROBES && h('p', { class: 'muted' }, t('pileCut', { x: MAX_PROBES, y: o.vars.filter(v => v.show).length - MAX_PROBES })), onCard(o).length > 0 && h('p', { class: 'muted' }, t('cardHint')));
-      side.replaceChildren(h('h3', {}, kindOf(o)), ...cardNote, ...(varBox ? [varBox] : []), f(kinds.includes(o.type) && field('swap', sel_(kinds.map(k => [k, kindOf({ type: k })]), o.type, swap)), field('nZh', text(o, 'label_zh')), field('nSr', text(o, 'label_sr')), field('nEn', text(o, 'label_en')), ...textStyle(o), ...colorField([o]), autoNote(o),
+      side.replaceChildren(h('h3', {}, kindOf(o)), ...cardNote, ...(varBox ? [varBox] : []), ...(groupBtn ? [groupBtn] : []), f(kinds.includes(o.type) && field('swap', sel_(kinds.map(k => [k, kindOf({ type: k })]), o.type, swap)), field('nZh', text(o, 'label_zh')), field('nSr', text(o, 'label_sr')), field('nEn', text(o, 'label_en')), ...textStyle(o), ...colorField([o]), autoNote(o),
         (DRAW.can(o.type, 'run') || has('run', 'fault')) && [runBox, faultBox], /* 部件改过、不再有这种信号，已经绑的还要能解开 */
         (DRAW.can(o.type, 'level') || has('level')) && [bind(o, 'level', 'bLevel'), o.bind.level != null && [h('div', { class: 'two' }, field('lvMin', num(o.bind, 'min', 0)), field('lvMax', num(o.bind, 'max', 100))), h('p', { class: 'muted' }, t('lvHow'), h('br'), t('lvNow', { x: A.now(o.bind.level).fresh ? A.fmt(A.now(o.bind.level).v, A.byId.get(o.bind.level)) : '—', y: full(o) }))]],
         isPile(o) && h('div', { class: 'two' }, field('pileHigh', num(o, 'high', 9, { min: .1, max: 10000 })), field('pileDrop', num(o, 'drop', DROP, { min: 5, max: 95 })), field('pileSpan', num(o, 'span', 24, { min: .5, max: 1000 })), field('pileAngle', num(o, 'angle', 37, { min: 10, max: 60 }))),

@@ -29,26 +29,31 @@
   const nearName = (items, it) => [items.find(i => i.type === 'text' && i.g === it.g && i.row === it.row && i.col === 0), items.find(i => i.type === 'text' && i.g === it.g && i.row === 0 && i.col === it.col)].filter(Boolean).map(label).filter(Boolean).join(' · ') || t('pnNoName');
   /** 把面板画进 box，之后随实时数据自己刷新。find() 返回要画的画面（重新取过画面后还能找到新的）；focus = 要定位的那一项；onDraw = 重画时一起换标题 */
   P.mount = (box, find, focus, onDraw) => {
-    each(() => {}); const m = { box, tab: null, fresh: [], draw }; live.add(m); draw(focus);
+    each(() => {}); let edits = false; const m = { box, tab: null, fresh: [], draw }; live.add(m); draw(focus);
     // 双击读数（键盘：回车）弹出曲线
     const go = id => { const it = find()?.data?.items.find(i => i.id === id); if (it) A.twin.open(it, label(it) || nearName(find().data.items, it)); };
     if (!A.offline) A.kb.rove(box, '[data-go]');
     if (!A.offline && !box.twice) { box.twice = true; A.twice(box, e => e.target.closest('[data-go]')?.dataset.id, id => m.go(id)); box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.repeat && e.target.dataset?.go) { e.preventDefault(); e.stopPropagation(); m.go(e.target.dataset.id); } }); } m.go = go; return m;
     function draw(focus) {
-      const s = find(); m.fresh = []; onDraw?.(s); if (!s?.data?.panel) { box.replaceChildren(h('div', { class: 'empty' }, s?.why || t('pnGone'))); return; }
+      const s = find(); edits = !A.offline && A.only == null && !!A.meta.can_edit; m.fresh = []; onDraw?.(s); if (!s?.data?.panel) { box.replaceChildren(h('div', { class: 'empty' }, s?.why || t('pnGone'))); return; }
       const items = s.data.items, ids = new Set(items.filter(i => i.type === 'frame').map(i => i.id)), kids = id => items.filter(i => id == null ? !ids.has(i.g) : i.g === id), tabs = kids(null).filter(i => i.type === 'frame' && i.tab);
       const up = i => { for (let n = 0; i && n < 5; n++) { if (i.tab) return i.id; i = items.find(x => x.id === i.g); } return null; };
       const want = focus && up(items.find(i => i.id === focus)); if (want) m.tab = want; if (!tabs.some(x => x.id === m.tab)) m.tab = tabs[0]?.id ?? null;
       const pick = (id, move) => { m.tab = id; draw(); if (move) box.querySelector('[role=tab][aria-selected=true]')?.focus(); };
       const bar = tabs.length > 0 && h('div', { class: 'pnTabs', role: 'tablist', onkeydown: e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); pick(tabs[(tabs.findIndex(x => x.id === m.tab) + d + tabs.length) % tabs.length].id, true); } }, tabs.map(x => h('button', { role: 'tab', type: 'button', 'aria-selected': String(x.id === m.tab), tabIndex: x.id === m.tab ? 0 : -1, onclick: () => pick(x.id, true) }, label(x) || '—')));
       const top = kids(null).filter(i => !i.tab), mine = m.tab == null ? [] : kids(m.tab), groups = [...top, ...mine], loose = [top, mine].map(a => a.filter(i => i.type !== 'frame')); // 没分组的：公共的和标签页里的各排一张
-      box.replaceChildren(...[bar, h('div', { class: 'pnGroups' }, loose.map(a => a.length > 0 && group(null, a)), groups.filter(i => i.type === 'frame').map(f => group(f, kids(f.id))))].filter(Boolean));
+      const empty = !loose.some(a => a.length) && !groups.some(i => i.type === 'frame');
+      box.replaceChildren(...[bar, h('div', { class: 'pnGroups' }, loose.map(a => a.length > 0 && group(null, a)), groups.filter(i => i.type === 'frame').map(f => group(f, kids(f.id)))), empty && edits && editBtn(m.tab)].filter(Boolean));
       tick(); if (focus) { const e = box.querySelector(`[data-id="${focus}"]`); e?.classList.add('pnFound'); e?.scrollIntoView({ block: 'center' }); }
     }
     function put(it) { const [e, fn] = cell(it); m.fresh.push(fn); e.dataset.id = it.id; if (!A.offline && ['value', 'run', 'fault'].some(k => A.byId.has(it.bind?.[k]))) { e.dataset.go = '1'; e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', `${label(it) || t('pnNoName')} · ${t('openTrend')}`); } return e; }
+    /** 改一组的变量表，确定后直接存到画面 */
+    function editBtn(gid) {
+      return h('button', { type: 'button', class: 'pnEditBtn', onclick: () => { const s = find(); P.editRows(s.data, gid, async data => { await A.flow.saveData(s, data); A.toast(t('saved')); P.redraw(); }); } }, t('editVars'));
+    }
     function group(f, list) {
-      const grid = list.some(i => i.col != null), wide = grid && (list.some(i => i.col > 4) || list.some(i => i.type === 'text' && i.row > 0 && i.col > 0)), head = f && label(f) && h('h3', {}, label(f));
-      return h('section', { class: 'pnGroup' + (wide ? ' wide' : '') }, head, grid ? table(list) : h('div', { class: 'pnRows' }, list.map(i => i.type === 'text' ? h('p', { class: 'pnNote' }, label(i)) : h('div', { class: 'pnRow' }, h('span', { class: 'pnName' }, label(i) || t('pnNoName')), put(i)))));
+      const grid = list.some(i => i.col != null), wide = grid && (list.some(i => i.col > 4) || list.some(i => i.type === 'text' && i.row > 0 && i.col > 0)), head = f && label(f) && h('h3', {}, label(f)), btn = edits && editBtn(f ? f.id : find().data.items.some(i => i.type === 'frame' && i.id === list[0]?.g) ? list[0].g : null);
+      return h('section', { class: 'pnGroup' + (wide ? ' wide' : '') }, (head || btn) && h('div', { class: 'pnHead' }, head || h('span'), btn), grid ? table(list) : h('div', { class: 'pnRows' }, list.map(i => i.type === 'text' ? h('p', { class: 'pnNote' }, label(i)) : h('div', { class: 'pnRow' }, h('span', { class: 'pnName' }, label(i) || t('pnNoName')), put(i)))));
     }
     function table(list) {
       const at = new Map(), rows = [...new Set(list.map(i => i.row ?? 0))].sort((a, b) => a - b), cols = [...new Set(list.map(i => i.col ?? 0))].sort((a, b) => a - b);
@@ -58,6 +63,94 @@
       return h('div', { class: 'scroll' }, h('table', {}, rows.map(r => h('tr', {}, cols.map(c => td(r, c))))));
     }
     function tick() { for (const fn of m.fresh) fn(); }
+  };
+  const MAX_ROWS = 200, LANGS = ['zh', 'sr', 'en'];
+  const sig = i => i.type === 'value' || i.type === 'lamp', bindKey = i => i.type !== 'lamp' ? 'value' : i.bind?.run != null || i.wait?.run ? 'run' : i.bind?.fault != null || i.wait?.fault ? 'fault' : 'run';
+  /** 把一组拆成一行一行：没有行列号的一项一行；表格按行号，一行里每个数值列一个点 */
+  function model(items, gid) {
+    const frames = new Set(items.filter(i => i.type === 'frame').map(i => i.id)), list = items.filter(i => i.type !== 'frame' && (gid == null ? !frames.has(i.g) : i.g === gid));
+    if (!list.some(i => i.col != null)) return { list, grid: false, cols: [null], heads: [], names: false, lines: list.map(i => ({ items: [i], name: i, cells: [sig(i) ? i : null], note: !sig(i) })) };
+    const at = i => i.row ?? 0, cols = [...new Set(list.filter(sig).map(i => i.col ?? 0))].sort((a, b) => a - b); if (!cols.length) cols.push(1);
+    const rows = [...new Set(list.map(at))].sort((a, b) => a - b).filter(r => r !== 0 || list.some(i => at(i) === 0 && sig(i)));
+    const names = list.some(i => i.type === 'text' && (i.col ?? 0) === 0 && at(i) > 0), heads = cols.map(c => label(list.find(i => i.type === 'text' && at(i) === 0 && (i.col ?? 0) === c) || {}));
+    const lines = rows.map(r => { const its = list.filter(i => at(i) === r), cells = cols.map(c => its.find(i => sig(i) && (i.col ?? 0) === c) || null), text = its.find(i => i.type === 'text' && (i.col ?? 0) === 0); return { items: its, cells, row: r, note: !cells.some(Boolean), name: text || its.find(i => sig(i) && label(i)) || (names ? null : cells.find(Boolean)) || its[0] }; });
+    return { list, grid: true, cols, heads, names, lines };
+  }
+  /** 按新的行序写回：行号、画布上的位置、在 items 里的先后都跟着换 */
+  function apply(data, m0, lines) {
+    const all = lines.flatMap(l => l.items), slot = l => ({ x: Math.min(...l.items.map(i => i.x)), y: Math.min(...l.items.map(i => i.y)) });
+    const old = m0.lines.map(slot).sort((a, b) => a.y - b.y || a.x - b.x), nums = m0.grid ? m0.lines.map(l => l.row) : [];
+    let last = old.at(-1), row = nums.length ? nums.at(-1) : 0, bottom = 0;
+    lines.forEach((l, k) => {
+      const to = old[k] || (last = { x: last?.x ?? 40, y: (last?.y ?? 20) + (Math.max(...l.items.map(i => i.h)) + 6) }), was = slot(l);
+      if (m0.grid) { const n = nums[k] ?? ++row; for (const i of l.items) i.row = n; }
+      for (const i of l.items) { if (m0.grid) i.y += to.y - was.y; else { i.x = to.x; i.y = to.y; } bottom = Math.max(bottom, i.y + i.h); }
+    });
+    const first = data.items.findIndex(i => m0.list.includes(i)), rest = data.items.filter(i => !m0.list.includes(i)), keep = [...m0.list.filter(i => !m0.lines.some(l => l.items.includes(i))), ...all]; // 表头原样留着
+    rest.splice(first < 0 ? rest.length : data.items.slice(0, first).filter(i => !m0.list.includes(i)).length, 0, ...keep);
+    data.items = rest; if (bottom + 20 > data.h) data.h = Math.min(6000, Math.ceil(bottom + 20));
+  }
+  /** 一组的变量表：添加、批量添加、上下换序、拾取、删除。onOk 拿到改过的 data（没改不调用） */
+  P.editRows = (src, gid, onOk) => {
+    const data = structuredClone(src), m0 = model(data.items, gid), before = JSON.stringify(data), code = A.code(), lines = m0.lines.map(l => ({ ...l }));
+    const single = m0.cols.length === 1, box = h('div', { class: 'varTable pnRowsEdit' }), foot = [];
+    const rename = (o, x) => { for (const k of LANGS) delete o['label_' + k]; if (x) o['label_' + code] = x; };
+    const point = i => i.bind?.[bindKey(i)] ?? null, waiting = i => i.wait?.[bindKey(i)];
+    const used = () => lines.flatMap(l => l.cells.filter(Boolean).map(point)).filter(x => x != null);
+    const drop = (o, k) => { if (o.wait) { delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; } };
+    function setPoint(i, id) { const k = bindKey(i); i.bind ||= {}; drop(i, k); delete i.bind[k + 'Bit']; if (k === 'value') delete i.bind.mul; if (id == null) delete i.bind[k]; else i.bind[k] = id; }
+    const size = type => DRAW.size(type);
+    function newCell(l, n) {
+      const [w, hh] = size('value'), y = Math.max(20, ...lines.flatMap(x => x.items).map(i => i.y + i.h + 6)), i = { id: A.flow.newId(), type: 'value', x: 40 + (m0.grid ? 200 + n * (w + 12) : 0), y: l.items[0]?.y ?? y, w, h: hh, bind: {}, ...(gid != null ? { g: gid } : {}), ...(m0.grid ? { col: m0.cols[n], row: 0 } : {}) };
+      l.items.push(i); l.cells[n] = i; if (!l.name) l.name = i; return i;
+    }
+    function newLine() {
+      const l = { items: [], cells: m0.cols.map(() => null), name: null, fresh: true }, y = Math.max(20, ...lines.flatMap(x => x.items).map(i => i.y + i.h + 6));
+      if (m0.names) { const [w, hh] = size('text'); l.name = { id: A.flow.newId(), type: 'text', x: 40, y, w: Math.max(w, 180), h: hh, bind: {}, col: 0, row: 0, ...(gid != null ? { g: gid } : {}) }; l.items.push(l.name); }
+      newCell(l, 0); return l;
+    }
+    const nameIfEmpty = (l, text) => { if (l.name && !label(l.name) && single && text) { rename(l.name, text.slice(0, 80)); return true; } return false; };
+    const full = () => { if (lines.length < MAX_ROWS) return false; A.toast(t('pnFull'), 5000); return true; };
+    const mover = (by, l) => h('button', { type: 'button', class: by < 0 ? 'move up' : 'move down', title: t(by < 0 ? 'moveUp' : 'moveDown'), 'aria-label': t(by < 0 ? 'moveUp' : 'moveDown'), onclick: () => { const i = lines.indexOf(l), j = i + by; if (j < 0 || j >= lines.length) return; [lines[i], lines[j]] = [lines[j], lines[i]]; const el = l.el, other = lines[i].el; box.insertBefore(el, by < 0 ? other : other.nextSibling); ends(); const b = el.querySelector(by < 0 ? '.move.up' : '.move.down'); (b.disabled ? el.querySelector('.move:not(:disabled)') : b).focus(); el.scrollIntoView({ block: 'nearest' }); } }, by < 0 ? '↑' : '↓');
+    const ends = () => lines.forEach((l, i) => { l.el.querySelector('.move.up').disabled = i === 0; l.el.querySelector('.move.down').disabled = i === lines.length - 1; });
+    async function pickInto(l) {
+      const got = await A.flow.pickSignal(); if (!got) return;
+      let n = l.cells.findIndex(i => !i || (point(i) == null && !waiting(i))); if (n < 0) n = 0;
+      const i = l.cells[n] || newCell(l, n), lamp = i.type === 'lamp', k = bindKey(i);
+      setPoint(i, got.point ?? null); if (got.point == null && got.wait) i.wait = { ...i.wait, [k]: got.wait };
+      if (lamp) { if (got.bit != null) i.bind[k + 'Bit'] = got.bit; }
+      else { for (const [key, v] of [['unit', got.unit], ['dec', got.dec]]) if (v != null && v !== '') i[key] = v; else delete i[key]; if (got.mul != null) i.bind.mul = got.mul; }
+      if (single && l.name) { for (const x of LANGS) delete l.name['label_' + x]; Object.assign(l.name, got.names); }
+      redraw(l).querySelector('input').focus();
+    }
+    function row(l) {
+      const narrow = matchMedia('(max-width:900px)').matches, hint = k => narrow ? t(k) : '';
+      const name = l.name ? h('input', { value: label(l.name), maxLength: 80, placeholder: t('varName'), 'aria-label': t('varName'), onchange: e => rename(l.name, e.target.value.trim()) }) : h('input', { placeholder: t('varName'), 'aria-label': t('varName'), maxLength: 80, onchange: e => { const i = l.cells.find(Boolean) || newCell(l, 0); l.name = i; rename(i, e.target.value.trim()); } });
+      const cells = m0.cols.map((_, n) => {
+        const i = l.cells[n]; if (l.note) return h('span');
+        const p = A.picker(i ? point(i) : null, id => { if (id == null && !l.cells[n]) return; const c = l.cells[n] || newCell(l, n); setPoint(c, id); if (id != null && nameIfEmpty(l, A.name(A.byId.get(id)))) name.value = label(l.name); if (single) redraw(l); }, { label: m0.heads[n] || t('varPoint'), placeholder: i && waiting(i) ? t('waiting') + ' ' + waiting(i).join(':') : undefined });
+        p.onmouseover = () => { p.title = p.value; }; return p;
+      });
+      const i = l.cells[0], extra = [];
+      if (single) {
+        if (i?.type === 'lamp') { const k = bindKey(i) + 'Bit', p = A.byId.get(point(i)); extra.push(p && p.kind !== 'bool' ? A.number(i.bind[k], x => { if (x == null) delete i.bind[k]; else i.bind[k] = x; }, { min: 0, max: 31, int: true, placeholder: hint('bitNo'), title: t('bitNo'), 'aria-label': t('bitNo') }) : h('span'), h('span')); }
+        else if (i) extra.push(h('input', { class: 'unit', value: i.unit || '', maxLength: 20, placeholder: A.byId.get(point(i))?.unit || hint('unit'), 'aria-label': t('unit'), onchange: e => { const x = e.target.value.trim(); if (x) i.unit = x; else delete i.unit; } }), A.number(i.dec, x => { if (x == null) delete i.dec; else i.dec = x; }, { min: 0, max: 6, int: true, placeholder: hint('decimals'), 'aria-label': t('decimals') }));
+        else extra.push(h('span'), h('span'));
+      }
+      return l.el = h('div', { class: 'varLine' + (l.note ? ' note' : '') }, name, ...cells, ...extra, h('div', { class: 'rowBtns' }, mover(-1, l), mover(1, l), h('button', { type: 'button', disabled: !!l.note, onclick: () => pickInto(l).catch(A.fail) }, t('pickVar')), h('button', { type: 'button', class: 'danger', onclick: () => { const n = lines.indexOf(l); lines.splice(n, 1); l.el.remove(); ends(); (lines[n] || lines[n - 1])?.el.querySelector('input').focus(); if (!lines.length) foot[0].focus(); } }, t('del'))));
+    }
+    const redraw = l => { const old = l.el, next = row(l); old.replaceWith(next); ends(); return next; };
+    const addLine = l => { lines.push(l); box.append(row(l)); };
+    box.style.setProperty('--n', m0.cols.length); box.classList.toggle('matrix', !single);
+    box.append(h('div', { class: 'varLine varHead' }, [t('varName'), ...m0.cols.map((_, n) => m0.heads[n] || t('varPoint')), ...(single ? [t('unit'), t('decimals')] : []), ''].map(x => h('span', {}, x))), ...lines.map(row)); ends();
+    foot.push(h('button', { type: 'button', onclick: () => { if (full()) return; addLine(newLine()); ends(); box.lastChild.querySelector('input').focus(); } }, t('addVar')));
+    foot.push(A.manyButton({ have: used, room: () => MAX_ROWS - lines.length, add: ids => { for (const id of ids) { if (full()) break; const l = newLine(); setPoint(l.cells[0], id); if (l.name) rename(l.name, A.name(A.byId.get(id)).slice(0, 80)); addLine(l); } ends(); box.lastChild.scrollIntoView({ block: 'nearest' }); } }, 'addVars'));
+    const frame = src.items.find(i => i.id === gid);
+    const d = A.dialog(t('editVars') + (frame && label(frame) ? ' · ' + label(frame) : ''), h('div', {}, h('p', { class: 'muted' }, t('pnEditHint')), box, h('div', { class: 'varFoot' }, ...foot)), [[t('cancel'), '', null], [t('ok'), 'primary kb-ctrl', async () => {
+      const bad = box.querySelector(':invalid'); if (bad) { bad.reportValidity(); return false; }
+      const empty = l => l.fresh && !l.cells.some(i => i && (point(i) != null || waiting(i))) && !(l.name && label(l.name));
+      apply(data, m0, lines.filter(l => !empty(l) && l.items.length)); if (JSON.stringify(data) !== before) await onOk(data);
+    }]]); d.classList.add('wide');
   };
   let seen = null;
   const each = fn => { for (const m of live) if (m.box.isConnected) fn(m); else live.delete(m); };

@@ -189,3 +189,8 @@ dialog.chBox { width:min(640px,96vw); height:min(640px,92vh); } dialog.chBox[ope
 .chNote { min-height:18px; font-size:12px; }
 @media (max-width:600px) { dialog.chBox { width:100vw; max-width:100vw; height:100dvh; max-height:100dvh; border-radius:0; padding:12px; } .chRow { min-height:46px; } }
 .varFoot .multiPick { margin-right:auto; }
+
+/* 数据面板：编辑一组的变量、从画面上拾取 */
+.pnHead { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; } .pnHead h3 { margin:0; min-width:0; } .pnHead .pnEditBtn { flex:none; font-size:12px; padding:2px 8px; }
+@media (min-width:901px) { .varTable.pnRowsEdit .varLine { grid-template-columns:minmax(120px,1.2fr) minmax(180px,2.2fr) 76px 64px 236px; } .varTable.pnRowsEdit.matrix .varLine { grid-template-columns:minmax(120px,1fr) repeat(var(--n), minmax(150px,1.4fr)) 236px; } }
+.pnPick { display:flex; flex-direction:column; gap:8px; } .pnPickStage { height:52vh; flex:none; border:1px solid var(--line); border-radius:6px; } .pnPickOut { display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:34px; max-height:76px; overflow:auto; }
