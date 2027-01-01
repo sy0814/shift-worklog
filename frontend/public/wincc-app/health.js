@@ -207,11 +207,12 @@
   A.pages.health = async (v, _, here) => {
     const got = await A.call('/health'); if (!here()) return; M = got; v.className = 'hlPage';
     const box = h('div'); let turn = 0; shown = null;
-    const btns = ['device', 'records'].map(k => h('button', { role: 'tab', type: 'button', onclick: () => show(k) }, t(k === 'device' ? 'hlDevice' : 'hlRecords')));
+    const KEYS = ['device', 'process', 'records'], NAMES = { device: 'hlDevice', process: 'hlProcess', records: 'hlRecords' };
+    const btns = KEYS.map(k => h('button', { role: 'tab', type: 'button', onclick: () => show(k) }, t(NAMES[k])));
     async function show(k) {
-      tab = k; const mine = ++turn; A.onLive = null; btns.forEach((b, i) => { const on = (i === 0) === (k === 'device'); b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); }); box.replaceChildren(h('div', { class: 'empty' }, t('loading')));
+      tab = k; const mine = ++turn; A.onLive = null; btns.forEach((b, i) => { const on = KEYS[i] === k; b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); }); box.replaceChildren(h('div', { class: 'empty' }, t('loading')));
       const inner = h('div'), ok = () => here() && mine === turn;
-      try { await (k === 'device' ? (box.replaceChildren(inner), device(inner, ok)) : records(inner, ok).then(() => ok() && box.replaceChildren(inner))); } catch (e) { if (ok()) box.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: () => show(k) }, t('retry'))))); }
+      try { if (k === 'records') { await records(inner, ok); if (ok()) box.replaceChildren(inner); } else { box.replaceChildren(inner); await (k === 'device' ? device : A.processPage)(inner, ok); } } catch (e) { if (ok()) box.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: () => show(k) }, t('retry'))))); }
     }
     v.replaceChildren(h('div', { class: 'row gap', role: 'tablist' }, btns), box); await show(tab);
   };
