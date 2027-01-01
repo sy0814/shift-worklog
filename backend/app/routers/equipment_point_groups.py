@@ -10,9 +10,9 @@ from sqlalchemy import select, text
 from .. import audit, equipment_access as access, permissions
 from ..db import begin_sqlite_write
 from ..equipment_point_groups import build_groups
-from ..models import AppSetting, Equipment, EquipmentPoint, WinccPoint, WinccScreen, WinccSource
-from ..wincc import scope, screens, views
-from . import equipment_points as links, transfers
+from ..models import AppSetting, Equipment, EquipmentPoint, WinccPoint, WinccSource
+from ..wincc import anomalies, scope
+from . import equipment_point_hints as hints, equipment_points as links
 from .equipment_points import DB, Linker
 from .wincc import Target
 
@@ -66,27 +66,6 @@ def put_abbr(body: AbbrIn, db: DB, who: Linker):
     return new
 
 
-def _screen_names(db, who, plant_id):
-    names = defaultdict(set)
-    if not transfers.can_view(who, "wincc", plant_id):
-        return names
-    query = select(WinccScreen.data).where(WinccScreen.id.in_(views.screen_ids(db, who, plant_id)))
-    for data in db.scalars(query):
-        for shape in screens.shapes(data):
-            labels = {shape.get(k) for k in ("name", "label", "name_zh", "name_sr", "name_en",
-                                             "label_zh", "label_sr", "label_en") if isinstance(shape.get(k), str)}
-            if not labels:
-                continue
-            # bind 也含 runBit、mul 等数值参数，不能当成点编号。
-            bind = shape.get("bind") or {}
-            ids = [bind.get(k) for k in screens.PARAMS]
-            ids.extend(v.get("point") for v in shape.get("vars") or [])
-            for pid in ids:
-                if type(pid) is int:
-                    names[pid].update(labels)
-    return names
-
-
 def _tri(obj, field):
     return {lang: getattr(obj, f"{field}_{lang}") for lang in _LANGS}
 
@@ -107,14 +86,17 @@ def get_groups(db: DB, who: Linker, target: Target):
     linked = defaultdict(list)
     hidden = defaultdict(int)
     roles = defaultdict(dict)
+    linked_bits = defaultdict(dict)
     counts = defaultdict(int)  # 含停用的点，页面据此提前查每台 200 个的上限
-    for pid, eid, role in db.execute(select(EquipmentPoint.point_id, EquipmentPoint.equipment_id, EquipmentPoint.role)
-                                     .where(EquipmentPoint.point_id.in_(scope.point_ids(db, target)))
-                                     .order_by(EquipmentPoint.equipment_id)):
+    query = (select(EquipmentPoint).where(EquipmentPoint.point_id.in_(scope.point_ids(db, target)))
+             .order_by(EquipmentPoint.equipment_id))
+    for link in db.scalars(query):
+        pid, eid = link.point_id, link.equipment_id
         counts[eid] += 1
         if eid in visible:
             linked[pid].append(eid)
-            roles[pid][eid] = role
+            roles[pid][eid] = link.role
+            linked_bits[pid][eid] = dict(run=link.run_bit, fault=link.fault_bit)
         else:
             hidden[pid] += 1
     for e in equipment:
@@ -126,11 +108,14 @@ def get_groups(db: DB, who: Linker, target: Target):
     points = (dict(id=p.id, source=p.source, source_name=name, plant_id=plant, item_id=p.item_id,
                    alias=p.alias, name=_tri(p, "name"), unit=p.unit, kind=p.kind,
                    linked=linked[p.id], hidden_links=hidden[p.id]) for p, name, plant in db.execute(query))
-    groups = build_groups(equipment, points, _abbr(db)["items"], _screen_names(db, who, target))
+    names, bits = hints.screen_hints(db, who, target)
+    groups = build_groups(equipment, points, _abbr(db)["items"], names)
     for group in groups:
         group["plant_id"] = plants[group["source"]]
         for p in group["points"]:
             p["linked_roles"] = roles[p["id"]]  # 实际存的用途，role 只是猜的
+            p["linked_bits"] = linked_bits[p["id"]]
+    hints.add_status(db, who, target, ((g["source"], p) for g in groups for p in g["points"]), bits)
     return dict(equipment=equipment, groups=groups)
 
 
@@ -169,15 +154,21 @@ def bulk(body: BulkIn, db: DB, who: Linker, target: Target):
             raise HTTPException(400, "equipment not found")
         equipment[eid] = e
 
-    old = defaultdict(set)
-    for eid, pid in db.execute(select(EquipmentPoint.equipment_id, EquipmentPoint.point_id)
-                               .where(EquipmentPoint.equipment_id.in_(equipment),
-                                      EquipmentPoint.point_id.in_(scope.point_ids(db, target)))):
-        old[eid].add(pid)
+    old = defaultdict(dict)
+    query = (select(EquipmentPoint.equipment_id, EquipmentPoint.point_id, WinccPoint.kind)
+             .join(WinccPoint, WinccPoint.id == EquipmentPoint.point_id)
+             .where(EquipmentPoint.equipment_id.in_(equipment), scope.source_in(db, target)))
+    for eid, pid, kind in db.execute(query):
+        old[eid][pid] = kind
     changes = {}
     added = {}
     for eid in equipment:
-        new = {p.point_id: p for p in requested[eid] if p.point_id not in old[eid]}
+        new = {}
+        for p in requested[eid]:
+            if p.point_id in old[eid]:
+                p.check_bits(old[eid][p.point_id])  # 已有关联仍跳过，错误配置也不能静默通过
+            else:
+                new[p.point_id] = p
         if len(old[eid]) + len(new) > 200:
             raise HTTPException(400, "too many wincc points for equipment")
         if new:
@@ -187,5 +178,7 @@ def bulk(body: BulkIn, db: DB, who: Linker, target: Target):
         targets = links._lock_targets(db, None, {}, added, target)
         for eid, new in changes.items():
             links._apply_changes(db, who.user, eid, {}, new, target, targets=targets)
+        if any(i.run_bit is not None for i in added.values()):
+            anomalies.request_backfill(db)
     db.commit()
     return dict(added=len(added), skipped=count - len(added))

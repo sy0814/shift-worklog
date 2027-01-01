@@ -82,6 +82,11 @@ def quantity(texts, suffix, prefix, unit, kind):
     return _UNITS.get((unit or "").strip().lower(), "other")
 
 
+def point_quantity(point, prefix, suffix):
+    texts = [t for t in (point["alias"], *point["name"].values()) if t != point["item_id"]]
+    return quantity(texts, suffix, prefix, point["unit"], point["kind"])
+
+
 def _number(s):
     return s.lstrip("0") or "0"
 
@@ -303,8 +308,7 @@ def build_groups(equipment, points, abbreviations=(), screens=None):
             groups[key] = dict(key=key, source=point["source"], source_name=point["source_name"],
                                prefix=prefix, points=[])
             plants[key] = point["plant_id"]
-        texts = [t for t in (point["alias"], *point["name"].values()) if t != point["item_id"]]
-        q = quantity(texts, suffix, prefix, point["unit"], point["kind"])
+        q = point_quantity(point, prefix, suffix)
         role = q if point["kind"] == "bool" and q in ("run", "fault") else "other"
         out = {k: point[k] for k in ("id", "item_id", "alias", "name", "unit", "kind", "linked", "hidden_links")}
         groups[key]["points"].append(dict(out, quantity=q, role=role))

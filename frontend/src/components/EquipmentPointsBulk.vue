@@ -183,7 +183,9 @@ function togglePage() {
 async function save() {
   if (saving.value || !total.value || problem.value) return
   try {
-    await confirmBox(t('eptb.confirm', { d: deviceCount.value, p: total.value }), { type: 'warning' })
+    // 没展开的组看不到位，这里再提醒一次
+    const words = ready.value.flatMap(chosenPoints).filter((p) => p.run_bit != null || p.fault_bit != null).length
+    await confirmBox([t('eptb.confirm', { d: deviceCount.value, p: total.value }), words && t('ebit.confirm', { n: words })].filter(Boolean).join(' '), { type: 'warning' })
   } catch { return }
   const items = new Map()
   const saved = new Set(ready.value.map((g) => g.key))

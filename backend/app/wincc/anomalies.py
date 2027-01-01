@@ -10,13 +10,15 @@
 import logging
 import statistics
 import time
+from typing import NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from .. import departments
 from ..db import SessionLocal
 from ..models import AppSetting, Equipment, EquipmentPoint, Plant, WinccAnomaly, WinccPoint
 from . import scope
+from .signals import is_signal
 from .store import expected, history
 
 log = logging.getLogger("wincc.anomalies")
@@ -28,6 +30,19 @@ FULL = 0.98  # 一小时里运行信号至少这么大比例才算整小时运�
 WAIT = 300  # 整点后 5 分钟，等这一小时入库
 CATCH_UP = 24  # 停过机最多补看这么多小时
 MARK = "wincc_anomaly_hour"
+PENDING = "wincc_anomaly_pending_bits"
+BIT_LIMIT = 512  # 每分钟最多读 512 个点位小时，约 184 万个秒样本
+
+
+class RunBit(NamedTuple):
+    id: tuple[int, int]  # 同一个点可给不同设备提供不同运行位
+    source: str
+
+
+def request_backfill(db):
+    """关联和待算标记同事务提交。整点之间也能启动；已有的待判小时不能覆盖。"""
+    db.execute(text("INSERT INTO app_settings (key, value) VALUES (:key, 'null') ON CONFLICT (key) DO NOTHING"),
+               dict(key=PENDING))
 
 
 def _devices(db, plant_id):
@@ -41,9 +56,9 @@ def _devices(db, plant_id):
     devices = {}
     for link, point in db.execute(query):
         runs, values = devices.setdefault(link.equipment_id, ([], []))
-        if link.role == "run":
-            runs.append(point)
-        elif link.role != "fault" and point.kind != "bool":
+        if is_signal(link, "run"):
+            runs.append(point if link.run_bit is None else RunBit((point.id, link.run_bit), point.source))
+        elif not is_signal(link, "fault") and point.kind != "bool":
             values.append(point)
     return devices
 
@@ -54,23 +69,34 @@ class Hours:
     def __init__(self, points, start, end):
         store = history()
         changes = store.period_history()
-        sources = {p.id: p.source for p in points}
-        need, self.data = {}, {pid: {} for pid in sources}
-        for r in store.rows("hour", list(sources), start, end):
-            key = sources[r.pid], r.t
+        sources = {p.id: p.source for p in points if not isinstance(p, RunBit)}
+        bits = {p.id: p.source for p in points if isinstance(p, RunBit)}
+        need, self.data = {}, {p.id: {} for p in points}
+
+        def save(pid, src, t, avg, n):
+            key = src, t
             if key not in need:
-                need[key] = expected(changes[key[0]], r.t, r.t + HOUR)
-            if r.n and need[key] and r.n >= 0.8 * need[key]:
-                self.data[r.pid][r.t] = r.avg
+                need[key] = expected(changes[src], t, t + HOUR)
+            if n and need[key] and n >= 0.8 * need[key]:
+                self.data[pid][t] = avg
+
+        if sources:
+            for r in store.rows("hour", list(sources), start, end):
+                save(r.pid, sources[r.pid], r._mapping["t"], r.avg, r.n)
+        if bits:
+            for pid, bit, t, avg, n in store.run_hours(bits, start, end):
+                save((pid, bit), bits[pid, bit], t, avg, n)
 
     def state(self, runs, t):
         """run / stop / mixed（开开停停）/ None（没信号、缺数据）。多个运行信号任一在运行就算运行。"""
         seen = [self.data[p.id].get(t) for p in runs]
         if not seen or None in seen:
             return None
-        if max(seen) >= FULL:
+        # 开关量由分钟均值加权，状态字由整小时计数相除，消除 98% 边界的浮点累加误差。
+        ratio = round(max(seen), 12)
+        if ratio >= FULL:
             return "run"
-        return "stop" if max(seen) <= 1 - FULL else "mixed"
+        return "stop" if ratio <= 1 - FULL else "mixed"
 
 
 def normal_range(values):
@@ -129,25 +155,59 @@ def _check(db, devices, hours, t, plant_id=None):
                 _record(db, eid, p.id, "low" if value < limits[0] else "high", t, value, limits, plant_id=plant_id)
 
 
+def _evaluate(db, plants, first, hour):
+    if first is None or first > hour:
+        return
+    points = [p for devices in plants.values() for runs, values in devices.values() for p in runs + values]
+    if not points:
+        return
+    first = max(first, hour - (CATCH_UP - 1) * HOUR)
+    hours = Hours(points, first - DAYS * DAY, hour + HOUR)
+    for t in range(first, hour + HOUR, HOUR):
+        for pid, devices in plants.items():
+            _check(db, devices, hours, t, pid)
+        db.flush()
+
+
 def run_due(now=None):
-    """接收服务每分钟调一次；每个整点实际只算一次。出错只记日志，不影响接收和报表。"""
-    hour = (int(now or time.time()) - WAIT) // HOUR * HOUR - HOUR  # 最后一个走完的小时
+    """接收服务的预警线程每分钟调一次；无运行位时仍只需原来的整点检查。"""
+    now = int(now or time.time())
+    hour = (now - WAIT) // HOUR * HOUR - HOUR
     try:
         with SessionLocal() as db:
-            mark = db.get(AppSetting, MARK)
-            if mark and mark.value >= hour:
+            marks = {s.key: s for s in db.scalars(select(AppSetting).where(AppSetting.key.in_([MARK, PENDING])))}
+            mark, pending = marks.get(MARK), marks.get(PENDING)
+            due = not mark or mark.value < hour
+            if not due and not pending:
                 return
-            plants = {pid: _devices(db, pid) for pid in db.scalars(select(Plant.id).where(Plant.enabled))}
-            points = [p for devices in plants.values() for runs, values in devices.values() for p in runs + values]
-            if not points:
+            regular, words, pairs = {}, {}, {}
+            for pid in db.scalars(select(Plant.id).where(Plant.enabled)):
+                for eid, device in _devices(db, pid).items():
+                    bits = {p.id: p.source for p in device[0] if isinstance(p, RunBit)}
+                    pairs.update(bits)
+                    group = words if bits else regular
+                    group.setdefault(pid, {})[eid] = device
+            if not regular and not words and not pending:
                 return
-            first = max(mark.value + HOUR, hour - (CATCH_UP - 1) * HOUR) if mark else hour
-            hours = Hours(points, first - DAYS * DAY, hour + HOUR)
-            for t in range(first, hour + HOUR, HOUR):
-                for pid, devices in plants.items():
-                    _check(db, devices, hours, t, pid)
-                db.flush()
-            db.merge(AppSetting(key=MARK, value=hour))
+            first = mark.value + HOUR if mark else hour
+            if due:
+                _evaluate(db, regular, first, hour)
+                db.merge(AppSetting(key=MARK, value=hour))
+                if words:
+                    if not pending:
+                        request_backfill(db)
+                        pending = db.get(AppSetting, PENDING, with_for_update=True)
+                    if pending.value is None:
+                        pending.value = first
+            db.commit()  # 补算时不占业务库连接，也不推迟普通开关量设备的判断
+            if not pending:
+                return
+            # 即使本小时已算出「停」，过去同一钟点的样本还没补完也会误判平时在运行。
+            # 等完整一轮再从待判的第一个小时追算。崩溃重启后也不会跳过它。
+            if pairs and not history().fill_run_hours(pairs, hour, BIT_LIMIT, minute=now // 60):
+                return
+            _evaluate(db, words, pending.value, hour)
+            db.delete(pending)
             db.commit()
     except Exception:
         log.error("WinCC 异常预警计算失败", exc_info=True)

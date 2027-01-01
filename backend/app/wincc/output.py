@@ -38,10 +38,7 @@ def _snapshot():
         return _cached[1]
 
 
-def _live(db, configured):
-    # 在借历史库连接前释放主库连接，避免并发请求占满同一个 PostgreSQL 连接池。
-    db.commit()
-    raw = _snapshot()
+def source_data(configured, raw):
     now = millis()
     data = {}
     for code, s in configured.items():
@@ -50,6 +47,20 @@ def _live(db, configured):
             item = {}
         data[code] = (state(item, now), item)
     return now, data
+
+
+def _live(db, configured):
+    # 在借历史库连接前释放主库连接，避免并发请求占满同一个 PostgreSQL 连接池。
+    db.commit()
+    return source_data(configured, _snapshot())
+
+
+def sample(pid, st, item, newest):
+    value, quality, at = item.get("values", {}).get(str(pid), (None, None, None))
+    good = quality is not None and quality & 192 == 192 and value is not None
+    gap = max(5000, 3 * (item.get("period_ms") or 1000))
+    fresh = good and st == "online" and at is not None and newest - at <= gap
+    return value if fresh else None, quality, at, good, fresh
 
 
 def status(db, selection):
@@ -87,12 +98,9 @@ def latest(db, selection, ids=None, source=None):
     for p in points:
         st, item = data[p.source]
         key = str(p.id)
-        value, quality, at = item.get("values", {}).get(key, (None, None, None))
-        good = quality is not None and quality & 192 == 192 and value is not None
-        gap = max(5000, 3 * (item.get("period_ms") or 1000))
-        fresh = good and st == "online" and at is not None and newest[p.source] - at <= gap
+        value, quality, at, good, fresh = sample(p.id, st, item, newest[p.source])
         alarm = item.get("alarms", {}).get(key)
-        rows.append(dict(id=p.id, source=p.source, item_id=p.item_id, value=value if fresh else None,
+        rows.append(dict(id=p.id, source=p.source, item_id=p.item_id, value=value,
                          quality=quality, good=good, fresh=fresh, at=at, unit=p.unit,
                          alarm=alarm if fresh and alarm in ("lo", "hi") else None))
     return rows
