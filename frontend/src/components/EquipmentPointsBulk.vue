@@ -7,6 +7,7 @@ import {
   ElButton, ElCheckbox, ElDialog, ElInput, ElMessage, ElOption, ElPagination, ElRadioButton, ElRadioGroup, ElSelect, ElTag,
 } from 'element-plus'
 import api from '../api'
+import StatusBits from './StatusBits.vue'
 import SharedNote from './SharedNote.vue'
 import { useAuth } from '../stores/auth'
 import { translateError } from '../apiErrors'
@@ -22,8 +23,8 @@ const MAX_POINTS = 5000
 const PER_DEVICE = 200
 const MAX_ABBR = 500
 const ROLES = ['run', 'fault', 'other']
-// 累计值一直涨、状态字是一串位，都不能按「正常范围」判断，关联了只会误报，默认不勾
-const SKIP = ['total', 'status']
+// 累计值一直涨，不能按「正常范围」判断；没有定下第几位的状态字也不行。关联了只会误报，默认不勾
+const skip = (p) => p.quantity === 'total' || (p.quantity === 'status' && p.run_bit == null && p.fault_bit == null)
 const rows = ref([])
 const devices = ref(new Map())
 const view = ref('best')
@@ -42,7 +43,7 @@ const deviceName = (id) => {
 const pointName = (p) => tri(p.name) || p.alias
 const isFree = (p) => !p.linked.length && !p.hidden_links
 // 只剩默认不勾的点也算做完，不然会一直留在「有建议」里；一个都没关联过的不算
-const isDone = (g) => !g.points.some((p) => isFree(p) && !(SKIP.includes(p.quantity) && g.points.some((x) => !isFree(x))))
+const isDone = (g) => !g.points.some((p) => isFree(p) && !(skip(p) && g.points.some((x) => !isFree(x))))
 const kind = (g) => (isDone(g) ? 'done' : g.best ? 'best' : 'unknown')
 const counts = computed(() => {
   const n = { best: 0, unknown: 0, done: 0 }
@@ -94,7 +95,8 @@ function restore(old, saved) {
         const taken = p.linked.some((id) => !x.linked.includes(id)) || p.hidden_links > x.hidden_links
         p.onSet = x.onSet
         p.on = !taken && (x.onSet ? x.on : p.on && x.on)
-        if (x.roleSet && p.kind === x.kind) { p.role = x.role; p.roleSet = true } // 开关量变成数值量，旧用途不能用了
+        if (x.roleSet && p.kind === x.kind) { p.role = x.role; p.roleSet = true }
+        if (x.bitsSet && p.kind === x.kind) { p.run_bit = x.run_bit; p.fault_bit = x.fault_bit; p.bitsSet = true } // 开关量变成数值量，旧用途不能用了
       }
     }
   }
@@ -107,9 +109,10 @@ async function load(saved = new Set()) {
     const { data } = await api.get('/equipment-points/groups', { params })
     if (mine !== request) return
     devices.value = new Map(data.equipment.map((d) => [d.id, { ...d, text: [d.code, ...Object.values(d.name), ...Object.values(d.area)].join(' ').toLowerCase() }]))
+    for (const g of data.groups) for (const p of g.points) { p.run_bit = p.bits?.run ?? null; p.fault_bit = p.bits?.fault ?? null }
     rows.value = data.groups.map((g) => ({
       ...g, view: kind(g), device: g.best, on: false, touched: false,
-      points: g.points.map((p) => ({ ...p, on: isFree(p) && !SKIP.includes(p.quantity) })),
+      points: g.points.map((p) => ({ ...p, on: isFree(p) && !skip(p) })),
       text: [g.prefix, g.source_name, ...g.points.flatMap((p) => [p.item_id, p.alias, ...Object.values(p.name)]), ...g.candidates.map((c) => deviceName(c.equipment_id))].join(' ').toLowerCase(),
     })).sort((a, b) => b.points.length - a.points.length || a.prefix.localeCompare(b.prefix))
     restore(old, saved)
@@ -122,7 +125,7 @@ async function load(saved = new Set()) {
       // 已经存进去了，先在本页记上，免得再选同一台时算错上限
       const pts = chosenPoints(g)
       devices.value.get(g.device).linked_count += pts.length
-      for (const p of pts) { p.linked.push(g.device); p.linked_roles[g.device] = p.role }
+      for (const p of pts) { p.linked.push(g.device); p.linked_roles[g.device] = p.role; p.linked_bits[g.device] = { run: p.run_bit, fault: p.fault_bit } }
       g.on = false
       g.view = kind(g)
     }
@@ -163,6 +166,7 @@ function pick(g, id) {
   g.on = !!id
   g.touched = true
 }
+const bitText = (b) => [b?.run != null && `${t('epts.run')} = ${t('ebit.bit', { n: b.run })}`, b?.fault != null && `${t('epts.fault')} = ${t('ebit.bit', { n: b.fault })}`].filter(Boolean).join(' · ')
 const whyOf = (g) => g.candidates.find((c) => c.equipment_id === g.device)?.why || []
 function toggleOpen(g) {
   const s = new Set(expanded.value)
@@ -185,7 +189,7 @@ async function save() {
   const saved = new Set(ready.value.map((g) => g.key))
   for (const g of ready.value) {
     const list = items.get(g.device) || items.set(g.device, []).get(g.device)
-    for (const p of chosenPoints(g)) list.push({ point_id: p.id, role: p.role })
+    for (const p of chosenPoints(g)) list.push({ point_id: p.id, role: p.role, run_bit: p.run_bit, fault_bit: p.fault_bit })
   }
   saving.value = true
   try {
@@ -309,12 +313,14 @@ async function closeAbbr(done) {
               <span v-if="pointName(p)" class="eptb-muted"> {{ pointName(p) }}</span>
               <span v-if="p.unit" class="eptb-muted"> [{{ p.unit }}]</span>
             </el-checkbox>
-            <el-tag v-if="p.linked.includes(g.device)" size="small" type="success">{{ t(p.kind === 'bool' ? 'epts.' + p.linked_roles[g.device] : 'eptb.q_' + p.quantity) }}</el-tag>
+            <el-tag v-if="p.linked.includes(g.device)" size="small" type="success">{{ p.kind === 'bool' ? t('epts.' + p.linked_roles[g.device]) : [t('eptb.q_' + p.quantity), bitText(p.linked_bits[g.device])].filter(Boolean).join(' · ') }}</el-tag>
             <el-select v-else-if="p.kind === 'bool'" v-model="p.role" size="small" :disabled="saving" :aria-label="t('epts.role')" class="eptb-role" @change="g.touched = p.roleSet = true">
               <el-option v-for="r in ROLES" :key="r" :value="r" :label="t('epts.' + r)" />
             </el-select>
             <el-tag v-else size="small" type="info">{{ t('eptb.q_' + p.quantity) }}</el-tag>
             <span v-if="p.linked.length || p.hidden_links" class="eptb-muted eptb-linked">{{ t('eptb.linked', { c: p.linked.map((id) => devices.get(id)?.code || '#' + id).join(', ') || p.hidden_links }) }}</span>
+            <StatusBits v-if="p.quantity === 'status' && p.kind !== 'bool' && !p.linked.includes(g.device)" v-model:run="p.run_bit" v-model:fault="p.fault_bit" class="eptb-bits"
+                        :value="p.value" :source="p.bits?.source" :disabled="saving" @change="g.touched = p.bitsSet = true" />
           </div>
         </div>
       </div>
@@ -360,6 +366,7 @@ async function closeAbbr(done) {
 .eptb-pt { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 2px 0; }
 .eptb-pc { height: auto; min-height: 24px; white-space: normal; margin: 0; flex: 1; min-width: 200px; overflow-wrap: anywhere; }
 .eptb-role { width: 150px; }
+.eptb-bits { flex-basis: 100%; padding-left: 22px; }
 .eptb-page { height: 32px; display: flex; align-items: center; justify-content: center; }
 .eptb-sum { margin-right: 12px; }
 .eptb-bad { min-height: 20px; margin: 4px 0 0; font-size: 12px; color: var(--el-color-danger); overflow-wrap: anywhere; }

@@ -11,6 +11,7 @@ import { useAuth } from '../stores/auth'
 import { translateError } from '../apiErrors'
 import { confirmBox } from '../confirm'
 import { localText } from '../i18n'
+import StatusBits from './StatusBits.vue'
 
 const props = defineProps({ equipment: { type: Object, default: null } })
 const auth = useAuth()
@@ -21,7 +22,7 @@ const MAX = 200 // 一次最多画这么多行，再多就搜索
 const LIMIT = 200 // 一台设备最多关联这么多点（和后端一致）
 const ROLES = ['run', 'fault', 'other']
 const data = ref(null)
-const links = ref(new Map()) // 点 id → { part_id, role }
+const links = ref(new Map()) // 点 id → { part_id, role, run_bit, fault_bit, word }；word = 按状态字用
 let drafts = new Map() // 取消勾选时留着填过的用途和部件，再勾回来不用重填
 const view = ref('pick')
 const q = ref('')
@@ -43,13 +44,13 @@ const found = computed(() => {
 })
 const shown = computed(() => found.value.slice(0, MAX))
 const suggestions = computed(() => items.value.filter((p) => p.suggested && p.usable && !links.value.has(p.id)))
-const state = () => JSON.stringify([...links.value].sort((a, b) => a[0] - b[0]).map(([id, l]) => [id, l.part_id, l.role]))
+const state = () => JSON.stringify([...links.value].sort((a, b) => a[0] - b[0]).map(([id, l]) => [id, l.part_id, l.role, l.run_bit, l.fault_bit]))
 const dirty = computed(() => state() !== saved)
 
 function fill(body) {
   data.value = body
   drafts = new Map()
-  links.value = new Map(body.items.filter((p) => p.linked).map((p) => [p.id, { part_id: p.part_id, role: p.role }]))
+  links.value = new Map(body.items.filter((p) => p.linked).map((p) => [p.id, { part_id: p.part_id, role: p.role, run_bit: p.run_bit, fault_bit: p.fault_bit, word: p.run_bit != null || p.fault_bit != null }]))
   saved = state()
 }
 watch(open, async (v) => {
@@ -72,11 +73,19 @@ watch(open, async (v) => {
 })
 function toggle(p, on) {
   if (on) {
-    links.value.set(p.id, drafts.get(p.id) || { part_id: p.linked ? p.part_id : null, role: p.role })
+    links.value.set(p.id, drafts.get(p.id) || { part_id: p.linked ? p.part_id : null, role: p.role, run_bit: p.bits?.run ?? null, fault_bit: p.bits?.fault ?? null, word: !!p.bits })
   } else {
     drafts.set(p.id, { ...links.value.get(p.id) })
     links.value.delete(p.id)
   }
+}
+// 「状态字」只在页面上是一种用途：存的是 role = other 加第几位
+function setRole(p, v) {
+  const l = links.value.get(p.id)
+  l.word = v === 'word'
+  l.role = l.word ? 'other' : v
+  l.run_bit = l.word ? (p.bits ? p.bits.run : 1) : null
+  l.fault_bit = l.word ? (p.bits ? p.bits.fault : 2) : null
 }
 const full = computed(() => links.value.size >= LIMIT)
 const addable = computed(() => Math.min(suggestions.value.length, LIMIT - links.value.size))
@@ -103,7 +112,7 @@ async function save() {
   if (!dirty.value || saving.value) return
   saving.value = true
   try {
-    const body = { rev: data.value.rev, items: [...links.value].map(([point_id, l]) => ({ point_id, part_id: l.part_id || null, role: l.role })) }
+    const body = { rev: data.value.rev, items: [...links.value].map(([point_id, l]) => ({ point_id, part_id: l.part_id || null, role: l.role, run_bit: l.run_bit, fault_bit: l.fault_bit })) }
     fill((await api.put(`/equipment/${props.equipment.id}/wincc-points`, body, { params, silent: true })).data)
     ElMessage.success(t('common.saved'))
     open.value = false
@@ -155,13 +164,15 @@ const cancel = () => beforeClose(() => { open.value = false })
             {{ [`${p.source_name} · ${p.item_id}`, p.unit, p.others.length && t('epts.also', { c: p.others.join(', ') })].filter(Boolean).join(' · ') }}
           </div>
           <div v-if="view === 'chosen' && links.has(p.id)" class="epts-set">
-            <el-select v-model="links.get(p.id).role" size="small" :disabled="saving" :aria-label="t('epts.role')" class="epts-sel">
+            <el-select :model-value="links.get(p.id).word ? 'word' : links.get(p.id).role" size="small" :disabled="saving" :aria-label="t('epts.role')" class="epts-sel" @change="(v) => setRole(p, v)">
               <el-option v-for="r in ROLES" :key="r" :value="r" :label="t('epts.' + r)" :disabled="r !== 'other' && p.kind !== 'bool'" />
+              <el-option value="word" :label="t('ebit.word')" :disabled="p.kind === 'bool'" />
             </el-select>
             <el-select v-model="links.get(p.id).part_id" size="small" :disabled="saving" clearable :placeholder="t('epts.part')" :aria-label="t('epts.part')" class="epts-sel">
               <el-option v-for="x in partsFor(p.id)" :key="x.id" :value="x.id" :label="partName(x)" />
             </el-select>
             <el-button size="small" link type="danger" :disabled="saving" @click="toggle(p, false)">{{ t('epts.remove') }}</el-button>
+            <StatusBits v-if="links.get(p.id).word" v-model:run="links.get(p.id).run_bit" v-model:fault="links.get(p.id).fault_bit" class="epts-bits" :value="p.value" :source="p.bits?.source" :disabled="saving" />
           </div>
         </div>
         <p v-if="!shown.length" class="epts-muted">{{ t(q ? 'epts.empty' : view === 'chosen' ? 'epts.none' : 'epts.nopts') }}</p>
@@ -189,5 +200,6 @@ const cancel = () => beforeClose(() => { open.value = false })
 .epts-sub { overflow-wrap: anywhere; }
 .epts-set { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
 .epts-sel { width: 180px; }
+.epts-bits { flex-basis: 100%; }
 @media (max-width: 767px) { .epts-line { min-height: 48px; } .epts-sel { width: 100%; } }
 </style>
