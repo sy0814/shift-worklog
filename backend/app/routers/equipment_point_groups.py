@@ -7,28 +7,22 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlalchemy import select, text
 
-from .. import audit, equipment_access as access, permissions
+from .. import audit, permissions
 from ..db import begin_sqlite_write
 from ..equipment_point_groups import build_groups
-from ..models import AppSetting, Equipment, EquipmentPoint, WinccPoint, WinccSource
+from ..models import AppSetting, EquipmentPoint, WinccPoint, WinccSource
 from ..wincc import anomalies, scope
 from . import equipment_point_hints as hints, equipment_points as links
 from .equipment_points import DB, Linker
 from .wincc import Target
 
 router = APIRouter(prefix="/api/equipment-points", tags=["equipment"])
-ABBR = "equipment_point_abbr"
-_LANGS = ("zh", "sr", "en")
-
-
-def _abbr(db):
-    row = db.get(AppSetting, ABBR)
-    return row.value if row else dict(rev=0, items=[])
+ABBR = hints.ABBR
 
 
 @router.get("/abbr")
 def get_abbr(db: DB, who: Linker):
-    return _abbr(db)
+    return hints.abbreviations(db)
 
 
 class Abbreviation(BaseModel):
@@ -66,21 +60,10 @@ def put_abbr(body: AbbrIn, db: DB, who: Linker):
     return new
 
 
-def _tri(obj, field):
-    return {lang: getattr(obj, f"{field}_{lang}") for lang in _LANGS}
-
-
 @router.get("/groups")
 def get_groups(db: DB, who: Linker, target: Target):
-    local = (Equipment.plant_id == target) | Equipment.company_shared
-    query = select(Equipment).where(access.visible(who), local).order_by(Equipment.id)
-    visible = set()
-    equipment = []
-    for e in db.scalars(query):
-        visible.add(e.id)
-        if e.is_active and access.allowed(who, "equipment.manage", e):
-            equipment.append(dict(id=e.id, code=e.code, name=_tri(e, "name"), area=_tri(e, "area"),
-                                  plant_id=e.plant_id, company_shared=e.company_shared))
+    pool, visible, managed = hints.equipment_pool(db, who, target)
+    equipment = [e for e in pool if e["id"] in managed]
     permissions.require(bool(equipment), "no permission to manage equipment")
 
     linked = defaultdict(list)
@@ -106,10 +89,10 @@ def get_groups(db: DB, who: Linker, target: Target):
              .join(WinccSource, WinccSource.code == WinccPoint.source)
              .where(WinccPoint.active, ~WinccSource.deleted, WinccSource.plant_id == target).order_by(WinccPoint.source, WinccPoint.id))
     points = (dict(id=p.id, source=p.source, source_name=name, plant_id=plant, item_id=p.item_id,
-                   alias=p.alias, name=_tri(p, "name"), unit=p.unit, kind=p.kind,
+                   alias=p.alias, name=hints.tri(p, "name"), unit=p.unit, kind=p.kind,
                    linked=linked[p.id], hidden_links=hidden[p.id]) for p, name, plant in db.execute(query))
     names, bits = hints.screen_hints(db, who, target)
-    groups = build_groups(equipment, points, _abbr(db)["items"], names)
+    groups = build_groups(pool, points, hints.abbreviations(db)["items"], names, allowed=managed)
     for group in groups:
         group["plant_id"] = plants[group["source"]]
         for p in group["points"]:

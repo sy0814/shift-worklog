@@ -159,12 +159,20 @@ class Redactor:
             for key in ("content", "reasoning_content"):
                 if isinstance(m.get(key), str):
                     m[key] = self.mask(m[key])
+                elif isinstance(m.get(key), list):
+                    m[key] = [item | {"text": self.mask(item["text"])}
+                              if isinstance(item, dict) and isinstance(item.get("text"), str) else item
+                              for item in m[key]]
             if m.get("tool_calls"):
                 m["tool_calls"] = [c | {"function": c["function"] | {"arguments": self.mask(c["function"].get("arguments") or "")}}
                                    if isinstance(c.get("function"), dict) else c for c in m["tool_calls"]]
             messages.append(m)
         if self.real and messages and messages[0].get("role") == "system":
-            messages[0]["content"] += NOTE
+            content = messages[0].get("content")
+            if isinstance(content, str):
+                messages[0]["content"] = content + NOTE
+            elif isinstance(content, list):
+                content.append({"type": "text", "text": NOTE})
         return body | {"messages": messages}
 
     def _text(self, s: str, latin: bool) -> str:
@@ -231,5 +239,9 @@ def external_qa_allowed(db) -> bool:
     return row is None or row.value is True
 
 
+def content_redactor(*, translating: bool = False) -> Redactor:
+    return Redactor(*_people(), _things(translating))
+
+
 def redactor(base_url: str, *, translating: bool = False) -> Redactor | None:
-    return None if is_local(base_url) else Redactor(*_people(), _things(translating))
+    return None if is_local(base_url) else content_redactor(translating=translating)

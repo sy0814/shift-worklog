@@ -9,13 +9,14 @@
 import io
 import re
 from datetime import datetime
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
 from pathlib import Path
 from openpyxl import Workbook, load_workbook
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -296,6 +297,7 @@ class PartExpected(BaseModel):
     name: Trilingual | None = None
     model: str | None = None
     manufacturer: str | None = None
+    technical_parameters: str | None = None
     quantity: int | None = None
     no_spare: bool | None = None
 
@@ -306,6 +308,7 @@ class PartIn(BaseModel):
     name: Trilingual | None = None
     model: str | None = Field(default=None, max_length=200)  # 型号规格；送 "" 清空
     manufacturer: str | None = Field(default=None, max_length=200)  # 厂家；送 "" 清空
+    technical_parameters: str | None = Field(default=None, max_length=10000)
     no_spare: bool | None = None  # 不需要备件
     sort_order: int | None = None
     is_active: bool | None = None
@@ -320,6 +323,7 @@ class PartOut(BaseModel):
     used: bool
     model: str | None = None
     manufacturer: str | None = None
+    technical_parameters: str = ""
     no_spare: bool = False
     photo_url: str | None = None
     photo_from_spare: bool = False  # 部件自己没传图片，用的是型号 + 厂家一样的备件的图片
@@ -330,12 +334,28 @@ class PartsCopy(BaseModel):
     equipment_id: int
 
 
+class PartsBatch(BaseModel):
+    ids: list[StrictInt] = Field(min_length=1, max_length=500)
+    action: Literal["deactivate", "reactivate", "delete", "no_spare", "need_spare"]
+
+
+class SkippedPart(BaseModel):
+    id: int
+    reason: Literal["used", "unused", "same"]
+
+
+class PartsBatchOut(BaseModel):
+    parts: list[PartOut]
+    done: int
+    skipped: list[SkippedPart]
+
+
 def _parts(db, eid):
     return list(db.scalars(equipment_parts.parts_query().where(EquipmentPart.equipment_id == eid)))
 
 
-def _part_owner(db, eid, user=None, perm="equipment.manage", *, who=None):
-    equipment = db.get(Equipment, eid, with_for_update=True) if user else db.get(Equipment, eid)
+def _part_owner(db, eid, user=None, perm="equipment.manage", *, who=None, lock=True):
+    equipment = db.get(Equipment, eid, with_for_update=True) if user and lock else db.get(Equipment, eid)
     if equipment is None:
         raise HTTPException(404, "equipment not found")
     if user:
@@ -353,9 +373,11 @@ def _part_names(name):
     return values
 
 
-def _add_part(db, user, eid, names, order, model=None, photo_path=None, manufacturer=None, no_spare=False, quantity=1):
+def _add_part(db, user, eid, names, order, model=None, photo_path=None, manufacturer=None, no_spare=False, quantity=1,
+              technical_parameters=""):
     columns = {f"name_{l}": value for l, value in names.items()} | {
-        "quantity": quantity, "model": model or None, "manufacturer": manufacturer or None, "no_spare": bool(no_spare), "photo_path": photo_path}
+        "quantity": quantity, "model": model or None, "manufacturer": manufacturer or None,
+        "technical_parameters": technical_parameters, "no_spare": bool(no_spare), "photo_path": photo_path}
     part = EquipmentPart(equipment_id=eid, sort_order=order, **columns)
     db.add(part)
     db.flush()
@@ -371,13 +393,17 @@ def _spare_brief(spare):
             "model": spare.model, "manufacturer": spare.manufacturer, "unit": spare.unit, "available_qty": available}
 
 
-def _parts_out(db, eid, user):
+def _used_parts(db, eid):
     from .. import task_equipment
 
+    return task_equipment.used_parts(db, eid) | set(db.scalars(select(EquipmentPoint.part_id).where(
+        EquipmentPoint.equipment_id == eid, EquipmentPoint.part_id.is_not(None))))
+
+
+def _parts_out(db, eid, user):
     who = permissions.who(db, user)
     readonly = access.read_only(db, who, eid)
-    used = set() if readonly else task_equipment.used_parts(db, eid) | set(db.scalars(
-        select(EquipmentPoint.part_id).where(EquipmentPoint.equipment_id == eid)))
+    used = set() if readonly else _used_parts(db, eid)
     parts = _parts(db, eid)
     equipment = db.get(Equipment, eid)
     matches = {} if readonly else part_match.spares_by_part(db, parts, equipment)
@@ -393,6 +419,7 @@ def _parts_out(db, eid, user):
         visible = [_spare_brief(s) for s in spares if who.dept_ok("spare.view", s.department_id)]
         out.append(PartOut(id=p.id, quantity=p.quantity, name=equipment_parts.brief(p), sort_order=p.sort_order,
                            is_active=p.is_active, used=p.id in used, model=p.model, manufacturer=p.manufacturer,
+                           technical_parameters=p.technical_parameters,
                            no_spare=bool(p.no_spare), photo_url=photo, photo_from_spare=from_spare, spares=visible))
     return out
 
@@ -404,12 +431,15 @@ def list_parts(eid: int, db: Session = Depends(get_db), user: User = Depends(get
 
 
 @router.post("/{eid}/parts", response_model=list[PartOut], status_code=201)
-def add_part(eid: int, body: PartIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def add_part(eid: int, body: PartIn, response: Response, db: Session = Depends(get_db),
+             user: User = Depends(get_current_user)):
     _part_owner(db, eid, user)
     order = max((p.sort_order for p in _parts(db, eid)), default=-1) + 1
     pid = _add_part(db, user, eid, _part_names(body.name), order, (body.model or "").strip() or None,
-                    manufacturer=(body.manufacturer or "").strip() or None, no_spare=bool(body.no_spare), quantity=body.quantity)
+                    manufacturer=(body.manufacturer or "").strip() or None, no_spare=bool(body.no_spare),
+                    quantity=body.quantity, technical_parameters=(body.technical_parameters or "").strip())
     db.commit()
+    response.headers["X-Created-Id"] = str(pid)
     translation_service.enqueue_part(pid)
     return _parts_out(db, eid, user)
 
@@ -432,7 +462,8 @@ def copy_parts(eid: int, body: PartsCopy, db: Session = Depends(get_db), user: U
         keys = {(l, v.casefold()) for l, v in names.items() if v}
         if p.is_active and not (known & keys):
             added.append(_add_part(db, user, eid, names, order, p.model, p.photo_path,
-                                   manufacturer=p.manufacturer, no_spare=p.no_spare, quantity=p.quantity))
+                                   manufacturer=p.manufacturer, no_spare=p.no_spare, quantity=p.quantity,
+                                   technical_parameters=p.technical_parameters))
             known.update(keys)
             order += 1
     db.commit()
@@ -482,6 +513,8 @@ def update_part(eid: int, pid: int, body: PartIn, response: Response, db: Sessio
         changes["model"] = (body.model or "").strip() or None
     if "manufacturer" in body.model_fields_set:
         changes["manufacturer"] = (body.manufacturer or "").strip() or None
+    if body.technical_parameters is not None:
+        changes["technical_parameters"] = body.technical_parameters.strip()
     if "quantity" in body.model_fields_set:
         changes["quantity"] = body.quantity
     if body.no_spare is not None:
@@ -557,7 +590,42 @@ def delete_part(eid: int, pid: int, db: Session = Depends(get_db), user: User = 
 
 def _audit_part_deletion(db, user, part):
     audit.log(db, user_id=user.id, action="delete", entity="equipment_part", entity_id=part.id,
-              old={"equipment_id": part.equipment_id, "name": equipment_parts.names(part)})
+              old={"equipment_id": part.equipment_id, **change_undo.part_snapshot(part)})
+
+
+@router.post("/{eid}/parts/batch", response_model=PartsBatchOut)
+def batch_parts(eid: int, body: PartsBatch, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    begin_sqlite_write(db)
+    _part_owner(db, eid, user)
+    ids = list(dict.fromkeys(body.ids))
+    if any(pid < 1 or pid > 2147483647 for pid in ids):
+        raise HTTPException(404, "equipment part not found")
+    query = select(EquipmentPart).where(EquipmentPart.equipment_id == eid, EquipmentPart.id.in_(ids))
+    parts = {p.id: p for p in db.scalars(query.order_by(EquipmentPart.id).with_for_update())}
+    if len(parts) != len(ids):
+        raise HTTPException(404, "equipment part not found")
+
+    action = body.action
+    used = _used_parts(db, eid) if action in ("deactivate", "delete") else set()
+    changes = {
+        "deactivate": {"is_active": False}, "reactivate": {"is_active": True},
+        "no_spare": {"no_spare": True}, "need_spare": {"no_spare": False},
+    }
+    skipped = []
+    for pid in ids:
+        part = parts[pid]
+        if action == "delete":
+            if pid in used:
+                skipped.append({"id": pid, "reason": "used"})
+            else:
+                _audit_part_deletion(db, user, part)
+                db.delete(part)
+        elif action == "deactivate" and part.is_active and pid not in used:
+            skipped.append({"id": pid, "reason": "unused"})
+        elif not audit.log_changes(db, part, changes[action], user_id=user.id, entity="equipment_part", entity_id=pid):
+            skipped.append({"id": pid, "reason": "same"})
+    db.commit()
+    return PartsBatchOut(parts=_parts_out(db, eid, user), done=len(ids) - len(skipped), skipped=skipped)
 
 
 # ---------------- Excel 导入 / 导出 ----------------
