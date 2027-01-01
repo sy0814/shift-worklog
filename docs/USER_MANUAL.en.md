@@ -509,6 +509,8 @@ The details drawer has separate "Main technical parameters" and "Manufacturer" f
 
 **AI read photos:** in the parts catalog click “AI read photos”, choose photos, start, check and save, the same way as for equipment parts (see “Equipment”). The manufacturer part number is read too. A new spare needs a model; if it is unreadable, copy it from the real part. “AI read” is also below the photo when you add or edit a spare. This needs the permission to manage part details.
 
+**Change codes in bulk** (for example to company material codes; needs both the import and manage spare permissions): in the parts catalog click “Change codes in bulk”, then download the template or use your own Excel file with “Old code” and “New code” columns. If there is a “Confirm” column, only rows with “yes” are processed. The file is checked first; one bad row blocks the whole change. Only the code changes; stock, usage records, photos and equipment stay the same. The old code can still be searched, and the details list “Former codes”. Back up first; the batch cannot be undone as a whole, so to go back upload a table with the two columns swapped. **Do not change codes through the Excel part-detail import**, which would create a second part.
+
 **Task material is issued only once:**
 1. Link the part to the ball mill in its applicable equipment. Choose the ball mill when creating a maintenance project; sub-tasks inherit the equipment. Task details recommend its parts, with an option to search all parts.
 2. In task material, search a model such as `6ES7532-5HF00-0AB0`, select a location and quantity 1, and press "Request material". This reserves availability. The task and stock page show the same pending request; it is not yet an issue.
