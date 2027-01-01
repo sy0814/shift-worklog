@@ -24,7 +24,7 @@ public record Reading(object? Value, ushort Quality, long? SourceMs = null)
 // 只保留包体。每次真正发出前再填发送时间、标志并签名。
 public record Packet(byte Type, uint Version, ushort Count, byte[] Body);
 public record Heartbeat(string protocol, string state, string error, int points, int good,
-    int period_ms, long spool_oldest, string app = "1.1.0");
+    int period_ms, long spool_oldest, string app = V4.App);
 
 /// <summary>
 /// AES-256-GCM 加密。每次启动随机取 salt，由来源密钥派生这次专用的密钥。
@@ -72,6 +72,8 @@ public sealed class Sealer : IDisposable
 
 public static class V4
 {
+    /// <summary>采集端版本，随心跳发出</summary>
+    public const string App = "1.2.0";
     // 外层 32 + 内层包头 40 + 校验 16
     public const int MaxBody = 1200 - 32 - 40 - 16;
     public const int MaxValues = (MaxBody - 8) / 20;
@@ -104,6 +106,10 @@ public static class V4
 
     public static Packet Pulse(uint version, Heartbeat status) =>
         new(3, version, 0, JsonSerializer.SerializeToUtf8Bytes(status, HeartbeatJson));
+
+    /// <summary>服务主进程的心跳，见 ServiceBeat</summary>
+    public static Packet Service(ServiceStatus status) =>
+        new(6, 0, 0, JsonSerializer.SerializeToUtf8Bytes(status, HeartbeatJson));
 
     public static IEnumerable<Packet> Data(uint version, long sampleMs, IEnumerable<(ushort Index, Reading Value)> rows)
     {

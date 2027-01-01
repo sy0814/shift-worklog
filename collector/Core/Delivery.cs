@@ -39,6 +39,11 @@ public sealed class Delivery
     bool preferRetry, preferData;
     volatile bool hurry;
     public long Failures => Interlocked.Read(ref failures);
+    long blocked;
+    volatile string blockedError = "";
+    /// <summary>本机发不出去的次数（网线、网卡、路由），不含队列满</summary>
+    public long Blocked => Interlocked.Read(ref blocked);
+    public string BlockedError => blockedError;
 
     public Delivery(Source source, Action<byte[]> send, Action<string> log, TimeProvider? clock = null, ulong after = 0)
     {
@@ -90,7 +95,12 @@ public sealed class Delivery
         {
             send(V4.Encode(p, source.Code, flags, session, seq, clock.GetUtcNow().ToUnixTimeMilliseconds(), seal));
         }
-        catch (Exception e) { Failed(e.Message); }
+        catch (Exception e)
+        {
+            blockedError = e.Message;
+            Interlocked.Increment(ref blocked);
+            Failed(e.Message);
+        }
     }
 
     bool TryNext(out Packet packet)

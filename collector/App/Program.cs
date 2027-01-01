@@ -5,13 +5,15 @@ using System.Text.Json;
 
 namespace MicaCollector;
 
-internal record WorkerStatus(int Pid, Progress Progress, int Points, long SendFailures, long Oldest, string LastError);
+internal record WorkerStatus(int Pid, Progress Progress, int Points, long SendFailures, long Oldest, string LastError,
+    long Blocked = 0, string BlockedError = "");
 
 internal static class Program
 {
     internal const string ServiceName = "MicaCollector";
     internal static readonly Settings Config = new(Path.Combine(Settings.Root, "config.json"), new MachineSecrets());
     internal static string Status(char code) => Path.Combine(Settings.Root, $"{code}.status.json");
+    internal static string ServiceState(char code) => Path.Combine(Settings.Root, $"{code}.service.json");
     internal static string LogPath(string name) => Path.Combine(Settings.Root, name + ".log");
     internal static string Store(char code) => Path.Combine(Settings.Root, "archive", code.ToString());
     internal static string Pki(char code) => Path.Combine(Settings.Root, "pki", code.ToString());
@@ -157,6 +159,14 @@ internal static class Program
         {
             if (args.Length == 0) MessageBox.Show(ex.Message, "启动失败");
             else Log("service", string.Join(' ', args) + " 启动失败 " + ex.Message);
+            // 采集子进程因为出错退出：把原因留在状态文件里，服务心跳会带给 MICA。
+            if (args is ["--worker", { Length: 1 } worker])
+                try
+                {
+                    Settings.AtomicJson(Status(worker[0]), new WorkerStatus(Environment.ProcessId,
+                        new Progress("error", ex.Message, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 0), 0, 0, 0, ex.Message));
+                }
+                catch (Exception) { /* 写不进去就只留日志。 */ }
             return 1;
         }
     }
@@ -247,7 +257,7 @@ internal static class Worker
                 try
                 {
                     Settings.AtomicJson(Program.Status(s.Code), new WorkerStatus(Environment.ProcessId,
-                        p, s.Tags.Length, sender.Failures, archive.Oldest, Volatile.Read(ref lastError)));
+                        p, s.Tags.Length, sender.Failures, archive.Oldest, Volatile.Read(ref lastError), sender.Blocked, sender.BlockedError));
                 }
                 catch (Exception ex) { Error("状态更新失败 " + ex.Message); }
                 await Task.Delay(5000);
@@ -265,6 +275,7 @@ internal sealed class CollectorService : ServiceBase
 {
     readonly CancellationTokenSource stop = new();
     readonly List<Task> tasks = [];
+    readonly List<ServiceBeat> beats = [];
 
     public CollectorService()
     {
@@ -282,8 +293,27 @@ internal sealed class CollectorService : ServiceBase
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Program.Log("service", "清除旧转发状态失败 " + e.Message); }
         if (sources.Length == 0 && !relay) Program.Log("service", "没有启用的来源，服务空闲。启用后请重启服务。");
         foreach (var code in sources)
+        {
+            var beat = Beat(code);
+            // 心跳开不了也照常采集。
+            if (beat != null)
+            {
+                beats.Add(beat);
+                tasks.Add(Task.Run(() => beat.RunAsync(stop.Token)));
+            }
+            int reporter = 0;
+            long blocked = 0;
             tasks.Add(Task.Run(() => Watch(code.ToString(), ["--worker", code.ToString()], () =>
-                Program.ReadStatus(code) is { } s ? (s.Pid, s.Progress.Sequence) : null, stop.Token)));
+            {
+                if (Program.ReadStatus(code) is not { } s) return null;
+                // 上一个子进程留下的状态里，次数不能和新的比。
+                if (s.Pid != reporter) (reporter, blocked) = (s.Pid, s.Blocked);
+                if (s.Blocked > blocked) beat?.SendFailed(s.BlockedError);
+                blocked = s.Blocked;
+                beat?.WorkerError(s.LastError);
+                return (s.Pid, s.Progress.Sequence);
+            }, stop.Token, beat)));
+        }
         foreach (var code in Program.Config.AlarmCodes())
             tasks.Add(Task.Run(() => Watch(code + " 故障消息", ["--alarms", code.ToString()], () =>
                 Program.ReadAlarms(code) is { } s ? (s.Pid, s.Sequence) : null, stop.Token)));
@@ -293,12 +323,31 @@ internal sealed class CollectorService : ServiceBase
         Program.Log("service", "服务启动");
     }
 
-    static async Task Watch(string code, string[] arguments, Func<(int Pid, long Sequence)?> progress, CancellationToken token)
+    static ServiceBeat? Beat(char code)
+    {
+        void Log(string message) => Program.Log("service", $"{code} {message}");
+        try
+        {
+            var source = Program.Config.Load(code).Single(s => s.Enabled);
+            UdpOutput? output = null;
+            return new ServiceBeat(source, Program.ServiceState(code),
+                packet => (output ??= new UdpOutput(source.Target, source.Port)).Send(packet), Log);
+        }
+        catch (Exception e)
+        {
+            Log("服务心跳无法启动 " + e.Message);
+            return null;
+        }
+    }
+
+    static async Task Watch(string code, string[] arguments, Func<(int Pid, long Sequence)?> progress, CancellationToken token, ServiceBeat? beat = null)
     {
         int rapidFailures = 0;
         while (!token.IsCancellationRequested)
         {
             var lifetime = Stopwatch.StartNew();
+            bool hung = false;
+            int? exitCode = null;
             try
             {
                 var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, RedirectStandardInput = arguments[0] == "--alarms" };
@@ -308,6 +357,7 @@ internal sealed class CollectorService : ServiceBase
                 foreach (var argument in arguments) info.ArgumentList.Add(argument);
                 using var child = Process.Start(info)!;
                 Program.Log("service", $"{code} 已启动，进程号 {child.Id}");
+                beat?.WorkerStarted();
                 var timer = Stopwatch.StartNew();
                 var watchdog = new WorkerWatchdog(child.Id);
                 try
@@ -318,6 +368,7 @@ internal sealed class CollectorService : ServiceBase
                         var state = progress();
                         if (watchdog.TimedOut(timer.ElapsedMilliseconds, state?.Pid, state?.Sequence))
                         {
+                            hung = true;
                             Program.Log("service", $"{code} 心跳超过 60 秒未更新，结束并重启");
                             break;
                         }
@@ -331,7 +382,7 @@ internal sealed class CollectorService : ServiceBase
                         child.WaitForExit(5000);
                     }
                     if (!child.HasExited) child.Kill();
-                    child.WaitForExit(5000);
+                    if (child.WaitForExit(5000) && !hung) exitCode = child.ExitCode;
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
@@ -341,18 +392,24 @@ internal sealed class CollectorService : ServiceBase
                 // 只对连续快速退出退避，正常运行或看门狗超时仍在 3 秒后恢复。
                 rapidFailures = lifetime.ElapsedMilliseconds < 30000 ? rapidFailures + 1 : 0;
                 int delay = WorkerWatchdog.RestartDelay(rapidFailures);
-                Program.Log("service", $"{code} 子进程退出，{delay} 秒后重启");
+                try { progress(); } catch (Exception) { /* 只为带上它退出前写下的错误。 */ }
+                beat?.WorkerExited(hung ? "hung" : "exit", exitCode);
+                Program.Log("service", $"{code} 子进程退出（退出码 {exitCode?.ToString() ?? "无"}），{delay} 秒后重启");
                 await Task.Delay(delay * 1000, token);
             }
         }
     }
 
-    protected override void OnStop()
+    protected override void OnStop() => Finish("stop");
+
+    void Finish(string how)
     {
+        // 先说一声再停。各来源同时发，不拖慢停止。
+        Parallel.ForEach(beats, beat => beat.End(how));
         stop.Cancel();
         try { Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(12)).GetAwaiter().GetResult(); }
         catch (OperationCanceledException) { }
         Program.Log("service", "服务已停止");
     }
-    protected override void OnShutdown() => OnStop();
+    protected override void OnShutdown() => Finish("shutdown");
 }

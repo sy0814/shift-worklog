@@ -645,7 +645,7 @@ Izvezene datoteke (i preuzeti HTML) sadrže stvarne IP adrese i fotografije sa t
 - **Alarmi**: tri kartice.
   - **Aktivni kvarovi**: kvarovi koje javlja sam WinCC i koji još traju, najnoviji na vrhu, osvežavaju se sami. Poruka je prikazana kao u WinCC-u. Potvrđuje se u WinCC-u, ovde se samo gleda.
   - **Istorija kvarova**: kada se kvar pojavio, kada je potvrđen i kada je prestao. Pretraga po tekstu, izvoru, vrsti i datumu.
-  - **Granice i prekidi veze**: ono što utvrđuje ovaj sistem: prekidi i ponovno uspostavljanje veze, i tačke van zadatih granica, sa trajanjem u sekundama.
+  - **Granice i prekidi veze**: ono što utvrđuje ovaj sistem: prekidi i ponovno uspostavljanje veze, i tačke van zadatih granica, sa trajanjem u sekundama. Ispod prekida piše uzrok, npr. servis kolektora je zaustavljen, računar je ugašen ili je ostao bez struje, prekid mreže. Neki uzroci se upišu tek oko minut posle ponovnog uspostavljanja veze; ako uzrok nije moguće utvrditi, ne piše ništa. Potreban je kolektor verzije 1.2.0 ili novije.
 - **„WinCC kvarovi” pri vrhu**: broj aktivnih kvarova i najnoviji kvar, vidi se i preko celog ekrana. Klik otvara spisak. Na telefonu su samo zvono i broj. Ako piše „Možda nije ažurno”, poruke iz WinCC-a trenutno ne stižu; razlog se vidi kad se zadrži pokazivač miša. Red se pojavljuje tek kad se u programu za prikupljanje uključi prijem WinCC poruka.
 
 **Izbor promenljivih**: svuda gde se povezuju promenljive (dijagrami, izveštaji po rasporedu, spoljni sistemi i slanje, promenljive uređaja, signali simbola) u polje tačke upišite deo naziva ili oznake (moraju da se poklope sve reči). Gde može više tačaka, pored je „Izbor više” (u promenljivama uređaja „Dodaj više”): pretražite → označite ili „Izaberi sve pronađene” → „Dodaj”. Na telefonu dodir na polje otvara prozor preko celog ekrana. I u prozoru za povezivanje opreme sa WinCC tačkama može „Izaberi sve pronađene”.
@@ -701,7 +701,7 @@ Pregled i Feishu prikazuju procenat primljenih uzoraka i procenat važećih uzor
 3. Na kolektoru instalirajte program (64-bitni, OPC DA i OPC UA, pokreće se sa Windowsom). Koraci su u `collector/README.md`. Ako kolektor ne može da čita WinCC, podatke može da čita operaterska stanica, a kolektor ih samo prosleđuje; i to je tamo opisano.
 4. Kad gore desno piše „Na vezi”, u „Listi” upišite nazive, jedinice i granice tačaka.
 
-**Kad podaci ne stižu**: u „Podešavanjima” ispod svakog izvora piše razlog, na primer pogrešan ključ, stara verzija kolektora ili nijedan paket sa te IP adrese. Postupite po uputstvu.
+**Kad podaci ne stižu**: u „Podešavanjima” ispod svakog izvora piše razlog, na primer pogrešan ključ, stara verzija kolektora ili nijedan paket sa te IP adrese. Postupite po uputstvu. Od kolektora 1.2.0 vidi se i da li je servis zaustavljen, računar ugašen, proces za čitanje stao ili se kolektor uopšte ne javlja.
 
 **Brisanje izvora**: u „Podešavanjima” kliknite „Obriši” u tom redu, pa „Sačuvaj”. Raniji podaci i nazivi ostaju. Za ponovno korišćenje izaberite „Dodaj izvor → Vrati” i napravite novi ključ. Kolektor i posle brisanja šalje, zato ga isključite i na njemu.
 

@@ -121,7 +121,7 @@ frontend/public/topology-app/  网络拓扑图（ips.js = IP 地址表和它的 
   core / table / viz / io / cad / app.js  数据和撤销 / 表格 / 总图和区域图 / xlsx / CAD / 页面和保存
   i18n.js、i18n-sr.js     界面文字（中文原文 → 英 / 塞）、术语；带数字的句子用 L3(zh, en, sr)
   template.txt、cad/、empty.json、shell.json  空的 xlsx / CAD 模板、空台账、「下载 HTML」的外壳（都不含真实数据）
-collector/                    WinCC 采集程序（C# .NET 10，win-x64）：Core（协议、重发、存档、OPC UA、转发 Relay）、App（OPC DA、界面、服务）、Tests（Linux 能跑）、WindowsTests（只在 CI 的 Windows 上跑）
+collector/                    WinCC 采集程序（C# .NET 10，win-x64）：Core（协议、重发、存档、OPC UA、转发 Relay、服务心跳 ServiceBeat）、App（OPC DA、界面、服务）、Tests（Linux 能跑）、WindowsTests（只在 CI 的 Windows 上跑）
 backend/app/equipment_point_match.py  按设备编号找测点（只给建议；分词 + KMP，不用正则拼编号，免得回溯卡死）
 backend/app/routers/equipment_points.py  设备关联 WinCC 测点（equipment_points，GET / PUT /api/equipment/{id}/wincc-points，整份替换、带 rev 防覆盖；加锁顺序 设备 → WinCC 设置版本 → 点 → 来源 → 部件，别改）
 backend/app/equipment_point_groups.py  测点按位号前缀分组、猜设备和量（纯函数；拼音首字母 + 缩写表，预先建索引）
