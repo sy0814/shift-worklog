@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app import feishu, translator
 from app.db import SessionLocal, engine, make_engine
-from app.models import AuditLog, HealthBaseline, HealthCase, HealthSetup
+from app.models import AuditLog, Equipment, Plant, HealthBaseline, HealthCase, HealthSetup
 from app.routers import wincc_health
 from app.wincc import anomalies, health, store
 from tests import mill_demo
@@ -214,3 +214,18 @@ def test_parameter_versions_can_be_restored(client, mill):
     old = new["versions"][-1]["params"]
     client.put(url, json=body | dict(rev=new["rev"], params=old), headers=mill.admin).raise_for_status()
     assert [v["params"]["hold_hours"] for v in detail(client, mill)["setup"]["versions"]] == [6, 12, 6]
+
+
+def test_shared_equipment_cases_stay_in_their_plant(client, mill):
+    case, = run(mill, mill_demo.rising)
+    with SessionLocal() as db:
+        other = Plant(code="DEMO_PLANT", name_zh="示范厂", name_sr="Demo", name_en="Demo", enabled=True)
+        db.add(other)
+        db.flush()
+        db.get(Equipment, mill.eid).company_shared = True
+        pid = other.id
+        db.commit()
+    with SessionLocal() as db:
+        # 另一个厂看同一台共享设备：记录属于别厂，不能带出来
+        assert wincc_health._cases(db, mill.eid, pid) == []
+        assert wincc_health._cases(db, mill.eid, db.get(HealthCase, case.id).plant_id)

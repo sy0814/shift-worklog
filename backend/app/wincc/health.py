@@ -370,7 +370,8 @@ def backtest(db, setup, candidates, days, hour):
     begin = min(first, pinned or first) - span
     excluded = excluded_hours(db, setup.equipment_id, begin, hour + HOUR, ("real", "unsure", "sensor"))
     cases = db.execute(select(HealthCase.rule, HealthCase.start, HealthCase.last_seen, HealthCase.verdict).where(
-        HealthCase.equipment_id == setup.equipment_id, HealthCase.verdict != "", HealthCase.last_seen > first,
+        HealthCase.equipment_id == setup.equipment_id, HealthCase.plant_id == setup.plant_id, HealthCase.verdict != "",
+        HealthCase.last_seen > first,
         HealthCase.start <= hour)).all()
     out = []
     for config in candidates:
