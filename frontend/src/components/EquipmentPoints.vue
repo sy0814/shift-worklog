@@ -52,7 +52,7 @@ function fill(body) {
   drafts = new Map()
   links.value = new Map(body.items.filter((p) => p.linked).map((p) => {
     const word = p.kind !== 'bool' && (p.run_bit != null || p.fault_bit != null) // 采集端把它改成开关量后，原来的位不能用了
-    return [p.id, { part_id: p.part_id, role: p.role, run_bit: word ? p.run_bit : null, fault_bit: word ? p.fault_bit : null, word }]
+    return [p.id, { part_id: p.part_id, role: p.role, run_bit: word ? p.run_bit : null, fault_bit: word ? p.fault_bit : null, word, stale: p.kind === 'bool' && (p.run_bit != null || p.fault_bit != null) }]
   }))
   saved = state()
 }
@@ -115,11 +115,18 @@ function quickSave(e) {
 // 停用的部件只有已经选着时才列出来
 const partsFor = (id) => data.value.parts.filter((x) => x.is_active || x.id === links.value.get(id)?.part_id)
 
+// 原来设的位现在用不上（点变成了开关量）：没动过这个点就不带位，后端原样留着；动过才清掉
+function linkOut(point_id, l) {
+  const out = { point_id, part_id: l.part_id || null, role: l.role }
+  const old = l.stale && items.value.find((p) => p.id === point_id)
+  if (old && old.part_id === out.part_id && old.role === out.role) return out
+  return { ...out, run_bit: l.run_bit, fault_bit: l.fault_bit }
+}
 async function save() {
   if (!dirty.value || saving.value || noBits.value) return
   saving.value = true
   try {
-    const body = { rev: data.value.rev, items: [...links.value].map(([point_id, l]) => ({ point_id, part_id: l.part_id || null, role: l.role, run_bit: l.run_bit, fault_bit: l.fault_bit })) }
+    const body = { rev: data.value.rev, items: [...links.value].map(([id, l]) => linkOut(id, l)) }
     fill((await api.put(`/equipment/${props.equipment.id}/wincc-points`, body, { params, silent: true })).data)
     ElMessage.success(t('common.saved'))
     open.value = false

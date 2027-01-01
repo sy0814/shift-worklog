@@ -29,6 +29,8 @@ def screen_hints(db, who, plant_id):
                 if type(pid) is int and (bit is not None or bind.get(inv)):
                     valid = type(bit) is int and 0 <= bit <= 31 and not bind.get(inv)
                     bits[pid][role].add(bit if valid else None)
+                    if bit is not None:
+                        bits[pid]["word"].add(True)  # 反相的不猜位，但看得出是状态字
             labels = {shape.get(k) for k in ("name", "label", "name_zh", "name_sr", "name_en",
                                              "label_zh", "label_sr", "label_en") if isinstance(shape.get(k), str)}
             if labels:
@@ -63,8 +65,8 @@ def add_status(db, who, plant_id, points, hints):
     for code, p in points:
         hint = hints.get(p["id"], {})
         # 画面上设过位、或已经按位关联的就是状态字，不管名称像不像
-        known = any(b is not None for bits in hint.values() for b in bits) or any(
-            p.get(k) is not None for k in ("run_bit", "fault_bit"))
+        saved = [p, *p.get("linked_bits", {}).values()]
+        known = "word" in hint or any(x.get(k) is not None for x in saved for k in ("run_bit", "fault_bit", "run", "fault"))
         if p["kind"] != "bool" and known:
             p["quantity"] = "status"
         status = p["kind"] != "bool" and p["quantity"] == "status"

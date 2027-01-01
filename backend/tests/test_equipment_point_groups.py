@@ -458,7 +458,8 @@ def test_bits_reveal_status_word(client, admin_h, demo):
         assert p["quantity"] == "current" and p["bits"] is None
     with SessionLocal.begin() as db:
         db.add(EquipmentPoint(equipment_id=eid, point_id=pid, run_bit=4))
-    assert point()[0]["quantity"] == "status" and point()[0]["bits"] == dict(run=1, fault=2, source="default")
+    for p in point():  # 批量页面给另一台设备关联时也要认得
+        assert p["quantity"] == "status" and p["bits"] == dict(run=1, fault=2, source="default")
     plant = client.get(URL + "/groups", headers=admin_h).json()["groups"][0]["plant_id"]
     with SessionLocal.begin() as db:
         db.delete(db.get(EquipmentPoint, (eid, pid)))
@@ -467,7 +468,31 @@ def test_bits_reveal_status_word(client, admin_h, demo):
         db.add(screen)
     for p in point():
         assert p["quantity"] == "status" and p["bits"] == dict(run=7, fault=8, source="screen")
+    with SessionLocal.begin() as db:  # 设了位又反相：是状态字，但那一位不猜
+        db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=dict(run=pid, runBit=0, inv=True))])
+    for p in point():
+        assert p["quantity"] == "status" and p["bits"] == dict(run=None, fault=2, source="screen")
     with SessionLocal.begin() as db:  # 只设了反相、没设位的，看不出是状态字
         db.get(WinccScreen, screen.id).data = dict(items=[dict(bind=dict(run=pid, inv=True))])
     for p in point():
         assert p["quantity"] == "current" and p["bits"] is None
+
+
+def test_bits_survive_when_point_turns_bool(client, admin_h, demo):
+    """采集端把状态字改成开关量：改别的点时不带位，原来的位保留；明确传 null 才清。"""
+    pid, eid = demo["amps"], demo["pump"]
+    url = f"/api/equipment/{eid}/wincc-points"
+    with SessionLocal.begin() as db:
+        db.add(EquipmentPoint(equipment_id=eid, point_id=pid, run_bit=0, fault_bit=31))
+        db.get(WinccPoint, pid).kind = "bool"
+
+    def put(*items):
+        rev = client.get(url, headers=admin_h).json()["rev"]
+        assert client.put(url, headers=admin_h, json=dict(rev=rev, items=list(items))).status_code == 200
+        with SessionLocal() as db:
+            row = db.get(EquipmentPoint, (eid, pid))
+            return row.run_bit, row.fault_bit
+
+    kept = dict(point_id=pid, role="other")
+    assert put(kept, dict(point_id=demo["run"], role="run")) == (0, 31)
+    assert put(kept | dict(run_bit=None, fault_bit=None)) == (None, None)

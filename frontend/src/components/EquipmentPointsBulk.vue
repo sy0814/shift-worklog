@@ -99,7 +99,9 @@ function restore(old, saved) {
         p.onSet = x.onSet
         p.on = !taken && (x.onSet ? x.on : p.on && x.on)
         if (x.roleSet && p.kind === x.kind) { p.role = x.role; p.roleSet = true }
-        if (x.bitsSet && p.kind === x.kind && p.quantity === 'status') { p.run_bit = x.run_bit; p.fault_bit = x.fault_bit; p.bitsSet = true } // 开关量变成数值量，旧用途不能用了
+        // 类型变了，旧用途不能用；手选过位、现在却认不出是状态字的，不勾，等人再看
+        if (x.bitsSet && p.kind === x.kind && p.quantity === 'status') { p.run_bit = x.run_bit; p.fault_bit = x.fault_bit; p.bitsSet = true }
+        else if (x.bitsSet) { p.on = false; p.onSet = true }
       }
     }
   }
@@ -131,6 +133,7 @@ async function load(saved = new Set(), exact = true) {
       devices.value.get(g.device).linked_count += pts.length
       for (const p of pts) {
         p.linked.push(g.device)
+        p.on = false // 换一台设备时不能跟着再存一次
         if (exact) { p.linked_roles[g.device] = p.role; p.linked_bits[g.device] = { run: p.run_bit, fault: p.fault_bit } }
       }
       g.on = false
