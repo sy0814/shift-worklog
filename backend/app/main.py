@@ -7,6 +7,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import audit  # noqa: F401  注册 audit_log 的 after_create 触发器
 from . import departments as _departments  # noqa: F401  注册员工车间跟班组同步（before_flush）
+from . import feishu_chat
+from .routers import feishu_chat as feishu_chat_api
 from .db import SessionLocal, engine, get_db
 from . import drawing_translate, migrate, translation_service
 from .config import get_settings
@@ -42,10 +44,12 @@ async def lifespan(_: FastAPI):
         drawing_translate.start()  # 图纸翻译的后台线程
         translation_service.start_workers()  # 翻译队列的后台线程
         translation_service.start_scheduler()  # 定时把待翻译的任务放进队列
+        feishu_chat.start()  # 飞书问答长连接；没启用时只每 15 秒看一眼设置
     yield
     translation_service.stop_scheduler()
     translation_service.stop_workers()
     drawing_translate.stop()
+    feishu_chat.stop()
 
 
 app = FastAPI(title="工作记录系统", lifespan=lifespan)
@@ -98,6 +102,7 @@ app.include_router(export.router)
 app.include_router(llm_settings.router)
 app.include_router(analysis_router.router)
 app.include_router(feishu.router)
+app.include_router(feishu_chat_api.router)
 app.include_router(inspections.router)
 app.include_router(duty.router)
 app.include_router(transfers.router)

@@ -10,6 +10,7 @@ import DOMPurify from 'dompurify'
 import api, { download } from '../api'
 import AiProposal from '../components/AiProposal.vue'
 import DocumentPreview from '../components/DocumentPreview.vue'
+import FeishuLink from '../components/FeishuLink.vue'
 import { canPreview } from '../docPreview'
 import { translateError } from '../apiErrors'
 import { fmtFull } from '../format'
@@ -121,6 +122,7 @@ onMounted(loadPast)
       <strong v-else>{{ plantName(plantId) }}</strong>
     </div>
     <DocumentPreview ref="preview" />
+    <FeishuLink />
     <div class="asst-hint">{{ t(props.company ? 'asst.companyHint' : 'asst.hint') }}{{ !props.company && auth.can('topology.edit') ? ' ' + t('prop.hint') : '' }}</div>
     <!-- kb-ok: 点的是回答里的链接，链接自己能用键盘 -->
     <div ref="box" class="asst-chat" @click="onClick">
