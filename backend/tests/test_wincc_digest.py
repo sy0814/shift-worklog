@@ -68,8 +68,11 @@ def test_nothing_is_sent_by_default_then_once_without_free_text(mill, monkeypatc
     text = " ".join(title + " " + body for title, body in sent)
     assert "轴承温度" in text and "待复核 1 条" in text and "DEMO-MILL" in text
     assert "张三" not in text and "DEMO_" not in text
+    computed = []
+    real = digest.summary
+    monkeypatch.setattr(digest, "summary", lambda *a: computed.append(1) or real(*a))
     digest.run_due(now + 60)
-    assert len(sent) == 3
+    assert len(sent) == 3 and computed == []
     with SessionLocal() as db:
         logged = db.scalars(select(AuditLog).where(AuditLog.field == "analysis_push")).all()
         assert len(logged) == 3 and all("sent" in x.new_value for x in logged)
