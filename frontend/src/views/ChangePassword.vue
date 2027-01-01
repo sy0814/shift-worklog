@@ -50,7 +50,8 @@ function logout() {
         <h2>{{ appTitle(locale) }}</h2>
         <LangSwitch />
       </div>
-      <el-alert type="warning" :closable="false" show-icon :title="t('cp.title')" :description="t('cp.hint', { name: $pn(auth.user?.full_name) || '' })" />
+      <el-alert v-if="auth.user?.must_change_password" type="warning" :closable="false" show-icon :title="t('cp.title')" :description="t('cp.hint', { name: $pn(auth.user?.full_name) || '' })" />
+      <h3 v-else>{{ t('nav.password') }}</h3>
       <el-form label-position="top" class="form" @submit.prevent="save">
         <el-form-item :label="t('users.oldPassword')">
           <el-input v-model="form.old" type="password" show-password autocomplete="current-password" />
@@ -64,7 +65,8 @@ function logout() {
         </el-form-item>
         <el-button type="primary" native-type="submit" size="large" :loading="saving" style="width: 100%"
                    :disabled="!form.old || !form.next || !!err || form.again !== form.next">{{ t('common.save') }}</el-button>
-        <el-button link class="out" @click="logout">{{ t('nav.logout') }}</el-button>
+        <el-button v-if="auth.user?.must_change_password" link class="out" @click="logout">{{ t('nav.logout') }}</el-button>
+        <el-button v-else link class="out" @click="router.replace({ name: 'settings' })">{{ t('common.cancel') }}</el-button>
       </el-form>
     </el-card>
   </div>

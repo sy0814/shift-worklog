@@ -2,8 +2,9 @@
 // 系统设置（管理员）：系统名称、AI 接口、未闭环警示
 import { onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElButton, ElCard, ElCheckbox, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElSwitch } from 'element-plus'
+import { ElAlert, ElButton, ElCard, ElCheckbox, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElSwitch } from 'element-plus'
 import api, { SLOW } from '../api'
+import { useSystemAlerts } from '../systemAlerts'
 import AiSettings from '../components/AiSettings.vue'
 import FeishuBotsCard from '../components/FeishuBotsCard.vue'
 import SharedNote from '../components/SharedNote.vue'
@@ -21,6 +22,7 @@ import { branding, loadBranding } from '../branding'
 
 const { t } = useI18n()
 const auth = useAuth()
+const { alerts, alertText } = auth.opsOnly ? useSystemAlerts() : {}
 const collaboration = ref(null)
 const switching = ref(false)
 const plant = (id) => localName(auth.plants.find((p) => p.id === id))
@@ -77,7 +79,8 @@ async function saveAlert() {
 }
 
 onMounted(async () => {
-  if (auth.isAdmin && auth.multiEnabledPlant) loadCollaboration()
+  if (!auth.isCompanyAdmin) return
+  if (auth.multiEnabledPlant) loadCollaboration()
   loadDp()
   await loadBranding()
   Object.assign(nameForm, branding)
@@ -88,7 +91,7 @@ onMounted(async () => {
 <template>
   <div class="page">
     <h1 class="page-title">{{ t('sys.title') }}</h1>
-    <el-card shadow="never" class="mb">
+    <el-card v-if="auth.isCompanyAdmin" shadow="never" class="mb">
       <template #header><b>{{ t('sys.appName') }}</b></template>
       <el-form label-width="auto" style="max-width: 520px">
         <el-form-item :label="t('sys.appName')">
@@ -100,7 +103,7 @@ onMounted(async () => {
     </el-card>
 
     <!-- 新员工默认密码 -->
-    <el-card shadow="never" class="mb">
+    <el-card v-if="auth.isCompanyAdmin" shadow="never" class="mb">
       <template #header>{{ t('dp.title') }}</template>
       <SharedNote />
       <el-form label-width="auto" style="max-width: 520px" @submit.prevent>
@@ -116,7 +119,7 @@ onMounted(async () => {
       </el-form>
     </el-card>
 
-    <el-card v-if="auth.isAdmin && auth.multiEnabledPlant" shadow="never" class="mb">
+    <el-card v-if="auth.isCompanyAdmin && auth.multiEnabledPlant" shadow="never" class="mb">
       <template #header>{{ t('co.title') }}</template>
       <SharedNote />
       <label class="co-toggle">
@@ -138,15 +141,16 @@ onMounted(async () => {
     </el-card>
 
     <!-- 存储与备份 -->
-    <StorageCard />
-    <ServerAddressCard />
-    <SystemUpdateCard />
+    <el-alert v-for="(a, i) in alerts" :key="i" class="mb" type="error" show-icon :closable="false" :title="alertText(a)" />
+    <StorageCard v-if="auth.isOps" />
+    <ServerAddressCard v-if="auth.isOps" />
+    <SystemUpdateCard v-if="auth.isOps" />
 
-    <AiSettings v-model="llm" />
-    <RepairCardSetting v-if="llm" :ai="llm" />
-    <FeishuBotsCard />
+    <AiSettings v-if="auth.isOps" v-model="llm" />
+    <RepairCardSetting v-if="auth.isCompanyAdmin && (llm || !auth.isOps)" :ai="llm" />
+    <FeishuBotsCard v-if="auth.isOps" />
 
-    <el-card shadow="never">
+    <el-card v-if="auth.isCompanyAdmin" shadow="never">
       <template #header><b>{{ t('overdue.settings') }}</b></template>
       <SharedNote :plant="alertCfg.plant_id" />
       <el-form label-width="auto" label-position="left" style="max-width: 520px">

@@ -52,7 +52,7 @@ def chain_ids(db: Session, task: Task) -> list[int]:
 
 
 def _can_delete(w: "permissions.Who", task: Task, x: TaskLog) -> bool:
-    if w.user.role == "admin":
+    if w.is_company_admin:
         return True
     if task.status in TERMINAL:
         return False

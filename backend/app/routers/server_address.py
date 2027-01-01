@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .. import audit, server_address as sa
 from ..db import get_db
 from ..models import User
-from ..security import require_admin
+from ..security import require_ops
 
 router = APIRouter(prefix="/api/server-address", tags=["server-address"])
 
@@ -33,12 +33,12 @@ def _out() -> AddressOut:
 
 
 @router.get("", response_model=AddressOut)
-def get_address(_: User = Depends(require_admin)):
+def get_address(_: User = Depends(require_ops)):
     return _out()
 
 
 @router.put("", response_model=AddressOut)
-def set_address(body: AddressIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def set_address(body: AddressIn, db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     try:
         hosts = sa.normalize(body.hosts)
     except ValueError as e:

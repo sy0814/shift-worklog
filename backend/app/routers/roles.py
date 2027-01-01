@@ -15,7 +15,7 @@ from ..models import AppSetting, Department, Plant, Role, User, Worker, utcnow
 from ..permissions import (
     GROUPS, LEADER_PERMS, MEMBER_PERMS, PERMS, TRANSFER_PERMS, Who, controls, normalize, plant_of, require, role_of, who, within,
 )
-from ..security import get_current_user, require_admin
+from ..security import get_current_user, require_company_admin
 
 router = APIRouter(prefix="/api/roles", tags=["roles"])
 
@@ -112,14 +112,14 @@ def _counts(db: Session, plants=None) -> dict:
 
 
 @router.get("/wide-review")
-def wide_review(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def wide_review(db: Session = Depends(get_db), _: User = Depends(require_company_admin)):
     reviews, counts = _reviews(db).value, _counts(db)
     roles = db.scalars(select(Role).order_by(Role.sort_order, Role.id))
     return [item for r in roles if (item := _review_item(r, reviews, counts))]
 
 
 @router.post("/{role_id}/wide-review")
-def confirm_wide(role_id: int, body: ReviewIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def confirm_wide(role_id: int, body: ReviewIn, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     begin_sqlite_write(db)
     r = db.get(Role, role_id, with_for_update=True)
     if r is None:
@@ -196,28 +196,28 @@ def list_roles(include_all: bool = Query(False, alias="all"), db: Session = Depe
                user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     q = select(Role).order_by(Role.sort_order, Role.id)
     w = who(db, user)
-    admin = include_all and w.is_admin
+    admin = include_all and w.is_company_admin
     plants = None
     if not admin:
         # 单厂仍给公司直属人员带出默认单位的角色。多厂不能因默认单位看到别厂的角色。
         pid = single_plant(db)
         if pid is None:
             selected = w.scope("task.view") == "all" and str(dept) == user.acting_header
-            pid = plant_of(db, dept, None, None) if w.dept_id or w.is_admin or selected else w.home_plant
+            pid = plant_of(db, dept, None, None) if w.dept_id or w.is_company_admin or selected else w.home_plant
             plants = {pid} - {None}
         q = q.where(Role.plant_id.is_(None) | (Role.plant_id == pid))
         local = select(Department.id).where(Department.plant_id == pid)
         if not include_all:
             local = local.where(Department.id == dept)
         q = q.where(Role.department_id.is_(None) | Role.department_id.in_(local))
-    counts = _counts(db, None if w.is_admin else plants)
+    counts = _counts(db, None if w.is_company_admin else plants)
     return [_out(db, r, admin or r.department_id in (None, dept), counts).model_copy(update={"account_ok": controls(db, w, r)})
             for r in db.scalars(q)]
 
 
 def _manager(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> Who:
     w = who(db, user)
-    if not w.is_admin:
+    if not w.is_company_admin:
         mine = role_of(db, db.get(Worker, w.worker_id)) if w.worker_id else None
         require(w.has("role.manage") and w.dept_id is not None)
         require(mine is not None and mine.login_mode != "pin", "this permission needs password login")
@@ -226,7 +226,7 @@ def _manager(db: Session = Depends(get_db), user: User = Depends(get_current_use
 
 def _own_role(db: Session, w: Who, r: Role) -> None:
     """班组管理员能不能动这个角色：本班组专用、不是内置、不是自己的、权限没有超过自己。"""
-    if w.is_admin:
+    if w.is_company_admin:
         return
     if (r.plant_id or plant_of(db, r.department_id, None, None)) not in (None, w.acting_plant or w.home_plant):
         raise HTTPException(404, "role not found")
@@ -237,7 +237,7 @@ def _own_role(db: Session, w: Who, r: Role) -> None:
 
 
 def _grant_ok(w: Who, dept: int | None, perms: dict, login_mode: str) -> None:
-    if w.is_admin:
+    if w.is_company_admin:
         return
     require(dept == w.dept_id, "only your own group's roles")
     require(within(w, perms), "cannot grant more than your own permissions")
@@ -252,7 +252,7 @@ def _grant_ok(w: Who, dept: int | None, perms: dict, login_mode: str) -> None:
 
 def _check_scope(db: Session, w: Who, dept: int | None, plant: int | None) -> None:
     if plant is not None:
-        require(w.is_admin, "only your own group's roles")
+        require(w.is_company_admin, "only your own group's roles")
         if dept is not None:
             raise HTTPException(400, "choose only one place")
         if db.get(Plant, plant) is None:
@@ -282,7 +282,7 @@ def create_role(body: RoleCreate, db: Session = Depends(get_db), w: Who = Depend
     _check_scope(db, w, department_id, body.plant_id)
     if body.copy_from_role_id is not None:
         source = db.get(Role, body.copy_from_role_id)
-        if source is None or (not w.is_admin and (source.department_id not in (None, w.dept_id)
+        if source is None or (not w.is_company_admin and (source.department_id not in (None, w.dept_id)
                                                 or source.plant_id not in (None, w.acting_plant or w.home_plant))):
             raise HTTPException(404, "role not found")
         body.permissions = (source.permissions or {}) | body.permissions
@@ -298,7 +298,7 @@ def create_role(body: RoleCreate, db: Session = Depends(get_db), w: Who = Depend
 
 
 @router.put("/{role_id}")
-def outdated(role_id: int, admin: User = Depends(require_admin)):
+def outdated(role_id: int, admin: User = Depends(require_company_admin)):
     raise HTTPException(409, "page outdated, please refresh")
 
 

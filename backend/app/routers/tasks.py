@@ -163,7 +163,7 @@ def _entry_slot(db: Session, sched, w: permissions.Who, local: datetime, team_id
     if team_id is not None and w.scope("task.create") == "plant":
         permissions.require(w.team_ok("task.create", team_id), "cannot assign to that team")
     if team_id is None or not w.team_ok("task.create", team_id):
-        team_id, chosen = None if w.is_admin else w.my_team, False
+        team_id, chosen = None if w.is_company_admin else w.my_team, False
     team = sched.team(team_id)
     if team is None:
         raise HTTPException(400, "team_id required")

@@ -15,7 +15,7 @@ export const useAuth = defineStore('auth', {
   state: () => ({ user: null, allTeams: [], departments: [], workshops: [], plants: cachedPlants(), fixed: {}, dept: getDept(), lastSecret: null }),
   getters: {
     // 「为什么？」（排班是怎么来的）：角色权限 schedule.why「看排班原因」（成员默认不能）。和后端 routers/explain.py 一致
-    canWhy: (s) => s.user?.role === 'admin' || (s.user?.perms?.['schedule.why'] || 'none') !== 'none',
+    canWhy: (s) => s.isCompanyAdmin || (s.user?.perms?.['schedule.why'] || 'none') !== 'none',
     // 能不能看这个班组（的人）的「为什么？」；没有班组的人（例如管理人员）按车间：范围要是本车间或更大
     whyOk() {
       return (teamId) => (teamId != null ? this.teamOk('schedule.why', teamId)
@@ -60,8 +60,8 @@ export const useAuth = defineStore('auth', {
     canPickDept: (s) => !!s.user && (s.user.can_switch_dept || !!s.user.plant_view || !!s.user.area_departments?.length),
     isDirect() { return !!this.user && this.user.role !== 'admin' && !this.canSwitchDept && !this.seesPlant && this.user.home_department == null },
     isAreaAdmin: (s) => !!(s.user?.manage_plants?.length || s.user?.manage_workshops?.length),
-    canPlant: (s) => (code) => s.user?.role === 'admin' || !!s.user?.manage_plants?.includes(code),
-    canShop: (s) => (id) => s.user?.role === 'admin' || !!s.user?.manage_workshops?.includes(id),
+    canPlant: (s) => (code) => s.isCompanyAdmin || !!s.user?.manage_plants?.includes(code),
+    canShop: (s) => (id) => s.isCompanyAdmin || !!s.user?.manage_workshops?.includes(id),
     // 能看全公司或本厂的人（能看运营总览或能切换车间）：首页是 MICA 首页；其他人登录后直接进自己的页面
     isWide() { return !!this.user && (this.can('overview.view') || this.canSwitchDept || this.seesPlant) },
     // 能不能导出当前车间的（范围是「本车间」的人看别的车间时不能导）
@@ -69,18 +69,22 @@ export const useAuth = defineStore('auth', {
     // 能不能在当前车间建任务
     canCreateHere() { return this.can('task.create') && (this.isHere(this.user) || this.teams.some((tm) => this.teamOk('task.create', tm.id))) },
     canSwitchDept: (s) => !!s.user?.can_switch_dept,
+    // role 只区分独立账号。旧服务没有这两个字段，原有独立账号都兼有两项。
     isAdmin: (s) => s.user?.role === 'admin',
+    isCompanyAdmin: (s) => s.isAdmin && (s.user.company_admin ?? true),
+    isOps: (s) => s.isAdmin && (s.user.system_ops ?? true),
+    opsOnly: (s) => s.isOps && !s.isCompanyAdmin,
     // 角色权限：scope('task.edit') → none / self / team / dept / plant / all；can('export') → 有没有（不是 none）
-    scope: (s) => (perm) => (s.user?.role === 'admin' ? 'all' : s.user?.perms?.[perm] || 'none'),
+    scope: (s) => (perm) => (s.isCompanyAdmin ? 'all' : s.user?.perms?.[perm] || 'none'),
     plantOk() {
       return (perm, code) => this.scope(perm) === 'all' || (this.scope(perm) === 'plant' && !!code && code === this.user?.home_plant)
     },
-    can: (s) => (perm) => s.user?.role === 'admin' || (s.user?.perms?.[perm] || 'none') !== 'none',
+    can: (s) => (perm) => s.isCompanyAdmin || (s.user?.perms?.[perm] || 'none') !== 'none',
     // 本班组 + 当天合并显示的班组
-    inGroup: (s) => (teamId) => s.user?.role === 'admin' || (s.user?.group_team_ids || []).includes(teamId),
+    inGroup: (s) => (teamId) => s.isCompanyAdmin || (s.user?.group_team_ids || []).includes(teamId),
     // 能不能对这个班组做某事（不涉及「自己」的权限）
     teamOk: (s) => (perm, teamId) => {
-      if (s.user?.role === 'admin') return true
+      if (s.isCompanyAdmin) return true
       const sc = s.user?.perms?.[perm] || 'none'
       const dept = s.allTeams.find((t) => t.id === teamId)?.department_id
       const local = !!s.user?.plant_departments?.includes(dept)
@@ -91,7 +95,7 @@ export const useAuth = defineStore('auth', {
       return sc === 'all' || (sc === 'team' && group)
     },
     // 范围是「本车间」「本厂」或「全公司」（相当于管理员，可以选班组）
-    wide: (s) => (perm) => s.user?.role === 'admin' || ['dept', 'plant', 'all'].includes(s.user?.perms?.[perm] || 'none'),
+    wide: (s) => (perm) => s.isCompanyAdmin || ['dept', 'plant', 'all'].includes(s.user?.perms?.[perm] || 'none'),
     // 自己的班组在当前车间里（车间管理员没有班组；能切换车间的人看别的车间时也不是）
     hasOwnTeamHere: (s) => !!s.user?.team_id && s.user?.role !== 'admin'
       && (s.departments.length === 1 || !s.dept || s.allTeams.find((t) => t.id === s.user.team_id)?.department_id === s.dept),
@@ -99,14 +103,14 @@ export const useAuth = defineStore('auth', {
     defaultTeam() { return this.hasOwnTeamHere ? this.user.team_id : this.teams[0]?.id },
     // 按车间的权限（员工名册、班组管理、AI 分析……）能不能管当前车间
     deptOk: (s) => (perm) => {
-      if (s.user?.role === 'admin') return true
+      if (s.isCompanyAdmin) return true
       const sc = s.user?.perms?.[perm] || 'none'
       return sc === 'all' || (sc === 'dept' && s.user?.department_id === s.dept)
         || (sc === 'plant' && !!s.user?.plant_departments?.includes(s.dept))
     },
     // 员工名册页：能改资料 / 分配角色 / 管账号 / 排个人班，有一项就能看本车间全部的人
     canRoster() { return ['worker.manage', 'worker.assign_role', 'worker.account', 'worker.schedule'].some((p) => this.can(p)) },
-    roleName: (s) => (lang) => (s.user?.role === 'admin' ? null : s.user?.role_info?.[`name_${lang}`]),
+    roleName: (s) => (lang) => (s.isAdmin ? null : s.user?.role_info?.[`name_${lang}`]),
     myTeam: (s) => s.teams.find((t) => t.id === s.user?.team_id) || null,
     teamById: (s) => (id) => s.allTeams.find((t) => t.id === id),
     // 班组名；别的车间的班组前面加上车间名（跨车间移交时看得出来）

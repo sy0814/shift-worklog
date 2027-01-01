@@ -15,7 +15,7 @@ from ..departments import get_dept
 from ..db import get_db
 from ..models import AiReport, AppSetting, Team, User
 from ..schemas import UTCDateTime
-from ..security import get_current_user, require_admin
+from ..security import get_current_user, require_company_admin, require_ops
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
 MAX_DAYS = 93
@@ -172,10 +172,10 @@ class LangIn(BaseModel):
     lang: str = Field(default="zh", pattern="^(zh|sr|en)$")
 
 
-def _schedule_out(db: Session, pid: int | None, company=False) -> dict:
+def _schedule_out(db: Session, admin: User, pid: int | None, company=False) -> dict:
     common = feishu.shared(db)
     local = common and common.accepts(pid, company)
-    hint = feishu.hint(db) if local else None
+    hint = feishu.hint(db) if local and admin.is_ops else None
     # 暂停的群仍显示为已选，改时间或语言不能把它从计划里抹掉。实际发送只找启用的群。
     bots = [dict(id=b.id, name=b.name, topics=b.topics, enabled=b.enabled) for b in feishu.configured_bots(db)
             if b.accepts(pid, company) and not set(report_schedule.KINDS).isdisjoint(b.topics)]
@@ -186,7 +186,7 @@ def _schedule_out(db: Session, pid: int | None, company=False) -> dict:
     return {"plant_id": pid, "company": company, "reports": reports, "mask_names": analysis.mask_names(db),
             "bots": bots, "feishu_others": sum(b["enabled"] and b["id"] != 0 for b in bots),
             "feishu": {"configured": hint is not None, "hint": hint,
-                       "has_secret": bool(local and feishu.has_secret(db))}}
+                       "has_secret": bool(local and admin.is_ops and feishu.has_secret(db))}}
 
 
 def _scope(db, admin, plant_id, company, *, write=False):
@@ -199,13 +199,13 @@ def _scope(db, admin, plant_id, company, *, write=False):
 
 @router.get("/schedule")
 def get_schedule(plant_id: int | None = None, company: bool = False,
-                 db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    return _schedule_out(db, _scope(db, admin, plant_id, company), company)
+                 db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
+    return _schedule_out(db, admin, _scope(db, admin, plant_id, company), company)
 
 
 @router.put("/schedule")
 def put_schedule(body: ScheduleIn, plant_id: int | None = None, company: bool | None = None,
-                 db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+                 db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     if (company is not None and company != body.company) or (plant_id is not None and body.plant_id not in (None, plant_id)):
         raise HTTPException(409, "record changed by others")
     analysis.lock(db)
@@ -230,7 +230,7 @@ def put_schedule(body: ScheduleIn, plant_id: int | None = None, company: bool | 
               old=old, new={"reports": reports, "mask_names": analysis.mask_names(db)},
               extra={"plant_id": pid, "company": body.company})
     db.commit()
-    return _schedule_out(db, pid, body.company)
+    return _schedule_out(db, admin, pid, body.company)
 
 
 def _legacy_bot(db):
@@ -242,7 +242,7 @@ def _legacy_bot(db):
 
 
 @router.put("/feishu")
-def put_feishu(body: FeishuIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def put_feishu(body: FeishuIn, db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     feishu.bump_revision(db)
     pid = _legacy_bot(db)
     if body.url == "":
@@ -257,11 +257,11 @@ def put_feishu(body: FeishuIn, db: Session = Depends(get_db), admin: User = Depe
               new={"url": "cleared" if body.url == "" else ("changed" if body.url else "unchanged"),
                    "secret": "cleared" if body.secret == "" else ("changed" if body.secret else "unchanged")})
     db.commit()
-    return _schedule_out(db, pid)
+    return _schedule_out(db, admin, pid) if admin.is_company_admin else {"plant_id": pid}
 
 
 @router.post("/feishu/test", status_code=204)
-def test_feishu(body: LangIn, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def test_feishu(body: LangIn, db: Session = Depends(get_db), _: User = Depends(require_ops)):
     _legacy_bot(db)
     try:
         report_schedule.send_test(db, body.lang)
@@ -270,7 +270,7 @@ def test_feishu(body: LangIn, db: Session = Depends(get_db), _: User = Depends(r
 
 
 @router.post("/{report_id}/feishu", response_model=ReportBrief)
-def resend_feishu(report_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def resend_feishu(report_id: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     """把这份报告（再）发到飞书一次。"""
     r = _get(db, admin, report_id)
     if r.status != "done":

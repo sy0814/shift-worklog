@@ -84,7 +84,7 @@ async function remove(w) {
       <el-form label-position="top">
         <el-form-item :label="t('dept.name')"><TriNames v-model="form" :maxlength="100" /></el-form-item>
         <!-- 挪到别的厂部只有系统管理员能做 -->
-        <el-form-item v-if="auth.isAdmin" :label="t('plant.of')">
+        <el-form-item v-if="auth.isCompanyAdmin" :label="t('plant.of')">
           <el-select v-model="form.plant" class="full">
             <el-option v-for="p in auth.plants" :key="p.code" :value="p.code" :label="localName(p)" />
           </el-select>

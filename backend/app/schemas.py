@@ -1,7 +1,7 @@
 from datetime import date, datetime, time, timezone
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 
 def _utc(d: datetime) -> datetime:
@@ -55,6 +55,8 @@ class UserOut(ORM):
     username: str
     full_name: str
     role: str
+    system_ops: bool
+    company_admin: bool
     team_id: int | None
     lang: str
     is_active: bool
@@ -76,7 +78,7 @@ class RoleBrief(BaseModel):
 
 
 class MeOut(UserOut):
-    """当前用户：账号 + 角色 + 权限表（{权限: 范围}；管理员为全部 all）+ 本班组和合并显示的班组。"""
+    """当前用户：账号 + 角色 + 权限表（公司业务管理为全部 all）+ 本班组和合并显示的班组。"""
     role_info: RoleBrief | None = None
     perms: dict[str, str] = {}
     group_team_ids: list[int] = []
@@ -104,6 +106,8 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=6, max_length=100)
     full_name: str = Field(min_length=1, max_length=100)
     role: Literal["admin"] = "admin"  # 这里只建系统管理员账号；名册里的人的账号在「员工名册」里开
+    system_ops: StrictBool = False
+    company_admin: StrictBool = False
     lang: Lang = "zh"
 
 

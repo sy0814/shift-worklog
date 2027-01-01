@@ -15,7 +15,7 @@ from .. import audit, update_service as us
 from ..db import get_db
 from ..models import SystemUpdate, User
 from ..schemas import UTCDateTime
-from ..security import require_admin, verify_password
+from ..security import require_ops, verify_password
 
 router = APIRouter(prefix="/api/system-update", tags=["system-update"])
 
@@ -74,7 +74,7 @@ class UpdateIn(BaseModel):
 
 
 @router.get("", response_model=UpdateOut)
-def get_update(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def get_update(db: Session = Depends(get_db), _: User = Depends(require_ops)):
     us.sync_history(db)
     return UpdateOut(current=us.current(), status=us.status(), pending=us.pending(), stuck=us.stuck(),
                      windows=os.name == "nt", token=us.token_info(db))
@@ -93,7 +93,7 @@ class TokenRoute(APIRoute):
         return handle
 
 
-def put_token(body: TokenIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def put_token(body: TokenIn, db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     user_id = admin.id
     db.rollback()  # 先归还鉴权用的连接
     token = body.token.get_secret_value().strip()
@@ -113,14 +113,14 @@ router.add_api_route("/token", put_token, methods=["PUT"], response_model=TokenI
 
 
 @router.get("/history", response_model=list[HistoryOut])
-def history(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def history(db: Session = Depends(get_db), _: User = Depends(require_ops)):
     """装过的每个版本和改了什么，新的在前。"""
     us.sync_history(db)
     return db.scalars(select(SystemUpdate).order_by(SystemUpdate.id.desc())).all()
 
 
 @router.post("/history/{update_id}/commits", response_model=HistoryOut)
-def fetch_history_commits(update_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def fetch_history_commits(update_id: int, db: Session = Depends(get_db), _: User = Depends(require_ops)):
     """更新后没连上 GitHub、没取到更新内容时，再取一次。"""
     row = db.get(SystemUpdate, update_id)
     if row is None:
@@ -134,7 +134,7 @@ def fetch_history_commits(update_id: int, db: Session = Depends(get_db), _: User
 
 
 @router.post("/check", response_model=CheckOut)
-def check_update(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def check_update(db: Session = Depends(get_db), _: User = Depends(require_ops)):
     db.rollback()
     try:
         return us.check()
@@ -143,7 +143,7 @@ def check_update(db: Session = Depends(get_db), _: User = Depends(require_admin)
 
 
 @router.post("", status_code=202)
-def start_update(body: UpdateIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def start_update(body: UpdateIn, db: Session = Depends(get_db), admin: User = Depends(require_ops)):
     if not verify_password(body.password, admin.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "wrong password")
     db.close()  # 管理员信息已加载，等待网络和计划任务时不占连接

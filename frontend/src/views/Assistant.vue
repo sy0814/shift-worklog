@@ -161,7 +161,7 @@ onMounted(loadPast)
 
     <h3 class="asst-h3">{{ t('asst.past') }}</h3>
     <div class="asst-filters">
-      <el-checkbox v-if="auth.isAdmin" v-model="allUsers" @change="loadPast">{{ t('asst.allUsers') }}</el-checkbox>
+      <el-checkbox v-if="auth.isCompanyAdmin" v-model="allUsers" @change="loadPast">{{ t('asst.allUsers') }}</el-checkbox>
       <el-checkbox v-model="onlyBad" @change="loadPast">{{ t('asst.onlyBad') }}</el-checkbox>
     </div>
     <div v-if="!past.length" class="asst-none">{{ t('asst.noPast') }}</div>

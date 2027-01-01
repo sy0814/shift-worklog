@@ -16,7 +16,7 @@ async function loadConfig() {
   const c = (await api.get('/shifts/config')).data
   plant.value = c.plant_id
   Object.assign(cfg, { day_start: c.day_start.slice(0, 5), middle_start: c.middle_start.slice(0, 5), night_start: c.night_start.slice(0, 5) })
-  if (auth.isAdmin && auth.plants.find((p) => p.id === c.plant_id)?.enabled === false) {
+  if (auth.isCompanyAdmin && auth.plants.find((p) => p.id === c.plant_id)?.enabled === false) {
     await nextTick()
     await api.post('/shifts/config/review', null, { params: { plant_id: c.plant_id } })
   }

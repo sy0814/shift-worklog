@@ -28,7 +28,7 @@ from ..schemas import (
     TaskOut,
 )
 from .. import plant_scope
-from ..security import get_current_user, require_admin
+from ..security import get_current_user, require_company_admin
 from ..shifts import ORDER, Schedule, TeamInfo
 from .. import permissions, project_service, task_service
 from ..task_service import LANGS, OPEN, aware, can_transfer, get_task_or_404, overdue_clause, require, tasks_out, to_utc, visible_now
@@ -275,7 +275,7 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
     now_local = local_now()
     d, k = sched.shift_at(now_local)
     if team_id is None:
-        own_team = sched.team(user.team_id) if user.role != "admin" and user.team_id else None
+        own_team = sched.team(user.team_id) if not user.is_company_admin and user.team_id else None
         if own_team is not None and own_team.dept == dept:
             team_id = own_team.id
         else:
@@ -440,7 +440,7 @@ def get_app_settings(db: Session = Depends(get_db), dept: int | None = Depends(g
 
 
 @router.put("/settings", response_model=SettingsOut)
-def put_app_settings(body: SettingsIO, db: Session = Depends(get_db), admin: User = Depends(require_admin),
+def put_app_settings(body: SettingsIO, db: Session = Depends(get_db), admin: User = Depends(require_company_admin),
                      pid: int = Depends(target_plant)):
     current = app_settings.get_all(db, pid)
     for key, value in body.model_dump().items():

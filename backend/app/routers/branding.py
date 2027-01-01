@@ -9,7 +9,7 @@ from .. import audit, permissions, translation_service
 from ..db import get_db
 from ..departments import get_dept
 from ..models import AppSetting, Department, User
-from ..security import get_current_user, require_admin
+from ..security import get_current_user, require_company_admin
 
 router = APIRouter(prefix="/api/branding", tags=["settings"])
 KEY = "app_name"
@@ -38,7 +38,7 @@ def get_branding(db: Session = Depends(get_db)):
 
 
 @router.put("", response_model=Branding)
-def put_branding(body: Branding, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def put_branding(body: Branding, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     old = _get(db)
     new = Branding(**{k: v.strip() for k, v in body.model_dump().items()})
     if any(new.model_dump().values()):  # 只填了一种语言：其他语言自动翻译（全部留空 = 用默认名称）

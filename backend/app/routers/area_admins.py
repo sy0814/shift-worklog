@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .. import areas, audit
 from ..db import get_db
 from ..models import AreaAdmin, Plant, User, Workshop
-from ..security import require_admin
+from ..security import require_company_admin
 
 router = APIRouter(prefix="/api/area-admins", tags=["departments"])
 
@@ -40,7 +40,7 @@ class AreaList(BaseModel):
 
 @router.get("", response_model=AreaList)
 def list_areas(plant_id: int | None = None, workshop_id: int | None = None,
-               db: Session = Depends(get_db), _: User = Depends(require_admin)):
+               db: Session = Depends(get_db), _: User = Depends(require_company_admin)):
     if (plant_id is None) == (workshop_id is None):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "choose a division or a workshop")
     where = AreaAdmin.plant_id == plant_id if plant_id is not None else AreaAdmin.workshop_id == workshop_id
@@ -61,7 +61,7 @@ def _new(row: AreaAdmin) -> dict:
 
 
 @router.post("", status_code=201)
-def add_area(body: AreaIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def add_area(body: AreaIn, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     if (body.plant_id is None) == (body.workshop_id is None):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "choose a division or a workshop")
     if body.plant_id is not None and db.get(Plant, body.plant_id) is None:
@@ -84,7 +84,7 @@ def add_area(body: AreaIn, db: Session = Depends(get_db), admin: User = Depends(
 
 
 @router.delete("/{area_id}", status_code=204)
-def remove_area(area_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def remove_area(area_id: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     row = db.get(AreaAdmin, area_id)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)

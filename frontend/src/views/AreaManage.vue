@@ -40,14 +40,14 @@ const back = computed(() => ({ name: 'plant', params: { plant: code.value || 'co
       <template v-if="ready && allowed">
         <template v-if="isShop">
           <GroupsCard :key="shop.id" :workshop="shop.id" />
-          <AreaAdminsCard v-if="auth.isAdmin" :target="{ workshop_id: shop.id }" :title="t('plant.shopAdmins')" />
+          <AreaAdminsCard v-if="auth.isCompanyAdmin" :target="{ workshop_id: shop.id }" :title="t('plant.shopAdmins')" />
           <AreaRoster :key="`w${shop.id}`" :workshop="shop.id" />
         </template>
         <template v-else>
           <WorkshopsCard :key="code" :plant="code" />
           <!-- 不归任何车间的班组直接列在选矿厂下面 -->
           <GroupsCard v-if="code === 'concentrator' && auth.departments.some((d) => !d.workshop_id)" />
-          <AreaAdminsCard v-if="auth.isAdmin && plant.id" :target="{ plant_id: plant.id }" :title="t('plant.plantAdmins')" />
+          <AreaAdminsCard v-if="auth.isCompanyAdmin && plant.id" :target="{ plant_id: plant.id }" :title="t('plant.plantAdmins')" />
           <AreaRoster :key="code" :plant="code" />
         </template>
       </template>

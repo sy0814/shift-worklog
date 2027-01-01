@@ -146,7 +146,7 @@ def _may_manage(user: User, assign: str, team_id: int | None, dept_id: int | Non
     """管理员：全部；车间管理员（范围本车间）：本车间的；班长：只能管固定派给本班组的巡查项。"""
     from ..db import SessionLocal
 
-    if user.role == "admin":
+    if user.is_company_admin:
         return True
     with SessionLocal() as db:
         who = permissions.who(db, user)

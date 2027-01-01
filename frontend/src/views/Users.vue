@@ -24,6 +24,11 @@ const users = ref([])
 const workers = ref([])
 
 async function load() {
+  if (auth.opsOnly) {
+    workers.value = []
+    users.value = (await api.get('/users/admins')).data
+    return
+  }
   const [u, w] = await Promise.all([api.get('/users'), api.get('/workers', { params: { include_inactive: true } })])
   users.value = u.data
   workers.value = w.data
@@ -37,12 +42,14 @@ const manyDept = computed(() => auth.departments.length > 1)
 const deptOf = (u) => workers.value.find((w) => w.id === u.worker_id)?.department_id ?? auth.teamById(u.team_id)?.department_id
 const inDept = (u) => !manyDept.value || !deptFilter.value || !deptOf(u) || deptOf(u) === deptFilter.value
 const teamText = (u) => auth.teamLabel(u.team_id) || (manyDept.value && deptOf(u) && deptOf(u) !== auth.dept ? auth.deptName(deptOf(u)) : '')
-const admins = computed(() => users.value.filter((u) => u.role === 'admin'))
+const admins = computed(() => users.value.filter((u) => u.role === 'admin' || (auth.opsOnly && !u.role)))
+const accessKeys = ['system_ops', 'company_admin']
+const accessText = (u) => accessKeys.filter((key) => u[key]).map((key) => t('users.' + key)).join(' · ')
 // 名册里已经离职、账号却还能登录的（以前用 Excel 导入改离职留下的）：列出来由人核对后停用
 const isLeaver = (u) => u.role !== 'admin' && u.is_active && workers.value.find((w) => w.id === u.worker_id)?.is_active === false
 const leavers = computed(() => users.value.filter(isLeaver))
 const onlyLeavers = ref(false)
-const staff = computed(() => (onlyLeavers.value ? leavers.value : users.value.filter((u) => u.role !== 'admin' && inDept(u))))
+const staff = computed(() => (onlyLeavers.value ? leavers.value : users.value.filter((u) => u.role === 'staff' && inDept(u))))
 
 // ---- 列宽：按当前语言的实际文字算（表头和内容取宽的），三种语言都不折行、不截断 ----
 const pageEl = ref(null)
@@ -59,6 +66,8 @@ const statusLabel = (u) => (isLocked(u) ? t('acc.locked') : !u.is_active ? t('ac
 const loginText = (u) => (u.last_login_at ? dayjs(u.last_login_at).format('MM-DD HH:mm') : '—')
 const W = computed(() => ({
   lastLogin: colWidth(t('users.lastLogin'), ['11-25 07:17']),
+  access: colWidth(t('users.access'), accessKeys.map((k) => t('users.' + k))),
+  adminStatus: colWidth(t('users.status'), [t('acc.active'), t('acc.disabled'), t('acc.locked')], 18),
   team: colWidth(t('users.team'), staff.value.map(teamText)),
   status: Math.max(colWidth(t('users.status')),
     ...staff.value.map((u) => Math.ceil(tagsWidth([statusLabel(u), u.must_change_password && t('dp.mustChange')]) + 26))),
@@ -66,9 +75,18 @@ const W = computed(() => ({
   username: colWidth(t('users.username'), [...staff.value.map((u) => u.username), t('acc.teamLogin')]),
 }))
 // 两张表（电脑）和卡片（手机）用同一份操作
-const adminActions = (row) => [{ label: t('users.resetPassword'), type: 'primary', onClick: () => resetPassword(row) },
-  ...(row.id !== auth.user?.id ? [{ label: toggleLabel(row), type: row.is_active ? 'danger' : 'success', onClick: () => toggleActive(row) },
-    { label: t('common.delete'), type: 'danger', onClick: () => removeUser(row) }] : [])]
+function adminActions(row) {
+  const actions = []
+  if ((auth.isOps && row.company_admin) || (auth.isCompanyAdmin && row.system_ops)) {
+    actions.push({ label: t('users.access'), type: 'primary', onClick: () => openAdmin(row) })
+  }
+  if (!auth.isCompanyAdmin || (row.system_ops && !auth.isOps)) return actions
+  actions.push({ label: t('users.resetPassword'), type: 'primary', onClick: () => resetPassword(row) })
+  if (row.id !== auth.user?.id) actions.push(
+    { label: toggleLabel(row), type: row.is_active ? 'danger' : 'success', onClick: () => toggleActive(row) },
+    { label: t('common.delete'), type: 'danger', onClick: () => removeUser(row) })
+  return actions
+}
 // 名册里的人的账号：和「员工名册 → 账号」同一个弹窗（用户名、密码、位数规则都在里面）
 const accOpen = ref(false)
 const accWorker = ref(null)
@@ -80,8 +98,15 @@ const staffActions = (row) => [{ label: t('acc.btn'), type: 'primary', onClick: 
   ...(isLocked(row) ? [{ label: t('acc.unlock'), type: 'warning', onClick: () => unlock(row) }] : []),
   { label: t('users.relink'), onClick: () => openRelink(row) },
   { label: toggleLabel(row), type: row.is_active ? 'danger' : 'success', onClick: () => toggleActive(row) }]
-// 系统管理员表：重置密码、停用
-const adminActW = useActionsWidth(() => [t('users.resetPassword'), longer(t('acc.disable'), t('acc.enable')), t('common.delete')])
+const adminLabels = () => {
+  const edit = t('users.access'), reset = t('users.resetPassword')
+  if (auth.opsOnly) return [edit]
+  // 仅业务时，带运维权限的行只有「权限」，其他行首项是「重设密码」。
+  return [...(auth.isOps ? [edit, reset] : [longer(edit, reset)]), longer(t('acc.disable'), t('acc.enable')), t('common.delete')]
+}
+const adminFullW = useActionsWidth(adminLabels)
+const adminMax = computed(() => W.value.access + W.value.adminStatus + W.value.lastLogin + 242 + adminFullW.value <= pageW.value ? 4 : 1)
+const adminActW = useActionsWidth(adminLabels, 1, true, () => adminMax.value)
 // 名册账号表：账号、（解锁）、改关联、停用；放不下就把最后的「停用」收进「⋯」
 const staffLabels = () => [t('acc.btn'), ...(staff.value.some(isLocked) ? [t('acc.unlock')] : []),
   t('users.relink'), longer(t('acc.disable'), t('acc.enable'))]
@@ -93,18 +118,40 @@ const staffMax = computed(() => {
 })
 const staffActW = useActionsWidth(staffLabels, 2, true, () => staffMax.value)
 
-// ---- 新建系统管理员 ----
+// ---- 独立管理员。只提交改动的授权，不能覆盖另一位持有人刚改过的权限。----
 const dialog = ref(false)
+const editing = ref(null)
+const saving = ref(false)
 const form = reactive({})
-function openCreate() {
-  Object.assign(form, { username: '', password: '', full_name: '', lang: 'zh' })
+function openAdmin(row = null) {
+  editing.value = row
+  Object.assign(form, { username: row?.username || '', password: '', full_name: '', lang: 'zh',
+    system_ops: row?.system_ops ?? auth.isOps, company_admin: row?.company_admin ?? auth.isCompanyAdmin })
   dialog.value = true
 }
+const changed = computed(() => accessKeys.filter((k) => form[k] !== editing.value?.[k]))
+const canSave = computed(() => (form.system_ops || form.company_admin)
+  && (editing.value ? changed.value.length : form.username && form.password.length >= 6 && form.full_name))
 async function save() {
-  await api.post('/users', { ...form })
-  dialog.value = false
-  ElMessage.success(t('common.saved'))
-  load()
+  if (!canSave.value || saving.value) return
+  const row = editing.value
+  const title = t(row ? 'users.access' : 'users.addAdmin')
+  const after = accessText(form)
+  const message = t('users.accessConfirm', { n: form.username, rights: row ? accessText(row) + ' → ' + after : after })
+  if (!await confirmBox(message, title, { type: 'warning' }).catch(() => false)) return
+  saving.value = true
+  try {
+    if (row) {
+      await api.patch(`/users/${row.id}/admin`, Object.fromEntries(changed.value.map((k) => [k, form[k]])))
+      if (row.id === auth.user.id) {
+        await auth.refreshMe()
+        await auth.loadTeams()
+      }
+    } else await api.post('/users', { ...form })
+    dialog.value = false
+    ElMessage.success(t('common.saved'))
+    await load()
+  } finally { saving.value = false }
 }
 // 删除管理员账号：只有没用过的（没登录过）能删；用过的服务器会拒绝，提示改成停用
 async function removeUser(u) {
@@ -115,6 +162,8 @@ async function removeUser(u) {
   load()
 }
 async function toggleActive(u) {
+  if (u.role === 'admin' && !await confirmBox(`${toggleLabel(u)} · ${u.username} · ${accessText(u)}`,
+    t('users.admins'), { type: 'warning' }).catch(() => false)) return
   await api.patch(`/users/${u.id}`, { is_active: !u.is_active })
   load()
 }
@@ -149,16 +198,18 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
 
 <template>
   <div ref="pageEl" class="page">
-    <div class="toolbar">
+    <div v-if="auth.isCompanyAdmin" class="toolbar">
       <p class="muted small hint" :title="t('users.hint')">{{ t('users.hint') }}</p>
-      <el-button type="primary" @click="openCreate">{{ t('users.addAdmin') }}</el-button>
+      <el-button type="primary" @click="openAdmin()">{{ t('users.addAdmin') }}</el-button>
     </div>
 
     <h3>{{ t('users.admins') }}</h3>
+    <p class="muted small">{{ t('users.accessHint') }}</p>
     <template v-if="narrow">
       <article v-for="row in admins" :key="row.id" class="u-card">
         <div class="u-top"><b>{{ $pn(row.full_name) }}</b><RowActions :items="adminActions(row)" :keep="1" /></div>
-        <div class="muted small">{{ row.username }} · {{ t('users.lastLogin') }} {{ loginText(row) }}</div>
+        <div class="muted small">{{ row.username }} · {{ statusLabel(row) }}<template v-if="auth.isCompanyAdmin"> · {{ t('users.lastLogin') }} {{ loginText(row) }}</template></div>
+        <div>{{ accessText(row) }}</div>
       </article>
     </template>
     <el-table v-else :data="admins" size="small" border>
@@ -166,71 +217,91 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
       <el-table-column prop="full_name" :label="t('users.fullName')" min-width="120">
         <template #default="{ row }">{{ $pn(row.full_name) }}</template>
       </el-table-column>
-      <el-table-column :label="t('users.lastLogin')" :width="W.lastLogin"><template #default="{ row }">{{ loginText(row) }}</template></el-table-column>
+      <el-table-column :label="t('users.access')" :min-width="W.access">
+        <template #default="{ row }"><div v-for="key in accessKeys.filter((k) => row[k])" :key="key">{{ t('users.' + key) }}</div></template>
+      </el-table-column>
+      <el-table-column :label="t('users.status')" :width="W.adminStatus">
+        <template #default="{ row }">
+          <el-tag :type="isLocked(row) ? 'danger' : row.is_active ? 'success' : 'info'" size="small">{{ statusLabel(row) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="auth.isCompanyAdmin" :label="t('users.lastLogin')" :width="W.lastLogin"><template #default="{ row }">{{ loginText(row) }}</template></el-table-column>
       <el-table-column :label="t('common.actions')" :width="adminActW" fixed="right">
         <template #default="{ row }">
-          <RowActions :items="adminActions(row)" />
+          <RowActions :items="adminActions(row)" :max="adminMax" />
         </template>
       </el-table-column>
     </el-table>
 
-    <div class="staff-head">
-      <h3>{{ t('users.staff') }}</h3>
-      <el-checkbox v-if="leavers.length || onlyLeavers" v-model="onlyLeavers" class="leavers" :title="t('users.leaversHint')">{{ t('users.leavers', { n: leavers.length }) }}</el-checkbox>
-      <el-select v-if="manyDept" v-model="deptFilter" :disabled="onlyLeavers" class="dept-sel" :aria-label="t('dept.title')">
-        <el-option v-for="d in auth.departments" :key="d.id" :value="d.id" :label="localName(d)" />
-        <el-option :value="0" :label="t('dept.all')" />
-      </el-select>
-    </div>
-    <template v-if="narrow">
-      <article v-for="row in staff" :key="row.id" class="u-card">
-        <div class="u-top"><b>{{ workerName(row.worker_id) || row.full_name }}</b><RowActions :items="staffActions(row)" :keep="1" /></div>
-        <div class="muted small">{{ [/^w\d+$/.test(row.username) ? t('acc.teamLogin') : row.username, teamText(row)].filter(Boolean).join(' · ') }}</div>
-        <div class="u-foot">
-          <el-tag :type="isLocked(row) ? 'danger' : row.is_active ? 'success' : 'info'" size="small">{{ statusLabel(row) }}</el-tag>
-          <el-tag v-if="row.must_change_password" type="warning" size="small" effect="plain">{{ t('dp.mustChange') }}</el-tag>
-          <span class="muted small">{{ t('users.lastLogin') }} {{ loginText(row) }}</span>
-        </div>
-      </article>
-    </template>
-    <el-table v-else :data="staff" size="small" border>
-      <el-table-column :label="t('users.worker')" :min-width="W.worker">
-        <template #default="{ row }"><b>{{ workerName(row.worker_id) || row.full_name }}</b></template>
-      </el-table-column>
-      <el-table-column :label="t('users.username')" :min-width="W.username">
-        <template #default="{ row }"><span v-if="!/^w\d+$/.test(row.username)">{{ row.username }}</span><span v-else class="muted">{{ t('acc.teamLogin') }}</span></template>
-      </el-table-column>
-      <el-table-column :label="t('users.team')" :width="W.team"><template #default="{ row }">{{ teamText(row) }}</template></el-table-column>
-      <el-table-column :label="t('users.status')" :width="W.status">
-        <template #default="{ row }">
-          <div class="tags">
-          <el-tag v-if="isLocked(row)" type="danger" size="small">{{ t('acc.locked') }}</el-tag>
-          <el-tag v-else-if="!row.is_active" type="info" size="small">{{ t('acc.disabled') }}</el-tag>
-          <el-tag v-else type="success" size="small">{{ t('acc.active') }}</el-tag>
-          <el-tag v-if="row.must_change_password" type="warning" size="small" effect="plain">{{ t('dp.mustChange') }}</el-tag>
+    <template v-if="auth.isCompanyAdmin">
+      <div class="staff-head">
+        <h3>{{ t('users.staff') }}</h3>
+        <el-checkbox v-if="leavers.length || onlyLeavers" v-model="onlyLeavers" class="leavers" :title="t('users.leaversHint')">{{ t('users.leavers', { n: leavers.length }) }}</el-checkbox>
+        <el-select v-if="manyDept" v-model="deptFilter" :disabled="onlyLeavers" class="dept-sel" :aria-label="t('dept.title')">
+          <el-option v-for="d in auth.departments" :key="d.id" :value="d.id" :label="localName(d)" />
+          <el-option :value="0" :label="t('dept.all')" />
+        </el-select>
+      </div>
+      <template v-if="narrow">
+        <article v-for="row in staff" :key="row.id" class="u-card">
+          <div class="u-top"><b>{{ workerName(row.worker_id) || row.full_name }}</b><RowActions :items="staffActions(row)" :keep="1" /></div>
+          <div class="muted small">{{ [/^w\d+$/.test(row.username) ? t('acc.teamLogin') : row.username, teamText(row)].filter(Boolean).join(' · ') }}</div>
+          <div class="u-foot">
+            <el-tag :type="isLocked(row) ? 'danger' : row.is_active ? 'success' : 'info'" size="small">{{ statusLabel(row) }}</el-tag>
+            <el-tag v-if="row.must_change_password" type="warning" size="small" effect="plain">{{ t('dp.mustChange') }}</el-tag>
+            <span class="muted small">{{ t('users.lastLogin') }} {{ loginText(row) }}</span>
           </div>
-        </template>
-      </el-table-column>
-      <el-table-column :label="t('users.lastLogin')" :width="W.lastLogin"><template #default="{ row }">{{ loginText(row) }}</template></el-table-column>
-      <el-table-column :label="t('common.actions')" :width="staffActW" fixed="right">
-        <template #default="{ row }">
-          <RowActions :max="staffMax" :items="staffActions(row)" />
-        </template>
-      </el-table-column>
-    </el-table>
+        </article>
+      </template>
+      <el-table v-else :data="staff" size="small" border>
+        <el-table-column :label="t('users.worker')" :min-width="W.worker">
+          <template #default="{ row }"><b>{{ workerName(row.worker_id) || row.full_name }}</b></template>
+        </el-table-column>
+        <el-table-column :label="t('users.username')" :min-width="W.username">
+          <template #default="{ row }"><span v-if="!/^w\d+$/.test(row.username)">{{ row.username }}</span><span v-else class="muted">{{ t('acc.teamLogin') }}</span></template>
+        </el-table-column>
+        <el-table-column :label="t('users.team')" :width="W.team"><template #default="{ row }">{{ teamText(row) }}</template></el-table-column>
+        <el-table-column :label="t('users.status')" :width="W.status">
+          <template #default="{ row }">
+            <div class="tags">
+            <el-tag v-if="isLocked(row)" type="danger" size="small">{{ t('acc.locked') }}</el-tag>
+            <el-tag v-else-if="!row.is_active" type="info" size="small">{{ t('acc.disabled') }}</el-tag>
+            <el-tag v-else type="success" size="small">{{ t('acc.active') }}</el-tag>
+            <el-tag v-if="row.must_change_password" type="warning" size="small" effect="plain">{{ t('dp.mustChange') }}</el-tag>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('users.lastLogin')" :width="W.lastLogin"><template #default="{ row }">{{ loginText(row) }}</template></el-table-column>
+        <el-table-column :label="t('common.actions')" :width="staffActW" fixed="right">
+          <template #default="{ row }">
+            <RowActions :max="staffMax" :items="staffActions(row)" />
+          </template>
+        </el-table-column>
+      </el-table>
+    </template>
 
-    <el-dialog v-model="dialog" data-enter="save" :title="t('users.addAdmin')" width="min(420px, 94vw)" append-to-body>
+    <el-dialog v-model="dialog" data-enter="cancel" :title="editing ? t('users.access') + ' · ' + editing.username : t('users.addAdmin')"
+               width="min(440px, 94vw)" append-to-body @closed="form.password = ''">
       <el-form label-position="top">
-        <el-form-item :label="t('users.username')"><el-input v-model="form.username" /></el-form-item>
-        <el-form-item :label="t('users.password')"><el-input v-model="form.password" type="password" show-password /></el-form-item>
-        <el-form-item :label="t('users.fullName')"><el-input v-model="form.full_name" /></el-form-item>
-        <el-form-item :label="t('users.lang')">
-          <el-select v-model="form.lang"><el-option v-for="l in LANGS" :key="l.code" :label="l.label" :value="l.code" /></el-select>
+        <template v-if="!editing">
+          <el-form-item :label="t('users.username')"><el-input v-model="form.username" /></el-form-item>
+          <el-form-item :label="t('users.password')"><el-input v-model="form.password" type="password" show-password /></el-form-item>
+          <el-form-item :label="t('users.fullName')"><el-input v-model="form.full_name" /></el-form-item>
+          <el-form-item :label="t('users.lang')">
+            <el-select v-model="form.lang"><el-option v-for="l in LANGS" :key="l.code" :label="l.label" :value="l.code" /></el-select>
+          </el-form-item>
+        </template>
+        <el-form-item :label="t('users.access')">
+          <div v-rove class="access">
+            <el-checkbox v-model="form.system_ops" :disabled="!auth.isOps">{{ t('users.system_ops') }}</el-checkbox>
+            <el-checkbox v-model="form.company_admin" :disabled="!auth.isCompanyAdmin">{{ t('users.company_admin') }}</el-checkbox>
+          </div>
         </el-form-item>
+        <p class="muted small">{{ t('users.accessHint') }}</p>
       </el-form>
       <template #footer>
         <el-button @click="dialog = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :disabled="!form.username || form.password.length < 6 || !form.full_name" @click="save">{{ t('common.save') }}</el-button>
+        <el-button type="primary" :loading="saving" :disabled="!canSave" @click="save">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
 
@@ -250,7 +321,9 @@ const freeWorkers = computed(() => workers.value.filter((w) => !users.value.some
 </template>
 
 <style scoped>
-.toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+.access { display: grid; gap: 4px; }
+.access :deep(.el-checkbox) { white-space: normal; margin-right: 0; min-height: 32px; height: auto; }
 .hint { flex: 1; min-width: 0; margin: 0; line-height: 1.6; }
 @media (max-width: 767px) { .hint { flex: 1 1 100%; } }
 .muted { color: var(--el-text-color-secondary); }
@@ -268,7 +341,7 @@ h3 { margin: 16px 0 8px; font-size: 15px; }
 .tags { display: flex; gap: 4px; flex-wrap: nowrap; }
 /* 说明文字：电脑上一行，放不下显示省略号（鼠标放上去看全文） */
 @media (min-width: 768px) { .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
-.u-card { background: var(--el-bg-color); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; line-height: 1.6; }
+.u-card { background: var(--el-bg-color); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; line-height: 1.6; overflow-wrap: anywhere; }
 .u-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .u-top b { min-width: 0; overflow-wrap: anywhere; }
 .u-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }

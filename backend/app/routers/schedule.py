@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -23,16 +23,19 @@ from ..schemas import (
 from pydantic import BaseModel, Field
 
 from .. import areas, plant_scope
-from ..security import get_current_user, require_admin
+from ..security import get_current_user, get_session_user, require_company_admin
 from ..shifts import check_hours, coverage_problems, parse_hours
 
 router = APIRouter(prefix="/api", tags=["schedule"])
 
 
 @router.get("/teams", response_model=list[TeamOut])
-def list_teams(db: Session = Depends(get_db), user: User = Depends(get_current_user),
-               for_assignment: bool = False, dept: int | None = Depends(get_dept)):
+def list_teams(request: Request, db: Session = Depends(get_db), user: User = Depends(get_session_user),
+               for_assignment: bool = False):
     """保留原有班组字段。代管单位和本人当前借调组仍能解析名称。"""
+    if user.role == "admin" and not user.is_company_admin:  # 旧网页登录后必读
+        return []
+    dept = get_dept(request, db, user)
     who = permissions.who(db, user)
     q = select(Team).order_by(Team.sort_order)
     if for_assignment:
@@ -92,7 +95,7 @@ def _reviewed(db, pid, uid):
 
 
 @router.post("/shifts/config/review", status_code=204)
-def review_config(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin),
+def review_config(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin),
                   pid: int = Depends(target_plant)):
     """只有管理员打开班次时间页才计入清单，节假日页面的读取不计。"""
     _reviewed(db, pid, admin.id)
@@ -101,7 +104,7 @@ def review_config(plant_id: int, db: Session = Depends(get_db), admin: User = De
 
 @router.put("/shifts/config", response_model=ShiftConfigOut)
 def put_config(body: ShiftConfigIn, db: Session = Depends(get_db),
-               admin: User = Depends(require_admin), pid: int = Depends(target_plant)):
+               admin: User = Depends(require_company_admin), pid: int = Depends(target_plant)):
     """班次时间。各班组的循环在「班组管理」里各自设置。"""
     if not (body.day_start < body.middle_start < body.night_start):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "shift start times must be increasing")
@@ -124,7 +127,7 @@ def list_holidays(year: int | None = Query(default=None), db: Session = Depends(
 
 @router.put("/holidays/{day}", response_model=HolidayOut)
 def put_holiday(day: date, body: HolidayIO, db: Session = Depends(get_db),
-                admin: User = Depends(require_admin), pid: int = Depends(target_plant)):
+                admin: User = Depends(require_company_admin), pid: int = Depends(target_plant)):
     h = db.get(Holiday, (pid, day))
     if h is None:
         h = Holiday(plant_id=pid, day=day, name=body.name, kind=body.kind)
@@ -139,7 +142,7 @@ def put_holiday(day: date, body: HolidayIO, db: Session = Depends(get_db),
 
 
 @router.delete("/holidays/{day}", status_code=204)
-def delete_holiday(day: date, db: Session = Depends(get_db), admin: User = Depends(require_admin), pid: int = Depends(target_plant)):
+def delete_holiday(day: date, db: Session = Depends(get_db), admin: User = Depends(require_company_admin), pid: int = Depends(target_plant)):
     h = db.get(Holiday, (pid, day))
     if h is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)

@@ -14,7 +14,7 @@ from ..db import begin_sqlite_write
 from ..models import WinccOutClient, WinccOutPush
 from ..wincc import push, scope
 from ..wincc.receiver import millis
-from .wincc import Admin, DB, Target, _get
+from .wincc import Ops, DB, Target, _get
 
 router = APIRouter(prefix="/api/wincc/out", tags=["wincc"])
 Scope = Literal["status", "points", "latest", "history", "faults", "events"]
@@ -94,12 +94,12 @@ def _issue(db, row, admin, response, action):
 
 
 @router.get("/clients")
-def clients(db: DB, admin: Admin, pid: Target):
+def clients(db: DB, admin: Ops, pid: Target):
     return [_client(r) for r in db.scalars(select(WinccOutClient).where(WinccOutClient.plant_id == pid).order_by(WinccOutClient.id))]
 
 
 @router.post("/clients")
-def create_client(body: Client, db: DB, admin: Admin, response: Response, pid: Target):
+def create_client(body: Client, db: DB, admin: Ops, response: Response, pid: Target):
     _check(db, pid, body)
     _capacity(db, WinccOutClient)
     row = WinccOutClient(plant_id=pid, created_at=millis(), **body.model_dump())
@@ -108,7 +108,7 @@ def create_client(body: Client, db: DB, admin: Admin, response: Response, pid: T
 
 
 @router.put("/clients/{id}")
-def update_client(id: int, body: Client, db: DB, admin: Admin, pid: Target):
+def update_client(id: int, body: Client, db: DB, admin: Ops, pid: Target):
     row = _get(db, WinccOutClient, id, pid, True)
     _check(db, pid, body)
     audit.log_changes(db, row, body.model_dump(), user_id=admin.id, entity="wincc_out_client", entity_id=id,
@@ -118,12 +118,12 @@ def update_client(id: int, body: Client, db: DB, admin: Admin, pid: Target):
 
 
 @router.post("/clients/{id}/rotate")
-def rotate(id: int, db: DB, admin: Admin, response: Response, pid: Target):
+def rotate(id: int, db: DB, admin: Ops, response: Response, pid: Target):
     return _issue(db, _get(db, WinccOutClient, id, pid, True), admin, response, "rotate")
 
 
 @router.delete("/clients/{id}", status_code=204)
-def delete_client(id: int, db: DB, admin: Admin, pid: Target):
+def delete_client(id: int, db: DB, admin: Ops, pid: Target):
     row = _get(db, WinccOutClient, id, pid, True)
     audit.log(db, user_id=admin.id, entity="wincc_out_client", entity_id=id, action="delete",
               old=dict(name=row.name), extra={"plant_id": pid})
@@ -170,22 +170,22 @@ def _save_push(db, admin, pid, body, ident=None):
 
 
 @router.get("/pushes")
-def pushes(db: DB, admin: Admin, pid: Target):
+def pushes(db: DB, admin: Ops, pid: Target):
     return [_push(r) for r in db.scalars(select(WinccOutPush).where(WinccOutPush.plant_id == pid).order_by(WinccOutPush.id))]
 
 
 @router.post("/pushes")
-def create_push(body: Push, db: DB, admin: Admin, pid: Target):
+def create_push(body: Push, db: DB, admin: Ops, pid: Target):
     return _save_push(db, admin, pid, body)
 
 
 @router.put("/pushes/{id}")
-def update_push(id: int, body: Push, db: DB, admin: Admin, pid: Target):
+def update_push(id: int, body: Push, db: DB, admin: Ops, pid: Target):
     return _save_push(db, admin, pid, body, id)
 
 
 @router.delete("/pushes/{id}", status_code=204)
-def delete_push(id: int, db: DB, admin: Admin, pid: Target):
+def delete_push(id: int, db: DB, admin: Ops, pid: Target):
     row = _get(db, WinccOutPush, id, pid, True)
     audit.log(db, user_id=admin.id, entity="wincc_out_push", entity_id=id, action="delete",
               old=dict(name=row.name), extra={"plant_id": pid})
@@ -195,7 +195,7 @@ def delete_push(id: int, db: DB, admin: Admin, pid: Target):
 
 
 @router.post("/pushes/{id}/test")
-def test_push(id: int, db: DB, admin: Admin, pid: Target):
+def test_push(id: int, db: DB, admin: Ops, pid: Target):
     _get(db, WinccOutPush, id, pid)
     plant_scope.require_enabled(db, [pid])
     db.commit()

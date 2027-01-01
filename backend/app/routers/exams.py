@@ -308,12 +308,12 @@ class Settings(BaseModel):
 
 
 @router.get("/settings")
-def settings(db: Session = Depends(get_db), _: User = Depends(security.require_admin)):
+def settings(db: Session = Depends(get_db), _: User = Depends(security.require_company_admin)):
     return dict(ai_comments=exam_comments.enabled(db), configured=llm_config.current().configured)
 
 
 @router.put("/settings")
-def save_settings(body: Settings, db: Session = Depends(get_db), user: User = Depends(security.require_admin)):
+def save_settings(body: Settings, db: Session = Depends(get_db), user: User = Depends(security.require_company_admin)):
     old = exam_comments.enabled(db)
     db.merge(AppSetting(key=exam_comments.KEY, value=body.ai_comments))
     audit.log(db, user_id=user.id, action="update", entity="exam_settings", entity_id=exam_comments.KEY,

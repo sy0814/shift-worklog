@@ -32,7 +32,7 @@ class Areas:
 
 def can_appoint(db: Session, user: User) -> bool:
     if user.role == "admin":
-        return False  # 系统管理员本来就什么都能管
+        return False  # 任命只给名册账号，不能借任命给运维加业务权限
     worker = db.get(Worker, user.worker_id) if user.worker_id else None
     return bool(worker and permissions.account_mode(db, worker) != "pin")
 
@@ -69,6 +69,11 @@ def protected_ids(db: Session) -> set[int]:
                           .where(User.worker_id.is_not(None), (User.role == "admin") | AreaAdmin.id.is_not(None))))
 
 
+def admin_workers():
+    """正常数据为空。旧库万一有独立管理员关联名册，不能从名册绕过账号页。"""
+    return select(User.worker_id).where(User.role == "admin", User.worker_id.is_not(None))
+
+
 def protected(db: Session, w: Worker) -> bool:
     """系统管理员、厂部 / 车间管理员本人的账号：只有系统管理员（或本人）能动，免得下级靠重设密码拿到上级权限。"""
     u = db.scalar(select(User).where(User.worker_id == w.id))
@@ -101,7 +106,7 @@ def departments_of(db: Session, user: User) -> set[int]:
 
 def of(db: Session, user: User) -> Areas:
     if user.role == "admin":
-        return Areas(everything=True)
+        return Areas(everything=user.is_company_admin)
     rows = db.scalars(select(AreaAdmin).where(AreaAdmin.user_id == user.id)).all()
     if not rows or not can_appoint(db, user):
         return Areas()

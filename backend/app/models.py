@@ -161,7 +161,9 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(100))  # 个人账号的密码，或班组公共账号里这个人的个人密码
     full_name: Mapped[str] = mapped_column(String(100))
-    role: Mapped[str] = mapped_column(String(10))  # admin（系统管理员）/ staff（名册里的人，权限看角色）
+    role: Mapped[str] = mapped_column(String(10))  # admin 独立账号 / staff 名册账号。账号类别本身不授权。
+    system_ops: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    company_admin: Mapped[bool] = mapped_column(Boolean, server_default=false())
     team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     worker_id: Mapped[int | None] = mapped_column(ForeignKey("workers.id"), nullable=True, unique=True)
     lang: Mapped[str] = mapped_column(String(5), default="zh")  # zh / sr / en
@@ -175,6 +177,14 @@ class User(Base):
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     team: Mapped[Team | None] = relationship()
+
+    @property
+    def is_ops(self) -> bool:
+        return self.role == "admin" and self.system_ops
+
+    @property
+    def is_company_admin(self) -> bool:
+        return self.role == "admin" and self.company_admin
 
 
 class ShiftConfig(Base):

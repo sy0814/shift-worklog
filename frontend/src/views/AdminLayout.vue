@@ -20,10 +20,10 @@ const items = computed(() => [
   { name: 'org', label: t('plant.divisions') }, { name: 'org-roster', label: t('roster.title') }, { name: 'settings', label: t('sys.title') },
   { name: 'accounts', label: t('people.accounts') }, { name: 'glossary', label: t('nav2.glossary') },
   { name: 'audit', label: t('nav.audit') }, { name: 'feedback', label: t('fb.title') },
-])
+].filter((x) => auth.isCompanyAdmin || ['settings', 'accounts'].includes(x.name)))
 const isOn = (name) => route.matched.some((r) => r.name === name)
 // 账号、角色里有一部分按班组分：在这里选看哪个班组
-const byUnit = computed(() => isOn('accounts') && auth.multiDept)
+const byUnit = computed(() => auth.isCompanyAdmin && isOn('accounts') && auth.multiDept)
 
 // 从班组页面进来的：回到那个班组刚才那一页（在这里换看过别的班组的，回它的首页）
 const backUnit = computed(() => unitBack.value?.user === auth.user?.id && auth.departments.find((d) => d.is_active && d.id === unitBack.value?.dept))
@@ -43,7 +43,7 @@ async function switchUnit(id) {
     <MicaHeader />
     <nav :class="['sub', { keep: !themeChosen }]">
       <router-link v-for="x in items" :key="x.name" :to="{ name: x.name }" :class="['chip', { on: isOn(x.name) }]">{{ x.label }}</router-link>
-      <button v-if="backUnit" type="button" class="chip back" @click="goBack">← {{ t('plant.backTo', { n: localName(backUnit) }) }}</button>
+      <button v-if="auth.isCompanyAdmin && backUnit" type="button" class="chip back" @click="goBack">← {{ t('plant.backTo', { n: localName(backUnit) }) }}</button>
       <el-select v-if="byUnit" :model-value="auth.dept" class="unit" @change="switchUnit">
         <el-option v-for="d in auth.departments.filter((x) => x.is_active)" :key="d.id" :value="d.id" :label="localName(d)" />
       </el-select>

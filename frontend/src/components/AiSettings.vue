@@ -1,5 +1,5 @@
 <script setup>
-// 系统设置 → AI 接口：地址、Key，以及每项 AI 功能用哪个模型、要不要思考（只有系统管理员）
+// 系统运维管理 AI 接口。测试会使用公司术语表，还要有公司业务管理权限。
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -9,7 +9,9 @@ import {
 import api from '../api'
 import { translateError } from '../apiErrors'
 import { confirmBox } from '../confirm'
+import { useAuth } from '../stores/auth'
 
+const auth = useAuth()
 const cur = defineModel({ type: Object, default: null }) // 服务器上当前生效的
 const { t, locale } = useI18n()
 const form = reactive({ provider: 'deepseek', base_url: '', translate_model: '', analysis_model: '', api_key: '', features: {} })
@@ -168,9 +170,9 @@ onMounted(load)
 
     <h4 class="feat-title">{{ t('sys.featTitle') }}</h4>
     <p class="muted feat-hint">{{ thinkingOk ? t('sys.featHint') : t('sys.noThinking') }}</p>
-    <div class="feats">
+    <div class="feats" :class="{ 'ops-only': auth.opsOnly }">
       <div class="feat feat-head muted">
-        <span>{{ t('sys.featName') }}</span><span>{{ t('sys.featModel') }}</span><span>{{ t('sys.thinking') }}</span><span>{{ t('sys.testCol') }}</span>
+        <span>{{ t('sys.featName') }}</span><span>{{ t('sys.featModel') }}</span><span>{{ t('sys.thinking') }}</span><span v-if="auth.isCompanyAdmin">{{ t('sys.testCol') }}</span>
       </div>
       <div v-for="f in cur.features" :key="f.key" class="feat">
         <div class="feat-name">{{ t(`sys.feat.${f.key}`) }}<div class="muted">{{ t(`sys.featNote.${f.key}`) }}</div></div>
@@ -183,21 +185,21 @@ onMounted(load)
           <el-switch v-model="form.features[f.key].thinking" :disabled="!thinkingOk" :aria-label="`${t(`sys.feat.${f.key}`)} · ${t('sys.thinking')}`" />
           <span class="feat-think-label">{{ t('sys.thinking') }}</span>
         </label>
-        <span class="feat-check" :class="{ bad: check(f.key) && !check(f.key).ok }">
+        <span v-if="auth.isCompanyAdmin" class="feat-check" :class="{ bad: check(f.key) && !check(f.key).ok }">
           <template v-if="check(f.key)">{{ check(f.key).ok ? `✓ ${seconds(check(f.key).latency_ms)}` : `✗ ${t('sys.testBad')}` }}</template>
         </span>
       </div>
     </div>
 
     <div class="btns">
-      <el-button :loading="busy.test" :disabled="needKey || !form.translate_model" @click="test">{{ t('sys.test') }}</el-button>
+      <el-button v-if="auth.isCompanyAdmin" :loading="busy.test" :disabled="needKey || !form.translate_model" @click="test">{{ t('sys.test') }}</el-button>
       <el-button type="primary" :loading="busy.save" :disabled="needKey || !form.translate_model" @click="save">{{ t('sys.save') }}</el-button>
       <el-button :disabled="cur.source !== 'db'" type="danger" plain @click="reset">{{ t('sys.reset') }}</el-button>
-      <span class="muted">{{ busy.test ? t('sys.testing') : t('sys.saveHint') }}</span>
+      <span class="muted">{{ auth.opsOnly ? t('sys.testAccess') : busy.test ? t('sys.testing') : t('sys.saveHint') }}</span>
     </div>
 
     <!-- 高度固定，测试前后下面的卡片不动 -->
-    <div class="res-area"><template v-if="testResult">
+    <div v-if="auth.isCompanyAdmin" class="res-area"><template v-if="testResult">
       <el-alert v-if="testResult.zh" :type="testResult.ok ? 'success' : 'warning'" :closable="false" show-icon class="res"
                 :title="`${t('sys.testOk', { ms: testResult.latency_ms })} · ${testResult.model}`">
         <div class="sample">
@@ -233,6 +235,9 @@ onMounted(load)
 .feat-think-label { display: none; }
 .feat-check { color: var(--ok-text); font-size: 13px; white-space: nowrap; }
 .feat-check.bad { color: var(--bad-text); }
+@media (min-width: 761px) {
+  .ops-only .feat { grid-template-columns: minmax(0, 1fr) 270px 90px; }
+}
 @media (max-width: 760px) {
   .ai-form :deep(.el-form-item) { display: block; }
   .ai-form :deep(.el-form-item__label-wrap) { margin-left: 0 !important; }

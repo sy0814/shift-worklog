@@ -20,7 +20,7 @@ from ..shifts import check_hours, parse_hours
 from ..models import Attendance, Collaboration, Overtime, Task, Team, User, Worker, utcnow
 from ..schemas import TaskOut, WorkerOut
 from .. import plant_scope
-from ..security import get_current_user, require_admin
+from ..security import get_current_user
 from ..departments import get_dept, get_view_dept
 
 router = APIRouter(prefix="/api", tags=["attendance"])

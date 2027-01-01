@@ -69,10 +69,10 @@ const memberRole = computed(() => roles.value.find((r) => r.code === 'member'))
 const roleOf = (w) => roles.value.find((r) => r.id === (w.role_id ?? memberRole.value?.id))
 const roleLabel = (w) => { const r = roleOf(w); return r ? r[`name_${locale.value}`] : '' }
 // account_ok：对方角色的权限没有超过自己的（服务器算好）
-const canAccount = (w) => auth.isAdmin || (roleOf(w)?.account_ok !== false
+const canAccount = (w) => auth.isCompanyAdmin || (roleOf(w)?.account_ok !== false
   && (canAccounts.value || (roleOf(w)?.login_mode === 'pin' && auth.teamOk('worker.pin', w.team_id))))
 // 车间管理员不能给人设「全厂」范围的角色
-const assignableRoles = computed(() => roles.value.filter((r) => auth.isAdmin || auth.scope('worker.assign_role') === 'all'
+const assignableRoles = computed(() => roles.value.filter((r) => auth.isCompanyAdmin || auth.scope('worker.assign_role') === 'all'
   || !Object.entries(r.permissions || {}).some(([k, v]) => (v === 'plant' && k !== 'equipment.view') || (v === 'all' && !['topology.view', 'camera.view', 'wincc.view'].includes(k)))))
 const accOpen = ref(false)
 const accWorker = ref(null)
@@ -333,7 +333,7 @@ async function saveBulk() {
         <el-button @click="bulk.team_id = teamFilter; bulkOpen = true">{{ t('workers.bulk') }}</el-button>
       </template>
       <el-button v-if="canAccounts" @click="openAll">{{ t('dp.openAll') }}</el-button>
-      <el-button v-if="auth.isAdmin" :icon="Plus" @click="addCol">{{ t('workers.addCol') }}</el-button>
+      <el-button v-if="auth.isCompanyAdmin" :icon="Plus" @click="addCol">{{ t('workers.addCol') }}</el-button>
     </div>
     <div class="muted small">{{ !readonly ? t('workers.editHint') : wide || !auth.can('worker.pin') ? '' : t('workers.leaderHint') }}</div>
 
@@ -350,7 +350,7 @@ async function saveBulk() {
             <th class="c-act">{{ t('workers.active') }}</th>
             <th class="c-ops">{{ t('common.actions') }}</th>
             <th v-for="f in fields" :key="f.id" class="xcol">
-              <span v-if="!auth.isAdmin" class="colhead">{{ f.label }}</span>
+              <span v-if="!auth.isCompanyAdmin" class="colhead">{{ f.label }}</span>
               <el-dropdown v-else trigger="click" @command="(c) => colCommand(f, c)">
                 <span class="colhead">{{ f.label }} ▾</span>
                 <template #dropdown>

@@ -43,8 +43,8 @@ const routes = [
           { path: 'attendance', name: 'attendance', component: () => import('./views/Attendance.vue'), meta: { tab: 'attendance' } },
           { path: 'schedule', name: 'schedule', component: () => import('./views/Schedule.vue'), meta: { tab: 'schedule' } },
           { path: 'schedule/teams', name: 'schedule-teams', component: () => import('./views/ScheduleTeams.vue'), meta: { tab: 'schedule', deptPerm: 'team.manage', back: 'schedule' } },
-          { path: 'schedule/times', name: 'schedule-config', component: () => import('./views/ScheduleConfig.vue'), meta: { tab: 'schedule', admin: true, back: 'schedule' } },
-          { path: 'schedule/holidays', name: 'schedule-holidays', component: () => import('./views/ScheduleHolidays.vue'), meta: { tab: 'schedule', admin: true, back: 'schedule' } },
+          { path: 'schedule/times', name: 'schedule-config', component: () => import('./views/ScheduleConfig.vue'), meta: { tab: 'schedule', companyAdmin: true, back: 'schedule' } },
+          { path: 'schedule/holidays', name: 'schedule-holidays', component: () => import('./views/ScheduleHolidays.vue'), meta: { tab: 'schedule', companyAdmin: true, back: 'schedule' } },
           { path: 'workers', name: 'workers', component: () => import('./views/Workers.vue'), meta: { tab: 'workers', perms: ROSTER_PERMS } },
         ],
       },
@@ -63,25 +63,25 @@ const routes = [
   },
   { path: '/plant/:plant([a-z0-9]+)/manage', name: 'plant-manage', component: () => import('./views/AreaManage.vue') },
   { path: '/workshop/:id(\\d+)/manage', name: 'shop-manage', component: () => import('./views/AreaManage.vue') },
-  { path: '/company-ask', name: 'company-ask', component: () => import('./views/CompanyAsk.vue'), meta: { admin: true } },
+  { path: '/company-ask', name: 'company-ask', component: () => import('./views/CompanyAsk.vue'), meta: { companyAdmin: true } },
   { // 系统管理（公司级）：地址和以前一样，只是换了外框
     path: '/',
     component: () => import('./views/AdminLayout.vue'),
     meta: { system: true },
     children: [
-      { path: 'org', name: 'org', component: () => import('./views/Org.vue'), meta: { admin: true } },
-      { path: 'org-roster', name: 'org-roster', component: () => import('./views/OrgRoster.vue'), meta: { admin: true } },
+      { path: 'org', name: 'org', component: () => import('./views/Org.vue'), meta: { companyAdmin: true } },
+      { path: 'org-roster', name: 'org-roster', component: () => import('./views/OrgRoster.vue'), meta: { companyAdmin: true } },
       { // 账号与权限
-        path: 'accounts', name: 'accounts', component: () => import('./views/Accounts.vue'), meta: { admin: true },
+        path: 'accounts', name: 'accounts', component: () => import('./views/Accounts.vue'), meta: { companyAdmin: true },
         children: [
           { path: 'users', name: 'users', component: () => import('./views/Users.vue'), meta: { tab: 'users' } },
           { path: 'roles', name: 'roles', component: () => import('./views/Roles.vue'), meta: { tab: 'roles' } },
         ],
       },
-      { path: 'glossary', name: 'glossary', component: () => import('./views/Glossary.vue'), meta: { admin: true } },
-      { path: 'settings', name: 'settings', component: () => import('./views/Settings.vue'), meta: { admin: true } },
-      { path: 'feedback', name: 'feedback', component: () => import('./views/Feedback.vue'), meta: { admin: true } },
-      { path: 'audit', name: 'audit', component: () => import('./views/Audit.vue'), meta: { admin: true } },
+      { path: 'glossary', name: 'glossary', component: () => import('./views/Glossary.vue'), meta: { companyAdmin: true } },
+      { path: 'settings', name: 'settings', component: () => import('./views/Settings.vue'), meta: { companyAdmin: true } },
+      { path: 'feedback', name: 'feedback', component: () => import('./views/Feedback.vue'), meta: { companyAdmin: true } },
+      { path: 'audit', name: 'audit', component: () => import('./views/Audit.vue'), meta: { companyAdmin: true } },
     ],
   },
   { path: '/:p(.*)*', redirect: '/' },
@@ -125,6 +125,11 @@ router.beforeEach(async (to, from) => {
   }
   // 用默认密码 / 别人重设的密码登录：先改密码
   if (auth.user?.must_change_password && to.name !== 'change-password') return { name: 'change-password', query: { next: to.fullPath } }
+  // 仅运维没有班组页面。账号页只交接运维权限，监控页只打开接收与输出设置。
+  if (auth.opsOnly) {
+    if (to.name === 'accounts') return { name: 'users' }
+    return ['settings', 'users', 'wincc', 'change-password'].includes(to.name) || { name: 'settings' }
+  }
   if (to.name === 'change-password' && !auth.user?.must_change_password) return { name: 'home' }
   // 公司 / 厂部 / 车间直属人员没有自己的班组页面
   // 直属厂部 / 车间的管理员刚登录：直接到自己管的厂 / 车间页面，点班组卡片就能进去（用户 2027-01-01）
@@ -137,7 +142,7 @@ router.beforeEach(async (to, from) => {
   if (toMica(auth, to, from) || (to.name === 'home' && auth.isDirect && !auth.canPickDept)) return { name: 'mica' }
   if (to.name === 'mica') return auth.can('overview.view') ? { name: 'overview' } : { name: 'plant', params: { plant: (auth.seesPlant && auth.user.home_plant) || 'concentrator' } }
   const back = { name: to.meta.back || 'home' }
-  if (to.meta.admin && !auth.isAdmin) return back
+  if (to.meta.companyAdmin && !auth.isCompanyAdmin) return back
   if (to.meta.perm && !auth.can(to.meta.perm)) return back
   if (to.meta.perms && !to.meta.perms.some((p) => auth.can(p))) return back
   if (to.meta.deptPerm && !auth.deptOk(to.meta.deptPerm)) return back

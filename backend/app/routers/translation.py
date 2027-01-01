@@ -22,7 +22,7 @@ from ..schemas import (
     TaskOut,
     TranslationStatus,
 )
-from ..security import get_current_user, require_admin
+from ..security import get_current_user, require_company_admin
 from .. import permissions
 from ..task_service import get_task_or_404, one_out, task_perms
 
@@ -93,14 +93,14 @@ def retranslate(task_id: int, keep_manual: bool = True, db: Session = Depends(ge
 
 
 @router.get("/translation/status", response_model=TranslationStatus)
-def translation_status(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def translation_status(db: Session = Depends(get_db), _: User = Depends(require_company_admin)):
     counts = dict(db.execute(select(Task.translation_status, func.count()).group_by(Task.translation_status)).all())
     return TranslationStatus(configured=translator.is_configured(), model=llm_config.current().use("translate")[0],
                              counts=counts)
 
 
 @router.post("/translation/retry-failed")
-def retry_failed(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def retry_failed(db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     n = translation_service.reset_failed(db)
     audit.log(db, user_id=admin.id, action="retry_failed", entity="system", entity_id="translation", new=n)
     db.commit()
@@ -121,7 +121,7 @@ def _clean(body: GlossaryIn) -> dict:
 
 
 @router.post("/glossary", response_model=GlossaryOut, status_code=201)
-def add_term(body: GlossaryIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def add_term(body: GlossaryIn, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     d = _clean(body)
     if db.scalar(select(GlossaryTerm).where(GlossaryTerm.zh == d["zh"])):
         raise HTTPException(status.HTTP_409_CONFLICT, "term exists")
@@ -136,7 +136,7 @@ def add_term(body: GlossaryIn, db: Session = Depends(get_db), admin: User = Depe
 
 @router.put("/glossary/{term_id}", response_model=GlossaryOut)
 def update_term(term_id: int, body: GlossaryIn, db: Session = Depends(get_db),
-                admin: User = Depends(require_admin)):
+                admin: User = Depends(require_company_admin)):
     t = db.get(GlossaryTerm, term_id)
     if t is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
@@ -148,7 +148,7 @@ def update_term(term_id: int, body: GlossaryIn, db: Session = Depends(get_db),
 
 
 @router.delete("/glossary/{term_id}", status_code=204)
-def delete_term(term_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def delete_term(term_id: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     t = db.get(GlossaryTerm, term_id)
     if t is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
@@ -189,7 +189,7 @@ def import_rows(db: Session, rows: list[dict], user_id: int | None) -> ImportRes
 
 @router.post("/glossary/import", response_model=ImportResult)
 async def import_glossary(file: UploadFile = File(...), db: Session = Depends(get_db),
-                          admin: User = Depends(require_admin)):
+                          admin: User = Depends(require_company_admin)):
     data = await file.read(2 * 1024 * 1024)
     text = data.decode("utf-8-sig", errors="replace")  # Excel 另存的 CSV 带 BOM
     result = import_rows(db, list(csv.DictReader(io.StringIO(text))), admin.id)
@@ -198,7 +198,7 @@ async def import_glossary(file: UploadFile = File(...), db: Session = Depends(ge
 
 
 @router.get("/glossary/export")
-def export_glossary(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def export_glossary(db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["zh", "sr", "en", "category", "note"])
@@ -322,15 +322,15 @@ def retry_rows(db, uid, *, wincc=False, used=None):
 @router.get("/translations")
 def list_translations(q: str = "", state: Literal["", "auto", "manual", "pending", "failed"] = "",
                       page: int = Query(1, ge=1), size: int = Query(50, ge=1, le=200),
-                      db: Session = Depends(get_db), _: User = Depends(require_admin)):
+                      db: Session = Depends(get_db), _: User = Depends(require_company_admin)):
     return list_rows(db, q=q, state=state, page=page, size=size)
 
 
 @router.put("/translations/{id}")
-def edit_translation(id: int, body: TextEdit, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def edit_translation(id: int, body: TextEdit, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     return edit_row(db, id, body, admin.id)
 
 
 @router.post("/translations/retry")
-def retry_translations(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def retry_translations(db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     return retry_rows(db, admin.id)

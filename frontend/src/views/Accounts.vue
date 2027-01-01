@@ -4,15 +4,17 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import PageTabs from '../components/PageTabs.vue'
+import { useAuth } from '../stores/auth'
 
 const { t } = useI18n()
+const auth = useAuth()
 const route = useRoute()
 const tabs = computed(() => [{ name: 'users', label: t('nav.users') }, { name: 'roles', label: t('rp.title') }])
 </script>
 
 <template>
   <div class="accounts-wrap">
-    <div class="tabs-pad"><PageTabs :items="tabs" :current="route.meta.tab" :label="t('people.accounts')" /></div>
+    <div v-if="auth.isCompanyAdmin" class="tabs-pad"><PageTabs :items="tabs" :current="route.meta.tab" :label="t('people.accounts')" /></div>
     <router-view />
   </div>
 </template>

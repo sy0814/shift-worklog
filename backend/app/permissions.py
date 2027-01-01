@@ -4,7 +4,7 @@
   none = 不能；self = 只限自己（自己是带队人 / 参与人员的任务、自己传的照片）；
   team = 本班组（含当天和本班组合并显示的班组，例如常白班 ↔ 白班主班组）；dept = 本车间的所有班组；
   plant = 本厂所有单位；all = 全公司。
-管理员（users.role == "admin"）拥有全部权限，不看角色。
+独立管理员账号不看员工角色。公司业务管理拥有全部业务权限，系统运维单独核对。
 名册里没有设角色的人按「成员」角色算。
 """
 
@@ -123,7 +123,7 @@ def elevated_plant(perms: dict | None) -> set[str]:
 def within(who: "Who", perms: dict | None) -> bool:
     """这张权限表有没有超过这个人自己的权限（下级管理员分权限不能超过自己的）。
     内置成员人人都有的那几项（MEMBER_PERMS，例如看拓扑图）自己没有也能给。"""
-    if not who.is_admin and elevated_plant(perms):
+    if not who.is_company_admin and elevated_plant(perms):
         return False
     return all(RANK[v] <= max(RANK[who.scope(k)], RANK[MEMBER_PERMS[k]])
                for k, v in normalize(perms or {}).items() if v != "none")
@@ -132,7 +132,7 @@ def within(who: "Who", perms: dict | None) -> bool:
 def controls(db: Session, who: "Who", role: "Role | None") -> bool:
     """能不能管这个角色的人的账号（重设密码等于能用他的身份登录）：角色的权限不能超过自己的。
     「成员」和现在成员也有的权限不算超过，否则只管账号的人连普通成员都管不了。"""
-    if who.is_admin or role is None:
+    if who.is_company_admin or role is None:
         return True
     plant = elevated_plant(role.permissions)
     if role.code == "member" and not plant:
@@ -239,11 +239,15 @@ class Who:
         return None if self.own_perms is not None else self.user.team_id
 
     @property
-    def is_admin(self) -> bool:
-        return self.user.role == "admin"
+    def is_company_admin(self) -> bool:
+        return self.user.is_company_admin
+
+    @property
+    def is_ops(self) -> bool:
+        return self.user.is_ops
 
     def scope(self, perm: str) -> str:
-        s = "all" if self.is_admin else self.perms.get(perm, "none")
+        s = "all" if self.is_company_admin else self.perms.get(perm, "none")
         if s == "plant" and self.home_plant is None:
             # 保留配置值，不把查看例外变成可以转授的 all。
             return s if perm == "equipment.view" and self.company_direct else "none"
@@ -391,7 +395,7 @@ def as_group_admin(db: Session, own: dict, same_plant: bool = False) -> dict:
 
 def who(db: Session, user: User, *, sched: Schedule | None = None) -> Who:
     if user.role == "admin":
-        return Who(user, {}, user.worker_id, None, sched=sched)
+        return Who(user, {}, user.worker_id if user.is_company_admin else None, None, sched=sched)
     worker = db.get(Worker, user.worker_id) if user.worker_id else None
     role = role_of(db, worker)
     from . import departments

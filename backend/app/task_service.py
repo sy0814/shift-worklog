@@ -52,7 +52,7 @@ def att_out(a: Attachment, names: dict[int, str], can_delete: bool = False) -> A
 
 def editable_team_ids(db: Session, user: User) -> set[int] | None:
     """本班组 + 合并显示的班组。None = 管理员（全部）。"""
-    if user.role == "admin":
+    if user.is_company_admin:
         return None
     team_id = permissions.who(db, user).group
     return set(team_id or set())
@@ -577,7 +577,7 @@ def task_out(task: Task, user: User, ctx: OutCtx) -> TaskOut:
         leftover=Trilingual(zh=task.leftover_zh, sr=task.leftover_sr, en=task.leftover_en),
         leftover_source_lang=task.leftover_source_lang,
         translation_status=task.translation_status,
-        translation_error=task.translation_error if user.role == "admin" else None,
+        translation_error=task.translation_error if user.is_company_admin else None,
         manual_fields=list(task.manual_fields or []),
         team_id=task.team_id, origin_team_id=task.origin_team_id, source_task_id=task.source_task_id,
         inspection_id=task.inspection_id, inspection_name=ctx.inspections.get(task.inspection_id),

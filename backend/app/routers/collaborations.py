@@ -13,7 +13,7 @@ from .. import app_settings, audit, collaboration as co, departments, permission
 from ..db import begin_sqlite_write, get_db
 from ..models import AppSetting, Collaboration, Department, Plant, Team, User, utcnow
 from ..schemas import Lang
-from ..security import get_current_user, require_admin
+from ..security import get_current_user, require_company_admin
 from .handover import perform_handover
 
 router = APIRouter(prefix="/api/collaborations", tags=["collaborations"])
@@ -63,12 +63,12 @@ def _blockers(db):
 
 
 @router.get("/settings")
-def settings(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def settings(db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     return {"enabled": app_settings.collaboration_enabled(db), "blockers": _blockers(db)}
 
 
 @router.put("/settings")
-def set_settings(body: Switch, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def set_settings(body: Switch, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     begin_sqlite_write(db)
     # 初次开启时还没有设置行，锁住必有的选矿厂。之后与办单共用设置行锁。
     db.scalar(select(Plant.id).where(Plant.code == "concentrator").with_for_update())

@@ -4,7 +4,7 @@ import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElButton } from 'element-plus'
-import { appTitle } from '../branding'
+import { appTitle, menuName } from '../branding'
 import { localName } from '../i18n'
 import { useLogout } from '../logout'
 import { fixedName, navRow } from '../navRow'
@@ -18,18 +18,23 @@ const auth = useAuth()
 const route = useRoute()
 const props = defineProps({ plant: String })
 
-const tabs = computed(() => navRow(
+const tabs = computed(() => auth.opsOnly ? [
+  { key: 'admin', label: t('sys.title'), to: { name: 'settings' } },
+  { key: 'wincc', label: menuName('wincc'), to: { name: 'wincc' } },
+  { key: 'password', label: t('nav.password'), to: { name: 'change-password' } },
+] : navRow(
   auth.plants.map((p) => ({ key: p.code, label: localName(p), to: { name: 'plant', params: { plant: p.code } } })),
   ['overview', 'ask', 'admin'], auth.fixed,
 ).flatMap((x) => {
   if (!x.fixed) return [x]
-  const show = x.key === 'overview' ? auth.can('overview.view') : !!auth.user && auth.isAdmin
+  const show = x.key === 'overview' ? auth.can('overview.view') : auth.isCompanyAdmin
   if (!show || auth.fixed[x.key]?.hidden) return []
   const name = { overview: 'overview', ask: 'company-ask', admin: 'org' }[x.key]
   return [{ ...x, label: fixedName(auth.fixed, x.key, locale.value), to: { name } }]
 }))
 const current = computed(() => {
   if (route.meta.system) return 'admin'
+  if (auth.opsOnly && route.name === 'wincc') return 'wincc'
   if (route.name === 'overview') return 'overview'
   if (route.name === 'company-ask') return 'ask'
   if (route.name === 'plant') return route.params.plant

@@ -21,7 +21,7 @@ const frame = ref(null)
 const app = () => frame.value?.contentWindow?.winccApp
 const choices = computed(() => auth.plants.filter((p) =>
   (auth.multiPlant || p.code === 'concentrator' || p.code === auth.user?.home_plant)
-  && (auth.plantOk('wincc.view', p.code) || auth.plantOk('wincc.edit', p.code))))
+  && (auth.opsOnly || auth.plantOk('wincc.view', p.code) || auth.plantOk('wincc.edit', p.code))))
 const selected = ref(Number(route.query.plant_id) || (choices.value.length === 1 ? choices.value[0].id : auth.currentPlant?.id))
 const plant = computed(() => choices.value.find((p) => p.id === selected.value))
 watch(() => plant.value?.code, (code) => emit('plant', code), { immediate: true })

@@ -16,7 +16,7 @@ from .. import app_settings, areas, audit, departments, permissions
 from ..db import get_db
 from ..models import Department, Plant, Role, Team, User, Worker, utcnow
 from ..schemas import MeOut, MeUpdate, PasswordChange, RoleBrief, TokenOut
-from ..security import avatar_url, create_token, get_current_user, hash_password, verify_password
+from ..security import avatar_url, create_token, get_session_user, hash_password, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -190,12 +190,12 @@ def login_hint(db: Session = Depends(get_db)):
 
 
 @router.get("/me", response_model=MeOut)
-def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def me(user: User = Depends(get_session_user), db: Session = Depends(get_db)):
     return me_out(db, user)
 
 
 @router.patch("/me", response_model=MeOut)
-def update_me(body: MeUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_me(body: MeUpdate, user: User = Depends(get_session_user), db: Session = Depends(get_db)):
     changes = body.model_dump(exclude_none=True)
     if user.worker_id:
         changes.pop("full_name", None)  # 名字以名册为准
@@ -208,7 +208,7 @@ def update_me(body: MeUpdate, user: User = Depends(get_current_user), db: Sessio
 
 
 @router.post("/change-password", status_code=204)
-def change_password(body: PasswordChange, user: User = Depends(get_current_user),
+def change_password(body: PasswordChange, user: User = Depends(get_session_user),
                     db: Session = Depends(get_db)):
     if not verify_password(body.old_password, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "wrong old password")

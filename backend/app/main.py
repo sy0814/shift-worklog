@@ -13,7 +13,7 @@ from .config import get_settings
 from .routers import collaborations
 from .routers import area_admins, area_roster, nav_fixed, analysis as analysis_router, attendance, departments as departments_router, branding, duty, equipment, equipment_stats, explain as explain_router, task_logs, overtime, inspections, audit_log, auth, export, handover, llm_settings, projects, roles, schedule, server_address as server_address_router, storage, system_update, tasks, translation, users, workers
 from .seed import seed, seed_glossary
-from .security import require_admin
+from .security import require_ops
 from .routers import exam_mine, exam_papers, exam_results, exam_scores, exams, team_preview
 from .routers import work_planning, spares, spares_excel, spare_issues, spare_issue_explain, change_undo
 from .routers import document_reviews, equipment_docs, assistant as assistant_router, topology as topology_router, camera_topology, dashboard, feedback
@@ -119,7 +119,7 @@ def health():
 
 
 @app.get("/api/alerts")
-def get_alerts(_=Depends(require_admin)):
+def get_alerts(_=Depends(require_ops)):
     """管理员首页的红色提醒：备份失败 / 太久没备份、磁盘快满（见 app/alerts.py）。"""
     from . import alerts
     from .schedule_service import local_now

@@ -42,7 +42,7 @@ watch(() => route.query, applyQuery)
 // 「设置」下拉：班组管理 / 班次时间 / 节假日，各是一个子页面，按权限显示
 const settings = computed(() => [
   ...(auth.deptOk('team.manage') ? [{ name: 'schedule-teams', label: t('schedule.teams') }] : []),
-  ...(auth.isAdmin ? [{ name: 'schedule-config', label: t('schedule.config') }, { name: 'schedule-holidays', label: t('schedule.holidays') }] : []),
+  ...(auth.isCompanyAdmin ? [{ name: 'schedule-config', label: t('schedule.config') }, { name: 'schedule-holidays', label: t('schedule.holidays') }] : []),
 ])
 
 const people = inject('peopleState')

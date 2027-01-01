@@ -137,8 +137,8 @@ async function test() {
           <p class="rsched-hint">{{ t('rs.maskHint') }}</p>
           <el-button type="primary" :loading="saving" :disabled="loading" @click="save">{{ t('common.save') }}</el-button>
 
-          <p v-if="auth.multiPlant" class="rsched-hint"><router-link to="/settings#feishu">{{ t('fsb.manage') }}</router-link></p>
-          <template v-else>
+          <p v-if="auth.isOps && auth.multiPlant" class="rsched-hint"><router-link to="/settings#feishu">{{ t('fsb.manage') }}</router-link></p>
+          <template v-else-if="auth.isOps">
             <h4 class="rsched-h">{{ t('rs.feishu') }}</h4>
             <el-alert :type="fs.configured ? 'success' : 'info'" :closable="false" show-icon
                       :title="fs.configured ? t('rs.fsSet', { hint: fs.hint }) + (fs.has_secret ? ' · ' + t('rs.fsSigned') : '') : t('rs.fsNotSet')" />

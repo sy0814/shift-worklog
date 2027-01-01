@@ -15,7 +15,7 @@ from ..departments import all_departments
 from ..models import AppSetting, Department, Plant, PlantSetting, ShiftConfig, Team, User, WinccBot, Worker, Workshop
 from ..schedule_service import load_schedule, local_now
 from ..schemas import DepartmentOut, FaultCategory
-from ..security import get_current_user, require_admin
+from ..security import get_current_user, require_company_admin
 from ..wincc import push, views as wincc_views
 
 router = APIRouter(prefix="/api/departments", tags=["departments"])
@@ -320,12 +320,12 @@ def _plant_names(body: PlantIn, enabled=False) -> dict:
 
 
 @plant_router.put("/order", status_code=204)
-def order_plants(body: OrderIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def order_plants(body: OrderIn, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     _reorder(db, Plant, "plant", body.ids, admin)
 
 
 @plant_router.post("", response_model=PlantOut, status_code=201)
-def create_plant(body: PlantIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def create_plant(body: PlantIn, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     f = {**_plant_names(body), "sort_order": (db.scalar(select(func.max(Plant.sort_order))) or 0) + 1}
     plant = Plant(code=f"p{uuid.uuid4().hex[:8]}", **f)
     db.add(plant)
@@ -338,7 +338,7 @@ def create_plant(body: PlantIn, db: Session = Depends(get_db), admin: User = Dep
 
 
 @plant_router.get("/{plant_id}/checklist")
-def checklist(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def checklist(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     if db.get(Plant, plant_id) is None:
         raise HTTPException(404, "plant not found")
     units = select(Department.id).where(Department.plant_id == plant_id, Department.is_active)
@@ -354,7 +354,7 @@ def checklist(plant_id: int, db: Session = Depends(get_db), admin: User = Depend
 
 
 @plant_router.post("/{plant_id}/enable", response_model=PlantOut)
-def enable_plant(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def enable_plant(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     begin_sqlite_write(db)
     plant = db.get(Plant, plant_id, with_for_update=True)
     if plant is None:
@@ -369,7 +369,7 @@ def enable_plant(plant_id: int, db: Session = Depends(get_db), admin: User = Dep
 
 
 @plant_router.put("/{plant_id}", response_model=PlantOut)
-def update_plant(plant_id: int, body: PlantIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def update_plant(plant_id: int, body: PlantIn, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     plant = db.get(Plant, plant_id)
     if plant is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "plant not found")
@@ -382,7 +382,7 @@ def update_plant(plant_id: int, body: PlantIn, db: Session = Depends(get_db), ad
 
 
 @plant_router.delete("/{plant_id}", status_code=204)
-def delete_plant(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def delete_plant(plant_id: int, db: Session = Depends(get_db), admin: User = Depends(require_company_admin)):
     plant = db.get(Plant, plant_id)
     if plant is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "plant not found")

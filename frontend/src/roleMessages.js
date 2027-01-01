@@ -29,7 +29,7 @@ const perms = {
 
 const ui = {
   zh: {
-    hint: '先选角色，再按组设置。改动点「查看并保存」后才生效。系统管理员不受限制。',
+    hint: '先选角色，再按组设置。改动点「查看并保存」后才生效。公司业务管理员拥有全部业务权限。',
     scopeHelp: '范围是什么意思？',
     scopeText: { self: '自己带队或参与的任务、自己传的照片', team: '自己的班组，含当天合并显示的班组', dept: '自己车间的所有班组', plant: '自己厂的所有车间；「看任务」是本厂的人能在本厂的车间之间切换', all: '所有厂的所有车间；「看任务」是全公司的人能切换到任何车间' },
     wide: { btn: '全公司权限', count: '（{n} 待确认）', title: '全公司权限清单', hint: '下面这些角色有「全公司」范围的权限，能管到所有厂。启用第二个厂之前，请逐个确认：该管所有厂的保留，只该管自己厂的改成「本厂」。这里不会自动改任何权限。', empty: '没有角色有「全公司」范围的权限。', todo: '待确认', done: '已确认', by: '{n} 于 {t} 确认保留', keep: '保留全公司', shrink: '改成本厂', shrinkConfirm: '把「{n}」的权限改成只管本厂？{p} 人在用，马上生效。', left: '这几项现在全公司只有一份，不能改成本厂，会保留：{k}。' },
@@ -52,7 +52,7 @@ const ui = {
     },
   },
   sr: {
-    hint: 'Izaberite ulogu, pa podesite prava po grupama. Izmene važe tek kad kliknete „Pregledaj i sačuvaj”. Administrator sistema nema ograničenja.',
+    hint: 'Izaberite ulogu, pa podesite prava po grupama. Izmene važe tek kad kliknete „Pregledaj i sačuvaj”. Poslovni administratori preduzeća imaju sva poslovna prava.',
     scopeHelp: 'Šta znače obimi?',
     scopeText: { self: 'zadaci u kojima je osoba vođa ili učesnik, svoje slike', team: 'svoja ekipa, uključujući ekipe spojene tog dana', dept: 'sve ekipe svog pogona', plant: 'svi pogoni svoje celine; ko tako vidi zadatke može da bira pogone u svojoj celini', all: 'svi pogoni svih celina; ko tako vidi zadatke može da izabere bilo koji pogon' },
     wide: { btn: 'Prava za celo preduzeće', count: ' ({n} za potvrdu)', title: 'Prava za celo preduzeće', hint: 'Ove uloge imaju prava u obimu „celo preduzeće” i važe u svim celinama. Pre uključivanja druge celine potvrdite svaku: zadržite onu koja treba da važi svuda, a ostale promenite u „svoja celina”. Ovde se ništa ne menja automatski.', empty: 'Nijedna uloga nema prava za celo preduzeće.', todo: 'za potvrdu', done: 'potvrđeno', by: 'Zadržao/la: {n}, {t}', keep: 'Zadrži', shrink: 'Samo svoja celina', shrinkConfirm: 'Ograničiti ulogu „{n}” na svoju celinu? Broj ljudi: {p}. Važi odmah.', left: 'Ovo zasad postoji samo jednom za celo preduzeće i ostaje: {k}.' },
@@ -75,7 +75,7 @@ const ui = {
     },
   },
   en: {
-    hint: 'Choose a role, then set permissions by group. Changes apply only after “Review & save”. System administrators are not restricted.',
+    hint: 'Choose a role, then set permissions by group. Changes apply only after “Review & save”. Company administrators have all business permissions.',
     scopeHelp: 'What do the scopes mean?',
     scopeText: { self: 'tasks where the person is lead or worker, own photos', team: 'own team, including teams merged with it that day', dept: 'all teams of own workshop', plant: 'all workshops of own division; people who view tasks this way can switch between them', all: 'all workshops of every division; people who view tasks this way can switch to any workshop' },
     wide: { btn: 'Company-wide permissions', count: ' ({n} to confirm)', title: 'Company-wide permissions', hint: 'These roles have permissions with the “whole company” scope, which cover every division. Before a second division goes live, confirm each one: keep those that should cover every division and change the rest to “own division”. Nothing is changed automatically.', empty: 'No role has company-wide permissions.', todo: 'to confirm', done: 'confirmed', by: 'Kept by {n}, {t}', keep: 'Keep company-wide', shrink: 'Own division only', shrinkConfirm: 'Limit “{n}” to its own division? {p} people have it. Applies immediately.', left: 'These exist only once for the whole company and stay as they are: {k}.' },
