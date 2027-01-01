@@ -17,6 +17,12 @@ DEFAULT_PASSWORD_KEY = "default_password"
 DEFAULT_PASSWORD = "123456"
 # 登录页要不要写出默认密码（用户 2026-11-29 要求显示；管理员可以关掉：网络上谁都能看到，没改过密码的新账号可能被别人先登录）
 SHOW_DEFAULT_PASSWORD_KEY = "show_default_password"
+COLLABORATION = "collaboration_enabled"
+
+
+def collaboration_enabled(db: Session, *, lock=False) -> bool:
+    setting = db.get(AppSetting, COLLABORATION, with_for_update=lock, populate_existing=lock)
+    return bool(setting and setting.value is True)
 
 
 def default_password(db: Session) -> str:

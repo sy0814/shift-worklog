@@ -66,7 +66,9 @@ def fault(db, task, eid):
 
 def chain(root):
     ids = select(Task.id).where(Task.id == root).cte(recursive=True)
-    return ids.union_all(select(Task.id).join(ids, Task.source_task_id == ids.c.id))
+    unit = select(Task.collaboration_id).where(Task.id == root).correlate(None).scalar_subquery()
+    return ids.union_all(select(Task.id).join(ids, Task.source_task_id == ids.c.id)
+                         .where(Task.collaboration_id.is_not_distinct_from(unit)))
 
 
 def latest_change(db, root):

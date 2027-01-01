@@ -171,13 +171,15 @@ def verify_feedback_photo_token(token: str, photo_id: int) -> bool:
 PREVIEW_SECONDS = 1800
 
 
-def preview_token(user_id: int, doc_id: int) -> str:
+def preview_token(user_id: int, doc_id: int, *, readonly_user=None) -> str:
     exp = datetime.now(timezone.utc) + timedelta(seconds=PREVIEW_SECONDS)
-    return jwt.encode({"uid": user_id, "doc": doc_id, "exp": exp},
-                      get_settings().secret_key + ":equipment-preview", algorithm=ALGORITHM)
+    claims = {"uid": user_id, "doc": doc_id, "exp": exp}
+    if readonly_user:
+        claims["dept"] = getattr(readonly_user, "acting_header", None)
+    return jwt.encode(claims, get_settings().secret_key + ":equipment-preview", algorithm=ALGORITHM)
 
 
-def preview_user(token: str, doc_id: int, db: Session) -> User:
+def preview_user(token: str, doc_id: int, db: Session, request: Request) -> User | None:
     try:
         data = jwt.decode(token, get_settings().secret_key + ":equipment-preview",
                           algorithms=[ALGORITHM], options={"require": ["exp", "uid", "doc"]})
@@ -186,7 +188,12 @@ def preview_user(token: str, doc_id: int, db: Session) -> User:
     user = db.get(User, data["uid"]) if data["doc"] == doc_id else None
     if not user or not user.is_active or user.must_change_password:
         raise HTTPException(401, "invalid token")
-    return user
+    if auth := request.headers.get("Authorization"):
+        if get_current_user(request, auth.removeprefix("Bearer "), db).id != user.id:
+            raise HTTPException(404)
+    elif "dept" in data:
+        user.acting_header = data["dept"]
+    return user if "dept" in data else None
 
 
 def exam_image_url(path: str, digest: str, user_id: int, dept: int | None = None) -> str:

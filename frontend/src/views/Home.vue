@@ -6,7 +6,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs from 'dayjs'
 import api from '../api'
-import { onNetworkRecovery } from '../net'
+import { net, onNetworkRecovery } from '../net'
 import { localName } from '../i18n'
 import { useAuth } from '../stores/auth'
 import { warmTasks } from '../offline'
@@ -18,11 +18,17 @@ import HandoverBoard from '../components/HandoverBoard.vue'
 import DutyDrawer from '../components/DutyDrawer.vue'
 import HomeSection from '../components/HomeSection.vue'
 import RepairCardsDialog from '../components/RepairCardsDialog.vue'
+import Collaborations from '../components/Collaborations.vue'
 
 const { t } = useI18n()
 const auth = useAuth()
 const now = ref(null)
 const duty = ref({ current: null, next: null })
+const requestsOpen = ref(false)
+const requests = computed(() => {
+  const current = duty.value.current?.collaboration
+  return auth.multiEnabledPlant && current?.plant_id === auth.currentPlant?.id ? current : null
+})
 const overdue = ref([])
 const today = ref(null)
 const boardRef = ref()
@@ -139,6 +145,12 @@ function open(id) {
 <template>
   <div v-rove="'.card, .shift-card, .hb-fmain, .hb-group'" class="page">
     <h1 class="page-title">{{ t('home.welcome', { name: $pn(auth.user?.full_name) }) }}</h1>
+    <div v-if="requests" class="co-entry">
+      <el-button type="primary" :plain="!requests.pending" :disabled="!net.online" @click="requestsOpen = true">
+        {{ t('co.title') }}<span v-if="requests.pending" aria-live="polite">&nbsp;· {{ t('co.waiting', { n: requests.pending }) }}</span>
+      </el-button>
+      <Collaborations v-model="requestsOpen" :plant-id="requests.plant_id" @changed="refreshAll" />
+    </div>
     <HomeSection v-if="alerts.length" section="system-alerts" :title="t('home.systemAlerts')" :count="alerts.length">
     <el-alert v-for="(a, i) in alerts" :key="i" type="error" show-icon :closable="false" class="sys-alert"
               :title="alertText(a)">
@@ -218,6 +230,8 @@ function open(id) {
 </template>
 
 <style scoped>
+.co-entry { margin-bottom: 12px; }
+.co-entry .el-button { max-width: 100%; white-space: normal; height: auto; min-height: 34px; line-height: 1.35; }
 .sys-alert { margin-bottom: 10px; }
 .sys-alert a { color: var(--el-color-primary); text-decoration: none; }
 .overdue { margin-bottom: 12px; border: 1px solid var(--el-color-danger); }

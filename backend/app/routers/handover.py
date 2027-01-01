@@ -12,11 +12,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import app_settings, audit, departments, inspection_service, translation_service, work_periods
+from .. import app_settings, audit, collaboration, departments, inspection_service, translation_service, work_periods
 from ..departments import get_dept, target_plant
 from ..experience import move_cards
 from ..db import get_db
-from ..models import Attachment, PlantSetting, Task, TaskHandover, Team, User, utcnow
+from ..models import Attachment, Collaboration, Department, Plant, PlantSetting, Task, TaskHandover, Team, User, utcnow
 from ..schedule_service import load_schedule, local_now
 from ..schemas import (
     BoardOut,
@@ -54,18 +54,29 @@ def handover_default(team_id: int, task_ids: list[int] = Query(default=[], max_l
     now = utcnow()
     tgt = sched.default_handover_target(_team_info(sched, team_id), local_now())
     teams = [team_id, tgt.id if tgt else None]
+    pid = sched.for_team(team_id).plant_id
+    can_request = bool(task_ids) and pid is not None and collaboration.enabled(db)
     ends = []
+    cross = []
     for tid in dict.fromkeys(task_ids):
         task = get_task_or_404(db, tid)
-        require(db, task, user, "handover")
+        w = require(db, task, user, "handover")
+        can_request = can_request and task.plant_id == pid and collaboration.can_send(w, "handover", pid, task.team_id)
         teams.append(task.team_id)
         if task.status == "in_progress":
             ends.append(_segment_end(sched, task, now))
     plant_scope.require_same(db, dept=None if task_ids else dept, teams=teams)
     if not task_ids:
         departments.require_team_visible(db, user, team_id)
+    elif can_request:
+        q = (select(Team, Department.plant_id).join(Department, Department.id == Team.department_id)
+             .join(Plant, Plant.id == Department.plant_id).where(
+                 Plant.enabled, Plant.id != pid, Department.is_active)
+             .order_by(Plant.sort_order, Department.sort_order, Team.sort_order, Team.id))
+        cross = [dict(id=t.id, department_id=t.department_id, plant_id=pid, name_zh=t.name_zh,
+                      name_sr=t.name_sr, name_en=t.name_en) for t, pid in db.execute(q)]
     return HandoverDefault(team_id=team_id, to_team_id=tgt.id if tgt else None,
-                           segment_end_default=max(ends, default=None))
+                           segment_end_default=max(ends, default=None), cross_teams=cross)
 
 
 @router.post("/handover", response_model=list[TaskOut])
@@ -79,7 +90,9 @@ def handover(body: HandoverRequest, db: Session = Depends(get_db),
     task_ids = dict.fromkeys(body.task_ids)
     locked_tasks = {tid: get_task_or_404(db, tid, lock=True) for tid in sorted(task_ids)}
     tasks = [locked_tasks[tid] for tid in task_ids]
+    who = permissions.who(db, user)
     for t in tasks:
+        task_service.require_plant_view(who, t)
         if t.status not in OPEN:
             raise HTTPException(status.HTTP_409_CONFLICT, f"task {t.id} is {t.status}")
         if not can_transfer(t):
@@ -102,7 +115,8 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
                      actor_id: int, auto: bool = False, *, end_at: datetime | None = None,
                      now_local: datetime | None = None,
                      kind: str = "handover", receiving_slot: tuple | None = None,
-                     now: datetime | None = None, sched: Schedule | None = None) -> list[Task]:
+                     now: datetime | None = None, sched: Schedule | None = None,
+                     collaboration: Collaboration | None = None) -> list[Task]:
     """把一批未完成的任务移交出去（不 commit）。to_team_id 为空 = 按交接顺序的默认接班班组。
     auto=True：系统自动移交（项目子项目下班没做完），留痕的操作人记为「系统」，移交记录的操作人记为 actor_id。"""
     sched = sched or load_schedule(db)
@@ -114,7 +128,13 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
     created: list[Task] = []
     from .. import task_equipment
 
-    if to_team_id is not None:
+    if collaboration is not None:
+        c = collaboration
+        if (auto or kind != "handover" or c.kind != kind or c.status != "approved" or c.handled_by != actor_id
+                or [t.id for t in tasks] != [c.task_id] or c.to_team_id != to_team_id
+                or tasks[0].team_id != c.from_team_id or tasks[0].status not in OPEN):
+            raise HTTPException(409, "record changed by others")
+    elif to_team_id is not None:
         plant_scope.require_same(db, teams=[to_team_id, *(t.team_id for t in tasks)])
     for src in tasks:
         default = sched.default_handover_target(_team_info(sched, src.team_id), now_local) if kind == "handover" else None
@@ -146,11 +166,12 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
 
         new = Task(
             client_id=str(uuid.uuid4()),
+            collaboration_id=collaboration.id if collaboration else src.collaboration_id,
             content_zh=src.content_zh, content_sr=src.content_sr, content_en=src.content_en,
             source_lang=src.source_lang, translation_status=src.translation_status,
             team_id=target, origin_team_id=src.origin_team_id, source_task_id=src.id,
             work_plan_id=src.work_plan_id,
-            inspection_id=src.inspection_id, project_id=src.project_id, equipment_id=src.equipment_id, kind=src.kind,
+            inspection_id=None if collaboration else src.inspection_id, project_id=src.project_id, equipment_id=src.equipment_id, kind=src.kind,
             status="not_started", shift_date=rd, shift_kind=rk,
             created_by=actor_id, updated_by=actor_id, recorded_at=now, created_at=now, updated_at=now,
             chain_started_at=src.chain_started_at, handover_count=src.handover_count + (kind == "handover"),
@@ -165,11 +186,19 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
             for l in LANGS:
                 setattr(new, f"leftover_{l}", getattr(src, f"leftover_{l}"))
             new.leftover_source_lang = src.leftover_source_lang
+        if collaboration:
+            # 接收原文及已有译文。锁住缺译的列，不把交接说明或原厂任务再交给后台补译。
+            for field in translation_service.pending_fields(new):
+                for l in LANGS:
+                    col = f"{field}_{l}"
+                    if not getattr(new, col) and col not in new.manual_fields:
+                        new.manual_fields.append(col)
         translation_service.refresh_status(new)
         db.add(new)
         db.flush()
         task_equipment.copy(db, src.id, new.id)  # 每台设备的检查结果、部件、类别一起带过去
-        move_cards(db, src.id, new.id)
+        if not collaboration:
+            move_cards(db, src.id, new.id)
 
         # 图片带过去：新建记录指向同一批文件
         for a in src.attachments:
@@ -207,6 +236,7 @@ def perform_handover(db: Session, tasks: list[Task], to_team_id: int | None, not
 def discard(task_id: int, body: DiscardRequest, db: Session = Depends(get_db),
             user: User = Depends(get_current_user)):
     task = get_task_or_404(db, task_id, lock=True)
+    task_service.require_plant_view(permissions.who(db, user), task)
     if task.status not in OPEN:
         raise HTTPException(status.HTTP_409_CONFLICT, f"task is {task.status}")
     require(db, task, user, "discard")
@@ -351,7 +381,7 @@ def board(team_id: int | None = None, db: Session = Depends(get_db), user: User 
     open_out = [t for t in open_out if not (t.project and t.project.id in in_folder)]
     done_out = [by_id[t.id] for t in done if not (t.project_id and t.project_id in in_folder)]
 
-    previous_project_ids = {task.project_id for task in previous_done if task.project_id}
+    previous_project_ids = {t.project_id for t in previous_done if by_id[t.id].project}
     previous_projs = list(db.scalars(select(Project).where(
         Project.closed_at >= previous_w0, Project.closed_at < previous_w1,
         Project.closed_empty.is_(False),

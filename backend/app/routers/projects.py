@@ -183,7 +183,7 @@ def _visible(db: Session, who, p: Project) -> bool:
     vis = who.visible_team_ids()
     if vis is None or p.team_id in vis:
         return True
-    return db.scalar(select(Task.id).where(Task.project_id == p.id, Task.status != "handed_over",
+    return db.scalar(select(Task.id).where(Task.project_id == p.id, Task.plant_id == p.plant_id, Task.status != "handed_over",
                                            Task.team_id.in_(vis)).limit(1)) is not None
 
 
@@ -198,7 +198,7 @@ def list_projects(state: str = Query(default="open", pattern="^(open|closed|all)
     elif state == "closed":
         q = q.where(Project.closed_at.is_not(None))
     vis = departments.list_teams(db, who, dept)
-    in_my_team = select(Task.project_id).where(Task.project_id.is_not(None), Task.status != "handed_over",
+    in_my_team = select(Task.project_id).where(Task.plant_id == Project.plant_id, Task.status != "handed_over",
                                                Task.team_id.in_(vis))
     q = q.where(or_(Project.team_id.in_(vis), Project.id.in_(in_my_team)))
     rows = list(db.scalars(q.order_by(Project.closed_at.is_not(None), Project.deadline.is_(None), Project.deadline,
@@ -287,7 +287,7 @@ def get_project(pid: int, db: Session = Depends(get_db), user: User = Depends(ge
     if project_service.refresh_closed(db, p, prog):
         db.commit()
     subs = list(db.scalars(select(Task).options(selectinload(Task.workers), selectinload(Task.attachments))
-                           .where(Task.project_id == p.id, Task.status != "handed_over").order_by(Task.id)))
+                           .where(Task.project_id == p.id, Task.plant_id == p.plant_id, Task.status != "handed_over").order_by(Task.id)))
     base = _out(db, p, prog, who, _names(db))
     return ProjectDetail(**base.model_dump(), subs=tasks_out(db, subs, user, who=who))
 
@@ -402,11 +402,12 @@ def assign_sub(pid: int, task_id: int, body: AssignIn, db: Session = Depends(get
     """改派子项目：换班组（清掉原来的人，班长重新安排），或换成某个人（例如原来的人休息）。"""
     p = _get(db, pid)
     t = get_task_or_404(db, task_id, lock=True)
-    if t.project_id != p.id:
+    if t.project_id != p.id or t.plant_id != p.plant_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
+    who = permissions.who(db, user)
+    task_service.require_plant_view(who, t)
     if t.status not in OPEN:
         raise HTTPException(status.HTTP_409_CONFLICT, f"task is {t.status}")
-    who = permissions.who(db, user)
     permissions.require(who.team_ok("project.manage", p.team_id) or who.team_ok("project.manage", t.team_id))
     team_id, worker = _target_team(db, body)
     plant_scope.require_same(db, teams=[t.team_id, team_id], workers=[worker.id] if worker else [])

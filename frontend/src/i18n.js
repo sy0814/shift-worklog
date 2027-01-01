@@ -12,6 +12,7 @@ import feishuMessages from './feishuMessages'
 import { auditMessages } from './auditMessages'
 import homeInspectionMessages from './homeInspectionMessages'
 import changeMessages from './changeMessages'
+import collaborationMessages from './collaborationMessages'
 
 // 塞尔维亚语一律用拉丁字母（sr-Latn）。塞语文案请塞方同事校对。
 const messages = {
@@ -1334,6 +1335,7 @@ for (const lang of ['zh', 'sr', 'en']) {
   Object.assign(messages[lang].log.field, audit.field)
   Object.assign(messages[lang].log, { val: audit.val, item: audit.item, list: audit.list, ui: audit.ui })
   messages[lang].guard = changeMessages[lang]
+  messages[lang].co = collaborationMessages[lang]
   Object.assign(messages[lang].log.field, { technical_parameters: spareMessages[lang].technicalParameters, manufacturer: spareMessages[lang].manufacturer })
 }
 

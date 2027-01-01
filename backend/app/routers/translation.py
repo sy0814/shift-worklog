@@ -38,7 +38,7 @@ def _can_correct(db: Session, task: Task, user: User) -> bool:
 def correct_translation(task_id: int, body: ManualTranslation, db: Session = Depends(get_db),
                         user: User = Depends(get_current_user)):
     """人工修正某段文字的某种语言译文，标记为人工校对，之后机器翻译不会覆盖它。"""
-    task = get_task_or_404(db, task_id)
+    task = get_task_or_404(db, task_id, lock=True)
     if not _can_correct(db, task, user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "not your team's task")
     src_lang, src_text = translation_service.source_text(task, body.field)

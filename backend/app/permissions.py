@@ -222,6 +222,7 @@ class Who:
     plant_depts: set[int] = field(default_factory=set)
     plant_teams: set[int] = field(default_factory=set)
     acting_plant: int | None = None  # 仅当前请求实际进入的代管单位，不扩大本人的 plant 权限
+    on_loan: bool = False  # 当前按跨厂协作单出勤。旧的手工顶班权限不变。
 
     @property
     def company_direct(self) -> bool:
@@ -261,11 +262,15 @@ class Who:
         s = self.scope(perm)
         if s == "all":
             return None
+        group = self.group or set()
+        # 借调人员能做当班任务，不把原厂的名册、出勤、导出等权限带到用人厂。
+        if self.on_loan and not perm.startswith(("task.", "photo.")) and perm != "translation.correct":
+            group = group & self.plant_teams
         if s in ("dept", "plant"):
             teams = self.plant_teams if s == "plant" else self.dept_teams
-            return teams | (self.group or set())
+            return teams | group
         if s == "team":
-            return set(self.group or set())
+            return set(group)
         return set()
 
     def team_ok(self, perm: str, team_id: int | None) -> bool:
@@ -398,7 +403,8 @@ def who(db: Session, user: User, *, sched: Schedule | None = None) -> Who:
         from .schedule_service import load_schedule
 
         sched = load_schedule(db)
-    group = group_ids(db, team_id, sched) | on_duty_group(db, worker, sched)
+    duty, on_loan = on_duty_group(db, worker, sched) or (set(), False)
+    group = group_ids(db, team_id, sched) | duty
     # 旧账号可能只有班组，仍能通过班组的单位取得所属厂。
     plant = plant_of(db, dept, worker.workshop_id if worker else None, worker.plant_id if worker else None)
     depts, teams = set(), set()
@@ -415,27 +421,27 @@ def who(db: Session, user: User, *, sched: Schedule | None = None) -> Who:
         else:
             own_perms, perms, group, dept = perms, here, set(), acting
     return Who(user, perms, user.worker_id, group, dept, departments.team_ids(db, dept),
-               sched, own_perms, plant, depts, teams, acting_plant)
+               sched, own_perms, plant, depts, teams, acting_plant, on_loan)
 
 
-def on_duty_group(db: Session, worker: Worker | None, sched: Schedule | None = None) -> set[int]:
-    """此刻在当前班次在岗的人，也算这个班那一组（这个班的主班组 + 合并显示的班组；统一规则，见 app/roster.py）：
+def on_duty_group(db: Session, worker: Worker | None, sched: Schedule | None = None) -> tuple[set[int], bool] | None:
+    """在岗时返回当前这一组和是否跨厂协作借调（主班组 + 合并显示的班组；统一规则，见 app/roster.py）：
     例如常白班的人时间段跨进中班，中班时能看、能操作中班那一组的任务（权限范围是「本班组」的那些）。"""
     if worker is None:
-        return set()
+        return None
     from . import roster
     from .schedule_service import load_schedule, local_now
 
     sched = sched or load_schedule(db)
     cur = roster.current(db, sched, worker, local_now())
     if cur is None:
-        return set()
+        return None
     d, k, p = cur
     main = sched.main_team_on(d, k, roster.dept_of(sched, p, worker))
     out = {p.team_id} if p.team_id is not None else set()
     if main is not None:
         out |= {t.id for t in sched.group_of(main, d, k)}
-    return out
+    return out, bool(p.row.loan_id)
 
 
 def require(ok: bool, msg: str = "permission denied") -> None:

@@ -2,6 +2,7 @@
 // 后端新加 entity、action、field 时在这里加一行，漏了 backend/tests/test_audit_translations.py 会报。
 // 每行：键、中文、塞语（拉丁字母）、英语
 const ENT = [
+  ['collaboration', '跨厂协作单', 'zahtev za saradnju između celina', 'inter-division request'],
   ['wincc', 'WinCC', 'WinCC', 'WinCC'],
   ['app_setting', '固定按钮设置', 'podešavanje stalnih dugmadi', 'fixed button settings'],
   ['area_admin', '厂部 / 车间管理员', 'administratora celine / pogona', 'division / workshop administrator'],
@@ -30,6 +31,7 @@ const VERB = [
   ['restore_item', '恢复了', 'je vratio', 'restored'],
 ]
 const FIELD = [
+  ['collaboration_enabled', '跨厂协作', 'saradnja između celina', 'collaboration between divisions'],
   // WinCC 异常预警
   ['verdict', '人工判断', 'ocena', 'verdict'],
   // 任务、项目、巡查
@@ -267,6 +269,7 @@ const LIST_SR = {
 }
 // 取值（枚举）。同一个词在不同字段里意思不同，按「字段」分开；对象有自己说法的写成「对象.字段」
 const VAL = {
+  'collaboration.status': [['pending', '待确认', 'čeka potvrdu', 'pending'], ['approved', '已同意', 'odobreno', 'approved'], ['rejected', '已拒绝', 'odbijeno', 'rejected'], ['withdrawn', '已撤回', 'povučeno', 'withdrawn'], ['expired', '已失效', 'ne važi', 'expired']],
   lang: [['zh', '中文', 'kineski', 'Chinese'], ['sr', '塞语', 'srpski', 'Serbian'], ['en', '英语', 'engleski', 'English']],
   assign: [['fixed', '固定班组', 'određena ekipa', 'a fixed team'], ['on_duty', '到时间正在上班的班组', 'ekipa koja je tada na smeni', 'the team on shift at that time']],
   source: [['manual', '人工', 'ručno', 'manual'], ['import', '导入', 'uvoz', 'import'], ['self_check', '自检', 'automatska provera', 'self-check']],

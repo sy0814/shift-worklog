@@ -139,7 +139,7 @@ Na računaru koristite gornju traku. Redosled u gornjoj traci: Početna, Zadaci,
 ### 5.4 Dnevnik smene
 Ispod detalja zadatka je **„Dnevnik smene"**. Tokom rada upišite belešku, na primer „Pritisak uljne pumpe 0.15 MPa, nizak. Zamenjen uložak filtera" ili „Nedostaje jedan zaptivni prsten. Čekamo magacin".
 - Pišite na bilo kom od tri jezika. Sistem **automatski prevodi** na druga dva i beleži ko je pisao, u koliko sati i u kojoj smeni.
-- Možete upisati više beležaka. Posle **predaje** sledeća smena vidi sve ranije beleške na novom zadatku i može da nastavi da piše.
+- Možete upisati više beležaka. Posle **predaje** u istoj celini sledeća smena vidi ranije beleške iz te celine na novom zadatku i može da nastavi da piše.
 - **📝 N** na kartici zadatka je ukupan broj beležaka o tom zadatku, uključujući ranije smene. Pri primopredaji odmah vidite da li je prethodna smena nešto upisala.
 - Ako ste pogrešili, možete obrisati svoju belešku. Brisanje ostaje zabeleženo.
 - Možete pisati i bez mreže. Beleška se čuva na telefonu i automatski šalje kad se veza vrati. Smena se određuje prema vremenu pisanja.
@@ -240,7 +240,7 @@ Otvorite „Zadaci" ili početnu stranu → „Novi zadatak".
 - Ako prevod nije tačan, izaberite „Ispravi prevod" i ispravite ga ručno. Takav prevod dobija oznaku „Ručno ispravljeno". Automatski prevod ga više neće prepisati.
 
 ### 6.4 Predaja posla sledećoj smeni
-Jedan posao čini jedan niz predaja, a svaka smena radi jedan deo. Ako posao nije završen u vašoj smeni:
+Za predaju drugoj celini pogledajte 12.6. U istoj celini svaka smena radi jedan deo posla. Ako posao nije završen u vašoj smeni:
 
 1. U detaljima zadatka, pod „Dnevnik smene”, kliknite na „Dodaj zapis” i zabeležite dokle ste stigli i na šta sledeća smena treba da obrati pažnju.
 2. U detaljima zadatka kliknite na „Predaj” ili označite više zadataka pod „Primopredaja” na početnoj strani i kliknite na „Predaj izabrano”.
@@ -510,7 +510,7 @@ U detaljima su odvojena polja „Glavni tehnički podaci" i „Proizvođač"; du
 2. U materijalu zadatka potražite model, na primer `6ES7532-5HF00-0AB0`, izaberite lokaciju i količinu 1, pa „Zatraži materijal". Ovo rezerviše raspoloživu količinu. Zadatak i zalihe prikazuju isti zahtev koji čeka potvrdu.
 3. Ovlašćena osoba bira „Potvrdi izdavanje" na istom zahtevu. Ponovljena potvrda, pokušaj ili druga ulazna strana ne skidaju količinu ponovo. Ne pravite posebno ručno izdavanje za istu upotrebu: sistem vraća postojeći zapis. Dodatnu količinu izričito dodajte, uz razlog, samo kad zaista treba još materijala.
 4. Ako ima 5 komada, zahtev za 1 daje: stanje 5, rezervisano 1, raspoloživo 4. Potvrda daje: stanje 4, rezervisano 0, raspoloživo i dalje 4. Otkazivanje zahteva oslobađa rezervaciju.
-5. Neupotrebljen i ispravan višak vratite preko prvobitnog izdavanja, najviše do preostale količine. Predaja i nastavak rada čuvaju istoriju materijala cele radne celine bez novog skidanja. Izbor opreme samo preporučuje delove i ne izdaje ih automatski.
+5. Neupotrebljen i ispravan višak vratite preko prvobitnog izdavanja, najviše do preostale količine. Predaja i nastavak rada čuvaju evidenciju utrošenih delova u istoj celini bez novog skidanja. Izbor opreme samo preporučuje delove i ne izdaje ih automatski.
 
 I ručni zahtev sa strane zaliha prolazi istu potvrdu. Popis unosi stvarnu količinu i razlog, pa pravi korektivni zapis; ne prepisuje istoriju i ne sme spustiti stanje ispod rezervisane količine. Premeštanje čuva ukupan broj. Ovlašćena ispravka stornira prijem, popis ili premeštanje, uz očuvan original; za izdat materijal koristite povrat.
 
@@ -784,6 +784,7 @@ Ako se pored naslova pojavi „**Otišli, a nalog radi**", označite to polje, p
 Kad ima više pogona, prvo se vide nalozi trenutnog pogona; u listi gore desno izaberite drugi pogon ili „Svi pogoni". Nalozi administratora sistema se uvek vide.
 
 ### 11.4 Podešavanja
+- **Saradnja između celina** je u početku isključena. Ako su uključene bar dve celine, administrator sistema može za celo preduzeće da uključi „Dozvoli zahteve za ispomoć i predaju zadataka između celina”. Pre isključivanja rešite zahteve sa spiska koji čekaju potvrdu. Sačekajte da se odobrena ispomoć završi ili je povucite (videti 12.6).
 - **„Naziv sistema".** Prikazuje se u gornjoj traci, na strani za prijavu, na kartici pregledača i kao naziv aplikacije instalirane na radnu površinu računara ili početni ekran telefona. Kada je naziv MICA, kartica pregledača i naslov prozora aplikacije prikazuju puni naziv i slogan na jeziku interfejsa. Već instaliranu aplikaciju pregledač obično sam ažurira (novi naziv i ikona) u roku od nekoliko dana, ponekad uz potvrdu; ako se to ne desi, deinstalirajte je i instalirajte ponovo. Unesite naziv na jednom jeziku i sistem će ga automatski prevesti.
 - Nazivi i sakrivanje stavki gornjeg menija: „Upravljanje" → „Podešavanje menija", vidite odeljak 12.3.
 - **„Podešavanje upozorenja".** Podesite „Nezavršeno duže od (sati)" i „Nezavršeno posle broja predaja".
@@ -928,6 +929,7 @@ Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje 
   - Drugi vide izmenu kad osveže stranicu. U „Uloge i prava" ostaju prvobitni nazivi.
 
 ### 12.4 Rad između pogona
+Ova uputstva važe za pogone u istoj celini.
 - **Predaja drugom pogonu.** Pri predaji izaberite ekipu pod „Drugi pogoni". Pogon koji prima vidi zadatak na početnoj strani pod „Predato od prethodne smene". Na kartici piše odakle je stigao, na primer „← Elektroodržavanje · Smena 3". Posle predaje šef smene prvobitnog pogona ne vidi novi zadatak, osim ako u njemu učestvuje.
 - **Pozajmljivanje radnika.** Na strani za prisustvo koristite „Grupno raspoređivanje" da ljude iz drugog pogona rasporedite kao zamenu za ekipu svog pogona. Pojavljuju se među radnicima na smeni u vašem pogonu i mogu da dobiju zadatke. Sati rada se računaju tim osobama.
 - **Premeštaj u drugi pogon.** U spisku radnika prebacite osobu u ekipu drugog pogona. To radi administrator sistema ili osoba koja može da upravlja oba pogona. Ranije prisustvo se ne menja.
@@ -938,10 +940,28 @@ Ugrađena uloga „Upravnik pogona" ima prava obima „svoj pogon". Prijavljuje 
 - Ljudi iz drugih pogona svoje celine vide se samo po imenu i ekipi (zbog pozajmljivanja), bez broja radnika, dodatnih kolona, prisustva i istorije popravki opreme. Spisak opreme i dokumentaciju celine vide svi u toj celini.
 - **Kad ima više celina:**
   - Dokumentacija opreme i spisak ljudi prikazuju samo svoju celinu. Da neko vidi opremu svih celina, administrator sistema u ulozi podesi „Pregled opreme i dokumentacije" na „celo preduzeće". Da jednu opremu vide sve celine, pri izmeni označite „Za celo preduzeće" (potrebno je pravo upravljanja opremom za celo preduzeće); druge celine mogu samo da je gledaju.
-  - Predaja, pozajmica i dodela između celina traže potvrdu druge celine. Ta mogućnost još nije uključena, pa se ne mogu uraditi direktno. Trajni premeštaj osobe u drugu celinu i dalje radi.
+  - Druga celina mora da odobri zahtev pre nego što joj predate posao ili dodelite zadatke radnicima na ispomoći (videti 12.6). Trajni premeštaj osobe u drugu celinu i dalje radi.
 - Svaka kartica pregledača pamti svoj pogon, pa ne utiču jedna na drugu.
 - Podrazumevana lozinka, rečnik i dodatne kolone u spisku radnika zajednički su za celo preduzeće: izmena važi za sve pogone. Vreme smena, praznici i upozorenja podešavaju se posebno za svaku celinu: menjate podešavanja celine kojoj pripada trenutni pogon, a druge celine ostaju iste. Na stranama piše šta važi.
 - Šifra opreme mora biti jedinstvena u okviru celine. Šifra opreme označene „Za celo preduzeće" ne sme da se koristi ni u jednoj celini.
+
+### 12.6 Saradnja između celina
+
+Kad je saradnja uključena, na početnoj strani ekipe izaberite **Saradnja između celina**. Ko može da rešava zahteve vidi broj zahteva na čekanju. Za pregled spiskova „Primljeno” i „Poslato” potrebna je veza sa serverom. Na svakom zahtevu vidite ko ga je poslao i kada. Nakon obrade vidite i ko ga je obradio i kada. Zahtev ostaje na čekanju dok ga neko ne reši. Pošiljalac može da povuče zahtev. Ne možete odobriti sopstveni zahtev.
+
+**Predaja zadatka**
+
+1. Kliknite na „Predaj”. Pod „Druge celine” izaberite celinu, jedinicu i ekipu. Upišite napomenu i kliknite na „Pošalji zahtev”. Za svaki zadatak šalje se poseban zahtev. Dok čeka potvrdu, prvobitna ekipa može da nastavi rad, menja zadatak i obavlja redovnu predaju smene.
+2. U celini koja prima zadatak, osoba sa pravom „Predaja” najmanje za svoj pogon bira „Proveri zahtev”. Proverite zadatak i napomenu. Kliknite na opremu da pogledate dokumentaciju. Ako je zadatak izmenjen, proverite novi sadržaj i označite polje za potvrdu. Po želji dodajte napomenu i izaberite „Odobri” ili „Odbij”.
+3. Odobrenjem se završava deo posla prvobitne ekipe prema smenama njene celine. Nova ekipa dobija zadatak prema svom rasporedu. Ako je zadatak završen, odbačen ili već predat, zahtev više ne važi. Odbijanje ili povlačenje zahteva ne menja zadatak.
+4. Posle odobrenja ekipa vidi fotografije i može da čita dokumentaciju opreme povezane u trenutku odobrenja. Linkovi do fotografija zadatka i slika delova važe 12 sati. Kasnije dodata oprema ne postaje automatski dostupna. Svaka celina vidi svoj dnevnik smene, delove posla i izdate rezervne delove. Automatska predaja i „Nastavi rad” važe samo unutar iste celine.
+
+**Ispomoć**
+
+1. Kliknite na „Zatraži ispomoć”. Izaberite ekipu koja traži ispomoć, celinu i jedinicu koja šalje radnike. Unesite datum smene, smenu, broj radnika i uslove. Za noćnu smenu izaberite dan završetka. Kliknite na „Pošalji zahtev”. Ne vidite spisak radnika druge celine.
+2. U jedinici koja šalje radnike, osoba sa pravom „Prisustvo, zamene” najmanje za svoj pogon bira „Proveri zahtev”. Izaberite traženi broj radnika. Proverite postojeće smene, odsustva i zamene. Za izmenu prikazane evidencije označite polje za potvrdu. Ako je neko već na ispomoći, izaberite drugog radnika. Zahtev možete i odbiti.
+3. Posle odobrenja izabrani radnici su na smeni u ekipi koja ih je tražila, na navedeni datum. Tada mogu dobiti zadatke za tu smenu. Dok traje ispomoć, uvoz, zamena smena, vraćanje na raspored, pojedinačne i grupne izmene ne mogu promeniti taj zapis. Za izmenu bilo koja strana može otvoriti zahtev i izabrati „Povuci”. Sistem proverava svaki zapis i vraća prethodnu evidenciju ili redovan raspored. Ako su podaci u međuvremenu promenjeni, postupak se zaustavlja.
+4. Odrađeni sati ostaju u matičnoj celini radnika. Na listu opterećenja vidi se u kojoj je celini radio i koliko sati. Rezervni delovi se knjiže u celini koja ih je izdala. Prenos zaliha između celina nije moguć.
 
 ## 13. Kada nema mreže
 

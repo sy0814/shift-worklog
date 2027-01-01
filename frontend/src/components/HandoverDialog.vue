@@ -8,6 +8,9 @@ import {
   ElSelect,
 } from 'element-plus'
 import api from '../api'
+import { confirmBox } from '../confirm'
+import { net } from '../net'
+import { uuid } from '../offline'
 import { localName } from '../i18n'
 import { useAuth } from '../stores/auth'
 import DateTimeField from './DateTimeField.vue'
@@ -18,7 +21,7 @@ const emit = defineEmits(['done'])
 const { t, locale } = useI18n()
 const auth = useAuth()
 
-// 本车间的班组（按钮）；本厂别的车间的班组放在下面的下拉框里（别的厂要等对方确认的流程，先不能直接移交）
+// 本车间的班组（按钮），本厂其他车间和允许申请的外厂班组分开选。
 const ownDept = computed(() => auth.teamById(props.teamId)?.department_id ?? auth.dept)
 const ownTeams = computed(() => auth.allTeams.filter((x) => x.department_id === ownDept.value))
 const otherGroups = computed(() => auth.departments.filter((d) => d.id !== ownDept.value && d.is_active
@@ -29,6 +32,11 @@ const toTeam = ref(null)
 const suggested = ref(null)
 const note = ref('')
 const busy = ref(false)
+const crossTeams = ref([])
+const cross = computed(() => crossTeams.value.find((x) => x.id === toTeam.value))
+const crossName = (x) => [localName(auth.plants.find((p) => p.id === x.plant_id)),
+  auth.deptName(x.department_id), localName(x)].join(' · ')
+let clientId, plantId
 
 const previewing = ref(false)
 const segmentEnd = ref(null)
@@ -39,14 +47,18 @@ watch(visible, async (v, _, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   note.value = ''
+  crossTeams.value = []
+  plantId = auth.currentPlant?.id
+  clientId = uuid()
   toTeam.value = suggested.value = null
   segmentEnd.value = endAt.value = null
   previewing.value = true
   const params = new URLSearchParams({ team_id: props.teamId })
   for (const id of props.taskIds) params.append('task_ids', id)
   try {
-    const { data } = await api.get('/handover/default', { params })
+    const { data, headers } = await api.get('/handover/default', { params })
     if (!active) return
+    if (auth.multiEnabledPlant && plantId && !headers['x-from-cache']) crossTeams.value = data.cross_teams || []
     suggested.value = data.to_team_id
     toTeam.value ??= suggested.value
     segmentEnd.value = endAt.value = data.segment_end_default ? new Date(data.segment_end_default) : null
@@ -58,10 +70,24 @@ watch(visible, async (v, _, onCleanup) => {
 })
 
 async function submit() {
+  if (busy.value) return
   const end = endAt.value
   const override = end instanceof Date && end.getTime() !== segmentEnd.value?.getTime()
   busy.value = true
   try {
+    if (cross.value) {
+      if (!net.online) return ElMessage.warning(t('co.online'))
+      const body = { client_id: clientId, task_ids: [...props.taskIds], to_team_id: toTeam.value,
+        to_plant_id: cross.value.plant_id, note: note.value.trim(), lang: locale.value }
+      const ok = await confirmBox(t('co.sendAsk', { to: crossName(cross.value), n: body.task_ids.length }),
+        t('co.title'), { type: 'warning' }).catch(() => false)
+      if (!ok) return
+      await api.post('/collaborations/handover', body, { params: { plant_id: plantId } })
+      ElMessage.success(t('co.sentOk'))
+      visible.value = false
+      emit('done', [])
+      return
+    }
     const { data } = await api.post('/handover', {
       task_ids: props.taskIds, to_team_id: toTeam.value, note: note.value.trim() || null, lang: locale.value,
       end_at: override ? end.toISOString() : undefined,
@@ -86,15 +112,22 @@ async function submit() {
         </el-radio-group>
       </el-form-item>
       <el-form-item v-if="otherGroups.length" :label="t('dept.other')">
-        <el-select :model-value="ownTeams.some((x) => x.id === toTeam) ? null : toTeam" clearable filterable
+        <el-select :model-value="cross || ownTeams.some((x) => x.id === toTeam) ? null : toTeam" clearable filterable
                    style="width: 100%" @update:model-value="(v) => (toTeam = v ?? suggested)">
           <el-option-group v-for="g in otherGroups" :key="g.dept.id" :label="localName(g.dept)">
             <el-option v-for="tm in g.teams" :key="tm.id" :label="`${localName(g.dept)} · ${localName(tm)}`" :value="tm.id" />
           </el-option-group>
         </el-select>
       </el-form-item>
+      <el-form-item v-if="crossTeams.length" :label="t('co.other')">
+        <el-select :model-value="cross?.id" clearable filterable style="width: 100%"
+                   @update:model-value="(v) => (toTeam = v ?? suggested)">
+          <el-option v-for="tm in crossTeams" :key="tm.id" :label="crossName(tm)" :value="tm.id" />
+        </el-select>
+      </el-form-item>
       <div class="handover-end-slot">
-        <el-form-item v-if="segmentEnd" :label="t('ho.segmentEnd')">
+        <p v-if="cross" class="wait-hint">{{ t('co.waitHint') }}</p>
+        <el-form-item v-else-if="segmentEnd" :label="t('ho.segmentEnd')">
           <DateTimeField v-model="endAt" :placeholder="t('ho.segmentEnd')" :max="'now'" :show-now="false" style="width: 100%" />
         </el-form-item>
       </div>
@@ -104,13 +137,14 @@ async function submit() {
     </el-form>
     <template #footer>
       <el-button @click="visible = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="busy" :disabled="previewing || !toTeam" @click="submit">{{ t('ho.handover') }}</el-button>
+      <el-button type="primary" :loading="busy" :disabled="previewing || !toTeam" @click="submit">{{ t(cross ? 'co.send' : 'ho.handover') }}</el-button>
     </template>
   </el-dialog>
 </template>
 
 <style scoped>
 .handover-end-slot { display: flow-root; min-height: 86px; }
+.wait-hint { margin: 0 0 12px; color: var(--el-color-primary); line-height: 1.5; }
 .teams { flex-wrap: wrap; }
 small { opacity: .75; }
 </style>

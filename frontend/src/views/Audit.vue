@@ -67,7 +67,7 @@ const ENTITIES = [
   'glossary', 'translation', 'topology', 'camera_topology', 'camera_photo',
   'wincc', 'wincc_screen', 'wincc_screen_check', 'wincc_part', 'wincc_point', 'wincc_point_table', 'wincc_trend_group', 'wincc_report', 'wincc_source', 'wincc_view',
   'wincc_settings', 'wincc_history', 'wincc_out_client', 'wincc_out_push', 'wincc_bot', 'feishu_webhook',
-  'setting', 'app_setting', 'menu', 'export', 'system',
+  'setting', 'app_setting', 'menu', 'export', 'system', ...(auth.multiEnabledPlant ? ['collaboration'] : []),
 ]
 
 // ---- 把同一次操作（同一人、同一对象、同一动作、2 秒内）的多条字段改动合成一句 ----

@@ -137,7 +137,7 @@ By default, members can see their team's tasks, **start and finish tasks they ta
 ### 5.4 Shift log
 Below the task details, use **"Shift log"** to write notes while you work. Examples: "Oil pump pressure 0.15 MPa, low. Replaced filter element" and "One seal missing. Waiting for stores".
 - Write in any of the three languages. The system **translates automatically** into the other two and records who wrote each entry, at what time and on which shift.
-- You can write as many entries as needed. After **handover**, the next shift can see all earlier entries in its new task and add more.
+- You can write as many entries as needed. After **handover** within a division, the next shift can see earlier entries from that division in its new task and add more.
 - **📝 N** on a task card is the total number of log entries for the task, including earlier shifts. You can see at a glance whether the previous shift left notes.
 - If you made a mistake, you can delete your own entries. The deletion is recorded.
 - You can write entries offline. They are stored on the phone and uploaded automatically when you reconnect. The shift is based on when you wrote the entry.
@@ -238,7 +238,7 @@ Open "Tasks" or "Home" → "New task".
 - If a translation is inaccurate, use "Correct translation" to edit it. Edited translations are marked "Corrected". Machine translation will not overwrite them.
 
 ### 6.4 Hand over work between shifts
-One job forms one handover chain, with each shift working on one part. If your shift cannot finish the job:
+For a handover to another division, see 12.6. Within a division, each shift works on one part of a job. If your shift cannot finish the job:
 
 1. In task details, use “Add entry” under “Shift log” to record your progress and anything the next shift should know.
 2. In task details, click “Hand over”, or select several tasks under “Handover” on the home page and click “Hand over selected”.
@@ -508,7 +508,7 @@ The details drawer has separate "Main technical parameters" and "Manufacturer" f
 2. In task material, search a model such as `6ES7532-5HF00-0AB0`, select a location and quantity 1, and press "Request material". This reserves availability. The task and stock page show the same pending request; it is not yet an issue.
 3. An authorized handler presses "Confirm issue" on that request. Repeated confirmation, retrying or confirming from another entry point does not deduct again. Do not register a second manual issue for the same task use: the system returns the existing record. Explicitly add further material, with a reason, only when another item is actually needed.
 4. With 5 on hand, requesting 1 gives 5 on hand, 1 reserved and 4 available. Confirmation gives 4 on hand, 0 reserved and still 4 available. Cancelling a pending request releases its reservation.
-5. Return unused, serviceable material against the original issue, up to its remaining quantity. Handovers and continuing work retain the complete task-chain material history without another deduction. Equipment matching is a recommendation and never issues material automatically.
+5. Return unused, serviceable material against the original issue, up to its remaining quantity. Handovers and continuing work retain the material history within the same division without another deduction. Equipment matching is a recommendation and never issues material automatically.
 
 Manual requests on the stock page use the same confirmation flow. Counts record the actual quantity and a reason, creating adjustment records rather than overwriting history. Counts cannot reduce stock below reserved quantities. Location transfers keep the total unchanged. Authorized corrections reverse receipts, counts or transfers while retaining the original record; issued material uses returns.
 
@@ -782,6 +782,7 @@ If "**Left, can still sign in**" appears next to the heading, tick it, check the
 With several workshops, the accounts of the current workshop are shown first; use the list at the top right to choose another workshop or "All workshops". System administrator accounts are always shown.
 
 ### 11.4 Settings
+- **Inter-division requests** are off by default. When at least two divisions are enabled, the system administrator can switch on "Allow staff loans and task handovers between divisions" for the company. Before switching it off, resolve the pending requests listed here. Wait for approved loans to end or withdraw them first (see 12.6).
 - **"System name".** Shown in the top bar, on the sign-in page, in the browser tab and as the name of the app installed on the desktop or the phone home screen. When the name is MICA, the browser tab and the desktop app window title show the full name and slogan in the interface language. The browser usually updates an installed app (new name and icon) by itself within a few days, sometimes after asking you to confirm; if it doesn't, uninstall it and install it again. Enter it in any language and the system translates it automatically.
 - To rename or hide top menu items, use "Admin" → "Menu settings"; see section 12.3.
 - **"Alert settings".** Set "Open longer than (hours)" and "Still open after N handovers".
@@ -928,6 +929,7 @@ The built-in "Workshop manager" role has all permissions set to "own workshop". 
   - Others see the change after they refresh the page. "Roles & permissions" keeps the original names.
 
 ### 12.4 Work between workshops
+These steps apply to workshops in the same division.
 - **Hand over to another workshop.** Choose a team under "Other workshops" during handover. The receiving workshop sees the task under "Received from previous shift" on the home page. The card shows its origin, for example "← Electrical workshop · Team 3". After handover, team leaders in the original workshop cannot see the new task unless they take part in it.
 - **Borrow staff.** In Attendance, use "Batch assign" to assign people from another workshop to cover a team in yours. They appear among your workshop's people on duty and can be assigned tasks. Hours are credited to the people who worked them.
 - **Move someone to another workshop.** Change their team in the worker roster to a team in the other workshop. System administrators and anyone who can manage both workshops can do this. Earlier attendance stays the same.
@@ -938,10 +940,28 @@ The built-in "Workshop manager" role has all permissions set to "own workshop". 
 - People from other workshops of your division are shown only by name and team (needed for borrowing), without employee number, custom columns, attendance or equipment repair history. Everyone in the division can see its equipment list and documents.
 - **With several divisions:**
   - Equipment documents and people lists show your own division only. To let someone see equipment of all divisions, the system administrator sets "View equipment and documents" to "whole company" in the role. To let all divisions see one item, tick "Shared company-wide" when editing it (requires managing equipment for the whole company); other divisions can only view it.
-  - Handovers, loans and assignments between divisions need the other division's approval. This is not available yet, so they cannot be made directly. Moving someone permanently to another division still works.
+  - Request approval from the other division before handing over work or assigning tasks to staff on loan (see 12.6). Moving someone permanently to another division still works.
 - Each browser tab remembers its own workshop, so tabs do not affect each other.
 - The default password, the glossary and custom roster columns are shared by the whole company: a change applies to every workshop. Shift times, holidays and overdue alerts are set separately for each division: you change those of the division the current workshop belongs to, and other divisions stay the same. The pages say which applies.
 - Equipment codes must be unique within a division. The code of equipment "Shared company-wide" must not be used in any division.
+
+### 12.6 Inter-division requests
+
+Once enabled, open **Inter-division requests** on the team's home page. People who can handle requests see a pending count. Connect to the server to check "Received" and "Sent". Each request shows who sent it and when. Once it has been processed, you can also see who handled it and when. A request stays pending until someone acts on it. The sender can withdraw it. You cannot approve your own request.
+
+**Hand over a task**
+
+1. Open "Hand over". Under "Other divisions", choose the division, unit and team, add a handover note and click "Send request". Each task gets a separate request. The original team can keep working, editing and handing over as usual while it waits.
+2. In the receiving division, someone with "Hand over" permission for at least their own workshop opens "Review request". Check the task and the note. Select a device to view its documents. If the task changed, review the latest version and tick the box. Add an optional response and choose "Approve" or "Reject".
+3. Approval ends the original segment using the original division's shift times. The receiving team gets a new segment on its own schedule. The request expires if the task was completed, discarded or already handed over. Rejection and withdrawal leave the task unchanged.
+4. After approval the team can see the photos and read the documents for equipment linked at approval. Links to task photos and component images work for 12 hours. Equipment added later is not shared automatically. Each division sees its own shift logs, work segments and parts issued. Automatic handover and "Continue work" stay within one division.
+
+**Request staff**
+
+1. Click "Request staff". Select the host team, lending division and unit. Enter the shift date, shift, number of people and requirements. For a night shift select the day it ends. Click "Send request". The lending division's roster is not shown.
+2. In the lending unit, someone with "Attendance & swaps" permission for at least their own workshop opens "Review request". Select the requested number of workers. Check existing shifts, leave and swaps. Tick the box to replace the attendance shown. If someone is already on loan, choose another worker. You can also reject the request.
+3. Approval puts the selected workers on the host team's shift for the requested date. They can now be assigned work on that shift. Imports, swaps, resetting to schedule and individual or batch edits cannot overwrite the loan before it ends. To make changes, either side can open the request and click "Withdraw". The system checks each entry and restores the previous attendance or the regular schedule. It stops if the entries have changed.
+4. Hours already worked remain with the worker's home division. The workload sheet shows the host division and hours worked there. Parts are charged to the division that issued them. Stock cannot be transferred between divisions.
 
 ## 13. When there is no network
 

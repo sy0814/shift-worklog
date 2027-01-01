@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
@@ -23,7 +23,7 @@ from ..config import get_settings
 from .. import equipment_access as access
 from ..db import get_db
 from ..images import InvalidImage, parse_exif_datetime, process_upload
-from ..models import Attachment, AuditLog, Task, TaskHandover, User, Worker, utcnow
+from ..models import Attachment, AuditLog, Task, TaskHandover, TaskWorker, User, Worker, utcnow
 from ..schedule_service import load_schedule, local_now
 from ..schemas import (
     AttachmentOut,
@@ -84,16 +84,17 @@ def _set_workers(db: Session, task: Task, user: User, w: "permissions.Who", new_
     members = {x.id for x in new_workers}
     added = members - {x.id for x in task.workers}
     changed_lead = {new_lead} if new_lead is not None and new_lead != old_lead else set()
-    if added or changed_lead:
-        plant_scope.require_same(db, teams=[task.team_id], workers=added | changed_lead)
-    if (added or check_all) and not task_service.unrestricted(w):
+    loans = {}
+    if added or changed_lead or check_all:
         sched = w.sched or load_schedule(db)
         if check_all:
-            # 改预订时间要重查当班资格，但不撤销原有跨厂参与。
+            # 改预订时间时复查已派工的借调，不撤销迁移前的跨厂参与。
             local = plant_scope.local_workers(sched.team(task.team_id).dept)
             added |= members.intersection(db.scalars(local))
+            added |= members.intersection(db.scalars(select(TaskWorker.worker_id).where(
+                TaskWorker.task_id == task.id, TaskWorker.loan_id.is_not(None))))
         slot = task_service.assignment_slot(task, sched, utcnow())
-        task_service.check_assignable(db, w, sched, task.team_id, slot, added)
+        loans = task_service.check_assignable(db, w, sched, task.team_id, slot, added, changed_lead=changed_lead)
     names = dict(db.execute(select(Worker.id, Worker.name)).all())
     changed = False
     if new_lead != old_lead:
@@ -109,6 +110,7 @@ def _set_workers(db: Session, task: Task, user: User, w: "permissions.Who", new_
         changed = True
     if sorted(x.id for x in task.workers) != sorted(x.id for x in new_workers):
         task.workers = new_workers
+    task_service.remember_loans(db, task, loans)
     return changed
 
 
@@ -193,6 +195,7 @@ class SlotOption(BaseModel):
 
 
 class AssignableOut(BaseModel):
+    guests: list[dict] = Field(default=[], exclude_if=lambda v: not v)
     team_id: int | None = None  # 任务会放进哪个班组（录的人在当前班在岗时可能是这个班的主班组）
     shift_date: date
     shift_kind: str
@@ -246,8 +249,10 @@ def assignment_options(db: Session, w: permissions.Who, team_id: int | None, tas
         # 单厂照旧返回当班推荐。多厂时前端须按白名单选，但本厂仍可派给未当班的人。
         include_off_duty = db.scalar(select(plant_scope.multiple_plants()))
         restricted = include_off_duty
-    ids, on_duty = task_service.assignment_lists(db, sched, team_id, d, k, w, include_off_duty=include_off_duty)
-    return AssignableOut(team_id=team_id, shift_date=d, shift_kind=k, restricted=restricted,
+    ids, on_duty, loans = task_service.assignment_lists(db, sched, team_id, d, k, w, include_off_duty=include_off_duty)
+    guests = [dict(id=i, name=n, team_id=team_id, is_active=True) for i, n in db.execute(
+        select(Worker.id, Worker.name).where(Worker.id.in_(loans)).order_by(Worker.name))] if loans else []
+    return AssignableOut(guests=guests, team_id=team_id, shift_date=d, shift_kind=k, restricted=restricted,
                          options=options, worker_ids=sorted(ids), on_duty_ids=sorted(on_duty))
 
 
@@ -416,6 +421,7 @@ def edit_segment(task_id: int, body: SegmentEdit, db: Session = Depends(get_db),
     """修改移交链里的一段：起止时间、带队人、参与人员、每个人单独设的时间。都写留痕。"""
     task = task_service.get_task_or_404(db, task_id, lock=True)
     w = permissions.who(db, user)
+    task_service.require_plant_view(w, task)
     if task.status in ("not_started", "discarded"):
         raise HTTPException(status.HTTP_409_CONFLICT, f"task is {task.status}")
     if not _segment_editable(w, task):
@@ -482,6 +488,7 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
             {existing.content_zh, existing.content_sr, existing.content_en}
         if not same:
             raise HTTPException(status.HTTP_409_CONFLICT, "client_id already used")
+        task_service.require_plant_view(permissions.who(db, user), existing)
         return task_service.one_out(db, task_service.get_task_or_404(db, existing.id), user)
 
     w = permissions.who(db, user)
@@ -539,9 +546,7 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
     lead_id = body.lead_worker_id
     member_ids = [i for i in body.worker_ids if i != lead_id]
     people = set(member_ids) | ({lead_id} if lead_id else set())
-    if people:
-        plant_scope.require_same(db, teams=[team_id], workers=people)
-    task_service.check_assignable(db, w, sched, team_id, (shift_date, shift_kind), people)
+    loans = task_service.check_assignable(db, w, sched, team_id, (shift_date, shift_kind), people)
     task.workers = _load_workers(db, member_ids + ([lead_id] if lead_id else []))
     task.lead_worker_id = lead_id
     selected = task_equipment.selection(db, body, [], w)
@@ -559,6 +564,7 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db),
         planning_service.require_started(task.work_plan, now)
     db.add(task)
     db.flush()
+    task_service.remember_loans(db, task, loans)
     rows = task_equipment.save(db, task, selected)
     task_equipment.apply(db, rows, body.kind, _device_inputs(body, selected), reset_ai=False)
     audit.log(db, user_id=user.id, action="create", entity="task", entity_id=task.id, new={
@@ -596,6 +602,8 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
             edge = db.scalar(select(TaskHandover).where(TaskHandover.to_task_id == task.id))
         if not task_service.can_assign_round(w, task, edge):
             task_service.require(db, task, user, "edit")
+    if "work_plan" in data and task.collaboration_id and task.work_plan:
+        plant_scope.require_same(db, dept=task.work_plan.department_id, teams=[task.team_id])
     if "work_plan" in data and task.project_id is not None:
         raise HTTPException(400, "change work plan on project")
     lang = body.lang or user.lang
@@ -628,7 +636,7 @@ def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db),
     previous_rows = task_equipment.rows(db, [task])[task.id]
     previous = [r.equipment_id for r in previous_rows]
     before = task_equipment.snapshot(previous_rows)
-    hidden = access.hidden_ids(db, w, previous)
+    hidden = access.hidden_ids(db, w, previous, collaboration_id=task.collaboration_id)
     editable = [eid for eid in previous if eid not in hidden]
     if {"equipment_id", "equipment_ids", "devices"} & data.keys():
         editable = task_equipment.selection(db, body, editable, w)
@@ -770,7 +778,7 @@ def set_devices(task_id: int, body: TaskDevicesIn, db: Session = Depends(get_db)
     perms = task_service.task_perms(who, task)
     permissions.require(perms["edit"] or perms["status"])
     rows = task_equipment.rows(db, [task])[task.id]
-    hidden = access.hidden_ids(db, who, (r.equipment_id for r in rows))
+    hidden = access.hidden_ids(db, who, (r.equipment_id for r in rows), collaboration_id=task.collaboration_id)
     rows = [r for r in rows if r.equipment_id not in hidden]
     linked = {r.equipment_id for r in rows}
     if any(d.equipment_id not in linked for d in body.devices):
@@ -796,6 +804,7 @@ def takeover(task_id: int, body: TaskTakeover, db: Session = Depends(get_db),
     from .handover import perform_handover
 
     task = task_service.get_task_or_404(db, task_id, lock=True)
+    task_service.require_plant_view(permissions.who(db, user), task)
     if task.status not in task_service.OPEN:
         raise HTTPException(409, f"task is {task.status}")
     now = utcnow()
@@ -1004,9 +1013,10 @@ async def upload_attachment(
     if existing is not None:
         if existing.task_id != task_id:
             raise HTTPException(status.HTTP_409_CONFLICT, "client_id already used")
+        task_service.require_detail(db, task_service.get_task_or_404(db, task_id), permissions.who(db, user), utcnow())
         return task_service.att_out(existing, names)
 
-    task = task_service.get_task_or_404(db, task_id)
+    task = task_service.get_task_or_404(db, task_id, lock=True)
     task_service.require(db, task, user, "photo")
     if len(task.attachments) >= s.max_photos_per_task:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "too many photos")
@@ -1046,7 +1056,7 @@ def delete_attachment(att_id: int, db: Session = Depends(get_db), user: User = D
     a = db.get(Attachment, att_id)
     if a is None or a.deleted_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    task = task_service.get_task_or_404(db, a.task_id)
+    task = task_service.get_task_or_404(db, a.task_id, lock=True)
     permissions.require(task_service.photo_delete_ok(permissions.who(db, user), task, a), "not your team's task")
     a.deleted_at = utcnow()
     a.deleted_by = user.id

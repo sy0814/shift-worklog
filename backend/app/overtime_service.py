@@ -65,7 +65,9 @@ def expand(db: Session, start: date, end: date, workers: list[Worker] | None = N
             hours_w = round(max(0.0, local_hours(end_w, until)), 2)
             key = (wid, o.day, o.shift_kind)
             if key not in best or best[key].until_local < until:
-                best[key] = WorkerOvertime(o.id, wid, o.day, o.shift_kind, end_w, until, hours_w, o.note,
+                # 借调人员的加班工时归本人，整班加班的备注只在用人班组的记录中可见。
+                note = "" if a.loan_id and o.team_id else o.note
+                best[key] = WorkerOvertime(o.id, wid, o.day, o.shift_kind, end_w, until, hours_w, note,
                                            o.worker_id is None)
     return list(best.values())
 

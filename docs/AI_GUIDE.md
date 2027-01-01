@@ -45,6 +45,7 @@ backend/
     shifts.py             ★ 排班引擎（纯函数）：Cycle、TeamInfo、Schedule
     schedule_service.py   从库里构造 Schedule（含「成员带出来的班次」）、local_now()、循环校验
     task_service.py       任务查询、权限、可分配人员、可见性和响应数据
+    collaboration.py      跨厂协作的授权、版本、状态、出勤保存和恢复，入口在 routers/collaborations.py
     task_equipment.py     任务的设备（task_equipment 一台一行，各记检查结果 / 部件 / 类别）：save / copy / apply / matches / links / grouped
     worker_history.py     员工班组 / 个人排班变更记录（Timelines）、账号同步
     attendance_service.py 出勤：默认按排班推算 + 例外记录（effective()）
@@ -163,8 +164,8 @@ deploy/Caddyfile, deploy/install/install.html
 - **排班按车间分开**：`TeamInfo.dept`；`teams_on(d, k, dept)`、`main_team_on(d, k, dept)`、`coverage_problems(..., dept)` 的 `dept` 不给（`shifts.ALL`）= 不分车间（只给旧测试和单车间用）；`group_of`、`handover_target`、`default_handover_target` 自动用 team 自己的车间。**新代码里凡是「某班次哪个班组在班」都要带车间。**
 - **当前车间**：路由加参数 `dept: int | None = Depends(get_dept)`。请求头 `X-Department` 由 `departments.current` 按本人、全公司、本厂、代管范围核对。列表类接口（首页、交接班、警示、在岗、日历、排班检查、调班列表、任务列表、项目、巡查、设备、出勤、加班、导出、AI 分析、名册导入导出）按当前车间筛。
 - **默认故障类别** `departments.default_fault_category`（迁移 0046）：只给前端预选用（`auth.defaultFaultCategory(teamId)` → 班组的车间；`TaskDevices` 的 `defaultCategory`，`TaskForm.fillDefault`）。后端**不**拿它自动填任务的类别。
-- `GET /api/teams` 返回**所有车间**的班组（带 `department_id`），前端 `auth.teams` 再按当前车间筛；跨车间移交时用 `auth.allTeams`。
-- 跨车间：移交和借调先由 `plant_scope.require_same` 核对同厂；借调 = 出勤里顶别的车间的班组。
+- `GET /api/teams` 返回有权限看的班组（带 `department_id`），前端 `auth.teams` 再按当前单位筛。厂内跨单位移交时用 `auth.allTeams`。外厂可申请的目标只给名称和编号。
+- 厂内移交和顶班由 `plant_scope.require_same` 核对同厂。跨厂另走协作单，见不变量 1。
 - 只有一个车间时前端不显示车间（`auth.multiDept`），行为和加车间以前完全一样。
 
 读接口按班组 / 按人取数据时用 `departments.sees`，不要另写。`WorkerOut` 不含工号和自定义列，只有名册接口用 `RosterWorkerOut`。
@@ -189,7 +190,7 @@ deploy/Caddyfile, deploy/install/install.html
 - 状态：`not_started ⇄ in_progress → done →(重新打开) in_progress`；`handed_over`、`discarded` 为终态。
 - 归属班次 `shift_date / shift_kind`：新建时只走 `routers/tasks._entry_slot`（预览 `/assignable` 和创建共用）：没选班组 → `roster.entry_slot`（按本人出勤，含提前到岗、顶班）；选了班组（`team_chosen`）→ `roster.team_slot`；能选哪几个班 → `roster.entry_options`（current / ended / next），提交的 `shift_date / shift_kind` 不在里面 → 409。能分配的人 `task_service.assignable_ids` = `roster.on_duty`（本车间这个班次在岗的人，不分班组）。**新代码要判断「谁在某个班在岗」一律调 `roster`，不要再自己拼 present / shift_kind / overlap。**
 - **预订任务**：复用项目计划开工的 `visible_from`（UTC 计划开工时间减提前分钟数）和 `chain_started_at`（UTC 计划开工时间），录入时间仍是创建时刻。固定班组：那时上这个班 → 这个班；那时班组还在上班（时间段跨进来）或预订的人自己在这个班在岗 → 这个班的主班组；否则 `receiving_slot`。自动班组用当前车间在计划班次的主班组（新建范围 dept / all / team 都能用）；`tasks.plan_auto`（迁移 0025）表示待激活时重新选主班组。只有未开始、未移交且没有项目或巡查关联的任务能修改预订；取消后用原录入时间和 `recording_slot` 恢复普通归属。可分配人员按归属班次检查。迟开工进入待办置顶和未闭环警示（`TaskOut.late_start` / `overdue_clause`）。
-- **移交** = 原任务标 `handed_over` + 接收班组新建一条（`source_task_id` 指回），带内容、译文、图片（指向同一文件）、`project_id`、`inspection_id`、设备（`task_equipment.copy`，连同每台的结果）；逻辑在 `routers/handover.py:perform_handover`（手动、自动共用）。进行中的旧段写入 `end_at = min(now, shift_end)` 并留痕；手动批量指定的 `end_at` 逐段校验须在开始和当前时间之间，较早时采用。未开始的旧段不写结束时间，新段始终是 `not_started`，起止时间及参与人员为空。同班组从 `receiving_slot` 再找本班组下一班，找不到时用随后的班次。
+- **厂内移交** = 原任务标 `handed_over` + 接收班组新建一条（`source_task_id` 指回），带内容、译文、图片（指向同一文件）、`project_id`、`inspection_id`、设备（`task_equipment.copy`，连同每台的结果）；逻辑在 `routers/handover.py:perform_handover`（手动、自动共用）。进行中的旧段写入 `end_at = min(now, shift_end)` 并留痕；手动批量指定的 `end_at` 逐段校验须在开始和当前时间之间，较早时采用。未开始的旧段不写结束时间，新段始终是 `not_started`，起止时间及参与人员为空。同班组从 `receiving_slot` 再找本班组下一班，找不到时用随后的班次。
 - 带队人 `lead_worker_id` **同时也在** `task_workers` 里。
 - **可移交** `tasks.transferable`（迁移 0018）：能不能移交看 `task_service.can_transfer(task)` = 任务自己可移交且（子项目时）项目也可移交；`TaskOut.transferable` 返回的就是它。巡查项的 `transferable` 在没有小项目时写到生成的任务上。不可移交、留到后面的班的任务现在算哪个班只在 `task_service.effective_shifts` 一处算（派人用 `assignment_slot`，人员状态用 `worker_tasks`，显示用 `TaskOut.current_shift`）；首次开始 / 直接完成时 `start_slot` 改 `shift_date / shift_kind`。
 - 离线：`client_id`（UUID）去重；`recorded_at` 决定班次；状态修改带 `expect` / `at`。
@@ -259,6 +260,13 @@ deploy/Caddyfile, deploy/install/install.html
    - `wincc/scope.py` 按来源筛点。报表、曲线组、异常预警、输出、画面及其底图、现场核对都先按厂查。共用设备关联和快照还要核对设备、测点和相应任务。部件定义共用，引用检查和用量按画面所属厂，删除前检查所有厂的引用。`plant_settings` 存 `wincc_view`、`wincc_view_rev`、`wincc_reports_rev`，接收和存储的共用设置仍在 `app_settings`。接收进程按原间隔重读启用厂的来源，不改采集协议和历史库。
    - `plants.enabled` 默认假。HTTP 会话在 `get_db` 中注册 `before_flush`，`plant_owner` 先填归属，`plant_scope.check_business` 再按实际记录的厂、单位、班组、人员、模板检查。新增业务类型应在这里补分支。批量 SQL、独立会话和定时任务不能依赖这个钩子，查询时按 `enabled_departments()` 或 `Plant.enabled` 限定。组织、名册、账号、班组和设置允许准备期间维护。
    - 运营总览按 `overview.view` 的范围取本人所属厂或全公司，`plant` 看本厂班次和数字。页面只给 `all` 显示公司标题和合计。
+
+   **第 4 步的协作单（0100，用户 2027-01-01）**
+   - `app_settings.collaboration_enabled` 默认关。两个以上已启用厂才可用。设置页用 `SharedNote`，`auth.multiEnabledPlant` 控制入口。首页从当前班次取数量，`Collaborations.vue` 直接在线提交，协作单不缓存、不进发件箱。关闭前锁设置并检查全部待确认单和未结束借调，不能按当前单位过滤。
+   - `collaborations` 的 `snapshot` 固定为发起时内容，`outcome` 存同意的版本或每人的出勤前后值，只供服务器核对。发起按账号和 `request_key` 去重，批量移交按任务拆单。改状态先取 SQLite 写锁或 PostgreSQL 设置行锁，锁单、复核预期状态、权限与归属。确认再锁原任务或按编号锁人员。单、业务、留痕同事务，失效先记账提交再返回 409。处理人不能是发起账号，`Who.dept_ok` 对移交查 `task.handover`，对借调查 `attendance.edit`。
+   - `preview` 的 `revision` 绑定单号、核对人和实际内容（借调含选人、原例外、冲突、班次结束时刻）。审批重新读取并计算。内容有变或出勤有冲突还须 `confirmed`。不能通过旧预览、旧状态或重复点击审批。只把出人单位的名单和冲突给该单位有权处理的人。
+   - 唯一跨厂交接入口调用 `perform_handover(..., collaboration=c)`。按原厂结束、接收厂接班，接收段和随后的厂内各段共用 `tasks.collaboration_id`。保留项目进度关联，不转授项目、巡查模板和原厂日志。任务段、用料、快照和经验卡在跨厂处分开。核对时按现有关联写 `collaboration_equipment`，确认时冻结。只读设备详情、部件和资料走 `equipment_access.read_only`，一般台账、问答、另建关联仍走 `visible`。不把外厂设备送去自动分类或起草经验卡。任务照片和部件图片沿用 12 小时签名链接，只签文件编号和到期时间，不带 `uid`、`dept`。取图时只验对应签名和文件，不调用 `permissions.who`。协作单只读资料用 `preview_token(..., readonly_user=user)`，预览取文件时再验授权。
+   - 借调写 `attendance.collaboration_id`。所有出勤写入先 `attendance_service.lock_workers`，包括无原记录的情况。有效期内不覆盖。撤回核对整批 `after` 再恢复 `before`。在岗只走 `resolve` 和 `roster`，解释步骤为 `loan`。`Who.on_loan` 只来自当班的协作借调，允许参加用人班组的任务，人员管理、出勤和导出不随之放开。旧手工顶班沿用原规则。派工名单只加该日、该班、该组的人，`task_workers.loan_id` 保留计时归属。`work_periods.loan_work` 只给出人厂取本人时段和干活的厂，跨任务仍取并集。用料流水归出库单位的厂。
 
 2. **所有修改写留痕**：`audit.log()` / `audit.log_changes()`。`audit_log` 由数据库触发器禁止 UPDATE / DELETE。系统自动的操作 `user_id=None`。留痕里不记密码、API Key。
 3. **改了 `models.py` 必须写迁移**（`backend/migrations/versions/00NN_*.py`，revision 用四位数字串 `"0017"`，down_revision 指上一个）。新增非空列给 `server_default`；布尔用 `sa.true()/sa.false()`；SQLite 改表用 `op.batch_alter_table`。`tests/test_migrations.py` 会比对模型和迁移。
@@ -355,6 +363,10 @@ npm run build    # 输出到 backend/static
 | 登录 | `POST /auth/login`（表单）、`GET /auth/teams?department_id=`、`GET /auth/teams/{id}/people`、`POST /auth/pin`、`GET/PATCH /auth/me`（还没改默认密码时也能 PATCH，第一次登录存登录页的语言）、`POST /auth/change-password`、`GET /auth/login-hint`（不用登录：`{default_password}`，关了是 null） |
 | 任务 | `GET/POST /tasks`、`GET/PATCH /tasks/{id}`、`PUT /tasks/{id}/devices`（`{devices: [{equipment_id, result?, part_id?, fault_category?}]}`，只填已关联设备的结果，权限 = 能开始 / 完成或修改）、`POST /tasks/{id}/status`（可带 `end_at`：完成时的结束时间）、`POST /tasks/{id}/pause`（`{action: pause|resume, end_at?}`，今天先到这 / 取消暂停）、`POST /tasks/{id}/continue`（`{end_at?, team_id?}`，接着干：kind=continue 的移交，返回新段）、`POST /tasks/{id}/attachments`、`DELETE /attachments/{id}`、`GET /files/{id}/{thumb\|view\|original}?t=`、`GET /tasks/{id}/history`、`GET /tasks/{id}/segments`（与任务详情共用可见性规则；返回按顺序排列的 `segments`，含班次、班组、带队人、参与人、起止时间、时长 `hours`、`person_hours`、`workers`（每人 `periods` / `hours`，`periods` 为空 = 整段）、`can_edit` 和状态，以及 `total_hours` / `total_person_hours`）、`PUT /tasks/{id}/segment`（`SegmentEdit`：起止时间、带队人、参与人员、`periods` {员工 id: [{start_at, end_at|null}]}；已移交 / 已完成要 `task.edit_done`；返回同 GET）、`GET /assignable`（预订可传 `at` / `team_id`；返回 `team_id` = 任务会放进的班组）；`GET /tasks/plan-preview?at=&team_id=`（省略班组则预览当时在班的主班组）；`TaskCreate` / `TaskUpdate` 增 `planned_at`、`lead_minutes`、`plan_auto`，PATCH 显式传 `planned_at: null` 取消预订 |
 | 安卓 App | `GET /api/app-info`（不用登录：服务器上 App 的版本）、`GET /api/discover`（不用登录：局域网发现，返回系统标识、三语名称和协议版本；只对 `https://localhost` 和 `http://localhost` 允许跨域）、`GET /app.apk`（安装包，Caddy 80 端口也转到这里） |
+| 协作开关 | 系统管理员 `GET/PUT /collaborations/settings`，写 `enabled`，返回 `enabled, blockers[]`。关闭有阻挡返回 409 并列单号。 |
+| 协作列表、发起 | 下列协作请求均须查询参数 `plant_id`，由 `departments.page_plant` 校验。`GET /collaborations` 返回 `sent, received, teams, team_names, targets`。先按双方权限筛单，再按单上的用户编号批量查 `User.full_name`，每单返回 `created_by_name, handled_by_name`（待确认时后者为空），界面用 `$pn` 显示。不返回工号、登录账号和头像。`POST /collaborations/handover` 传 `task_ids, to_team_id`，`POST /collaborations/loan` 传 `from_team_id, to_department_id, day, shift_kind, count`。两者均传 `client_id, to_plant_id, note, lang`，借调要求必填。 |
+| 核对、处理 | `POST /collaborations/{id}/preview` 传 `worker_ids`（移交可传空对象）。`POST /collaborations/{id}/decide` 传 `action`（approve / reject / withdraw）、`status`（原状态）、可选 `reply`。同意须传 `revision`、相同的 `worker_ids`，按需勾选 `confirmed`。 |
+| 协作相关可选字段 | `/auth/me` 的 `on_loan` 表示当前按协作单借调。`/duty?which=current` 的 `collaboration` 含 `plant_id, pending`。`/handover/default` 的 `cross_teams`，`/assignable` 的 `guests`，出勤格的 `loan_locked`，任务设备的 `read_only_docs`，设备资料的 `read_only`。无适用数据时省略。 |
 | 交接班 | `GET /board`（含 `projects` = 本班「当班自己加小项目」的项目卡片；`BoardOut.planned` 为还没到显示时间的预订和计划子项目，最多 50 条）、`GET /handover/default?team_id=&task_ids=`（重复传 `task_ids`；`segment_end_default` 为选中进行中各段默认结束时间中最晚的一个，无进行中任务时为 null）、`POST /handover`（可选批量 `end_at`）、`POST /tasks/{id}/discard`、`GET /overdue`、`GET /duty?which=current\|next`（`DutyOut.planned_count` 为下一班未到显示时间的预订和计划子项目数） |
 | 翻译 | `PUT /tasks/{id}/translation`、`POST /tasks/{id}/retranslate`、`POST /translate`、`GET /translation/status`、`POST /translation/retry-failed`、术语表 `/glossary*` |
 | 译文表 | 管理员 `GET /translations?q=&state=&page=&size=`、`PUT /translations/{id}`、`POST /translations/retry`；画面用到的那部分 `GET /wincc/texts`（能看的人）、`PUT /wincc/texts/{id}`、`POST /wincc/texts/retry`（能改画面的人） |

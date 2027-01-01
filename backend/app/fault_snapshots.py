@@ -59,17 +59,18 @@ def endpoints(db, ids, *, backwards=False):
     if not ids:
         return {}
     chain = (
-        select(Task.id.label("seed"), Task.id, Task.source_task_id)
+        select(Task.id.label("seed"), Task.id, Task.source_task_id, Task.collaboration_id)
         .where(Task.id.in_(ids))
         .cte(recursive=True)
     )
-    join = Task.id == chain.c.source_task_id if backwards else Task.source_task_id == chain.c.id
-    chain = chain.union_all(select(chain.c.seed, Task.id, Task.source_task_id).join(chain, join))
-    end = (
-        chain.c.source_task_id.is_(None)
-        if backwards
-        else ~select(Task.id).where(Task.source_task_id == chain.c.id).exists()
-    )
+    # 跨厂移交在接收厂重新起算，不能从故障快照、经验卡追到来源厂的日志和测点。
+    def match(rows):
+        join = Task.id == rows.source_task_id if backwards else Task.source_task_id == rows.id
+        return join & Task.collaboration_id.is_not_distinct_from(rows.collaboration_id)
+
+    chain = chain.union_all(select(chain.c.seed, Task.id, Task.source_task_id, Task.collaboration_id)
+                            .join(chain, match(chain.c)))
+    end = ~select(Task.id).where(match(chain.c)).exists()
     return dict(db.execute(select(chain.c.seed, chain.c.id).where(end)).all())
 
 

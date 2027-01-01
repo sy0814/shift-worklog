@@ -134,13 +134,14 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
     mixed = any(thresholds.get(pid, app_settings.DEFAULTS) != cfg_overdue for pid in pids)
 
     ids = [t.id for t in tasks]
-    periods = work_periods.load(db, ids)
+    loans = work_periods.loan_work(db, list(workers), start, end, plant_id, lang)
+    periods = work_periods.load(db, ids + [t.id for rows in loans.values() for t in rows])
     people, members_by_team = [], defaultdict(list)
     for w in sorted(workers.values(), key=lambda x: (x.team_id or 999, x.name)):
         mine = tasks_by_worker.get(w.id, ())
         row = eff[w.id]
         present = sum(1 for a in row.values() if a.status == "present")
-        hours = round(work_periods.person_total_hours(mine, w.id, periods), 1)
+        hours = round(work_periods.person_total_hours([*mine, *loans.get(w.id, [])], w.id, periods), 1)
         people.append({
             "name": w.name,
             "team": tname(w.team_id),
