@@ -10,18 +10,18 @@ import { fmtFull } from '../format'
 const { t } = useI18n()
 const data = ref(null)
 const busy = ref(false)
-const form = reactive({ app_id: '', secret: '', enabled: false })
+const form = reactive({ app_id: '', secret: '', enabled: false, external: false })
 
 function take(d) {
   data.value = d
-  Object.assign(form, { app_id: d.app_id, secret: '', enabled: d.enabled })
+  Object.assign(form, { app_id: d.app_id, secret: '', enabled: d.enabled, external: d.external })
 }
 const load = async () => take((await api.get('/feishu/chat')).data)
 onMounted(load)
 async function save() {
   busy.value = true
   try {
-    take((await api.put('/feishu/chat', { app_id: form.app_id.trim(), secret: form.secret || null, enabled: form.enabled })).data)
+    take((await api.put('/feishu/chat', { app_id: form.app_id.trim(), secret: form.secret || null, enabled: form.enabled, external: form.external })).data)
     // 连接在后台建立，过几秒再看一次状态
     setTimeout(() => api.get('/feishu/chat', { silent: true }).then((r) => { data.value = r.data }).catch(() => {}), 12000)
   } finally {
@@ -30,7 +30,11 @@ async function save() {
 }
 async function approve(b) {
   await confirmBox(t('fsc.approveAsk', { n: b.name }), t('fsc.approve'), { type: 'warning' })
-  take((await api.post(`/feishu/chat/binds/${b.user_id}/approve`)).data)
+  try {
+    take((await api.post(`/feishu/chat/binds/${b.user_id}/approve`, { rid: b.rid })).data)
+  } catch {
+    await load() // 对方重新申请过：刷新后再看
+  }
 }
 async function remove(b) {
   await confirmBox(t('fsc.removeAsk', { n: b.name }), t('fsc.remove'), { type: 'warning' })
@@ -53,6 +57,7 @@ async function remove(b) {
           <el-input v-model="form.secret" type="password" :maxlength="200" autocomplete="new-password" :placeholder="data.has_secret ? t('fsc.keep') : ''" />
         </el-form-item>
         <el-form-item :label="t('fsc.enable')"><el-switch v-model="form.enabled" /></el-form-item>
+        <el-form-item :label="t('fsc.external')"><el-switch v-model="form.external" /></el-form-item>
         <el-button type="primary" native-type="submit" :loading="busy">{{ t('common.save') }}</el-button>
       </el-form>
       <p class="state" :class="{ good: data.connected, bad: data.enabled && data.error }">
@@ -62,7 +67,9 @@ async function remove(b) {
       <template v-if="data.binds.length">
         <b>{{ t('fsc.binds', { n: data.binds.length }) }}</b>
         <div v-for="b in data.binds" :key="b.user_id" class="bind">
-          <span>{{ $pn(b.name) }} <span v-if="!b.approved" class="muted">· {{ t('fsc.pending') }}</span></span>
+          <span>{{ $pn(b.name) }}
+            <span class="muted">· {{ t('fsc.who', { a: b.account, x: fmtFull(new Date(b.at).toISOString()) }) }}</span>
+            <span v-if="!b.approved" class="muted">· {{ t('fsc.pending') }}</span></span>
           <span>
             <el-button v-if="!b.approved" link type="primary" @click="approve(b)">{{ t('fsc.approve') }}</el-button>
             <el-button link type="danger" @click="remove(b)">{{ t('fsc.remove') }}</el-button>

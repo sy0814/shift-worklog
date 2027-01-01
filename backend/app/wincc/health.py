@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from sqlalchemy import select
 
 from ..db import SessionLocal, begin_sqlite_write
-from ..models import (FaultSnapshot, HealthBaseline, HealthCase, HealthSetup, Plant, WinccPoint)
+from ..models import (EquipmentPoint, FaultSnapshot, HealthBaseline, HealthCase, HealthSetup, Plant, WinccPoint)
 from . import anomalies, scope
 from .store import expected, history
 
@@ -319,7 +319,8 @@ def load(db, setup, start, end):
     """读出判断要用的东西。返回 (数据, 稳定运行小时, 状态函数)。"""
     runs = anomalies._devices(db, setup.plant_id).get(setup.equipment_id, ([], []))[0]
     ids = {i for ids, _ in bound(setup.config).values() for i in ids}
-    points = db.scalars(select(WinccPoint).where(WinccPoint.id.in_(ids), WinccPoint.active,
+    linked = select(EquipmentPoint.point_id).where(EquipmentPoint.equipment_id == setup.equipment_id)  # 取消关联就不再用
+    points = db.scalars(select(WinccPoint).where(WinccPoint.id.in_(ids), WinccPoint.id.in_(linked), WinccPoint.active,
                                                  scope.source_in(db, setup.plant_id))).all()
     data = Data(setup.config, points, start, end)
     run_data = anomalies.Hours(runs, start - HOUR, end) if runs else None

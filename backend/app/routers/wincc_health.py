@@ -1,7 +1,7 @@
 """设备健康监测页面的接口。权限沿用 WinCC 监控：看 = wincc.view，设置和复核 = wincc.edit；设备还要本人看得见。"""
 
 import time
-from datetime import date, timedelta
+from datetime import datetime, date, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 
 from .. import audit, equipment_access
+from ..config import get_settings
 from ..db import begin_sqlite_write
 from ..models import (Equipment, EquipmentPoint, ExperienceCard, HealthBaseline, HealthCase, HealthSetup, Task,
                       TaskEquipment, User, WinccEvent, WinccPoint)
@@ -49,9 +50,9 @@ def _setup(db, eid, pid):
     return row
 
 
-def _data(db, setup):
+def _data(db, setup, hour=None):
     p = health.params(setup.config)
-    hour = health.last_hour()
+    hour = hour if hour is not None else health.last_hour()
     pinned = setup.config.get("baseline_until")
     begin = min(pinned or hour, hour) - (p["window_days"] + p["lag_days"]) * DAY
     data, stable, state = health.load(db, setup, begin, hour + HOUR)
@@ -419,8 +420,9 @@ def case_detail(cid: int, db: DB, w: View, pid: Target):
                         .where(WinccEvent.point_id.in_(ids), WinccEvent.at >= (row.start - HOUR) * 1000,
                                WinccEvent.at <= row.last_seen * 1000)
                         .order_by(WinccEvent.at.desc()).limit(20)).all()
-    day = date.fromtimestamp(row.start)
-    around = (day - timedelta(days=7), date.fromtimestamp(row.last_seen) + timedelta(days=7))
+    tz = get_settings().tz
+    day = datetime.fromtimestamp(row.start, tz).date()
+    around = (day - timedelta(days=7), datetime.fromtimestamp(row.last_seen, tz).date() + timedelta(days=7))
     tasks = _visible_tasks(db, w, row.equipment_id, around=around)
     if row.task_id and row.task_id not in {t.id for t in tasks}:
         tasks += _visible_tasks(db, w, row.equipment_id, ids=[row.task_id])

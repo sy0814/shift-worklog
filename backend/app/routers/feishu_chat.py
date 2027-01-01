@@ -22,6 +22,11 @@ class ChatIn(BaseModel):
     app_id: str = Field(max_length=100, pattern=r"^[A-Za-z0-9_]*$")
     secret: str | None = Field(None, max_length=200)  # 空 = 不改
     enabled: bool = False
+    external: bool = False  # 允许把脱敏后的问题和数据交给外部 AI
+
+
+class Approve(BaseModel):
+    rid: str = Field(max_length=32)
 
 
 def _view(db):
@@ -31,7 +36,8 @@ def _view(db):
     return feishu_chat.settings(db) | dict(
         feishu_chat.status,
         binds=[dict(user_id=v["user_id"], name=names.get(v["user_id"], "?"), at=v["at"] * 1000,
-                    approved=bool(v.get("approved_by"))) for v in rows.values()])
+                    approved=bool(v.get("approved_by")), rid=v.get("rid", ""), account=k[-8:], tenant=v.get("tenant", ""))
+               for k, v in rows.items()])
 
 
 @router.get("/feishu/chat")
@@ -47,16 +53,17 @@ def save(body: ChatIn, db: DB, admin: Ops):
     keeps = old["has_secret"] and body.app_id == old["app_id"]
     if body.enabled and not (body.app_id and (secret or keeps)):
         raise HTTPException(422, "feishu app id and secret are required")
-    feishu_chat.save(db, app_id=body.app_id, secret=secret or None, enabled=body.enabled, user_id=admin.id)
+    feishu_chat.save(db, app_id=body.app_id, secret=secret or None, enabled=body.enabled, user_id=admin.id,
+                     external=body.external)
     db.commit()
     return _view(db)
 
 
 @router.post("/feishu/chat/binds/{user_id}/approve")
-def approve(user_id: int, db: DB, admin: Ops):
+def approve(user_id: int, body: Approve, db: DB, admin: Ops):
     begin_sqlite_write(db)
-    if not feishu_chat.approve(db, user_id, admin.id):
-        raise HTTPException(404)
+    if not feishu_chat.approve(db, user_id, body.rid, admin.id):
+        raise HTTPException(409, "feishu link request changed")
     db.commit()
     return _view(db)
 

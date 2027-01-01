@@ -2,7 +2,8 @@
 
 - 自建应用 + 长连接：服务器主动连飞书，不开任何入站端口。
 - 只回私聊，群消息不理。每个飞书账号用 MICA 里生成的一次性绑定码申请绑定，系统运维人员批准后才能问，之后按这个账号的权限回答。
-- 走和网页「AI 问答」同一个接口（权限、限次、发给外部 AI 前的脱敏都一样），记录在问答历史里。
+- 走和网页「AI 问答」同一个接口（权限、限次、脱敏一样），记录在问答历史里。不带上文：撤了权限不能靠追问拿到旧内容。
+- 默认只用本机 / 内网模型；运维打开开关后才用外部 AI（照样脱敏）。
 - 发回飞书的回答再脱敏：人名、账号、工号、电话、邮箱、证件号、IP、MAC 换掉；
   模型只拿得到 READ_TOOLS 里的查询工具：没有网络台账、公司级汇总和任何改数据的工具。
 """
@@ -21,7 +22,7 @@ import httpx
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from . import audit, outbound, secretbox, translation_service
+from . import audit, llm_config, outbound, permissions, secretbox, translation_service
 from .db import SessionLocal, begin_sqlite_write
 from .models import AppSetting, User
 from . import feishu_ws
@@ -31,7 +32,6 @@ KEY, BINDS = "feishu_chat", "feishu_chat_binds"
 BASE = "https://open.feishu.cn"
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CODE_SECONDS = 600
-HISTORY_SECONDS = 1800
 MAX_TEXT = 1000
 MAX_REPLY = 4000
 # 飞书里只能用这些只读查询；新加的工具默认不开
@@ -40,7 +40,6 @@ READ_TOOLS = frozenset(("monitoring_data", "search_tasks", "equipment_history", 
 
 codes: dict[str, tuple[int, float]] = {}  # 绑定码只在内存里，重启就作废
 _tries: dict[str, deque] = {}
-_history: dict[str, tuple[float, list]] = {}
 status = {"connected": False, "error": None, "last_message": None}
 
 T = {
@@ -59,13 +58,18 @@ T = {
                "Vaš nalog trenutno ne može da koristi AI pitanja; proverite u MICA", "Your account can't use the AI assistant now; check in MICA"),
     "busy": ("提问太频繁，请稍后再试", "Previše pitanja, pokušajte kasnije", "Too many questions, try later"),
     "failed": ("这次没能回答，请到 MICA「AI 问答」再试", "Nisam uspeo da odgovorim; probajte u MICA", "Could not answer; try in MICA"),
+    "local_only": ("飞书问答现在只用本地模型，还没有配置。请到 MICA「AI 问答」提问，或联系系统运维人员。",
+                   "Pitanja preko Feishu koriste samo lokalni model, koji još nije podešen. Pitajte u MICA ili se obratite administratoru.",
+                   "Feishu questions use a local model only and none is configured. Ask in MICA or contact your administrator."),
     "hidden": ("（完整内容见 MICA「AI 问答」历史记录）", "(ceo odgovor je u istoriji u MICA)", "(full answer is in the MICA history)"),
 }
 def t(key: str, lang: str) -> str:
     return T[key][("zh", "sr", "en").index(lang if lang in ("zh", "sr", "en") else "zh")]
 
 
-T_ALL = frozenset(x for v in T.values() for x in v)  # 固定提示语，不含数据
+class Data(str):
+    """带数据的回答（不是固定提示语）：记着回答时的权限，发送前再核对。"""
+    grant = ""
 
 
 def language(text: str, default: str = "zh") -> str:
@@ -91,12 +95,13 @@ def config(db) -> tuple[str, str] | None:
 
 def settings(db) -> dict:
     v = _value(db, KEY)
-    return dict(app_id=v.get("app_id", ""), has_secret=bool(v.get("secret_enc")), enabled=bool(v.get("enabled")))
+    return dict(app_id=v.get("app_id", ""), has_secret=bool(v.get("secret_enc")), enabled=bool(v.get("enabled")),
+                external=bool(v.get("external")))
 
 
-def save(db, *, app_id: str, secret: str | None, enabled: bool, user_id: int) -> None:
+def save(db, *, app_id: str, secret: str | None, enabled: bool, user_id: int, external: bool = False) -> None:
     old = settings(db)
-    v = _value(db, KEY) | dict(app_id=app_id, enabled=enabled)
+    v = _value(db, KEY) | dict(app_id=app_id, enabled=enabled, external=external)
     if secret:
         v["secret_enc"] = secretbox.encrypt(secret)
     if old["app_id"] and old["app_id"] != app_id:
@@ -106,7 +111,7 @@ def save(db, *, app_id: str, secret: str | None, enabled: bool, user_id: int) ->
             v.pop("secret_enc", None)
     db.merge(AppSetting(key=KEY, value=v))
     audit.log(db, user_id=user_id, action="update", entity="setting", entity_id=KEY, old=old,
-              new=dict(app_id=app_id, enabled=enabled, secret="changed" if secret else "unchanged"))
+              new=dict(app_id=app_id, enabled=enabled, external=external, secret="changed" if secret else "unchanged"))
 
 
 def binds(db) -> dict:
@@ -120,10 +125,11 @@ def _locked_binds(db) -> dict:
     return dict(row.value) if row and isinstance(row.value, dict) else {}
 
 
-def approve(db, user_id: int, by: int) -> bool:
+def approve(db, user_id: int, rid: str, by: int) -> bool:
+    """rid = 页面上看到的那一次申请；期间重新申请过就不算。"""
     rows = _locked_binds(db)
     for key, v in rows.items():
-        if v["user_id"] == user_id and not v.get("approved_by"):
+        if v["user_id"] == user_id and v.get("rid") == rid and not v.get("approved_by"):
             rows[key] = v | dict(approved_by=by, approved_at=int(time.time()))
             db.merge(AppSetting(key=BINDS, value=rows))
             audit.log(db, user_id=by, action="update", entity="user", entity_id=user_id, field="feishu_bind",
@@ -140,7 +146,19 @@ def allowed(db, open_id: str, source: tuple[str, str]) -> tuple[User | None, str
         return None, "help"
     if not bound.get("approved_by"):
         return None, "pending"
+    # 和网页登录同样的限制；功能随时可能被关
+    if (config(db) is None or not user.is_active or user.must_change_password
+            or (user.role == "admin" and not user.is_company_admin) or not permissions.who(db, user).has("ai.ask")):
+        return None, "denied"
     return user, None
+
+
+def grant(db, user: User) -> str:
+    """回答时按什么权限查的数据；发送前不一样了就不发。"""
+    w = permissions.who(db, user)
+    return json.dumps([user.id, user.role, w.is_company_admin, sorted(w.perms.items()), w.worker_id, w.home_plant,
+                       w.dept_id, sorted(w.group or ()), sorted(w.plant_depts), binds(db) and next(
+                           (v.get("rid") for v in binds(db).values() if v["user_id"] == user.id), None)])
 
 
 def new_code(user_id: int) -> str:
@@ -181,12 +199,11 @@ def _bind(open_id: str, source: tuple[str, str], code: str, lang: str) -> str:
             return t("denied", lang)
         # 一个账号只绑一个飞书账号，一个飞书账号只绑一个账号
         new = {k: v for k, v in _locked_binds(db).items() if v["user_id"] != user.id}
-        new[open_id] = dict(user_id=user.id, at=int(now), app_id=source[0], tenant=source[1])
+        new[open_id] = dict(user_id=user.id, at=int(now), app_id=source[0], tenant=source[1], rid=secrets.token_hex(8))
         db.merge(AppSetting(key=BINDS, value=new))
         audit.log(db, user_id=user.id, action="update", entity="user", entity_id=user.id, field="feishu_bind",
                   old=False, new="pending")
         db.commit()
-    _history.pop(open_id, None)
     return t("bound", lang)
 
 
@@ -199,31 +216,34 @@ def _ask(open_id: str, source: tuple[str, str], question: str, lang: str) -> str
         user, why = allowed(db, open_id, source)
         if why:
             return t(why, lang)
-        # 和网页登录同样的限制
-        if not user.is_active or user.must_change_password or (user.role == "admin" and not user.is_company_admin):
-            return t("denied", lang)
-        at, turns = _history.get(open_id, (0, []))
-        turns = turns if time.time() - at < HISTORY_SECONDS else []
+        if not (settings(db)["external"] or outbound.is_local(llm_config.current().base_url)):
+            return t("local_only", lang)
+        before = grant(db, user)
         user.acting_header = None
-        token = engine.ALLOWED_TOOLS.set(READ_TOOLS)
+        tools = engine.ALLOWED_TOOLS.set(READ_TOOLS)
+        local = engine.LOCAL_ONLY.set(not settings(db)["external"])
         try:
             dept = departments.get_dept(SimpleNamespace(headers={}), db, user)
-            got = api.ask(api.AskIn(question=question[:MAX_TEXT], lang=lang, history=turns), db=db, user=user,
+            got = api.ask(api.AskIn(question=question[:MAX_TEXT], lang=lang, history=[]), db=db, user=user,
                           dept=dept)
         except HTTPException as e:
             db.rollback()
-            if e.status_code == 409 and turns:  # 权限或单位变了：丢掉上文
-                _history.pop(open_id, None)
             return t("busy" if e.status_code == 429 else "denied" if e.status_code in (403, 404, 409) else "failed", lang)
         finally:
-            engine.ALLOWED_TOOLS.reset(token)
-    turns = (turns + [api.Turn(role="user", content=question[:MAX_TEXT]),
-                      api.Turn(role="assistant", content=got.answer[:4000], id=got.id)])[-6:]
-    _history[open_id] = (time.time(), turns)
+            engine.ALLOWED_TOOLS.reset(tools)
+            engine.LOCAL_ONLY.reset(local)
     answer, changed = outbound.scrub(got.answer)
     if len(answer) > MAX_REPLY:
         answer, changed = answer[:MAX_REPLY] + "…", True
-    return answer + ("\n" + t("hidden", lang) if changed else "")
+    out = Data(answer + ("\n" + t("hidden", lang) if changed else ""))
+    out.grant = before
+    return out if still_allowed(open_id, source, out) else t("denied", lang)
+
+
+def still_allowed(open_id: str, source: tuple[str, str], answer: Data) -> bool:
+    with SessionLocal() as db:
+        user, why = allowed(db, open_id, source)
+        return not why and grant(db, user) == answer.grant
 
 
 def handle(open_id: str, source: tuple[str, str], chat_type: str, kind: str, text: str) -> str | None:
@@ -248,7 +268,6 @@ def handle(open_id: str, source: tuple[str, str], chat_type: str, kind: str, tex
             if bound:
                 unbind(db, bound["user_id"], bound["user_id"])
                 db.commit()
-        _history.pop(open_id, None)
         return t("unbound", lang)
     return _ask(open_id, source, text, lang)
 
@@ -291,7 +310,7 @@ class Inbox:
                 return False
             event = body["event"]
             message = event["message"]
-            if event["sender"].get("sender_type") != "user":
+            if event["sender"].get("sender_type") != "user" or message["chat_type"] != "p2p":
                 return False
             item = (event["sender"]["sender_id"]["open_id"], message["chat_type"], message["message_type"],
                     json.loads(message["content"]).get("text", "") if message["message_type"] == "text" else "",
@@ -315,10 +334,9 @@ class Inbox:
             if answer is None:
                 return
             for attempt in range(3):
-                with SessionLocal() as db:
-                    # 回答要几分钟，期间解绑 / 停用了就不发
-                    if answer not in T_ALL and allowed(db, open_id, source)[1]:
-                        return
+                # 每次发送前核对：期间停用、撤权、解绑、关掉功能就不发
+                if isinstance(answer, Data) and (_current() != creds or not still_allowed(open_id, source, answer)):
+                    return
                 try:
                     return reply(creds, message_id, answer)
                 except Exception:

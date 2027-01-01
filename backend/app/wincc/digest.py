@@ -96,16 +96,17 @@ def _case_line(db, c, lang):
             f"{t('severe' if c.level == 2 else 'light', lang)}{detail} · {_at(c.start)}{rising}")
 
 
-def _state_of(db, setup):
-    """和健康页面同一套判断条件：只看绑了测点的项目，全部能判断才说正常。"""
-    from ..routers.wincc_health import _data, _status  # 只在发摘要时用
-    bound = set(health.bound(setup.config))
-    groups = {g for _, g, signals, _ in health.RULES if any(series in bound for series, _, _ in signals)}
-    data, stable, _, base, hour = _data(db, setup)
-    got = [_status(db, setup, data, stable, base, hour)[g] for g in groups]
-    if got and all(x == "normal" for x in got):
-        return "normal"
-    return "partial" if "normal" in got else "nodata"
+def _state_of(db, setup, end):
+    """按时段结束时的数据逐项看：绑了测点的指标全部能判断才说正常。"""
+    from ..routers.wincc_health import _data  # 只在发摘要时用
+    data, stable, _, base, _ = _data(db, setup, min(end // HOUR * HOUR - HOUR, health.last_hour()))
+    recent = [x for x in stable if end - DAY <= x < end]
+    wanted = {(series, keys) for _, _, signals, keys in health.RULES for series, _, _ in signals if series in data.series}
+    if not recent or not wanted:
+        return "nodata"
+    latest, cache = max(recent), {}
+    got = [latest in data.series[series] and base.of(series, keys, latest, cache) is not None for series, keys in wanted]
+    return "normal" if all(got) else "partial" if any(got) else "nodata"
 
 
 def _health_lines(db, plant_id, end, lang):
@@ -125,7 +126,7 @@ def _health_lines(db, plant_id, end, lang):
             out += [_case_line(db, c, lang) for c in cases[:4]]
         else:
             # 没有新数据、基线样本不够都不能说正常
-            out.append(f"{_name(device, lang)}：{t(_state_of(db, setup) if recent else 'nodata', lang)}")
+            out.append(f"{_name(device, lang)}：{t(_state_of(db, setup, end) if recent else 'nodata', lang)}")
         if missing := len(set(ids) - recent):
             out.append(f"  {t('quality', lang, missing)}")
     return out
@@ -179,7 +180,8 @@ def summary(db, plant_id, start, end, lang, now):
 def _send(bot, title, lines):
     lang = bot.lang
     # 不附链接（服务器地址多半是内网 IP）；设备名称是手填的，发出前整条再过一遍
-    body = [outbound.scrub(x)[0] for x in (*lines, t("disclaimer", lang), t("where", lang))]
+    scrub = outbound.scrubber()  # 一份消息只查一次人员名单
+    body = [scrub(x)[0] for x in (*lines, t("disclaimer", lang), t("where", lang))]
     rows = [[dict(tag="text", text=x)] for x in body]
 
     def send(config):

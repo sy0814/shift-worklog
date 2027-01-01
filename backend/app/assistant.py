@@ -788,6 +788,8 @@ COMPANY_SCOPE = ("ALL of the company (every division, workshop and team group); 
 
 # 限定这次提问能用哪些工具（飞书通道只给只读查询）；None = 不限
 ALLOWED_TOOLS: ContextVar[frozenset | None] = ContextVar("assistant_allowed_tools", default=None)
+# 这次提问只许用本机 / 内网模型（飞书通道默认）
+LOCAL_ONLY: ContextVar[bool] = ContextVar("assistant_local_only", default=False)
 
 
 def _specs(ctx: Ctx) -> list:
@@ -891,7 +893,7 @@ def ask(ctx: Ctx, question: str, history: list[dict]) -> tuple[str, int]:
     if not cfg.configured:
         raise AssistantError("AI API not configured")
     # 接口里已经拦过；这里按这次真正要用的地址再查一遍（中途换了接口也不会发出去）
-    if not (outbound.is_local(cfg.base_url) or outbound.external_qa_allowed(ctx.db)):
+    if not (outbound.is_local(cfg.base_url) or (not LOCAL_ONLY.get() and outbound.external_qa_allowed(ctx.db))):
         raise AssistantError("closed for external AI services")
     model, extra = cfg.use("assistant")
     messages = [{"role": "system", "content": _system(ctx)}]

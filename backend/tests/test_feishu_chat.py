@@ -6,7 +6,7 @@ import time
 import pytest
 from sqlalchemy import select
 
-from app import assistant, feishu_chat, feishu_ws, outbound
+from app import assistant, feishu_chat, feishu_ws, outbound, secretbox
 from app.db import SessionLocal
 from app.models import AiQuestion, AppSetting, User
 from app.routers import assistant as assistant_api
@@ -20,8 +20,11 @@ def say(open_id, chat, kind, text, source=SRC):
     return feishu_chat.handle(open_id, source, chat, kind, text)
 
 
+ON = dict(app_id=SRC[0], enabled=True, external=True, secret_enc=secretbox.encrypt("demo-secret"))
+
+
 def bound(user, approved=True):
-    return dict(user_id=user.id, at=0, app_id=SRC[0], tenant=SRC[1], approved_by=user.id if approved else None)
+    return dict(user_id=user.id, at=0, app_id=SRC[0], tenant=SRC[1], rid="r1", approved_by=user.id if approved else None)
 
 # 由官方 SDK lark-oapi 1.12.0 的 pbbp2.Frame 生成
 VECTOR = bytes.fromhex(
@@ -67,7 +70,7 @@ def test_inbox_ignores_repeats_old_and_bots():
 
 @pytest.fixture
 def chat(client, rollback_case, monkeypatch):
-    for x in (feishu_chat.codes, feishu_chat._tries, feishu_chat._history):
+    for x in (feishu_chat.codes, feishu_chat._tries):
         x.clear()
     asked = []
 
@@ -90,7 +93,7 @@ def test_bind_ask_and_unbind(client, chat):
     assert client.post("/api/assistant/feishu/code", headers=chat.admin).status_code == 409  # 没启用
     ops_view = client.get("/api/feishu/chat", headers=chat.admin)
     assert ops_view.status_code == 200 and ops_view.json()["enabled"] is False
-    r = client.put("/api/feishu/chat", json=dict(app_id="cli_demo", secret="demo-secret", enabled=True),
+    r = client.put("/api/feishu/chat", json=dict(app_id="cli_demo", secret="demo-secret", enabled=True, external=True),
                    headers=chat.admin)
     assert r.status_code == 200 and "demo-secret" not in r.text
     with SessionLocal() as db:
@@ -106,12 +109,15 @@ def test_bind_ask_and_unbind(client, chat):
     assert "批准" in say("ou_demo", "p2p", "text", "球磨机怎么样") and chat.asked == []
     with SessionLocal() as db:
         uid = db.scalar(select(User.id).where(User.username == "admin"))
-    assert client.post(f"/api/feishu/chat/binds/{uid}/approve", headers=chat.admin).status_code == 200
+    url = f"/api/feishu/chat/binds/{uid}/approve"
+    assert client.post(url, json={"rid": "old"}, headers=chat.admin).status_code == 409  # 页面上看到的不是这次申请
+    rid = client.get("/api/feishu/chat", headers=chat.admin).json()["binds"][0]["rid"]
+    assert client.post(url, json={"rid": rid}, headers=chat.admin).status_code == 200
     # 别的应用或租户发来的不认
     assert "绑定" in say("ou_demo", "p2p", "text", "球磨机怎么样", source=("cli_demo", "other")) and chat.asked == []
     assert say("ou_demo", "p2p", "text", "球磨机怎么样") == "设备正常"
     say("ou_demo", "p2p", "text", "那半自磨呢")
-    assert chat.asked[-1][0] == "admin" and [x.id for x in chat.asked[-1][1].history] == [None, 1]
+    assert chat.asked[-1][0] == "admin" and chat.asked[-1][1].history == []  # 不带上文
     assert "解绑" in say("ou_demo", "p2p", "text", "解绑")
     assert "绑定" in say("ou_demo", "p2p", "text", "球磨机怎么样") and len(chat.asked) == 2
 
@@ -128,6 +134,7 @@ def test_reply_is_desensitized(client, chat):
         user = db.scalar(select(User).where(User.username == "admin"))
         user.must_change_password = False
         db.merge(AppSetting(key=feishu_chat.BINDS, value={"ou_demo": bound(user)}))
+        db.merge(AppSetting(key=feishu_chat.KEY, value=ON))
         db.add(User(username="demo_zhang", full_name="张虚构", password_hash="x", role=user.role))
         db.commit()
     chat.reply["answer"] = "张虚构 在处理 DEMO-PUMP，电话 13800138000，地址 192.168.9.9"
@@ -160,13 +167,15 @@ def test_full_queue_is_not_acked_and_revoked_binding_gets_nothing(client, chat, 
     assert inbox.put(_event("问", "om_x"))  # 飞书重发时还能收
     sent = []
     monkeypatch.setattr(feishu_chat, "reply", lambda *a: sent.append(a))
-    monkeypatch.setattr(feishu_chat, "handle", lambda *a: "一段数据")
+    monkeypatch.setattr(feishu_chat, "handle", lambda *a: feishu_chat.Data("一段数据"))
     inbox.work(("cli_demo", "s"))
     assert sent == []  # 没绑定（或回答期间解绑了）
 
 
 def test_real_ask_path_uses_the_bound_users_permissions(client, leader_h, equip, llm):  # noqa: F811
-    feishu_chat._history.clear()
+    with SessionLocal() as db:
+        db.merge(AppSetting(key=feishu_chat.KEY, value=ON))
+        db.commit()
     with SessionLocal() as db:
         leader = db.scalar(select(User).where(User.username == "t1_leader1"))
         leader.must_change_password = False
@@ -180,3 +189,23 @@ def test_real_ask_path_uses_the_bound_users_permissions(client, leader_h, equip,
         assert row.user_id == uid and row.status == "ok"
         db.get(AppSetting, feishu_chat.BINDS).value = {}
         db.commit()
+
+
+def test_external_model_needs_the_switch_and_disabled_account_gets_nothing(client, chat, monkeypatch):
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username == "admin"))
+        user.must_change_password = False
+        db.merge(AppSetting(key=feishu_chat.BINDS, value={"ou_demo": bound(user)}))
+        db.merge(AppSetting(key=feishu_chat.KEY, value=ON | dict(external=False)))
+        db.commit()
+    monkeypatch.setattr(outbound, "is_local", lambda url: False)
+    assert "本地模型" in say("ou_demo", "p2p", "text", "球磨机怎么样") and chat.asked == []
+    with SessionLocal() as db:
+        db.merge(AppSetting(key=feishu_chat.KEY, value=ON))
+        db.commit()
+    answer = say("ou_demo", "p2p", "text", "球磨机怎么样")
+    assert answer == "设备正常"
+    with SessionLocal() as db:
+        db.scalar(select(User).where(User.username == "admin")).is_active = False
+        db.commit()
+    assert not feishu_chat.still_allowed("ou_demo", SRC, answer)
