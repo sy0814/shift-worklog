@@ -151,16 +151,20 @@
   /** 哪些画面的哪些设备用到这个点：[{ s 画面, it 设备, name, how 怎么用的 }] */
   const usesOf = id => A.flow.all().flatMap(s => A.flow.parts(s).map(it => {
     const how = [...A.flow.sigs(it).filter(r => r[1] === id).map(r => t(r[0]) + (r[2] != null ? ' #' + r[2] : '')), ...(it.vars || []).filter(v => v.point === id).map(v => `${t('vars')}${A.texts.pick(v, 'label_') ? ' ' + A.texts.pick(v, 'label_') : ''}`)];
-    return how.length && { s, it, name: s.data.panel ? A.panel.nameOf(s.data.items, it) : A.flow.title(s, it), how: [...new Set(how)].join(', ') };
+    return how.length && { s, it, name: s.data.panel && !it.pts ? A.panel.nameOf(s.data.items, it) : A.flow.title(s, it), how: [...new Set(how)].join(', ') };
   }).filter(Boolean));
-  /** 列表里点「用在哪」：只有一处直接跳过去，几处先列出来。跳过去不放大、不开小窗，这张画面里用到它的地方都闪黄框。here() = 还停在列表上 */
-  M.where = async (p, here) => {
-    await A.flow.load(); if (!here()) return;
-    const uses = usesOf(p.id), jump = x => A.go('flow', { screen: x.s.id, item: x.it.id, marks: uses.filter(u => u.s === x.s).map(u => u.it.id), keep: true });
+  /** 列表里点「用在哪」：只有一处直接跳过去，几处先列出来。跳过去不放大、不开小窗，这张画面里用到它的地方都闪黄框。here() = 还停在列表上；连着点几个，只认最后一个 */
+  let asked = 0;
+  M.where = async (p, still) => {
+    const my = ++asked, here = () => my === asked && still(), was = JSON.stringify(A.disp.mine);
+    await A.flow.load(here); const fresh = JSON.stringify(A.disp.mine) !== was;
+    if (fresh && !A.offline) A.drawTabs(); if (!here()) return; const tabs = A.disp.tabs();
+    if (fresh || (!A.offline && !tabs.includes('flow'))) { A.toast(t('wuView')); await A.go(tabs.includes('list') ? 'list' : tabs[0]); return; } // 管理员刚改过显示设置：流程图可能不给看了，先按新设置重画
+    const uses = usesOf(p.id), jump = x => !A.offline && !A.disp.tabs().includes('flow') ? A.go(A.tab) /* 弹窗开着时流程图被关了 */ : A.go('flow', { screen: x.s.id, item: x.it.id, marks: { point: p.id, ids: uses.filter(u => u.s === x.s).map(u => u.it.id) }, keep: true });
     if (!uses.length) { A.toast(t('wuNone'), 5000); return; }
     if (uses.length === 1) { await jump(uses[0]); return; }
-    const out = h('ul', { class: 'found-list' }, uses.map(x => h('li', {}, h('button', { onclick: () => { d.close(); jump(x); } }, h('i', { class: 'st ' + A.flow.shown(x.it) }), h('b', {}, x.name), h('span', { class: 'muted' }, `${A.name(x.s)} · ${x.how}`)))));
-    const d = A.dialog(t('wuBtn'), h('div', {}, h('p', {}, h('b', {}, A.pname(p))), out, h('p', { class: 'muted imSum' }, t('findN', { x: uses.length }))), [[t('close'), '', null]]);
+    const out = h('ul', { class: 'found-list' }, uses.map(x => h('li', {}, h('button', { onclick: () => { d.close(); jump(x); } }, h('i', { class: 'st ' + A.flow.shown(x.it) }), h('b', {}, x.name), h('span', { class: 'muted' }, `${A.disp.title(x.s)} · ${x.how}`)))));
+    const d = A.dialog(t('wuBtn'), h('div', {}, h('p', {}, h('b', {}, A.pshow(p))), out, h('p', { class: 'muted imSum' }, t('findN', { x: uses.length }))), [[t('close'), '', null]]);
     arrows(out); out.querySelector('button').focus();
   };
 })();
