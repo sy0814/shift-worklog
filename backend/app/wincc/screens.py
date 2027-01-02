@@ -204,5 +204,7 @@ def signature(shape, by_id):
             dot = [tag, 1 if mul is None else _number(mul)]
             if var.get("bit") is not None:  # 没设第几位时保留旧摘要
                 dot.append(var["bit"])
+            if var.get("inv") or var.get("shut") is not None:  # 没用到时保留旧摘要
+                dot.append([bool(var.get("inv")), var.get("shut"), bool(var.get("shutInv"))])
             values["vars"].append(dot)
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()

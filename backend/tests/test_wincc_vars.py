@@ -47,6 +47,22 @@ def test_save_keeps_variables_and_rejects_bad_ones(client, admin_h):
         client.delete(f"{url}/{sid}", headers=admin_h)
 
 
+def test_ring_limits(client, admin_h):
+    def save(**var):
+        return client.post("/api/wincc/screens", headers=admin_h, json={
+            "name_zh": "状态环", "name_sr": "R", "name_en": "R", "data": {"w": 100, "h": 100, "pipes": [], "items": [
+                {"id": "r", "type": "cyclonering", "x": 1, "y": 1, "w": 50, "h": 50, "bind": {}, "vars": [{"id": "v", "show": True, **var}]}]}})
+
+    good = dict(bit=1, inv=True, shut=2, shutInv=True)
+    r = save(**good)
+    assert r.status_code == 200, r.text
+    saved = next(s for s in client.get("/api/wincc/screens", headers=admin_h).json() if s["id"] == r.json()["id"])
+    assert saved["data"]["items"][0]["vars"] == [{"id": "v", "show": True, **good}]
+    client.delete(f"/api/wincc/screens/{r.json()['id']}", headers=admin_h)
+    for bad in (dict(shut=32), dict(shut=True), dict(inv=1), dict(shutInv="1")):
+        assert save(**bad).status_code == 422
+
+
 def test_pipe_tee_mark(client, admin_h):
     def save(tee):
         pipe = {"id": "p", "pts": [[0, 0], [0, 50]], "medium": "water", "thick": 8, "bind": {}, **({} if tee is None else {"tee": tee})}
