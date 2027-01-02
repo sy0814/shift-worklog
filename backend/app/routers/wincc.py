@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import math
+import re
 import secrets
 import string
 from copy import deepcopy
@@ -12,13 +13,15 @@ from datetime import datetime
 from ipaddress import IPv4Address
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
+from fastapi.routing import APIRoute
 from pydantic import (
     BaseModel, Field, FiniteFloat, StrictBool, StrictInt, StringConstraints, ValidationError, field_validator, model_validator,
 )
 from sqlalchemy import case, func, or_, select, text, tuple_, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from .. import analysis, audit, departments, equipment_access, feishu, llm_config, permissions, plant_scope, report_schedule, secretbox, translation_service, translations, translator
 from ..config import get_settings
@@ -46,7 +49,7 @@ from ..models import (
     WinccTrendGroup,
 )
 from ..security import get_session_user, require_ops
-from ..wincc import ai, anomalies, library, parts, protocol, reports, screens as drawings, scope, store, texts, views
+from ..wincc import ai, anomalies, library, parts, point_excel, protocol, reports, screens as drawings, scope, store, texts, views
 from ..wincc.views import revision as _revision
 from ..wincc.receiver import SKEW_MS, millis, service_fresh, source_version, state, worker_missing
 from . import transfers, translation
@@ -175,10 +178,14 @@ def _retired(db, pid):
     return set(db.scalars(select(WinccSource.code).where(WinccSource.plant_id == pid, WinccSource.deleted)))
 
 
+# 普通点表也会写进离线 HTML，不能自动带上新列。
+_POINT_FIELDS = ("id", "source", "item_id", "alias", "name_zh", "name_sr", "name_en", "name_checked",
+                 "unit", "kind", "decimals", "lo", "hi", "lo_delay", "hi_delay", "alarm", "active")
+_PLC_FIELDS = ("plc_conn", "plc_group", "plc_address")
+
+
 def _point(row, retired):
-    return {c.name: getattr(row, c.name) for c in WinccPoint.__table__.columns} | dict(
-        source_deleted=row.source in retired
-    )
+    return {k: getattr(row, k) for k in _POINT_FIELDS} | {"source_deleted": row.source in retired}
 
 
 @router.get("/points")
@@ -186,6 +193,39 @@ def points(db: DB, w: View, pid: Target):
     retired = _retired(db, pid)
     query = select(WinccPoint).where(scope.source_in(db, pid)).order_by(WinccPoint.id)
     return [_point(p, retired) for p in db.scalars(query)]
+
+
+@router.get("/points/plc")
+def point_plc(db: DB, w: View, pid: Target, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    p = WinccPoint
+    fields = [getattr(p, key) for key in _PLC_FIELDS]
+    query = select(p.id, *fields).where(
+        scope.source_in(db, pid), p.source.not_in(_retired(db, pid)), or_(*(f != "" for f in fields))
+    ).order_by(p.id)
+    return db.execute(query).mappings().all()
+
+
+@router.post("/points/table")
+def point_table(file: UploadFile, db: DB, w: Who, response: Response, plant_id: int | None = None):
+    # multipart 没有 JSON 正文，不能走 _shown。厂号只取查询参数，仍按写接口核权。
+    pid = departments.page_plant(db, w, plant_id, write=True)
+    uid = importer(w, pid)
+    if not (file.filename or "").lower().endswith(".xlsx"):
+        raise HTTPException(400, "invalid wincc excel file")
+    try:
+        sheets = point_excel.read(file.file.read(point_excel.MAX_FILE + 1))
+    except point_excel.TooLarge:
+        raise HTTPException(413, "wincc excel file too large") from None
+    except point_excel.TooManyRows:
+        raise HTTPException(422, "wincc excel too many rows") from None
+    except ValueError:
+        raise HTTPException(400, "invalid wincc excel file") from None
+    audit.log(db, user_id=uid, action="import", entity="wincc", entity_id="wincc_plc_table",
+              extra={"plant_id": pid, "count": sum(len(s["rows"]) for s in sheets)})
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {"sheets": sheets}
 
 
 class Names(BaseModel):
@@ -204,6 +244,25 @@ class PointFields(Names):
     active: bool = True
     lo_delay: int = 5
     hi_delay: int = 5
+    plc_conn: str = Field("", max_length=1024)
+    plc_group: str = Field("", max_length=1024)
+    plc_address: str = Field("", max_length=1024)
+    base_plc: tuple[str, str, str] | None = Field(None, exclude=True)
+
+    @field_validator(*_PLC_FIELDS, "base_plc", mode="before")
+    @classmethod
+    def validate_plc(cls, value, info):
+        if info.field_name == "base_plc":
+            if not isinstance(value, (tuple, list)) or len(value) != 3:
+                raise HTTPException(422, "invalid wincc plc fields")
+            values = value  # 预览值须原样核对
+        else:
+            value = value.strip() if isinstance(value, str) else value
+            values = (value,)
+        if any(not isinstance(v, str) or len(v) > 1024 or re.search(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]", v)
+               for v in values):
+            raise HTTPException(422, "invalid wincc plc fields")
+        return value
 
     @field_validator("lo_delay", "hi_delay", mode="before")
     @classmethod
@@ -258,6 +317,8 @@ def _lock_points(db, pid, body):
     begin_sqlite_write(db)
     ids = {p.id for p in body}
     query = select(WinccPoint).where(WinccPoint.id.in_(ids), scope.source_in(db, pid)).order_by(WinccPoint.id).with_for_update()
+    if any(p.model_fields_set.intersection(_PLC_FIELDS) for p in body):
+        query = query.options(*(undefer(getattr(WinccPoint, k)) for k in _PLC_FIELDS))
     rows = {p.id: p for p in db.scalars(query)}
     if len(rows) != len(ids):
         raise HTTPException(404)
@@ -269,9 +330,24 @@ def _lock_points(db, pid, body):
     return rows, retired
 
 
-def _update_point(db, uid, pid, row, changes):
+def _update_point(db, uid, pid, row, patch, changes):
+    # 地址不交给 log_changes，审计列表和详情都只能看到改过哪些字段。
+    plc = {k: changes.pop(k) for k in _PLC_FIELDS if k in changes}
+    if isinstance(patch, ImportPoint):
+        plc = {k: v for k, v in plc.items() if v}
+    if plc:
+        if patch.base_plc is None:
+            raise HTTPException(422, "invalid wincc plc fields")
+        if patch.base_plc != tuple(getattr(row, k) for k in _PLC_FIELDS):
+            raise HTTPException(409, "wincc point was changed by someone else")
     changed = audit.log_changes(db, row, changes, user_id=uid, entity="wincc_point", entity_id=row.id,
                                 extra={"plant_id": pid})
+    for key, value in plc.items():
+        if getattr(row, key) != value:
+            setattr(row, key, value)
+            changed = True
+            audit.log(db, user_id=uid, action="update", entity="wincc_point", entity_id=row.id, field=key,
+                      new="changed" if value else "cleared", extra={"plant_id": pid})
     if changes.keys() & {"lo", "hi", "alarm"}:
         if row.lo is not None and row.hi is not None and row.lo >= row.hi:
             raise HTTPException(422, "wincc low limit must be below high limit")
@@ -282,7 +358,8 @@ def _update_point(db, uid, pid, row, changes):
 
 def _save_points(db, pid, named):
     pending = {text for row in named if (text := texts.point_source(row))}
-    translations.register_wincc(db, pending, wincc=False)
+    if pending:
+        translations.register_wincc(db, pending, wincc=False)
     db.commit()
     if pending:
         # 和翻译队列各自提交后都查一次，谁先提交都能补上。
@@ -290,7 +367,21 @@ def _save_points(db, pid, named):
         translation_service.enqueue_translations()
 
 
-@router.post("/points/import")
+class _PointWriteRoute(APIRoute):
+    def get_route_handler(self):
+        original = super().get_route_handler()
+
+        async def handle(request):
+            try:
+                return await original(request)
+            except RequestValidationError as exc:
+                # 缺 id、重复 id 等错误的 input 会带回整行甚至整张地址表。
+                errors = [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]
+                raise RequestValidationError(errors) from None
+
+        return handle
+
+
 def import_points(body: ImportPoints, db: DB, uid: Import, pid: Target):
     rows, _ = _lock_points(db, pid, body.items)
     named, updated = [], 0
@@ -311,7 +402,7 @@ def import_points(body: ImportPoints, db: DB, uid: Import, pid: Target):
                 changes.update({k: v if v.strip() else original for k, v in names.items()})
             if any(changes[k] != getattr(row, k) for k in Names.model_fields if k in changes):
                 changes["name_checked"] = False  # 导入的备注要重新核对
-        updated += _update_point(db, uid, pid, row, changes)
+        updated += _update_point(db, uid, pid, row, item, changes)
     audit.log(db, user_id=uid, action="import", entity="wincc", entity_id="wincc_points",
               extra={"plant_id": pid, "count": len(body.items), "updated": updated})
     _save_points(db, pid, named)
@@ -330,7 +421,6 @@ def _fill_point_names(fields, saved):
         fields.update({"name_" + k: v for k, v in names.items()})
 
 
-@router.put("/points")
 def put_points(body: list[PointPatch], db: DB, uid: Edit, pid: Target):
     # 翻译会单独写共用表，不能占着测点的写锁等模型。
     changesets = [p.model_dump(exclude_unset=True, exclude={"id"}) for p in body]  # seen 声明了 exclude
@@ -356,7 +446,7 @@ def put_points(body: list[PointPatch], db: DB, uid: Edit, pid: Target):
         if "name_checked" not in changes and any(
                 changes[k] != getattr(row, k) for k in patch.model_fields_set & set(Names.model_fields) if k in changes):
             changes["name_checked"] = False
-        _update_point(db, uid, pid, row, changes)
+        _update_point(db, uid, pid, row, patch, changes)
         if row.name_zh and row.name_zh == row.name_sr == row.name_en and old != texts.point_names(row):
             retry.append(row)
     _save_points(db, pid, retry)
@@ -365,6 +455,10 @@ def put_points(body: list[PointPatch], db: DB, uid: Edit, pid: Target):
         query = select(WinccPoint).where(WinccPoint.id.in_([p.id for p in retry]))
         db.scalars(query.execution_options(populate_existing=True)).all()
     return [_point(rows[p.id], retired) for p in body]
+
+
+router.add_api_route("/points/import", import_points, methods=["POST"], route_class_override=_PointWriteRoute)
+router.add_api_route("/points", put_points, methods=["PUT"], route_class_override=_PointWriteRoute)
 
 
 @router.get("/live")

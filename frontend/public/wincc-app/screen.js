@@ -394,7 +394,7 @@
     if (isFull) leaveFull(); const s = list.find(x => x.id === cur), edits = A.meta.can_edit && !A.offline, box = h('div', { class: 'pn' }), all = listed(), at = all.indexOf(s), hop = d => A.go('flow', { screen: all[(at + d + all.length) % all.length].id, keep: true });
     const flip = async e => { const b = e.currentTarget; b.disabled = true; try { await setHidden(s, !s.data.hidden); if (!here()) return; await A.go('flow'); } catch (x) { b.disabled = false; A.fail(x); } };
     const [pick] = picker(A.disp.title), many = all.length > 1;
-    v.replaceChildren(h('div', { class: 'flowBar' }, many && h('button', { title: t('prevScreen'), 'aria-label': t('prevScreen'), onclick: () => hop(-1) }, '‹'), pick, many && h('button', { title: t('nextScreen'), 'aria-label': t('nextScreen'), onclick: () => hop(1) }, '›'), h('span', { class: 'grow' }), h('button', { class: 'findBtn', onclick: () => A.manage.find() }, t('find')),
+    v.replaceChildren(h('div', { class: 'flowBar' }, A.backBtn(), many && h('button', { title: t('prevScreen'), 'aria-label': t('prevScreen'), onclick: () => hop(-1) }, '‹'), pick, many && h('button', { title: t('nextScreen'), 'aria-label': t('nextScreen'), onclick: () => hop(1) }, '›'), h('span', { class: 'grow' }), h('button', { class: 'findBtn', onclick: () => A.manage.find() }, t('find')),
       !A.offline && h('button', { class: 'hideS', onclick: () => A.panel.link(s.data.panel) }, t('pnEmbed')),
       edits && h('button', { class: 'hideS', title: t('pnHideTip'), onclick: flip }, t(s.data.hidden ? 'pnShow' : 'pnHide')),
       edits && [h('button', { class: 'hideS', onclick: () => edit(v, s, here).catch(A.fail) }, t('edit')), A.meta.can_import && h('button', { class: 'hideS', onclick: () => A.manage.pick() }, t('importData')), h('button', { class: 'hideS', onclick: () => A.manage.open().catch(A.fail) }, t('manage'))]), h('div', { class: 'pnPage' }, box));
@@ -411,7 +411,7 @@
     const turn = {}, nums = {}, legend = h('div', { class: 'legend' }, LEG.map(([k, col]) => h('button', { class: 'leg', title: t('legTip'), onclick: () => { const a = parts(s).filter(i => shown(i) === k); if (!a.length) return; const it = a[turn[k] = ((turn[k] ?? -1) + 1) % a.length]; c.goto(it); show(it); } }, h('i', { style: `background:${col}` }), t('s_' + k), nums[k] = h('b', {}, '0'))));
     const tally = () => { const n = count(s); for (const k in nums) { nums[k].textContent = n[k]; nums[k].parentElement.classList.toggle('hot', k === 'fault' && n[k] > 0); } opts.forEach((o, x) => { const w = optText(x); if (document.activeElement !== pick && o.textContent !== w) o.textContent = w; }); renav?.(faults); };
     const checkBtn = edits && h('button', { class: checking ? 'on ckBtn' : 'ckBtn', title: t('ckTip'), onclick: () => { checking = !checking; A.go('flow', { screen: cur, keep: true }); } }, t('ck'));
-    const bar = h('div', { class: many ? 'flowBar hasNav' : 'flowBar' }, many && h('button', { class: 'hop', title: t('prevScreen'), 'aria-label': t('prevScreen'), onclick: () => hop(-1) }, '‹'), pick, many && h('button', { class: 'hop', title: t('nextScreen'), 'aria-label': t('nextScreen'), onclick: () => hop(1) }, '›'), legend, h('span', { class: 'grow' }),
+    const bar = h('div', { class: many ? 'flowBar hasNav' : 'flowBar' }, A.backBtn(), many && h('button', { class: 'hop', title: t('prevScreen'), 'aria-label': t('prevScreen'), onclick: () => hop(-1) }, '‹'), pick, many && h('button', { class: 'hop', title: t('nextScreen'), 'aria-label': t('nextScreen'), onclick: () => hop(1) }, '›'), legend, h('span', { class: 'grow' }),
       h('button', { class: 'findBtn', onclick: () => A.manage.find() }, t('find')), checkBtn,
       edits && [h('button', { class: 'hideS', onclick: () => edit(v, s, here).catch(A.fail) }, t('edit')), A.meta.can_import && h('button', { class: 'hideS', onclick: () => A.manage.pick() }, t('importData')), h('button', { class: 'hideS', onclick: () => A.manage.open().catch(A.fail) }, t('manage'))],
       !edits && A.meta.can_export && h('button', { class: 'hideS', onclick: () => saveHtml().catch(A.fail) }, t('saveHtml')),
@@ -447,6 +447,7 @@
       return [rows.length > 0 && h('div', { class: 'vlist' }, h('h4', {}, t('vars')), rows.map(r => r[0])), fill];
     }
     /** 键盘打开的（或焦点本来就在小窗里）：焦点进小窗，关了还给设备 */
+    A.closeInfo = () => !!open && !!info?.isConnected && (show(null), true);
     function show(it, quiet) { // quiet：只是重画，不去抢焦点
       const box = document.activeElement, pos = quiet && box?.tagName === 'INPUT' && info?.contains(box) ? [box.selectionStart, box.selectionEnd] : null, from = open, inside = !!info?.contains(document.activeElement); open = it; info?.remove(); info = sync = null; if (inside && !it && from) c.els.get(from.id)?.focus({ preventScroll: true }); if (!it) { if (c.room) { c.room = null; c.set(); } return; }
       const rows = sigs(it), st = shown(it), ids = [...new Set(rows.map(r => r[1]).filter(x => x != null))];

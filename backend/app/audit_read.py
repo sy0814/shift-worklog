@@ -190,6 +190,7 @@ _EXTRA = set(_KIND) | set("""
     unchanged approved url_changed secret_changed
 """.split())
 _PRIVATE = re.compile(r"password|passwd|secret|token|webhook|url|answer|api_?key|passphrase|key_enc|(?:private|access|signing)_key|pin_hash|"
+                      r"^(?:plc_conn|plc_group|plc_address|base_plc)$|"
                       r"^(key|pin|digest|authorization|allowed_ips?|site_hosts|address|ip|密码|密钥|答案)$", re.I)
 # 中文标点可紧跟网址，英文句末标点也保留。
 _URL = re.compile(r"""(?:https?|wss?|ftp)://[^\s<>"，。；！？、（）【】“”‘’]*(?<![.,;!?)'\]])""", re.I)

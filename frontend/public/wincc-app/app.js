@@ -20,7 +20,7 @@ const APP = (() => {
   const locale = () => LOC[A.lang], code = () => CODES[A.lang];
 
   /** 服务器的错误文字 → 三语。没列出的 409 一律当「别人刚改过」 */
-  const ERRORS = [[/^invalid library item$/, 'lib_bad'], [/^too many library items$/, 'lib_many'], [/^library item (was changed|not found)$/, 'changed'], [/^backtest is busy$/, 'lib_busy'], [/^invalid process sample$/, 'process_sample'], [/^invalid health setup$/, 'health_bad'], [/^health point not linked to this equipment$/, 'health_link'], [/^health point type does not fit$/, 'health_type'], [/^health point used twice$/, 'health_twice'], [/^health monitoring is off$/, 'health_off'], [/^plant is not enabled for business records/, 'notActive'], [/^choose a plant and reload/, 'botReload'], [/^plant not found/, 'changed'], [/^wincc view settings were changed/, 'dsConflict'], [/^too many wincc output/, 'ouMany'], [/^invalid wincc push url/, 'ouBadHost'], [/^wincc screen was changed/, 'conflict'], [/^wincc part is in use/, 'pInUse'], [/^wincc part (was changed|not found)/, 'changed'], [/^too many wincc parts/, 'pMany'], [/^invalid wincc part/, 'pInvalid'], [/^feishu is not configured/, 'noFeishu'], [/^wincc report has no active points/, 'rpEmpty'], [/^feishu: some bots failed: (.+)/, 'x_feishuPart'], [/^feishu: delivery failed/, 'x_feishu'], [/^invalid feishu webhook/, 'x_webhook'], [/^too many wincc bots/, 'x_bots'], [/^wincc (bot|screen|source|text) not found|^invalid wincc (bot|source)|^duplicate wincc source/, 'changed'], [/^wincc source code is retired/, 'x_retired'], [/^wincc point source is retired/, 'x_retired'], [/^duplicate wincc trend group/, 'x_groupDup'], [/^too many wincc trend groups/, 'x_groupMany'], [/^wincc (trend group|point) not found/, 'changed'], [/^invalid wincc alarm delay/, 'x_delay'], [/^wincc low limit must be below/, 'x_lohi'], [/^wincc alarm requires a limit/, 'x_nolimit'], [/^wincc screen html exceeds/, 'bgBig'], [/^invalid wincc screen html/, 'bgRead']];
+  const ERRORS = [[/^invalid wincc excel file$/, 'plcTBadFile'], [/^wincc excel file too large$/, 'plcTBig'], [/^wincc excel too many rows$/, 'plcTRows'], [/^invalid wincc plc fields$/, 'plcTBadField'], [/^invalid library item$/, 'lib_bad'], [/^too many library items$/, 'lib_many'], [/^library item (was changed|not found)$/, 'changed'], [/^backtest is busy$/, 'lib_busy'], [/^invalid process sample$/, 'process_sample'], [/^invalid health setup$/, 'health_bad'], [/^health point not linked to this equipment$/, 'health_link'], [/^health point type does not fit$/, 'health_type'], [/^health point used twice$/, 'health_twice'], [/^health monitoring is off$/, 'health_off'], [/^plant is not enabled for business records/, 'notActive'], [/^choose a plant and reload/, 'botReload'], [/^plant not found/, 'changed'], [/^wincc view settings were changed/, 'dsConflict'], [/^too many wincc output/, 'ouMany'], [/^invalid wincc push url/, 'ouBadHost'], [/^wincc screen was changed/, 'conflict'], [/^wincc part is in use/, 'pInUse'], [/^wincc part (was changed|not found)/, 'changed'], [/^too many wincc parts/, 'pMany'], [/^invalid wincc part/, 'pInvalid'], [/^feishu is not configured/, 'noFeishu'], [/^wincc report has no active points/, 'rpEmpty'], [/^feishu: some bots failed: (.+)/, 'x_feishuPart'], [/^feishu: delivery failed/, 'x_feishu'], [/^invalid feishu webhook/, 'x_webhook'], [/^too many wincc bots/, 'x_bots'], [/^wincc (bot|screen|source|text) not found|^invalid wincc (bot|source)|^duplicate wincc source/, 'changed'], [/^wincc source code is retired/, 'x_retired'], [/^wincc point source is retired/, 'x_retired'], [/^duplicate wincc trend group/, 'x_groupDup'], [/^too many wincc trend groups/, 'x_groupMany'], [/^wincc (trend group|point) not found/, 'changed'], [/^invalid wincc alarm delay/, 'x_delay'], [/^wincc low limit must be below/, 'x_lohi'], [/^wincc alarm requires a limit/, 'x_nolimit'], [/^wincc screen html exceeds/, 'bgBig'], [/^invalid wincc screen html/, 'bgRead']];
   /** 登录的是谁（令牌里的账号）。别的标签页换了账号，这里就整页重来，不把前一个人选的点存到后一个人名下 */
   const who = () => { const k = localStorageGet('token') || ''; try { return String(JSON.parse(atob(k.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub); } catch { return k; } };
   let me = null;
@@ -32,7 +32,7 @@ const APP = (() => {
     if (A.offline) throw Error('offline');
     const now = who(); me ??= now; if (now && me && now !== me) { location.reload(); throw Error(t('changed')); }
     const headers = { Authorization: 'Bearer ' + (localStorageGet('token') || '') };
-    if (opt.body) { headers['Content-Type'] = 'application/json'; opt = { ...opt, body: JSON.stringify(opt.body) }; }
+    if (opt.body && !(opt.body instanceof FormData)) { headers['Content-Type'] = 'application/json'; opt = { ...opt, body: JSON.stringify(opt.body) }; }
     let r; try { r = await fetch(url(path), { signal: AbortSignal.timeout(opt.slow ? 150000 : 8000), ...opt, headers, cache: 'no-store' }); } catch { throw Error(t('netErr')); }
     if (r.ok) return opt.raw ? r : r.status === 204 ? null : r.json();
     if (r.status === 401) { if (parent !== window) parent.postMessage({ type: 'topology-auth' }, location.origin); else location.href = '/login?next=/wincc'; }
@@ -200,13 +200,26 @@ const APP = (() => {
     }
     const n = $('#notice'); n.hidden = !(A.lost || A.offline); n.textContent = A.offline ? t('htmlHint', { x: time(A.live.now) }) + (A.lost ? ' · ' + t('lost') : '') : A.lost ? t('lost') : '';
   }
+  // ---- 从「用在哪」跳过去以后，能回到列表原来的地方 ----
+  // A.spot = 离开时列表的样子（pages.js 记、pages.js 恢复）；只在流程图里有效，去了别的页就作废。外层页面给它压一条浏览器历史，返回键也能用
+  A.spot = null;
+  A.leaveList = spot => { if (!!A.spot !== !!spot && parent !== window) parent.postMessage({ type: 'wincc-back', on: !!spot }, location.origin); A.spot = spot; };
+  /** 返回列表。key = 按的返回键：上面开着弹窗、曲线窗、设备信息时先只关一层 */
+  A.goBack = async key => {
+    if (key) { const top = [...document.querySelectorAll('dialog[open]')].pop(); if (top) { top.close(); return; } if (A.twin?.isOpen()) { A.twin.close(); return; } if (A.closeInfo?.()) return; }
+    const spot = A.spot, tabs = A.offline ? ['list'] : A.disp.tabs(); if (!spot) return;
+    if (tabs.includes('list')) await go('list', spot); else { const nav = A.nav; await go(tabs[0]); if (A.nav !== nav) { A.leaveList(null); document.querySelector('.backBtn')?.remove(); } } // 管理员刚把列表那一页关了
+    if (!A.spot) A.twin?.close();
+  };
+  A.backBtn = () => A.spot && h('button', { class: 'backBtn', title: t('wuBackTip'), onclick: () => A.goBack() }, '← ' + t('wuBack'));
   A.nav = 0;
   async function go(tab, arg) {
     if (A.meta.ops_only && tab !== 'settings') return;
     if (A.leave && !await A.leave()) return;
+    if (tab !== 'flow') A.leaveList(null);
     if (tab !== 'flow') A.leaveFull?.(); // 全屏只给工艺流程图
     if (tab === 'trend') A.twin?.close(); const refocus = A.kb.keep();
-    A.cleanup?.(); A.cleanup = A.leave = A.onLive = A.onPoints = A.onTexts = null; A.tab = tab; drawTabs(); refocus(); const nav = ++A.nav, here = () => nav === A.nav && !A.denied, v = $('#view'); v.className = ''; v.replaceChildren();
+    A.cleanup?.(); A.cleanup = A.leave = A.onLive = A.onPoints = A.onTexts = A.closeInfo = null; A.tab = tab; drawTabs(); refocus(); const nav = ++A.nav, here = () => nav === A.nav && !A.denied, v = $('#view'); v.className = ''; v.replaceChildren();
     // here()：等服务器回答时用户已经切走了，旧页面就不能再画
     try { await A.pages[tab](v, arg, here); if (here()) refocus(); } catch (e) { if (!here()) return; v.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: () => go(tab, arg) }, t('retry'))))); }
   }
@@ -215,7 +228,7 @@ const APP = (() => {
   /** 看门狗：请求卡住、电脑睡眠后醒来，旧数据超过 10 秒就不再当真 */
   function watchdog() { if (!A.lost && !A.denied && A.okAt && Date.now() - A.okAt > 10000) { A.lost = true; refresh(); } }
   /** 权限被收回：清掉页面上和内存里的数据 */
-  function deny() { A.leaveFull?.(); A.twin?.close(); A.denied = true; A.leave = A.onLive = A.onPoints = A.relang = A.onTexts = null; A.cleanup?.(); A.cleanup = null; A.points = []; A.live = { now: 0, sources: [], values: {} }; A.forgetTail?.(); A.disp.forget(); A.faults?.clear(); A.flow.forget(); fillPoints(); srcEls.clear(); document.querySelectorAll('dialog').forEach(x => x.close()); $('#sources').replaceChildren(); $('#tabs').replaceChildren(); $('#notice').hidden = true; const v = $('#view'); v.className = ''; v.replaceChildren(h('div', { class: 'empty' }, t('noPerm'))); }
+  function deny() { A.leaveList(null); A.plc?.forget(); A.leaveFull?.(); A.twin?.close(); A.denied = true; A.leave = A.onLive = A.onPoints = A.relang = A.onTexts = null; A.cleanup?.(); A.cleanup = null; A.points = []; A.live = { now: 0, sources: [], values: {} }; A.forgetTail?.(); A.disp.forget(); A.faults?.clear(); A.flow.forget(); fillPoints(); srcEls.clear(); document.querySelectorAll('dialog').forEach(x => x.close()); $('#sources').replaceChildren(); $('#tabs').replaceChildren(); $('#notice').hidden = true; const v = $('#view'); v.className = ''; v.replaceChildren(h('div', { class: 'empty' }, t('noPerm'))); }
 
   A.deny = deny;
 

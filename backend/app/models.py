@@ -1576,6 +1576,10 @@ class WinccPoint(Base):
     active: Mapped[bool] = mapped_column(default=True, server_default=true())
     # 备注有没有人对照现场核对过（0105）。新点默认没有；备注一改就要重新核对。
     name_checked: Mapped[bool] = mapped_column(server_default=false())  # 不加 Python 默认值：旧版本迁移测试按本模型插数据
+    # 地址表只供监控列表单独读取。普通查询（含报表、问答）不加载。
+    plc_conn: Mapped[str] = mapped_column(Text, server_default="", deferred=True)
+    plc_group: Mapped[str] = mapped_column(Text, server_default="", deferred=True)
+    plc_address: Mapped[str] = mapped_column(Text, server_default="", deferred=True)
 
 
 class EquipmentPoint(Base):

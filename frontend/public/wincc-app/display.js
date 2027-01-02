@@ -17,7 +17,7 @@ Object.assign(TXT, {
 });
 (() => {
   const A = APP, { h, t } = A, D = A.disp = { shop: null, mine: {} };
-  const PAGES = ['flow', 'list', 'trend', 'events', 'reports'], COLS = { name: 'comment', tag: 'tag', value: 'value', unit: 'unit', limits: 'dsLimits', quality: 'quality', time: 'time', source: 'sources' };
+  const PAGES = ['flow', 'list', 'trend', 'events', 'reports'], COLS = { name: 'comment', tag: 'tag', value: 'value', unit: 'unit', limits: 'dsLimits', quality: 'quality', time: 'time', source: 'sources', plc_conn: 'plc_conn', plc_group: 'plc_group', plc_address: 'plc_address' };
   // flip：库里存的是「去掉」，界面上问的是「显示」
   const ITEMS = [
     { k: 'screens', def: null, type: 'screens', group: 'dsScreens' },
@@ -29,12 +29,14 @@ Object.assign(TXT, {
     { k: 'show_labels', def: true, type: 'bool', label: 'dsLabels', group: 'dsGroupFlow' },
     { k: 'show_values', def: true, type: 'bool', label: 'dsValues', group: 'dsGroupFlow' },
     { k: 'tabs', def: PAGES, type: 'order', label: 'dsTabs', group: 'dsGroupPage', opts: () => PAGES.map(k => [k, t(k)]) },
-    { k: 'columns', def: ['name', 'tag', 'value', 'quality', 'time', 'source'], type: 'order', keep: ['name', 'value'], label: 'dsCols', group: 'dsGroupPage', opts: () => Object.entries(COLS).map(([k, l]) => [k, t(l)]) },
+    { k: 'columns', def: ['name', 'tag', 'value', 'quality', 'time', 'source', 'plc_conn', 'plc_group', 'plc_address'], type: 'order', keep: ['name', 'value'], label: 'dsCols', group: 'dsGroupPage', opts: () => Object.entries(COLS).map(([k, l]) => [k, t(l)]) },
     { k: 'span', def: 3600, type: 'pick', label: 'dsSpan', group: 'dsGroupPage', opts: () => A.SPANS.map(([k, ms]) => [ms / 1000, t(k)]) },
   ];
   const DEF = Object.fromEntries(ITEMS.map(i => [i.k, i.def]));
   D.COLS = COLS; D.get = k => D.mine[k] !== undefined ? D.mine[k] : DEF[k];
   D.load = async () => { if (A.offline) { D.mine = A.offline.view || {}; return; } const r = await A.call('/view'); if (A.denied) return; D.shop = r.shop; D.mine = r.settings; };
+  /** 列表真正显示的列：连接、组、地址一个都没导入过时，默认不占地方 */
+  D.columns = () => D.get('columns').filter(k => COLS[k] && (!k.startsWith('plc_') || (!A.offline && (D.mine.columns || A.plc.map.size))));
   D.forget = () => { D.shop = null; D.mine = {}; };
   /** 每分钟和点表一起看一次：管理员改了本车间的设置，开着的页面也要跟上。返回 true = 页面已经整个重画。正在编辑的不打断 */
   D.renew = async () => {
