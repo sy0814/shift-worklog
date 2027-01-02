@@ -14,6 +14,7 @@ import dayjs from 'dayjs'
 import api from '../api'
 import { LANGS, localName } from '../i18n'
 import { inApp, openAppSetup } from '../nativeApp'
+import ApiKeysDialog from '../components/ApiKeysDialog.vue'
 import AppUpdate from '../components/AppUpdate.vue'
 import FeedbackDialog from '../components/FeedbackDialog.vue'
 import UndoBar from '../components/UndoBar.vue'
@@ -98,6 +99,8 @@ const teamLogin = computed(() => auth.user?.role_info?.login_mode === 'pin') // 
 // 安卓 App：有新版本时弹窗「更新 / 以后再说」，菜单「检查更新」（components/AppUpdate.vue）
 const appUpdate = ref(null)
 const checkUpdate = () => { drawer.value = false; appUpdate.value?.check(true) }
+const apiKeys = ref(null) // 我的接口密钥（命令行 / MCP）
+const openApiKeys = () => { drawer.value = false; apiKeys.value?.show() }
 const roleName = computed(() => auth.roleName(locale.value))
 
 // 车间：多个车间时顶栏显示当前车间；能切换的人（系统管理员、全厂范围的角色）可以切换
@@ -185,6 +188,7 @@ async function changePassword() {
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item @click="pwDialog = true">{{ t('nav.password') }}</el-dropdown-item>
+                <el-dropdown-item v-if="auth.can('api.use')" @click="openApiKeys">{{ t('ak.mine') }}</el-dropdown-item>
                 <el-dropdown-item v-if="inApp" @click="openAppSetup">{{ t('mapp.server') }}</el-dropdown-item>
                 <el-dropdown-item v-if="inApp" @click="checkUpdate">{{ t('mapp.checkUpdate') }}</el-dropdown-item>
                 <el-dropdown-item v-if="teamLogin" divided @click="logout">{{ t('users.switchUser') }}</el-dropdown-item>
@@ -239,6 +243,7 @@ async function changePassword() {
           <button type="button" class="dlink theme" @click="toggleTheme"><el-icon><Sunny v-if="isDark" /><Moon v-else /></el-icon>{{ t(isDark ? 'theme.toDay' : 'theme.toDark') }}</button>
           <a v-if="!auth.isCompanyAdmin" class="dlink" @click="openFeedback">{{ t('fb.title') }}</a>
           <a class="dlink" @click="pwDialog = true; drawer = false">{{ t('nav.password') }}</a>
+          <a v-if="auth.can('api.use')" class="dlink" @click="openApiKeys">{{ t('ak.mine') }}</a>
           <a v-if="inApp" class="dlink" @click="openAppSetup">{{ t('mapp.server') }}</a>
           <a v-if="inApp" class="dlink" @click="checkUpdate">{{ t('mapp.checkUpdate') }}</a>
           <a v-if="teamLogin" class="dlink" @click="logout">{{ t('users.switchUser') }}</a>
@@ -259,6 +264,7 @@ async function changePassword() {
     </el-dialog>
     <KeyboardHelp v-if="desktop" v-model="kbOpen" />
     <FeedbackDialog ref="feedback" />
+    <ApiKeysDialog v-if="auth.can('api.use')" ref="apiKeys" />
     <AppUpdate v-if="inApp" ref="appUpdate" />
     <UndoBar />
   </div>

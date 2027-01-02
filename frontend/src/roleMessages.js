@@ -4,7 +4,7 @@ const perms = {
   zh: {
     planning_manage: '检修安排（设置检修时间）', equipment_view: '看设备台账和资料', equipment_manage: '新增、修改设备和部件', equipment_import: 'Excel 导入设备', equipment_export: '导出设备台账和设备统计 Excel', equipment_docs_download: '下载设备资料原件（不影响在线预览）', wincc_export: 'MPP MES：导出（历史数据、变量表、画面、离线网页）', wincc_import: 'MPP MES：导入（变量备注、画面、底图、部件文件）', topology_export: '两张拓扑图：导出（台账、图纸、离线网页、IP 清单）', topology_import: '两张拓扑图：导入文件',
     equipment_retire: '停用、删除设备', equipment_docs_upload: '上传设备资料（图纸 / 说明书）', equipment_docs_delete: '删除设备资料',
-    ai_import: 'AI 智能导入设备资料', project_manage: '建项目、加子项目、改派', export: '导出任务 Excel',
+    ai_import: 'AI 智能导入设备资料', api_use: '外部接口密钥（命令行 / MCP，只读）', project_manage: '建项目、加子项目、改派', export: '导出任务 Excel',
     spare_receive: '入库、调拨', spare_issue: '确认发料、退回', spare_import: '备件 Excel 导入', spare_export: '备件 Excel 导出',
     role_manage: '本班组角色与权限（给出的权限不超过自己的）', menu_manage: '菜单设置（本车间顶部菜单改名、隐藏）', worker_manage: '员工名册（加人、改资料和班组、导入导出）', worker_assign_role: '给员工分配角色', worker_account: '员工登录账号（开账号、重设密码、停用）',
     worker_schedule: '个人长期排班',
@@ -12,7 +12,7 @@ const perms = {
   sr: {
     planning_manage: 'Plan remonta (termini)', equipment_view: 'Pregled opreme i dokumentacije', equipment_manage: 'Dodavanje i izmena opreme i delova', equipment_import: 'Excel uvoz opreme', equipment_export: 'Izvoz opreme i statistike u Excel', equipment_docs_download: 'Preuzimanje originalne dokumentacije (pregled je uvek dostupan)', wincc_export: 'MPP MES: izvoz (istorija, promenljive, šeme, HTML)', wincc_import: 'MPP MES: uvoz (opisi, šeme, podloge, delovi)', topology_export: 'Obe topologije: izvoz (evidencija, crteži, HTML, IP adrese)', topology_import: 'Obe topologije: uvoz datoteka',
     equipment_retire: 'Isključivanje i brisanje opreme', equipment_docs_upload: 'Otpremanje dokumentacije opreme', equipment_docs_delete: 'Brisanje dokumentacije opreme',
-    ai_import: 'AI uvoz dokumentacije opreme', project_manage: 'Projekti (novi, podprojekti, preraspodela)', export: 'Izvoz zadataka u Excel',
+    ai_import: 'AI uvoz dokumentacije opreme', api_use: 'Ključevi za spoljni pristup (komandna linija / MCP, samo čitanje)', project_manage: 'Projekti (novi, podprojekti, preraspodela)', export: 'Izvoz zadataka u Excel',
     spare_receive: 'Prijem i premeštanje delova', spare_issue: 'Potvrda izdavanja i povraćaj', spare_import: 'Excel uvoz delova', spare_export: 'Excel izvoz delova',
     role_manage: 'Uloge i prava svoje grupe (najviše koliko sami imate)', menu_manage: 'Podešavanje menija (nazivi i sakrivanje stavki)', worker_manage: 'Spisak radnika (dodavanje, podaci, ekipa, uvoz / izvoz)', worker_assign_role: 'Dodela uloga radnicima', worker_account: 'Nalozi radnika (otvaranje, lozinka, isključivanje)',
     worker_schedule: 'Lični stalni raspored',
@@ -20,7 +20,7 @@ const perms = {
   en: {
     planning_manage: 'Shutdown planning (set shutdown times)', equipment_view: 'View equipment and documents', equipment_manage: 'Add and edit equipment and parts', equipment_import: 'Import equipment from Excel', equipment_export: 'Export equipment list and statistics to Excel', equipment_docs_download: 'Download original documents (online preview is not affected)', wincc_export: 'MPP MES: export (history, tags, diagrams, offline page)', wincc_import: 'MPP MES: import (tag comments, diagrams, backgrounds, part files)', topology_export: 'Both topologies: export (register, drawings, offline page, IP list)', topology_import: 'Both topologies: import files',
     equipment_retire: 'Deactivate and delete equipment', equipment_docs_upload: 'Upload equipment documents', equipment_docs_delete: 'Delete equipment documents',
-    ai_import: 'AI equipment document import', project_manage: 'Projects (create, add sub-projects, reassign)', export: 'Export tasks to Excel',
+    ai_import: 'AI equipment document import', api_use: 'External access keys (command line / MCP, read only)', project_manage: 'Projects (create, add sub-projects, reassign)', export: 'Export tasks to Excel',
     spare_receive: 'Receive and transfer stock', spare_issue: 'Confirm issue and returns', spare_import: 'Spare parts Excel import', spare_export: 'Spare parts Excel export',
     role_manage: 'Roles and permissions of own team group (no more than your own)', menu_manage: 'Menu settings (rename / hide top menu items)', worker_manage: 'Worker roster (add, edit details and team, import / export)', worker_assign_role: 'Assign roles to workers', worker_account: 'Worker accounts (open, reset password, disable)',
     worker_schedule: 'Personal long-term schedule',

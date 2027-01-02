@@ -1,0 +1,23 @@
+[project]
+name = "mica"
+version = "1.0.0"
+description = "MICA 工作记录系统的命令行和 MCP 客户端（只读）"
+requires-python = ">=3.11"
+dependencies = ["httpx==0.28.1", "keyring==25.7.0", "mcp==2.4.1"]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0"]
+
+[project.scripts]
+mica = "mica.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["mica"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

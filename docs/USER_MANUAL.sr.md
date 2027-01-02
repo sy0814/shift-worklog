@@ -845,6 +845,14 @@ Vidite samo podešavanja koja možete da menjate. Poslovna administracija preduz
   - Ako ne označite nijedan izvor WinCC alarma, bot prima alarme iz svih izvora dozvoljenih celina. Izveštaj i njegove tačke moraju biti iz iste celine. Proverite grupu kojoj šaljete poruke jer one sadrže originalne oznake opreme, imena i veze ka internoj mreži.
   - Ispod svakog bota piše „Poslednje slanje", sa vremenom i rezultatom. Ako privremeno ne želite poruke, kliknite „Isključi"; podešavanja ostaju.
   - „Slanje još nije uključeno" znači da sam izveštaj nije uključen; WinCC izveštaji se uključuju u odeljku „Izveštaji".
+- **„Spoljni pristup”** (podrazumevano isključeno): upiti iz komandne linije ili iz AI alata na računaru. Samo čitanje, bez izmena.
+  1. Održavanje sistema uključuje „Uključi spoljni pristup”.
+  2. Poslovni administrator u „Uloge i prava → AI” daje ulogama pravo „Ključevi za spoljni pristup”.
+  3. Ko ima pravo, klikne na svoje ime gore desno → „Moji ključevi za pristup”, unese namenu, izabere šta sme da se pretražuje i koliko ključ važi, pa klikne „Napravi”. Ključ se prikazuje samo jednom, zato ga odmah kopirajte i sačuvajte. Poslovni administrator ključ može da napravi i na ovoj strani.
+  - Vidi se najviše ono što vaš nalog sme da vidi. Umesto imena i matičnih brojeva stoje šifre, a pretraga po imenu nije moguća.
+  - **Rezultati se predaju AI alatu koji povežete.** Povezujte samo lokalni model ili servis koji je firma odobrila.
+  - Ključ koji više ne koristite opozovite dugmetom „Opozovi”; odmah prestaje da radi. Isključivanjem spoljnog pristupa odmah prestaju da rade svi ključevi.
+  - Instalacija i upotreba programa: `client/README.md` (na kineskom).
 - **„Skladište i rezervne kopije".**
   - „Lokacija kopije" (preporučuje se drugi disk).
   - **„Druga kopija (nije obavezno)".** Koristite USB memoriju, deljenu lokaciju u lokalnoj mreži ili folder za sinhronizaciju servisa u oblaku kao što su OneDrive, Nutstore ili Baidu Netdisk. Program za sinhronizaciju automatski šalje kopiju u oblak.

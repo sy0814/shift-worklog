@@ -1,0 +1,50 @@
+name: MicaClient
+
+# 命令行 / MCP 客户端：测试，并在 Windows 上打成一个 exe（同事电脑不用装 Python）
+on:
+  push:
+    branches: [master]
+    paths: &paths
+      - 'client/**'
+      - '.github/workflows/client.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: client-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: 安装
+        run: pip install -e .[dev] pyinstaller==6.22.3
+      - name: 测试
+        run: python -m pytest -q
+      - name: 打包
+        run: pyinstaller --onefile --name mica --collect-submodules keyring.backends --copy-metadata keyring --copy-metadata mcp mica/__main__.py
+      - name: 用打包好的程序再测一遍（版本号、MCP 握手）
+        env:
+          MICA_EXE: ${{ github.workspace }}\client\dist\mica.exe
+        run: |
+          & $env:MICA_EXE --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest -q -k mcp
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mica-windows
+          path: client/dist/mica.exe
+          if-no-files-found: error
