@@ -20,6 +20,7 @@ import secrets
 import threading
 import time
 from collections import deque
+from functools import partial
 from types import SimpleNamespace
 
 import httpx
@@ -28,7 +29,7 @@ from sqlalchemy import select
 
 from . import audit, equipment_access, feishu_status, llm_config, outbound, permissions, secretbox, translation_service
 from .db import SessionLocal, begin_sqlite_write
-from .models import AppSetting, Department, Plant, User
+from .models import AppSetting, Plant, User
 
 log = logging.getLogger("feishu.chat")
 KEY, BINDS, GROUPS = "feishu_chat", "feishu_chat_binds", "feishu_chat_groups"
@@ -112,11 +113,12 @@ def config(db) -> tuple[str, str] | None:
 def settings(db) -> dict:
     v = _value(db, KEY)
     return dict(app_id=v.get("app_id", ""), has_secret=bool(v.get("secret_enc")), enabled=bool(v.get("enabled")),
-                external=bool(v.get("external", True)))
+                external=bool(v.get("external", not v)))  # 新配置默认开；以前存过、没有这一项的仍是关
 
 
-def save(db, *, app_id: str, secret: str | None, enabled: bool, user_id: int, external: bool = True) -> None:
+def save(db, *, app_id: str, secret: str | None, enabled: bool, user_id: int, external: bool | None = None) -> None:
     old = settings(db)
+    external = old["external"] if external is None else external  # 没传 = 不改
     v = _value(db, KEY) | dict(app_id=app_id, enabled=enabled, external=external)
     if secret:
         v["secret_enc"] = secretbox.encrypt(secret)
@@ -234,7 +236,7 @@ def groups(db) -> dict:
 def approve_group(db, rid: str, plant_id: int, by: int) -> bool:
     rows = _locked_binds(db, GROUPS)
     for key, v in rows.items():
-        if v.get("rid") == rid:
+        if v.get("rid") == rid and not v.get("approved_by"):  # 批准过的要换厂：先移除再申请
             rows[key] = v | dict(approved_by=by, plant_id=plant_id)
             db.merge(AppSetting(key=GROUPS, value=rows))
             audit.log(db, user_id=by, action="update", entity="setting", entity_id=GROUPS,
@@ -294,7 +296,8 @@ def handle_group(chat_id: str, source: tuple[str, str], kind: str, text: str) ->
         if named is not None and len(named) < len(items):  # 点名问某几台
             lines = feishu_status.report(db, [(plant_id, named)], lang)
         elif status_only or not text or re.search("摘要|异常|概况|总体|pregled|summary|overview", text, re.I):
-            lines = feishu_status.report(db, [(plant_id, items)], lang, brief=True)
+            lines = feishu_status.report(db, [(plant_id, items)], lang,
+                                         brief=not feishu_status.WHICH_RUN.search(text))
             lines += feishu_status.plant_counts(db, plant_id, lang)
         else:
             return t("group_help", lang)
@@ -309,12 +312,19 @@ def handle_group(chat_id: str, source: tuple[str, str], kind: str, text: str) ->
 # ---------------- 回答 ----------------
 def _live(db, user: User, dept: int | None, question: str, lang: str) -> str | None:
     """按本人能看的设备和监控权限回答「现在运行吗」；对不上任何设备返回 None（交给 AI）。"""
+    from . import app_settings, departments, plant_scope
     from .routers import transfers
 
     w = permissions.who(db, user)
-    unit = db.get(Department, dept) if dept else None
-    plant = unit.plant_id if unit else w.home_plant
-    if plant is None or not transfers.can_view(w, "wincc", plant):
+    # 选厂和核对与 /assistant/ask 一样；不通过的交给它去拒绝
+    if w.scope("ai.ask") == "plant" and not w.dept_ok("ai.ask", dept):
+        return None
+    try:
+        plant = departments.page_plant(db, w, None)
+        plant_scope.require_enabled(db, [plant])
+    except HTTPException:
+        return None
+    if (dept is not None and app_settings.plant_for(db, dept) != plant) or not transfers.can_view(w, "wincc", plant):
         return None
     items = feishu_status.devices(db, plant, equipment_access.visible(w))
     named = feishu_status.match(items, question) if items else None
@@ -539,11 +549,14 @@ async def _session(creds, inbox: Inbox, stop: threading.Event) -> None:
 
 def _listen(creds, inbox: Inbox, stop: threading.Event) -> None:
     """连一次，一直收到断开、停用或改了设置。"""
+    import requests
     from lark_oapi.ws import client as sdk
 
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     sdk.loop = loop  # SDK 用模块里的这一个事件循环
+    # SDK 取连接地址的请求没有超时，飞书一直不响应时会卡住、停用不了；它只用到 requests.post
+    sdk.requests = SimpleNamespace(post=partial(requests.post, timeout=20))
     try:
         loop.run_until_complete(_session(creds, inbox, stop))
     finally:

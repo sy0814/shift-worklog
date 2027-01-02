@@ -336,7 +336,7 @@ def tool_live_status(ctx: Ctx, equipment: str) -> dict:
         for e in items:
             s = found[e.id]
             at = s["at"] and datetime.fromtimestamp(s["at"] / 1000, get_settings().tz).strftime("%Y-%m-%d %H:%M:%S")
-            out.append({"code": outbound.tag(e.code), "name": _l(e, "name", ctx.lang), "state": s["state"],
+            out.append({"code": outbound.tag(e.code), "plant_id": plant, "name": _l(e, "name", ctx.lang), "state": s["state"],
                         "unknown_because": s["reason"], "fault_signal": s["fault"], "signal_time": at})
     return {"equipment": out} | ({"note": f"{hidden} not shown: no monitoring permission"} if hidden else {})
 

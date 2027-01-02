@@ -19,8 +19,13 @@ def _read(link_bit, point, sources, live, now):
     """一个信号现在是开是关：(True / False, None, 时间) 或 (None, 原因, None)。"""
     source = sources.get(point.source)
     item = live.get(point.source, {}) if source is not None and source.enabled and source.key_enc else {}
-    if not item or ("version" in item and item["version"] != source_version(source)) or state(item, now) != "online":
+    if not item or ("version" in item and item["version"] != source_version(source)) or (
+            seen := state(item, now)) not in ("online", "stale"):
         return None, "comm", None
+    if seen == "stale":  # 采集端在线，但没有新的采样
+        return None, "stale", None
+    if (link_bit is None) != (point.kind == "bool"):  # 点后来改了类型，和关联时的用法对不上
+        return None, "bad", None
     got = item.get("values", {}).get(str(point.id))
     if not got or got[0] is None or (got[1] & 192) != 192:
         return None, "bad", None

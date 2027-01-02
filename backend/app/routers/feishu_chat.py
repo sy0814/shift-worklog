@@ -22,7 +22,7 @@ class ChatIn(BaseModel):
     app_id: str = Field(max_length=100, pattern=r"^[A-Za-z0-9_]*$")
     secret: str | None = Field(None, max_length=200)  # 空 = 不改
     enabled: bool = False
-    external: bool = True  # 允许把脱敏后的问题和数据交给外部 AI（DeepSeek）
+    external: bool | None = None  # 允许把脱敏后的问题和数据交给外部 AI（DeepSeek）；不传 = 不改
 
 
 class Approve(BaseModel):

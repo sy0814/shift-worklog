@@ -6,8 +6,8 @@ from datetime import datetime
 from sqlalchemy import func, select
 
 from .config import get_settings
-from .models import Equipment, EquipmentPoint, HealthCase, WinccAnomaly, WinccPoint
-from .wincc import live_status, scope
+from .models import Equipment, EquipmentPoint, HealthCase, HealthSetup, WinccAnomaly, WinccPoint
+from .wincc import health, live_status, scope
 from .wincc.receiver import millis
 from .wincc.signals import is_signal
 
@@ -17,7 +17,9 @@ MAX_LINES = 30
 ASKS = re.compile(r"运行状态|在运行|运行吗|运行没|停机了?吗|停了吗|停没停|开着|开了吗|开没开|现在.{0,20}(运行|停)|"
                   r"\b(is|are)\b.{0,40}\brunning\b|\bstatus\b|\bradi li\b|\bda li\b.{0,40}\brad[ie]\b|\bstanje opreme\b", re.I)
 HISTORY = re.compile(r"故障|报警|异常|检修|维修|昨天|最近|历史|上周|小时|kvar|juče|juce|alarm|fault|yesterday|history", re.I)
-FILLER = re.compile(r"现在|目前|当前|是否|有没有|是不是|运行状态|状态|运行|停机|停了|停没停|开着|开机|开了|开没开|没有|吗|呢|么|的|了|在|着|"
+# 问「哪些在运行」：要把运行的也列出来
+WHICH_RUN = re.compile(r"哪[些几].{0,8}(运行|开着)|\bwhich\b.{0,40}\brunning\b|\bkoj[aei]\b.{0,40}\brad[ie]\b", re.I)
+FILLER = re.compile(r"现在|目前|当前|是否|有没有|是不是|有哪些|有几台|运行状态|状态|运行|停机|停了|停没停|开着|开机|开了|开没开|没有|吗|呢|么|的|了|在|着|"
                     r"[几一二两三四五六七八九十\d]+台|这些|那些|所有|全部|哪些|哪几个|设备|查一下|看一下|查查|请|帮我|[？?，。！!,.:：]|"
                     r"\b(is|are|the|running|status|now|currently|all|equipment|radi|rade|li|da|sada|trenutno|stanje|opreme)\b",
                     re.I)
@@ -58,7 +60,7 @@ def match(items: list[Equipment], text: str) -> list[Equipment] | None:
     """问的是哪几台：点名编号 / 名称；或去掉问话用词后剩下的词。没说是哪台 = 全部；说了但对不上 = None。"""
     low = text.lower()
     hit = [e for e in items
-           if any(x and re.search(rf"(?<![0-9a-z]){re.escape(x.lower())}(?![0-9a-z])", low)
+           if any(x and re.search(rf"(?<![0-9a-z])(?<![0-9a-z][-_./]){re.escape(x.lower())}(?![-_./]?[0-9a-z])", low)
                   for x in (e.code, e.name_zh, e.name_sr, e.name_en))]
     if hit:
         return hit
@@ -102,8 +104,11 @@ def plant_counts(db, plant_id: int, lang: str) -> list[str]:
     """只给数量：不带人名、任务内容和复核文字。"""
     now = datetime.now(get_settings().tz)
     midnight = int(now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
-    cards = db.scalar(select(func.count()).select_from(HealthCase).where(
-        HealthCase.plant_id == plant_id, HealthCase.verdict == "", HealthCase.last_seen > now.timestamp() - 86400))
+    # 和飞书摘要一样只算球磨机：通用分析模板的设备不进飞书
+    cards = db.scalar(select(func.count()).select_from(HealthCase).join(
+        HealthSetup, HealthSetup.equipment_id == HealthCase.equipment_id).where(
+        HealthCase.plant_id == plant_id, HealthSetup.plant_id == plant_id, HealthCase.template == "",
+        health.ballmill_setup(), HealthCase.verdict == ""))
     today = db.scalar(select(func.count()).select_from(WinccAnomaly).where(
         WinccAnomaly.plant_id == plant_id, WinccAnomaly.end > midnight))
     return [t("cards", lang, cards), t("today", lang, today)]

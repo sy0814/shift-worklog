@@ -5,14 +5,17 @@ import json
 import pytest
 from sqlalchemy import delete, select
 
-from app import feishu_chat, feishu_status
+from app import feishu_chat, feishu_status, outbound
 from app.db import SessionLocal
-from app.models import AppSetting, Equipment, EquipmentPoint, Plant, User, WinccPoint, WinccSource
+from app.models import (AppSetting, Equipment, EquipmentPoint, HealthCase, HealthSetup, Plant, User, WinccPoint,
+                        WinccSource)
 from app.wincc import live_status, store
 from app.wincc.receiver import millis, source_version
 from tests.conftest import login
 from tests.test_assistant import equip, llm  # noqa: F401
 from tests.test_feishu_chat import ON, SRC, _event, bound, chat, say  # noqa: F401
+
+CASE = dict(rule="bearing_temp", grp="", level=1, score=1.2, start=1, end=2, last_seen=3, evidence={}, rule_version=1)
 
 
 @pytest.fixture
@@ -59,9 +62,96 @@ def test_four_feeders_and_no_guessing(feeders):
     assert states(feeders)[0] == ("unknown", "bad")
     values[first] = [1, 192, feeders.now - 60_000]  # 来源在线、这个点不更新了
     assert states(feeders)[0] == ("unknown", "stale")
+    feeders.live["Q"]["sample_at"] = feeders.now - 60_000  # 采集端在线、没有新采样：不是通讯中断
+    assert states(feeders)[2] == ("unknown", "stale")
+
+
+def test_point_type_must_fit_the_link(feeders):
+    with SessionLocal() as db:
+        point = db.scalar(select(WinccPoint).where(WinccPoint.item_id == "demo/feeder1"))
+        link = db.scalar(select(EquipmentPoint).where(EquipmentPoint.point_id == point.id))
+        link.role, link.run_bit = "other", 3  # 原来是状态字，现在点表里是开关量
+        db.commit()
+        assert states(feeders)[0] == ("unknown", "bad")
+        point.kind = "int"
+        db.commit()
+        feeders.live["Q"]["values"][str(point.id)] = [8, 192, feeders.now]
+        assert states(feeders)[0] == ("running", None)
+        link.role, link.run_bit = "run", None
+        db.commit()
+        assert states(feeders)[0] == ("unknown", "bad")
+
+
+def test_group_counts_leave_out_generic_templates(feeders):
+    with SessionLocal() as db:
+        for eid, template in ((feeders.ids[0], ""), (feeders.ids[1], "builtin:pump")):
+            config = {"template": {"ref": template, "data": {}}} if template else {}
+            db.add(HealthSetup(equipment_id=eid, plant_id=feeders.plant, enabled=True, paused=False, config=config, rev=1))
+            db.flush()
+            # 两天前的没复核也要算
+            db.add(HealthCase(**CASE, equipment_id=eid, plant_id=feeders.plant, template=template))
+        db.commit()
+        assert feishu_status.plant_counts(db, feeders.plant, "zh")[0] == "待复核的设备健康异常卡：1"
+
+
+def test_external_keeps_what_was_saved(client, rollback_case):
+    with SessionLocal() as db:
+        assert feishu_chat.settings(db)["external"] is True  # 全新配置
+        db.merge(AppSetting(key=feishu_chat.KEY, value=dict(app_id="cli_demo")))  # 以前存的，没有这一项
+        db.commit()
+        assert feishu_chat.settings(db)["external"] is False
+        feishu_chat.save(db, app_id="cli_demo", secret=None, enabled=False, user_id=1)
+        db.commit()
+        assert feishu_chat.settings(db)["external"] is False
+
+
+def test_dotted_mac_is_masked():
+    text, changed = outbound.scrub("交换机 0011.22aa.4455 离线，流量 1234.5678")
+    assert changed and "0011" not in text and "1234.5678" in text
+    for mac in ("AA:BB:CC:DD:EE:FF", "aa-bb-cc-dd-ee-ff", "aabb.ccdd.eeff"):
+        for form in ("1.{}", "MAC {}.", "在{}上"):
+            assert mac not in outbound.scrub(form.format(mac))[0]
+
+
+def test_code_must_match_whole():
+    items = [Equipment(code="P-1", name_zh="一号泵"), Equipment(code="P-2", name_zh="二号泵")]
+    found = lambda text: [e.code for e in feishu_status.match(items, text) or []]
+    assert found("P-1 运行吗") == found("现在P-1运行吗？") == ["P-1"]
+    assert found("P-1-1 运行吗") == found("X-P-1 运行吗") == found("P-11 运行吗") == []
+
+
+def test_which_are_running_lists_them(feeders, monkeypatch):
+    with SessionLocal() as db:
+        db.merge(AppSetting(key=feishu_chat.KEY, value=ON))
+        db.merge(AppSetting(key=feishu_chat.GROUPS, value={"oc_demo": dict(
+            app_id=SRC[0], tenant=SRC[1], at=1, rid="r", approved_by=1, plant_id=feeders.plant)}))
+        db.commit()
+    seen = []
+    monkeypatch.setattr(feishu_status, "report", lambda *a, brief=False: seen.append(brief) or ["x"])
+    for text in ("现在有哪些设备在运行", "哪些设备停了吗", "概况"):
+        feishu_chat.handle_group("oc_demo", SRC, "text", text)
+    assert seen == [False, True, True]
+
+
+def test_private_status_checks_the_plant_like_ask(client, chat, feeders, monkeypatch):  # noqa: F811
+    from app import departments
+
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username == "admin"))
+        ask = "四台放矿机现在运行吗"
+        assert feishu_chat._live(db, user, None, ask, "zh")
+        other = Plant(code="demo_b", name_zh="示范乙厂", name_sr="B", name_en="B", enabled=True)
+        db.add(other)
+        db.flush()
+        monkeypatch.setattr(departments, "page_plant", lambda *a, **k: other.id)
+        assert feishu_chat._live(db, user, None, ask, "zh") is None  # 乙厂的人看不到甲厂的状态
+        other.enabled = False
+        db.flush()
+        assert feishu_chat._live(db, user, None, ask, "zh") is None
 
 
 def test_question_wording():
+    assert len(feishu_status.match([Equipment(code="DEMO-F1", name_zh="1号放矿机")], "现在有哪些设备在运行")) == 1  # 没点名 = 全部
     assert feishu_status.asks("四台放矿机现在运行吗") and feishu_status.asks("DEMO-F1 停机了吗")
     assert feishu_status.asks("Da li dodavač radi?") and feishu_status.asks("Is DEMO-F1 running?")
     assert not feishu_status.asks("放矿机最近的故障状态") and not feishu_status.asks("球磨机怎么修")
@@ -93,6 +183,7 @@ def test_group_needs_approval_and_only_sends_program_text(client, chat, feeders)
     url = f"/api/feishu/chat/groups/{rid}/approve"
     assert client.post(url, json={"plant_id": 99999}, headers=feeders.admin).status_code == 404
     assert client.post(url, json={"plant_id": feeders.plant}, headers=feeders.admin).status_code == 200
+    assert client.post(url, json={"plant_id": feeders.plant}, headers=feeders.admin).status_code == 409  # 不能重复批准
     got = ask("@_user_1 现在哪些设备停了")
     assert "DEMO-F3" in got and "待复核" in got and chat.asked == [] and got.fresh()
     assert "批准" in ask("现在运行吗", source=(SRC[0], "other"))  # 别的租户不认
