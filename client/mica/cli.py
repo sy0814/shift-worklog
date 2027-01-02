@@ -71,8 +71,14 @@ def show_duty(d: dict) -> str:
 
 
 def show_docs(d: dict) -> str:
-    return "\n\n".join(f"{_clean(h.get('doc'))} · {_clean(h.get('equipment'))} · 第 {h.get('page')} 页\n  {_cut(_clean(h.get('text')), 300)}"
-                       for h in d.get("results", [])) or "没有找到"
+    rows = d.get("results", [])
+    if not rows:
+        return "没有找到"
+    if d.get("listing"):  # 没有关键词命中时，服务器列出这台设备的资料
+        return f"没有关键词命中，列出这台设备的资料（{len(rows)} / {d.get('total')} 份{'，没有列全' if d.get('truncated') else ''}）：\n" + "\n".join(
+            f"{_clean(h.get('doc'))} · {_clean(h.get('equipment'))} · {_clean(h.get('filename'))}" for h in rows)
+    return "\n\n".join(f"{_clean(h.get('doc'))} · {_clean(h.get('equipment'))}{f' · 第 {page} 页' if (page := h.get('page')) else ''}"
+                       f"\n  {_cut(_clean(h.get('text')), 300)}" for h in rows)
 
 
 def show_spares(d: dict) -> str:

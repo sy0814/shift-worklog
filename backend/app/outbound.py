@@ -229,18 +229,22 @@ def file_names():
 
     names, numbers = _people()
     things = _things(False)
-    people = Redactor(sorted({plain(n) for n in names}), sorted({plain(n) for n in numbers}), [])
-    tags = Redactor([], [], sorted({plain(t) for t in things}))
+    def forms(known) -> list[str]:
+        return sorted({plain(t) for t in known} | {t.replace("_", " ") for t in known})
+
+    people = Redactor(forms(names), forms(numbers), [])
+    tags = Redactor([], [], forms(things))
     # 库里登记的写法：本来就带下划线的账号、编号照登记的写，出口才认得出
     steps = [(r, {plain(t).casefold(): t for t in known}, {t.casefold() for t in known})
              for r, known in ((tags, things), (people, [*names, *numbers]))]  # 完整的编号优先，PUMP_01 不当成账号 pump
-    doubled = any("__" in t for t in (*names, *numbers, *things))
+    # 连着几个下划线的并成一个；登记的写法本来就这样的保留
+    runs = re.compile("|".join([*(f"(?i:{re.escape(t)})" for t in sorted(
+        {t for t in (*names, *numbers, *things) if "__" in t}, key=len, reverse=True)), "_{2,}"]))
 
     def clean(text: str) -> str:
         if "_" not in text:
             return text
-        if not doubled:
-            text = re.sub("__+", "_", text)
+        text = runs.sub(lambda m: m.group() if m.group().strip("_") else "_", text)
         spaced, out = text.replace("_", " "), list(text)  # 一个字换一个字，位置不变
         used = [False] * len(text)
         for r, written, known in steps:
