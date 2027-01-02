@@ -812,3 +812,14 @@ def test_relink_while_issuing(client, admin_h, _db_snapshot, monkeypatch):
         assert ok(client.get(KEYS + "/all", headers=admin_h)) == []
     finally:
         _db_snapshot()
+
+
+def test_document_format_has_no_page_links(client, issue):
+    """AI 问答网页用的资料链接不带到外部接口，原来的格式不变。"""
+    with SessionLocal.begin() as db:
+        device(db, db.scalar(select(Department.id).order_by(Department.id)), "LINK-77", content="linkdemo")
+    h = bearer(issue())
+    hits = query(client, h, "documents", query="linkdemo")["results"]
+    assert hits and all("link" not in x for x in hits)
+    row = query(client, h, "equipment-history", equipment="LINK-77")["equipment"][0]
+    assert row["documents"] == ["Motor manual"]
