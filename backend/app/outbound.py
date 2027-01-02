@@ -182,6 +182,8 @@ class Redactor:
             if a == b or (kind == "IPSIX" and (b - a < 3 or not _ip(m[0]))):
                 continue
             kind = "IP" if kind == "IPSIX" else kind
+            if kind == "MAIL" and a and text[a - 1] == "\\" and (e := _ESCAPE.match(text, a - 1)) and e.end() < b:
+                a = e.end()  # \\n 里的 n 不是邮箱的开头
             near = [x for x in spans if x[0] < b and a < x[1]]
             if any(x[0] <= a and b <= x[1] for x in near):
                 continue
@@ -294,10 +296,18 @@ _PLACEHOLDER = {"NAME": "［人名］", "NO": "［工号］", "MAIL": "［邮箱
                 "IP": "［IP］", "MAC": "［MAC］"}
 
 
+def _codes() -> list[str]:
+    from .db import SessionLocal
+    from .models import Equipment
+
+    with SessionLocal() as db:
+        return [c.strip() for c in db.scalars(select(Equipment.code)) if c and c.strip()]
+
+
 def scrubber():
     """返回一个脱敏函数：发到飞书前去掉个人信息和地址（不能换回），设备位号照常保留。"""
     people = _people()
-    things = [t for t in _things(False) if "_" in t]  # 账号 pump 不能把位号 PUMP_01 换掉一半
+    things = [t for t in _codes() if "_" in t]  # 账号 pump 不能把位号 PUMP_01 换掉一半；网络设备名不豁免
 
     def clean(text: str) -> tuple[str, bool]:
         """返回 (文字, 是否换过)。"""

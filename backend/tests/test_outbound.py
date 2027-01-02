@@ -190,13 +190,16 @@ def test_overlaps_escapes_and_keys():
         masked = r.mask(text)
         assert "user" not in masked.lower() and "pump" not in masked.lower(), masked
         assert r.restore(masked) == text
+    mail = json.dumps({"content": "first\nprobni@example.test"})
+    assert "probni" not in r.mask(mail) and json.loads(r.mask(mail)) and r.restore(r.mask(mail)) == mail
     args = '{"PUMP_ID": "Test User"}'
     assert json.loads(r.restore(r.mask(args))) == json.loads(args)
 
 
 def test_feishu_keeps_tags_but_not_names(monkeypatch):
-    monkeypatch.setattr(outbound, "_people", lambda: (["Demo Probni", "pump"], []))
-    monkeypatch.setattr(outbound, "_things", lambda translating: ["PUMP_01", "sw_Demo Probni", "VALVE_DEMO"])
+    monkeypatch.setattr(outbound, "_people", lambda: (["Demo Probni", "pump", "demo1"], []))
+    monkeypatch.setattr(outbound, "_codes", lambda: ["PUMP_01", "sw_Demo Probni", "VALVE_DEMO"])
+    assert outbound.scrub("PC_01 (demo1)") == ("PC_01 (［人名］)", True)  # 网络设备名不豁免
     assert outbound.scrub("PUMP_01 running") == ("PUMP_01 running", False)
     for text in ("manual_Demo_Probni.pdf", "sw_Demo Probni", "VALVE_DEMO_Probni"):
         clean, changed = outbound.scrub(text)
