@@ -777,7 +777,7 @@
     function portNow({ o, own, dir, raw, was }, from) {
       const q = shown_(o), one = p => PORTS.place(q, [p])[0]; if (q.type === was.type && q.w === was.w && q.h === was.h && q.drop === was.drop) return one(own);
       const now = rawPorts(q); if (q.type === was.type && PORTS.has(q.type) && now.length === raw.length) return one(now[raw.indexOf(own)]);
-      if (q.type !== was.type) { const d = p => Math.hypot(p[0] - from[0], p[1] - from[1]) + (p[2] === dir ? 0 : .01); /* 一样远才看朝向 */ return PORTS.place(q, now).sort((a, b) => d(a) - d(b))[0] || null; }
+      if (q.type !== was.type) { const d = p => Math.hypot(p[0] - from[0], p[1] - from[1]), side = p => p[2] === dir ? 0 : 1; return PORTS.place(q, now).sort((a, b) => Math.abs(d(a) - d(b)) > .001 ? d(a) - d(b) : side(a) - side(b))[0] || null; } // 一样远才看朝向
       const far = p => Math.hypot(p[0] / q.w - own[0] / was.w, p[1] / q.h - own[1] / was.h) + (p[2] === own[2] ? 0 : .5); return now.length ? one([...now].sort((a, b) => far(a) - far(b))[0]) : null;
     }
     /** 鼠标附近最近的触点；按屏幕上 8 像素算，缩得很小时有上限 */
@@ -843,7 +843,7 @@
         let pts = PORTS.trail(l.pts, turned.some(([k]) => k === 'a') ? [0, 0] : a, turned.some(([k]) => k === 'b') ? [0, 0] : b);
         for (const [k, to] of turned) { if (pts.length < 2) break; if (k === 'a') pts.reverse(); pts = PORTS.pull(pts.slice(0, -1), pts.at(-1), to); if (k === 'a') pts.reverse(); }
         if (pts.length < 2 && turned.length > 1) pts = PORTS.join([turned[0][1].slice(0, 2)], turned[1][1], true); // 同一台设备翻过来，两头对调：中间会缩成一点，从两个新触点重新连
-        if (pts.length < 2 && turned.length) pts = PORTS.join([[...l.pts[0]]], turned.at(-1)[1], true); // 新图形只有一个触点：一头接上，另一头留在原处，不缩成看不见的一点
+        if (!off && l.a?.on && l.a.on[0].o === l.b?.on?.[0].o && pts.every(q => touch(q, pts[0]))) { const to = portNow(l.b.on[0], l.b.from); if (to) pts = PORTS.join([[...l.pts[0]]], to, true); } // 两头接在同一台、换的图形只剩一个触点：一头接上，另一头留在原处，不缩成看不见的一点
         if (pts.length > 1) l.p.pts = pts;
         if (!off) for (const k of ['a', 'b']) if (l[k]?.hosts?.every(h => PORTS.on(h.pts, k === 'a' ? l.p.pts[0] : l.p.pts.at(-1)))) kept.add(l.p.id + k); // 确实还在原来的主管上：途中和别的管线压在一起也不算断开
       }
