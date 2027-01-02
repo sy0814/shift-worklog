@@ -22,10 +22,10 @@ watch([() => route.path, () => auth.dept, () => auth.user?.id], clearUndo) // �
 const SECONDS = 30
 const left = ref(SECONDS), hover = ref(false), focused = ref(false)
 let timer
-watch(() => undo.current, item => {
+watch(() => undo.current, (item, old) => {
   clearInterval(timer)
   left.value = SECONDS
-  hover.value = focused.value = false
+  if (!item || !old) hover.value = focused.value = false // 换成另一次修改时提示条还在原处，鼠标停着就继续暂停
   if (item) timer = setInterval(() => { if (!hover.value && !focused.value && !asking && --left.value <= 0) clearUndo() }, 1000)
 }, { immediate: true })
 onUnmounted(() => { clearInterval(timer); clearUndo(); document.body.classList.remove('has-undo') })
@@ -37,6 +37,7 @@ async function run() {
   asking = true
   try {
     const { data } = await api.get(url, { silent: true })
+    if (undo.current !== item) return // 等结果时已经关掉、换了页面或车间：不再弹确认框
     const ok = await dialog.value.ask({
       kind: item.kind, changes: data.changes, title: `${t('guard.undo')} · ${item.label}`, intro: t('guard.undoIntro'),
       notes: [...(data.missing ? [t('guard.undoMissing', { n: data.missing })] : []), ...(item.photo ? [t('guard.undoPhoto')] : [])],
@@ -49,6 +50,7 @@ async function run() {
     undo.done++
     ElMessage.success(t('guard.undone'))
   } catch (err) {
+    if (undo.current !== item && !busy.value) return // 预览没回来就关掉了：失败也不提示
     const detail = err.response?.data?.detail
     if (err.response?.status === 401) return
     const text = typeof detail === 'string' ? translateError(detail, locale.value, t) : t('common.requestFailed')

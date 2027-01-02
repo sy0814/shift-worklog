@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import audit, change_undo, equipment_access, part_match, permissions, spare_service as svc
 from .. import task_service, translation_service
 from ..config import get_settings
-from ..db import get_db
+from ..db import begin_sqlite_write, get_db
 from ..departments import get_dept
 from ..images import InvalidImage, process_spare_photo
 from ..models import SparePart, SpareBalance, SpareUsage, SpareMovement, SpareIssue, Task, User, utcnow
@@ -242,7 +242,8 @@ def edit(spare_id: int, body: SpareUpdate, response: Response, db: Session = Dep
          user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.manage", dept)
-    if body.code is not None:
+    begin_sqlite_write(db)  # 先拿写锁再看有没有被合并
+    if body.code is not None or body.equipment_ids is not None:  # 改设备关联要等设备：先锁车间，和撤销部件修改同序
         svc.lock_catalog(db, dept)
     part = svc.get_part(db, spare_id, dept, lock=True)
     data = body.model_dump(exclude_unset=True)
@@ -267,6 +268,7 @@ def unlink(spare_id: int, body: UnlinkIn, db: Session = Depends(get_db), user: U
            dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.manage", dept)
+    svc.lock_catalog(db, dept)  # 和批量取消关联同序
     part = svc.get_part(db, spare_id, dept, lock=True)
     svc.unlink(db, user, part, body.note, who)
     commit(db)
@@ -285,7 +287,7 @@ def delete(spare_id: int, db: Session = Depends(get_db), user: User = Depends(ge
         raise HTTPException(409, "spare already used")
     # 未用过的备件仍允许删除，旧码随外键级联清理，操作记录保留可查的编码。
     audit.log(db, user_id=user.id, action="delete", entity="spare_part", entity_id=part.id,
-              old={"code": part.code, "previous_codes": svc.previous_codes(db, [part])[part.id]})
+              old={"code": part.code, "name": svc.tri(part, "name"), "previous_codes": svc.previous_codes(db, [part])[part.id]})
     part.equipment = []
     for balance in part.balances:
         db.delete(balance)
@@ -298,6 +300,7 @@ def receive(spare_id: int, body: ReceiveIn, db: Session = Depends(get_db), user:
             dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.receive", dept)
+    begin_sqlite_write(db)  # 先拿写锁再读单位
     part = svc.get_part(db, spare_id, dept, lock=True)
     if not part.is_active:
         raise HTTPException(400, "spare inactive")
@@ -322,6 +325,7 @@ def transfer(spare_id: int, body: TransferIn, db: Session = Depends(get_db), use
              dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.receive", dept)
+    begin_sqlite_write(db)  # 先拿写锁再读单位
     part = svc.get_part(db, spare_id, dept, lock=True)
     result = svc.transfer(db, user, part, **body.model_dump())
     commit(db)

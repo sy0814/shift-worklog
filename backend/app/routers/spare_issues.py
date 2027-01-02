@@ -95,7 +95,7 @@ def _code():
     return SpareIssue.raw["check_code"].as_string()
 
 
-def _search(q, dept):
+def _search(q, dept, who):
     """搜问题、备注、来源，和关联的备件（编号、名称、型号）、设备（编号、名称）；疑似重复的两个备件、设备部件也按名称找。
     % 和 _ 按普通字符处理。"""
     q = q.strip()
@@ -111,14 +111,17 @@ def _search(q, dept):
         *like(SparePart.code, SparePart.model, *names(SparePart)), spare_service.alias_matches(q, literal=True)))
     machines = select(Equipment.id).where(equipment_access.code_scope(dept),
                                           or_(*like(Equipment.code, *names(Equipment))))
-    items = select(cast(EquipmentPart.id, String)).where(or_(*like(*names(EquipmentPart))))
+    items = (select(cast(EquipmentPart.id, String)).join(Equipment, Equipment.id == EquipmentPart.equipment_id)
+             .where(Equipment.department_id == dept, equipment_access.visible(who), or_(*like(*names(EquipmentPart)))))
+    # 人工记的异常，原始数据是提交的人自己写的，里面的编号不能拿去查别的资料
+    checked = SpareIssue.origin == "self_check"
     return or_(
         *like(SpareIssue.problem, SpareIssue.note, SpareIssue.source_file, SpareIssue.source_sheet),
         SpareIssue.spare_id.in_(spares), SpareIssue.equipment_id.in_(machines),
         # 疑似重复：spare_id 只是第一个，第二个在原始数据里
-        (_code() == "duplicate") & cast(raw[("ids", 1)].as_string(), String).in_(
+        checked & (_code() == "duplicate") & cast(raw[("ids", 1)].as_string(), String).in_(
             spares.with_only_columns(cast(SparePart.id, String))),
-        (_obj() == "equipment_part") & or_(
+        checked & (_obj() == "equipment_part") & or_(
             cast(raw["object_id"].as_string(), String).in_(items),
             *like(raw["model"].as_string(), *(raw[("part_name", lang)].as_string() for lang in ("zh", "sr", "en")))))
 
@@ -132,7 +135,7 @@ def _filtered(who, dept, status="open", q="", kind="", duplicates_only=False):
     if status != "all":
         query = query.where(SpareIssue.status == status)
     if q.strip():
-        query = query.where(_search(q, dept))
+        query = query.where(_search(q, dept, who))
     if kind:
         origin, _, rest = kind.partition(":")
         if origin == "check":
@@ -203,7 +206,15 @@ def update_issue(issue_id: int, body: IssueUpdate, db: Session = Depends(get_db)
     for key in ("note", "status"):
         if changes.get(key) is None:
             changes.pop(key, None)
-    service.validate_links(db, who, dept, changes.get("spare_id", row.spare_id), changes.get("equipment_id", row.equipment_id))
+    if row.origin == "self_check":
+        # 自检说的是哪个对象由系统维护：改掉后谁能看见、重查的是谁都会对不上。和页面上显示的一样就不算改。
+        shown = service.outputs(db, [row], who)[0]
+        for key in ("spare_id", "equipment_id"):
+            if changes.pop(key, shown[key]) not in (shown[key], getattr(row, key)):
+                raise HTTPException(409, "self-check issue links are fixed")
+    else:
+        service.validate_links(db, who, dept, changes.get("spare_id", row.spare_id),
+                               changes.get("equipment_id", row.equipment_id))
     _apply(db, row, changes, user)
     db.commit()
     return service.outputs(db, [row], who)[0]
@@ -233,6 +244,7 @@ def batch_issues(body: BatchIn, db: Session = Depends(get_db), user: User = Depe
     note = body.note.strip()
     if body.action in ("note", "unlink") and not note:
         raise HTTPException(400, "note required")
+    spare_service.lock_catalog(db, dept)  # 先车间、再异常和备件，和自检、合并、撤销同序
     if body.ids is not None:
         query = service.visible_query(who, dept).where(SpareIssue.id.in_(set(body.ids)))
     else:
@@ -244,7 +256,8 @@ def batch_issues(body: BatchIn, db: Session = Depends(get_db), user: User = Depe
     changed = skipped = 0
     if body.action == "unlink":
         eligible = [r for r in rows if r.status == "open" and r.spare_id and r.origin == "self_check"
-                    and (r.raw or {}).get("object_type") == "part" and (r.raw or {}).get("check_code") in UNLINK_CODES]
+                    and (r.raw or {}).get("object_type") == "part" and (r.raw or {}).get("check_code") in UNLINK_CODES
+                    and r.raw.get("object_id") == r.spare_id]  # 合并后挂到保留备件上的旧异常不算
         done = set()
         for spare_id in sorted({r.spare_id for r in eligible}):
             part = db.get(SparePart, spare_id, with_for_update=True)
