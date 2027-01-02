@@ -5,7 +5,7 @@ from sqlalchemy import event, select
 
 from app import usage
 from app.db import SessionLocal, engine
-from app.models import AuditLog, Role, WinccPoint, WinccScreen, WinccScreenCheck, WinccSource
+from app.models import AuditLog, Plant, Role, WinccPoint, WinccScreen, WinccScreenCheck, WinccSource
 from app.wincc.receiver import millis
 from app.wincc.screens import signature
 
@@ -64,13 +64,17 @@ def test_permissions(client, leader_h):
 
 def test_validation(api, client, admin_h):
     for key, value in [("runBit", True), ("faultBit", 1.0), ("runBit", 32), ("faultBit", -1),
+                       ("back", True), ("back", 1.0), ("back", "1"), ("backBit", False), ("backBit", 0.0),
+                       ("backBit", -1), ("backBit", 32), ("backOn", True), ("backOn", "1"), ("backOn", None),
+                       ("invB", 1), ("invB", "false"), ("backRun", 0), ("backRun", "true"),
                        ("inv", 1), ("invF", "true"), ("on", True), ("min", "1"), ("max", False), ("mul", None)]:
         api("POST", body=dict(data={"pipes": [{"bind": {key: value}}]}), status=422)
     for wait in [{"bad": PAIR}, {"run": ["a", "X"]}, {"level": ["Z", ""]}, {"fault": ["Z", "x" * 1025]},
-                 {"value": ["ZZ", "Y"]}, {"value": ["Z"]}]:
+                 {"value": ["ZZ", "Y"]}, {"value": ["Z"]}, {"back": ["z", "X"]}, {"back": ["Z", ""]}]:
         api("POST", body=dict(data={"items": [{"wait": wait}]}), status=422)
     headers = admin_h | {"Content-Type": "application/json"}
-    for shape in ['{"bind":{"mul":1e999}}', '{"high":1e999}', '{"vars":[{"id":"m","pos":1e999}]}']:
+    for shape in ['{"bind":{"mul":1e999}}', '{"bind":{"backOn":-1e999}}',
+                  '{"high":1e999}', '{"vars":[{"id":"m","pos":1e999}]}']:
         invalid = '{"data":{"items":[' + shape + ']}}'
         assert client.post(URL, headers=headers, content=invalid).status_code == 422
     for items in [[], [EMPTY] * 31, [EMPTY | dict(name_en=" ")], [EMPTY | dict(html="a\0")],
@@ -146,6 +150,113 @@ def test_hidden_points(api, hidden_points):
     assert res["bound"] == 3 and res["waiting"] == [item["tags"]["3"]]
     row = next(r for r in api() if r["id"] == res["id"])
     assert row["data"]["items"][0]["bind"] == dict(run=pid, value=pid, fault=inactive)
+
+
+def test_back_round_trip(api, hidden_points):
+    pid, other = hidden_points
+    params = dict(backBit=31, backOn=-0.5, invB=True, backRun=False)
+    data = dict(items=[dict(id="motor", bind=dict(back=pid, **params), wait=dict(back=["Y", PAIR[1]]))],
+                pipes=[dict(bind=dict(back=other, backBit=0, backOn=0, invB=False, backRun=True))])
+    sid = api("POST", body=dict(data=data))["id"]
+    exported = next(r["data"] for r in api() if r["id"] == sid)
+    del data["items"][0]["wait"]  # 同一键优先用 bind
+    assert exported == data
+    # 文件编号恰好和本库相反，同名位号也要按来源区分。缺少映射只清掉反转参数。
+    exported["items"].append(dict(bind=dict(back=990008, **params, run=pid, inv=True)))
+    item = EMPTY | dict(data=exported, tags={str(pid): ["Y", PAIR[1]], str(other): PAIR})
+    res = api("POST", "/import", dict(items=[item], dry_run=False))["results"][0]
+    assert (res["bound"], res["lost"], res["waiting"]) == (3, 1, [])
+    saved = next(r["data"] for r in api() if r["id"] == res["id"])
+    assert saved["items"][0]["bind"] == dict(back=other, **params)
+    assert saved["items"][1]["bind"] == dict(run=other, inv=True)
+    assert saved["pipes"][0]["bind"] == dict(back=pid, backBit=0, backOn=0, invB=False, backRun=True)
+
+
+def test_back_wait_and_check(api, request):
+    params = dict(backBit=0, invB=False, backRun=True, backOn=2)
+    data = dict(items=[dict(id="motor", bind=dict(back=7, **params))])
+    item = EMPTY | dict(data=data, tags={"7": PAIR})
+    res = api("POST", "/import", dict(items=[item], dry_run=False))["results"][0]
+    assert res["waiting"] == [PAIR] and res["bound"] == res["lost"] == 0
+    sid = res["id"]
+
+    def read():
+        return next(r["data"] for r in api() if r["id"] == sid)
+
+    def stale():
+        return next(c["stale"] for c in api(path="/checks") if c["screen_id"] == sid)
+
+    waiting = read()
+    assert waiting["items"] == [dict(id="motor", bind=params, wait=dict(back=PAIR))]
+    api("PUT", f"/{sid}/checks", dict(item_id="motor", version=1, result="ok"))
+    pid, _ = request.getfixturevalue("hidden_points")
+    resolved = read()
+    assert resolved["items"] == [dict(id="motor", bind=dict(back=pid, **params))]
+    with SessionLocal() as db:
+        assert db.get(WinccScreen, sid).data == waiting
+    api("PUT", f"/{sid}", dict(data=resolved, base_version=1))
+    assert not stale()
+    api("PUT", f"/{sid}/checks", dict(item_id="motor", version=2, result="ok"))
+    assert not stale()
+    resolved["items"][0]["bind"]["backRun"] = False
+    api("PUT", f"/{sid}", dict(data=resolved, base_version=2))
+    assert stale()
+
+
+def test_back_plant_scope(client, admin_h, leader_h, rollback_case):
+    def save(shape, status=200, **params):
+        response = client.post(URL, headers=admin_h, params=params, json=dict(data=dict(items=[shape])))
+        assert response.status_code == status, response.text
+
+    # 单厂兼容旧图中尚未登记的点和来源，仍要求编辑权限。
+    unknown = dict(bind=dict(back=990007))
+    pending = dict(wait=dict(back=["X", "DEMO_PENDING"]))
+    save(unknown)
+    save(pending)
+    assert client.post(URL, headers=leader_h, json=dict(data=dict(items=[unknown]))).status_code == 403
+    with SessionLocal.begin() as db:
+        home = db.scalar(select(Plant.id).filter_by(code="concentrator"))
+        other = Plant(code="DEMO_PLANT", name_zh="示范厂", name_sr="Demo", name_en="Demo", enabled=True)
+        db.add(other)
+        db.flush()
+        local = WinccPoint(source="Z", item_id=PAIR[1], kind="bool")
+        foreign = WinccPoint(source="Y", item_id=PAIR[1], kind="bool")
+        db.add_all([WinccSource(code="Z", name="DEMO_Z", allowed_ip="", plant_id=home),
+                    WinccSource(code="Y", name="DEMO_Y", allowed_ip="", plant_id=other.id), local, foreign])
+    save(dict(bind=dict(back=local.id, backBit=31, backOn=990007)), plant_id=home)
+    save(dict(wait=dict(back=PAIR)), plant_id=home)
+    for shape in (unknown, pending, dict(bind=dict(back=foreign.id)), dict(wait=dict(back=["Y", PAIR[1]]))):
+        save(shape, 404, plant_id=home)
+    # 文件编号即使是别厂的本库编号，也只按 tags 对点。
+    for source, status in [("Z", 200), ("Y", 404)]:
+        item = EMPTY | dict(data=dict(pipes=[dict(bind=dict(back=foreign.id))]),
+                            tags={str(foreign.id): [source, PAIR[1]]})
+        response = client.post(URL + "/import", params=dict(plant_id=home), headers=admin_h,
+                               json=dict(items=[item], dry_run=True))
+        assert response.status_code == status, response.text
+        if status == 200:
+            assert response.json()["results"][0]["bound"] == 1
+
+
+def test_back_signature():
+    # 加入 back 之前的固定摘要，含四路信号、待接位号、未知点编号和整数值浮点参数。
+    bind = dict(run=1, runBit=0, inv=False, on=1.5, fault=2, faultBit=31, invF=True, mul=2.0, level=3, min=0, max=7)
+    shape = dict(bind=bind, wait=dict(value=["Z", "DEMO_VALUE"]))
+    points = {1: PAIR, 2: ["Y", "DEMO_FAULT"]}
+    old = "a3064d833142a43a95b6f335261866529a751c7c0e780674fc7d9dd5e242baf5"
+    assert signature(shape, points) == old
+    assert signature(shape | dict(bind=bind | dict(backBit=0, invB=False, backRun=False, backOn=0)), points) == old
+    bind["back"] = 1
+    assert signature(shape, points) != old
+    bind.update(backBit=0, invB=False, backOn=2, backRun=True)
+    sig = signature(shape, points)
+    for key, value in dict(back=2, backBit=31, invB=True, backOn=2.1, backRun=False).items():
+        assert signature(shape | dict(bind=bind | {key: value}), points) != sig
+    del bind["back"]
+    shape["wait"]["back"] = PAIR
+    assert signature(shape, points) == sig
+    shape["wait"]["back"] = ["Y", PAIR[1]]
+    assert signature(shape, points) != sig
 
 
 def test_orebin_validation(api):

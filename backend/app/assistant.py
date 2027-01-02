@@ -27,8 +27,8 @@ from sqlalchemy.orm import Session, selectinload
 from .config import get_settings
 from . import ai_changes, ai_terms, app_settings, departments, dispatch, knowledge, llm_config, outbound, permissions, planning_service
 from .routers import transfers
-from .wincc import live_status, monitor
-from . import roster, task_equipment, topology, topology_edit, translation_service, work_periods
+from .wincc import health, live_status, monitor
+from . import roster, spare_service, task_equipment, topology, topology_edit, translation_service, work_periods
 from .models import (ExperienceCard, HealthCase, Department, Equipment, EquipmentDoc, EquipmentPart, SpareBalance, SparePart, Task, Team, TopologyLedger,
                      Plant, User, Worker, Workshop, utcnow, WinccPoint)
 from .schedule_service import load_schedule, local_now
@@ -373,8 +373,10 @@ def tool_past_cases(ctx: Ctx, equipment: str = "", keyword: str = "", days: int 
     from .routers.experience import _visible as readable  # 和经验卡页面同一个可见规则
     tz = get_settings().tz
     start = int(datetime.combine(since, datetime.min.time(), tz).timestamp())
-    for c in ctx.db.scalars(select(HealthCase).where(HealthCase.equipment_id.in_(devices), HealthCase.last_seen >= start)
-                            .order_by(HealthCase.last_seen.desc())):
+    # 通用模板的名称、键和复核内容只供站内查看。换回球磨机后也不能带出以前的卡。
+    for c in ctx.db.scalars(select(HealthCase).where(
+            HealthCase.equipment_id.in_(devices), HealthCase.last_seen >= start, HealthCase.template == "",
+            HealthCase.equipment_id.not_in(health.generic_devices())).order_by(HealthCase.last_seen.desc())):
         if not transfers.can_view(ctx.who, "wincc", c.plant_id):
             continue
         rule = HEALTH_RULES.get(c.rule, c.rule)
@@ -520,7 +522,8 @@ def tool_search_spares(ctx: Ctx, keyword: str) -> dict:
         return {"note": "this user has no permission to see spare parts"}
     like = f"%{keyword.strip()}%"
     q = select(SparePart).where(SparePart.is_active.is_(True), or_(
-        SparePart.code.ilike(like), SparePart.model.ilike(like), SparePart.manufacturer.ilike(like),
+        SparePart.code.ilike(like), spare_service.alias_matches(like),
+        SparePart.model.ilike(like), SparePart.manufacturer.ilike(like),
         *[getattr(SparePart, f"name_{l}").ilike(like) for l in ("zh", "sr", "en")]))
     q = _in_unit(ctx, q, SparePart.department_id, "spare.view")
     spares = list(ctx.db.scalars(q.limit(15)))

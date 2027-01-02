@@ -108,7 +108,7 @@ def _search(q, dept):
 
     raw = SpareIssue.raw
     spares = select(SparePart.id).where(SparePart.department_id == dept, or_(
-        *like(SparePart.code, SparePart.model, *names(SparePart))))
+        *like(SparePart.code, SparePart.model, *names(SparePart)), spare_service.alias_matches(q, literal=True)))
     machines = select(Equipment.id).where(equipment_access.code_scope(dept),
                                           or_(*like(Equipment.code, *names(Equipment))))
     items = select(cast(EquipmentPart.id, String)).where(or_(*like(*names(EquipmentPart))))

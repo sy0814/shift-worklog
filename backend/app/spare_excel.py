@@ -15,7 +15,8 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session, lazyload, selectinload
 
 from . import audit, equipment_access, permissions, spare_matching, spare_service, translation_service
-from .models import Department, Equipment, SpareBalance, SpareImportBatch, SpareMovement, SparePart, User, utcnow
+from .db import begin_sqlite_write
+from .models import Equipment, SpareBalance, SpareCodeHistory, SpareImportBatch, SpareMovement, SparePart, User, utcnow
 
 LANGS = ("zh", "sr", "en")
 MAX_FILE = 10 * 1024 * 1024
@@ -73,6 +74,7 @@ UNIT_KEYS = {label.casefold(): key for key, labels in UNITS.items() for label in
 UNIT_KEYS.update({"只": "piece", "件": "piece", "pcs": "piece", "pieces": "piece", "komad": "piece",
                   "komada": "piece", "piece": "piece", "kompl": "set", "komplet": "set", "uredjaj": "device", "metar": "m", "meter": "m", "litre": "l", "liter": "l", "公斤": "kg"})
 ERRORS = {
+    "replaced": ("该编码已更换为 {code}", "Šifra je promenjena u {code}", "This code has been replaced by {code}"),
     "merged": ("该编码已合并，请使用主编码", "Šifra je spojena, koristite glavnu šifru", "Merged code, use the primary code"),
     "code_text": ("编码必须为文本，请核对前导零或科学计数法", "Šifra mora biti tekst; proverite početne nule i naučni zapis", "Code must be text; check leading zeros and scientific notation"),
     "model": ("新增或无编码备件须填写规格型号", "Za novi deo ili deo bez šifre potreban je model", "Model required for new or uncoded spares"),
@@ -152,8 +154,59 @@ def _text(value):
     return str(value).strip() if value is not None else ""
 
 
+def code_errors(raw, lang, *, required=True):
+    code = _text(raw)
+    if (required and not code) or (code and (
+            not isinstance(raw, str) or re.fullmatch(r"[+-]?\d+(?:\.\d+)?[eE][+-]?\d+", code))):
+        yield _err("code_text", lang)
+    if len(code) > 80:
+        yield _err("code_length", lang)
+
+
 def _stock(db, part, location):
     return db.scalar(select(SpareBalance).where(SpareBalance.spare_id == part.id, SpareBalance.location == location))
+
+
+def open_book(content):
+    if len(content) > MAX_FILE:
+        raise HTTPException(400, "spare excel file too large")
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            if sum(entry.file_size for entry in archive.infolist()) > MAX_UNPACKED:
+                raise HTTPException(400, "spare excel file too large")
+        return load_workbook(io.BytesIO(content), read_only=True, data_only=False, keep_links=False)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(400, "spare excel file invalid") from None
+
+
+def _replay_codes(db, dept, user, lang, source_hash, parts):
+    """无编码原表重放跟随原备件。兼容创建时还没记下备件 ID 的旧批次，包括换码互换。"""
+    batches = select(SpareImportBatch).where(
+        SpareImportBatch.department_id == dept, SpareImportBatch.user_id == user.id,
+        SpareImportBatch.mode == "catalog", SpareImportBatch.lang == lang, SpareImportBatch.status == "committed",
+    ).order_by(SpareImportBatch.created_at.desc()).limit(50)
+    prior = next((b for b in db.scalars(batches) if b.payload.get("source_hash") == source_hash), None)
+    if not prior:
+        return {}
+    rows = [row for row in prior.payload["rows"] if row.get("generated")]
+    by_id = {p.id: p.code for p in parts.values()}
+    by_id.update({m.source_id: p.code for p in parts.values() for m in p.merged_codes})
+    owners = dict(prior.payload.get("created_ids", {}))
+    legacy = {r["code"] for r in rows if not r.get("part_id") and r["code"] not in owners}
+    if legacy:
+        h = SpareCodeHistory
+        for code, ident in db.execute(select(h.old_code, h.spare_id).where(
+                h.department_id == dept, h.old_code.in_(legacy), h.changed_at >= prior.created_at
+        ).order_by(h.changed_at, h.id)):
+            owners.setdefault(code, ident)
+    result = {}
+    for row in rows:
+        ident = row.get("part_id") or owners.get(row["code"])
+        for n in row.get("source_rows", [row["row"]]):
+            result[n] = by_id.get(ident) if ident else row["code"]
+    return result
 
 
 def preview(db: Session, user: User, dept: int, content: bytes, mode: str, lang: str,
@@ -161,28 +214,8 @@ def preview(db: Session, user: User, dept: int, content: bytes, mode: str, lang:
     lang = _lang(lang)
     if mode not in ("catalog", "initial", "count"):
         raise HTTPException(400, "spare import mode invalid")
-    if len(content) > MAX_FILE:
-        raise HTTPException(400, "spare excel file too large")
+    wb = open_book(content)
     source_hash = hashlib.sha256(content).hexdigest()
-    generated_codes = {}
-    if mode == "catalog":
-        for prior in db.scalars(select(SpareImportBatch).where(
-            SpareImportBatch.department_id == dept, SpareImportBatch.user_id == user.id,
-            SpareImportBatch.mode == mode, SpareImportBatch.lang == lang, SpareImportBatch.status == "committed",
-        ).order_by(SpareImportBatch.created_at.desc()).limit(50)):
-            if prior.payload.get("source_hash") == source_hash:
-                generated_codes = {n: row["code"] for row in prior.payload["rows"] if row.get("generated")
-                                   for n in row.get("source_rows", [row["row"]])}
-                break
-    try:
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            if sum(entry.file_size for entry in archive.infolist()) > MAX_UNPACKED:
-                raise HTTPException(400, "spare excel file too large")
-        wb = load_workbook(io.BytesIO(content), read_only=True, data_only=False)
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(400, "spare excel file invalid") from None
     try:
         ws = wb.active
         rows = ws.iter_rows()
@@ -200,6 +233,7 @@ def preview(db: Session, user: User, dept: int, content: bytes, mode: str, lang:
         parts = {p.code: p for p in db.scalars(catalog)}
         archived = {m.source_code for p in parts.values() for m in p.merged_codes}
         parts = {code: p for code, p in parts.items() if code not in archived}
+        previous = spare_service.previous_owners(db, dept)
         equipment = {e.code: e for e in db.scalars(select(Equipment).where(
             equipment_access.code_scope(dept), (Equipment.department_id == dept) | Equipment.company_shared,
             Equipment.is_active.is_(True), visible))}
@@ -227,14 +261,11 @@ def preview(db: Session, user: User, dept: int, content: bytes, mode: str, lang:
             raw_code = values.get("code")
             code = _text(raw_code)
             generated = not code and mode == "catalog"
-            if code and (not isinstance(raw_code, str) or re.fullmatch(r"[+-]?\d+(?:\.\d+)?[eE][+-]?\d+", code)):
-                errors.append(_err("code_text", lang))
-            if not code and mode != "catalog":
-                errors.append(_err("code_text", lang))
-            if len(code) > 80:
-                errors.append(_err("code_length", lang))
+            errors.extend(code_errors(raw_code, lang, required=mode != "catalog"))
             if code in archived:
                 errors.append(_err("merged", lang))
+            elif code not in parts and code in previous:
+                errors.append(_err("replaced", lang).format(code=previous[code][1]))
             part = parts.get(code)
             action = "update" if part and mode == "catalog" else "create" if mode == "catalog" else mode
             normalized = {"row": row_no, "code": code, "part_id": part.id if part else None,
@@ -342,6 +373,8 @@ def preview(db: Session, user: User, dept: int, content: bytes, mode: str, lang:
         wb.close()
     scope = None
     if mode == "catalog":
+        generated_codes = (_replay_codes(db, dept, user, lang, source_hash, parts)
+                           if any(r["generated"] for r in payload) else {})
         payload, scope = spare_matching.plan(
             payload, public, parts, equipment, generated_codes, choices or {}, equipment_mode == "replace",
             lambda key: _err(key, lang), _stamp,
@@ -362,18 +395,19 @@ def preview(db: Session, user: User, dept: int, content: bytes, mode: str, lang:
     return result
 
 
-def commit(db: Session, user: User, dept: int, token: str):
-    who = permissions.who(db, user)
+def claim_batch(db, user, dept, token, who, *, recode=False):
+    begin_sqlite_write(db)
     batch = db.scalar(select(SpareImportBatch).where(SpareImportBatch.id == token,
+        SpareImportBatch.mode == "recode" if recode else SpareImportBatch.mode.in_(("catalog", "initial", "count")),
         SpareImportBatch.department_id == dept, SpareImportBatch.user_id == user.id).with_for_update())
     if batch is None:
         raise HTTPException(404, "spare import batch not found")
     permissions.require(who.dept_ok("spare.import", dept))
-    permissions.require(who.dept_ok("spare.manage" if batch.mode == "catalog" else "spare.adjust", dept))
+    permissions.require(who.dept_ok("spare.manage" if batch.mode in ("catalog", "recode") else "spare.adjust", dept))
     if batch.mode == "initial":
         permissions.require(who.dept_ok("spare.receive", dept))
     if batch.status == "committed":
-        return batch.result
+        return batch
     if _aware(batch.created_at) + timedelta(hours=24) < utcnow():
         raise HTTPException(409, "spare import preview expired")
     if not batch.payload.get("valid"):
@@ -383,13 +417,21 @@ def commit(db: Session, user: User, dept: int, token: str):
     if not claimed:
         db.expire(batch)
         if batch.status == "committed":
-            return batch.result
+            return batch
         raise HTTPException(409, "spare import busy")
+    return batch
+
+
+def commit(db: Session, user: User, dept: int, token: str):
+    who = permissions.who(db, user)
+    batch = claim_batch(db, user, dept, token, who)
+    if batch.status == "committed":
+        return batch.result
     if batch.mode == "catalog":
         from . import equipment_codes
         equipment_codes.lock(db)
         # Serialize catalog imports per workshop before validating the candidate set.
-        db.scalar(select(Department.id).where(Department.id == dept).with_for_update())
+        spare_service.lock_catalog(db, dept)
         scope = batch.payload.get("scope")
         if scope is None:
             raise HTTPException(409, "spare import changed; preview again")
@@ -398,6 +440,7 @@ def commit(db: Session, user: User, dept: int, token: str):
             if spare_matching.fingerprint(parts, scope["models"], scope["orders"]) != scope["digest"]:
                 raise HTTPException(409, "spare import changed; preview again")
     translated_ids = []
+    created_ids = {}
     for row in batch.payload["rows"]:
         part = db.scalar(select(SparePart).where(SparePart.department_id == dept, SparePart.code == row["code"], spare_service.current_catalog()).with_for_update())
         if batch.mode == "catalog":
@@ -417,6 +460,8 @@ def commit(db: Session, user: User, dept: int, token: str):
                     if field in data:
                         data[field] = {l: getattr(part, f"{field}_{l}") or "" for l in LANGS} | data[field]
             saved = spare_service.save_part(db, user, dept, data, part=part, who=who)
+            if part is None and row.get("generated"):
+                created_ids[row["code"]] = saved.id
             translated_ids.append(saved.id)
         else:
             if part is None or part.id != row["part_id"]:
@@ -435,6 +480,8 @@ def commit(db: Session, user: User, dept: int, token: str):
     result = {"token": token, "applied": True, "mode": batch.mode, "total": batch.payload.get("total", len(batch.payload["rows"])),
               **summary, "summary": summary}
     batch.status, batch.result = "committed", result
+    if created_ids:
+        batch.payload = {**batch.payload, "created_ids": created_ids}
     audit.log(db, user_id=user.id, action="import", entity="spare_import", entity_id=token,
               new={"mode": batch.mode, "rows": result["total"], **summary})
     db.commit()
@@ -443,10 +490,10 @@ def commit(db: Session, user: User, dept: int, token: str):
     return result
 
 
-def _sheet(wb, title, columns, lang):
+def _sheet(wb, title, columns, lang, headers=HEAD):
     ws = wb.create_sheet(title)
     index = LANGS.index(_lang(lang))
-    ws.append([HEAD[key][index] + (f" {text_lang}" if text_lang else "") for key, text_lang in columns])
+    ws.append([headers[key][index] + (f" {text_lang}" if text_lang else "") for key, text_lang in columns])
     for cell in ws[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="284B63")

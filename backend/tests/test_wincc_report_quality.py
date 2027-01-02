@@ -54,7 +54,7 @@ def test_mixed_report(monkeypatch):
     ]
     db = SimpleNamespace(scalars=lambda query: points, execute=lambda query: SimpleNamespace(all=lambda: []))
     report = SimpleNamespace(point_ids=list(range(4)), lang="zh", name="test", kind="daily")
-    monkeypatch.setattr(reports.ai, "_shapes", lambda db: {})
+    monkeypatch.setattr(reports.ai, "_shapes", lambda db, pid, reverse: {})
 
     def rows(name, ids, start, end):
         if start != 0:
