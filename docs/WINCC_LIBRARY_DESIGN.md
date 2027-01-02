@@ -13,7 +13,7 @@
 - **通用模板的设备不进飞书摘要、不进 AI 问答**（名称是人填的，可能带公司资料），球磨机照旧。
 - 名称至少填一种语言，缺的按 中 → 英 → 塞 显示，不自动翻译。
 
-## 2. 数据（迁移 0108，只新增表和列）
+## 2. 数据（迁移 0109，只新增表和列）
 
 `wincc_library`：`id, plant_id, kind('trend'|'template'), code(内置模板改动的代号，其余 NULL), names JSON{zh,sr,en}, data JSON, audience JSON NULL, owner_id, updated_by, created_at, updated_at, rev, content_rev`。`(plant_id, code)` 唯一，索引 `(plant_id, kind)`。每厂每种最多 100 个。`rev` 每次改都加（并发检查），`content_rev` 只在 `data` / `names` 变了才加（设备据此提示新版本）。
 

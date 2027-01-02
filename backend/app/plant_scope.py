@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .models import (
     AiReport, Attendance, Collaboration, Department, Equipment, Exam, ExamImportBatch, ExamQuestion, InspectionRun,
-    InspectionTemplate, MaintenanceWindow, Overtime, Plant, Project, SpareImportBatch, SpareIssue,
+    InspectionTemplate, MaintenanceWindow, Overtime, Plant, Project, SpareCodeHistory, SpareImportBatch, SpareIssue,
     SpareMovement, SparePart, SpareUsage, Task, Team, Worker, Workshop, WorkPlan,
 )
 from .permissions import Who
@@ -91,7 +91,7 @@ def require_enabled(db, plants):
         raise HTTPException(409, "plant is not enabled for business records")
 
 
-_UNIT_RECORDS = (WorkPlan, MaintenanceWindow, SparePart, SpareUsage, SpareImportBatch, SpareIssue,
+_UNIT_RECORDS = (WorkPlan, MaintenanceWindow, SparePart, SpareCodeHistory, SpareUsage, SpareImportBatch, SpareIssue,
                  Exam, ExamQuestion, ExamImportBatch)
 
 

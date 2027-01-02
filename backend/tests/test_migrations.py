@@ -67,11 +67,11 @@ def test_migrations_match_models(engine):
         assert migrate.schema_diff(c) == []
 
 
-def test_0108_wincc_library_preserves_legacy_cases(engine):
+def test_0109_wincc_library_preserves_legacy_cases(engine):
     cfg = migrate.alembic_config()
     with engine.begin() as c:
         cfg.attributes["connection"] = c
-        command.upgrade(cfg, "0107")
+        command.upgrade(cfg, "0108")
         c.execute(text("INSERT INTO users (id, username, password_hash, full_name, role, lang, is_active, created_at) "
                        "VALUES (1, 'demo', 'h', 'Demo', 'staff', 'zh', true, CURRENT_TIMESTAMP)"))
         c.execute(text("INSERT INTO equipment (id, code, source_lang, translation_status, plant_id, "
@@ -80,14 +80,34 @@ def test_0108_wincc_library_preserves_legacy_cases(engine):
         c.execute(text('INSERT INTO health_cases (equipment_id, plant_id, rule, grp, level, score, start, "end", '
                        "last_seen, evidence, rule_version, verdict) SELECT 1, plant_id, 'load', 'motor', 1, 1.5, "
                        "1, 2, 3, '{}', 1, 'real' FROM equipment WHERE id=1"))
-        command.upgrade(cfg, "0108")
+        command.upgrade(cfg, "0109")
         assert c.execute(text("SELECT rule, template, verdict FROM health_cases")).one() == ("load", "", "real")
         assert "wincc_library" in inspect(c).get_table_names()
         assert ["plant_id", "kind"] in [x["column_names"] for x in inspect(c).get_indexes("wincc_library")]
-        command.downgrade(cfg, "0107")
+        command.downgrade(cfg, "0108")
         assert "wincc_library" not in inspect(c).get_table_names()
         assert "template" not in {x["name"] for x in inspect(c).get_columns("health_cases")}
         assert c.execute(text("SELECT rule, verdict FROM health_cases")).one() == ("load", "real")
+
+
+def test_0108_spare_code_history(engine):
+    cfg = migrate.alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "0107")
+        _seed(c)
+        c.execute(text("INSERT INTO spare_parts (id, code, department_id, created_by, updated_by, created_at, updated_at) "
+                       "VALUES (1, '0007', 1, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"))
+        command.upgrade(cfg, "0108")
+        assert c.scalar(text("SELECT count(*) FROM spare_code_history")) == 0
+        c.execute(text("INSERT INTO spare_code_history (spare_id, department_id, old_code, user_id, batch_id) "
+                       "VALUES (1, 1, '0003', 1, 'demo')"))
+        assert c.scalar(text("SELECT old_code FROM spare_code_history WHERE changed_at IS NOT NULL")) == "0003"
+        command.downgrade(cfg, "0107")
+        assert not inspect(c).has_table("spare_code_history")
+        assert c.scalar(text("SELECT code FROM spare_parts WHERE id=1")) == "0007"
+        command.upgrade(cfg, "head")
+        assert migrate.schema_diff(c) == []
 
 
 def test_0104_equipment_part_parameters(engine):
