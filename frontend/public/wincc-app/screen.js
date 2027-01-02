@@ -587,7 +587,9 @@
     /** 框选没有先后：锁定的当基准，没有就用最大的设备 / 图形 */
     const anchorFirst = ids => { const rank = id => { const o = find(id); return o.lock ? Infinity : o.pts || ['text', 'value', 'frame', 'button'].includes(o.type) ? 0 : o.w * o.h; }; const best = ids.reduce((b, id) => b == null || rank(id) > rank(b) ? id : b, null); return best == null ? ids : [best, ...ids.filter(id => id !== best)]; };
     /** 换一个当基准：把现在的基准（整组）挪到最后 */
-    function nextAnchor() { const head = units(objs())[0].list.map(o => o.id); many = [...many.filter(id => !head.includes(id)), ...head]; marks(); props(); }
+    /** 对齐、分布时各自挪的：和设备一起选中、又接着设备或别的管线的管线不算，它跟着设备走，单独挪就断开了（用户 2027-01-02） */
+    const freeUnits = list => { const all = units(list); return list.some(o => !o.pts) ? all.filter(u => !(u.list.every(o => o.pts) && u.list.some(o => attached(o, u.list)))) : all; };
+    function nextAnchor() { const head = freeUnits(objs())[0].list.map(o => o.id); many = [...many.filter(id => !head.includes(id)), ...head]; marks(); props(); }
     /** 文字放到图形正中：每段文字配最近的一个图形（一个图形只配一段）。选中里有图形就只配选中的 */
     function centerText() {
       const list = chosen(), texts = list.filter(o => o.type === 'text' && !o.lock), shape = i => !i.pts && !['text', 'html'].includes(i.type);
@@ -613,20 +615,20 @@
     const selectAll = () => select([...data.items, ...data.pipes].filter(o => o.type !== 'html').map(o => o.id));
     /** 向基准对齐：先点的那个（组）不动，其他的靠到它的边或中线（按看到的外框，转过的图形和管线也算） */
     function align(how) {
-      const [base, ...list] = units(objs()), { x: x1, y: y1 } = base.r, x2 = x1 + base.r.w, y2 = y1 + base.r.h, links = tie(objs());
+      spots = null; const [base, ...list] = freeUnits(objs()); if (!list.length) return; const { x: x1, y: y1 } = base.r, x2 = x1 + base.r.w, y2 = y1 + base.r.h, links = tie([base, ...list].flatMap(u => u.list));
       if (list.some(u => u.lock)) sayLocked();
       for (const u of list) { if (u.lock) continue; const r = u.r, dx = { left: x1 - r.x, center: (x1 + x2 - r.w) / 2 - r.x, right: x2 - r.w - r.x }[how] ?? 0, dy = { top: y1 - r.y, middle: (y1 + y2 - r.h) / 2 - r.y, bottom: y2 - r.h - r.y }[how] ?? 0; for (const o of u.list) moveBy(o, Math.round(dx * 10) / 10, Math.round(dy * 10) / 10); }
       follow(links); changed();
     }
     /** 均匀分布：两头的不动，中间的挪到间隙相等 */
     function spread(axis) {
-      const size = axis === 'x' ? 'w' : 'h', list = units(objs()).sort((a, b) => a.r[axis] + a.r[size] / 2 - b.r[axis] - b.r[size] / 2); if (list.length < 3) return;
-      const first = list[0].r, last_ = list.at(-1).r, gap = (last_[axis] + last_[size] - first[axis] - list.reduce((n, q) => n + q.r[size], 0)) / (list.length - 1); let at = first[axis] + first[size] + gap; const links = tie(objs());
+      const size = axis === 'x' ? 'w' : 'h', list = (spots = null, freeUnits(objs())).sort((a, b) => a.r[axis] + a.r[size] / 2 - b.r[axis] - b.r[size] / 2); if (list.length < 3) return;
+      const first = list[0].r, last_ = list.at(-1).r, gap = (last_[axis] + last_[size] - first[axis] - list.reduce((n, q) => n + q.r[size], 0)) / (list.length - 1); let at = first[axis] + first[size] + gap; const links = tie(list.flatMap(u => u.list));
       for (const { list: l, lock, r } of list.slice(1, -1)) { const d = Math.round(at - r[axis]); if (!lock) for (const o of l) moveBy(o, axis === 'x' ? d : 0, axis === 'y' ? d : 0); at += r[size] + gap; }
       follow(links); changed();
     }
     /** 和第一个选中的图形一样宽 / 高（中心不动） */
-    function same(k) { const [ref, ...rest] = objs().filter(o => !o.pts); /* 基准排在最前 */ for (const o of rest.filter(o => !o.lock)) { const d = ref[k] - o[k]; o[k] = ref[k]; o[k === 'w' ? 'x' : 'y'] -= Math.round(d / 2); } changed(); props(); }
+    function same(k) { const [ref, ...rest] = objs().filter(o => !o.pts); /* 基准排在最前 */ reshape(rest, () => { for (const o of rest.filter(o => !o.lock)) { const d = ref[k] - o[k]; o[k] = ref[k]; o[k === 'w' ? 'x' : 'y'] -= Math.round(d / 2); } }); changed(); props(); }
     /** 数据面板：同一组里粘贴的几项整块往下（放不下就往上）挪到空行，相互位置不变；放不下返回 false，画面不动 */
     function freeRows(made, src) {
       const placed = [];
@@ -670,7 +672,7 @@
     let wideP = null; const rewide = () => { const o = get(), w = o && !o.pts ? c.grown(o).w : 0; if (wideP?.isConnected) wideP.textContent = o && w > o.w ? t('autoWide', { x: w }) : ''; };
     const frameOf = o => { o = DRAW.sloped(o) ? c.rect(o) /* 连支腿一起框住 */ : c.grown(o); return `<g ${spun(o, o.x + o.w / 2, o.y + o.h / 2)}><rect class="sel" x="${o.x - 4}" y="${o.y - 4}" width="${o.w + 8}" height="${o.h + 8}"/></g>`; };
     function marks() {
-      if (!pipe && many.length) { const list = objs(), us = units(list), base = new Set(us.length > 1 ? us[0].list : []); over.innerHTML = list.map(o => { const s = o.pts ? `<path class="sel" d="${DRAW.pipePath(o.pts)}"/>` : frameOf(o); return base.has(o) ? s.replace('class="sel"', 'class="sel anchor"') : s; }).join(''); return; }
+      if (!pipe && many.length) { const list = objs(), us = freeUnits(list), base = new Set(us.length > 1 ? us[0].list : []); over.innerHTML = list.map(o => { const s = o.pts ? `<path class="sel" d="${DRAW.pipePath(o.pts)}"/>` : frameOf(o); return base.has(o) ? s.replace('class="sel"', 'class="sel anchor"') : s; }).join(''); return; }
       let o = get(); if (pipe) { over.innerHTML = `<path class="sel" d="${DRAW.pipePath(pipe)}"/>` + pipe.map(p => `<circle class="handle pt" cx="${p[0]}" cy="${p[1]}" r="5"/>`).join(''); return; }
       if (cardSel && o && !o.pts && onCard(o).length) { const at = cardAt(o), [, w, hh] = cardSvg(o); over.innerHTML = `<rect class="sel card" x="${o.x + at.dx - 3}" y="${o.y + at.dy - 3}" width="${w + 6}" height="${hh + 6}"/>`; return; }
       if (o && !o.pts) o = c.grown(o);
@@ -701,12 +703,12 @@
         const id = hitId(); if (id) { toggle(id); return; }
         drag = { box: true, x, y, x2: x, y2: y, id: e.pointerId }; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ } return;
       }
-      const chute = !adding && !many.length && e.target.closest('.chute'); if (chute) { pick(hitId()); const n = get(); drag = { chute: n, x, old: n.drop, from: across(n, n.drop ?? DROP), id: e.pointerId }; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ } return; }
+      const chute = !adding && !many.length && e.target.closest('.chute'); if (chute) { pick(hitId()); const n = get(); drag = { chute: n, hang: tie([n]), x, old: n.drop, from: across(n, n.drop ?? DROP), id: e.pointerId }; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ } return; }
       const card = !adding && e.target.closest('.vcard'); if (card) { pick(card.dataset.id); cardSel = true; marks(); props(); const n = get(); drag = { card: n, x, y, from: { ...cardAt(n) }, id: e.pointerId }; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ } return; }
-      const holdGroup = () => locked(objs()) ? { stuck: true, x, y } : { group: objs().map(q => ({ q, from: structuredClone(q) })), links: tie(objs()), hit: hitId(), x, y };
+      const holdGroup = () => locked(objs()) ? { stuck: true, x, y } : { group: objs().map(q => ({ q, from: structuredClone(q) })), links: tie(objs(), true), hit: hitId(), x, y };
       if (many.length && many.includes(hitId()) && !e.altKey) drag = holdGroup();
       else if ((d.size || d.pt) && o.lock) drag = { stuck: true, x, y };
-      else if (d.size) drag = { o, size: true, x, y, from: { x: o.x, y: o.y, w: o.w, h: o.h }, big: { ...c.grown(o) } /* 要复制：不是方框的返回原对象，会跟着拖动变 */ };
+      else if (d.size) drag = { o, size: true, hang: tie([o]), x, y, from: { x: o.x, y: o.y, w: o.w, h: o.h }, big: { ...c.grown(o) } /* 要复制：不是方框的返回原对象，会跟着拖动变 */ };
       else if (d.pt) drag = { o, pt: +d.pt, pts: structuredClone(o.pts), tee: o.tee, links: tie([o]) };
       else { if (e.altKey) pick(hitId() || null); /* Alt：只选组里这一个 */ else pickG(hitId() || null); const n = get(); if (n?.type === 'html') return; if (many.length) drag = holdGroup(); else if (n?.lock) drag = { stuck: true, x, y }; else if (n) drag = n.pts ? { o: n, x, y, all: structuredClone(n.pts), links: tie([n]) } : { o: n, x, y, ox: n.x, oy: n.y, links: tie([n]) }; else if (e.pointerType === 'touch') { c.down(e); return; } else drag = { box: true, plain: true, x, y, x2: x, y2: y, sx: e.clientX, sy: e.clientY }; }
       drag.id = e.pointerId; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ }
@@ -719,7 +721,7 @@
       if (e.pointerId !== drag.id) return;
       if (drag.box) { drag.x2 = x; drag.y2 = y; marks(); over.insertAdjacentHTML('beforeend', `<rect class="sel box" x="${Math.min(x, drag.x)}" y="${Math.min(y, drag.y)}" width="${Math.abs(x - drag.x)}" height="${Math.abs(y - drag.y)}"/>`); return; }
       if (drag.stuck) { if (!drag.told && Math.hypot(x - drag.x, y - drag.y) > 4) { drag.told = true; sayLocked(); } return; }
-      if (drag.chute) { const n = drag.chute, to = across(n, dropTo(drag.from + (x - drag.x) / n.w * 100)); if (!drag.moved && Math.abs(x - drag.x) < 3) return; drag.moved = true; n.drop = to; c.refresh(); return; }
+      if (drag.chute) { const n = drag.chute, to = across(n, dropTo(drag.from + (x - drag.x) / n.w * 100)); if (!drag.moved && Math.abs(x - drag.x) < 3) return; drag.moved = true; n.drop = to; follow(drag.hang, e.altKey); paint(); return; }
       if (drag.card) { const dx = round(x - drag.x), dy = round(y - drag.y); if (!drag.moved && !dx && !dy) return; drag.moved = true; drag.card.card = { dx: drag.from.dx + dx, dy: drag.from.dy + dy }; paint(); return; }
       if (drag.group) { shiftTo(drag, x, y, e); return; }
       const o = drag.o;
@@ -727,6 +729,7 @@
         const dx = x - drag.x, dy = y - drag.y, [ux, uy] = turn(o.rot, dx, dy, -1), q = round(ux) ? drag.big : drag.from /* 字把框撑宽了：拖了宽度就从看到的宽度算起，只拖高度不动存的宽度 */, [ax, ay] = turn(o.rot, -q.w / 2, -q.h / 2), px = q.x + q.w / 2 + ax, py = q.y + q.h / 2 + ay, side = n => Math.min(MAX_SIZE, Math.max(20, round(n)));
         o.w = round(ux) ? side(q.w + ux) : drag.from.w; o.h = round(uy) ? side(q.h + uy) : drag.from.h; o.x = q.x; o.y = q.y;
         if (o.rot) { const [bx, by] = turn(o.rot, -o.w / 2, -o.h / 2); o.x = Math.round(px - bx - o.w / 2); o.y = Math.round(py - by - o.h / 2); }
+        drag.moved = true; if (drag.hang.length) { c.draw(); /* 自己加的部件照新大小画出来才找得到触点 */ follow(drag.hang, e.altKey); }
       }
       else if (drag.pt != null) { drag.moved = true; pullTo(drag, x, y, e); return; }
       else if (drag.all) { const dx = round(x - drag.x), dy = round(y - drag.y); o.pts = drag.all.map(p => [p[0] + dx, p[1] + dy]); follow(drag.links, e.altKey); }
@@ -740,10 +743,12 @@
         const inside = [...data.items, ...data.pipes].filter(o => { if (o.type === 'html') return false; const r = c.rect(o); return r.x >= x1 && r.y >= y1 && r.x + r.w <= x2 && r.y + r.h <= y2; }).map(o => o.id);
         const had = chosen().map(o => o.id), ids = [...new Set([...had, ...expand(inside)])]; select(had.length ? ids : anchorFirst(ids)); return;
       }
-      if (done.chute && e.type === 'pointercancel') { if (done.old == null) delete done.chute.drop; else done.chute.drop = done.old; c.refresh(); return; } // 系统打断的（来电、切走）不算数
+      if (done.chute && e.type === 'pointercancel') { if (done.old == null) delete done.chute.drop; else done.chute.drop = done.old; for (const l of done.hang) l.p.pts = structuredClone(l.pts); paint(); return; } // 系统打断的（来电、切走）不算数
+      if (done.size && e.type === 'pointercancel') { Object.assign(done.o, done.from); for (const l of done.hang) l.p.pts = structuredClone(l.pts); paint(); return; }
       if ((done.pt != null || done.all) && e.type === 'pointercancel') { done.o.pts = structuredClone(done.pts || done.all); if (done.pt != null) setTee(done.o, done.tee); fresh.clear(); for (const l of done.links) l.p.pts = structuredClone(l.pts); paint(); return; }
       if (done.pt != null && done.moved) pullTo(done, ...c.at(e), e); // 按松开时的位置和 Alt 为准
       if (done.links && done.moved && done.pt == null) { if (e.type === 'pointercancel') { back(done); paint(); return; } shiftTo(done, ...c.at(e), e); } // 按松开时的位置和 Alt 为准
+      if (done.hang?.length && done.moved) { c.draw(); follow(done.hang, e.altKey); } // 按松开时的 Alt 为准
       if (done.chute && !done.moved) return;
       if (done.stuck) return;
       if (done.group && !done.moved) { pickG(done.hit); return; } // 只点一下其中一个：改成单选
@@ -762,15 +767,25 @@
       }
       if (part) probed.set(part, { ...probed.get(part), [key]: out }); return out;
     }
-    const portsOf = o => { if (DRAW.boxy(o.type)) o = c.grown(o); /* 方框按看得见的宽度 */ return PORTS.place(o, PORTS.has(o.type) ? PORTS.of(o) : probe(o)); };
+    const shown_ = o => DRAW.boxy(o.type) ? c.grown(o) : o; /* 方框按看得见的宽度 */
+    const rawPorts = o => PORTS.has(o.type) ? PORTS.of(o) : probe(o), portsOf = (o, raw) => PORTS.place(shown_(o), raw || rawPorts(shown_(o)));
     let spots = null; // 同一次鼠标事件里只算一次
-    const allSpots = () => spots ||= data.items.map(o => ({ o, r: c.rect(o), at: portsOf(o) })).filter(s => s.at.length);
+    const allSpots = () => spots ||= data.items.map(o => { const q = shown_(o), raw = rawPorts(q); return { o, r: c.rect(o), at: portsOf(o, raw), raw, was: { type: q.type, w: q.w, h: q.h, drop: q.drop } }; }).filter(s => s.at.length);
+    /** 管线有没有哪一头接着设备或别的管线（同组的 own 不算） */
+    const attached = (p, own) => onPort(p.pts[0]) || onPort(p.pts.at(-1)) || [...p.tee || ''].some(k => hostsOf(data.pipes, p, k).some(h => !own.includes(h)));
+    /** 动手时记下的触点现在在哪：[x, y, 朝向]。设备只是挪、转、翻：还是那个点；大小、图形变了：同一种图形取同一个，换了图形取画面上离原来位置 from 最近的；没有触点 = null */
+    function portNow({ o, own, dir, raw, was }, from) {
+      const q = shown_(o), one = p => PORTS.place(q, [p])[0]; if (q.type === was.type && q.w === was.w && q.h === was.h && q.drop === was.drop) return one(own);
+      const now = rawPorts(q); if (q.type === was.type && PORTS.has(q.type) && now.length === raw.length) return one(now[raw.indexOf(own)]);
+      if (q.type !== was.type) { const d = p => Math.hypot(p[0] - from[0], p[1] - from[1]), side = p => p[2] === dir ? 0 : 1; return PORTS.place(q, now).sort((a, b) => Math.abs(d(a) - d(b)) > .001 ? d(a) - d(b) : side(a) - side(b))[0] || null; } // 一样远才看朝向
+      const far = p => Math.hypot(p[0] / q.w - own[0] / was.w, p[1] / q.h - own[1] / was.h) + (p[2] === own[2] ? 0 : .5); return now.length ? one([...now].sort((a, b) => far(a) - far(b))[0]) : null;
+    }
     /** 鼠标附近最近的触点；按屏幕上 8 像素算，缩得很小时有上限 */
     function portAt(x, y, e) {
       if (e?.altKey) return null; const px = c.svg.getScreenCTM()?.a || 1, far = Math.min(16, 8 / px); let best = null, least = Infinity;
       for (const s of allSpots()) for (const q of s.at) { const at = Math.hypot(q[0] - x, q[1] - y), d = at + (s.o.type === 'frame' ? .5 / px : 0) /* 一样近时先接设备，再接框 */; if (at <= far && d < least) { least = d; best = q; } } return best;
     }
-    const onPort = p => allSpots().some(s => s.at.some(q => touch(q, p)));
+    const cell = (x, y) => Math.round(x) + ',' + Math.round(y), onPort = p => { const all = allSpots(); if (!all.grid) { all.grid = new Map(); for (const s of all) for (const q of s.at) { const k = cell(q[0], q[1]); if (!all.grid.has(k)) all.grid.set(k, []); all.grid.get(k).push(q); } } /* 按格子找：大画面全选时不用逐个比 */ return [-1, 0, 1].some(i => [-1, 0, 1].some(j => all.grid.get(cell(p[0] + i, p[1] + j))?.some(q => touch(q, p)))); };
     /** 鼠标附近能接的管线：{ p, q: [x, y, 从哪侧接] }。已经吸上的那条要离远一点才松开，挨得近的管线之间不来回跳 */
     let lastLine = null;
     function lineAt(x, y, e, from, self, tail = []) {
@@ -798,18 +813,20 @@
     // ---- 挪设备时，端点正好接在它触点上的管线跟着走。关系在动手挪的那一刻按坐标认一次，不存进画面；宁可漏跟也不误动 ----
     /** moving = 要挪的图形和管线。自己也在挪的、锁定的管线不算；一个位置有几台设备的触点，要全都在挪才跟 */
     const touch = (p, q) => Math.abs(p[0] - q[0]) < .006 && Math.abs(p[1] - q[1]) < .006; // 触点和管线都存两位小数，差 0.01 就不是同一点
-    function tie(moving) {
+    function tie(moving, whole_) {
       const ids = new Set(moving.map(o => o.id)), list = moving.filter(o => !o.pts); spots = null;
-      const held = new Set(everything().filter(o => o.lock && o.grp).map(o => o.grp)), mine = new Set(list), all = list.length ? allSpots() : [], at = q => { const on = all.map(s => ({ o: s.o, own: s.at.find(p => touch(p, q))?.[3] })).filter(w => w.own); return on.length && on.every(w => mine.has(w.o)) ? { on, from: [...q] } : null; };
+      const held = new Set(everything().filter(o => o.lock && o.grp).map(o => o.grp)), mine = new Set(list), all = list.length ? allSpots() : [], at = (q, led) => { const on = all.map(s => { const p = s.at.find(p => touch(p, q)); return p && { o: s.o, own: p[3], dir: p[2], raw: s.raw, was: s.was }; }).filter(Boolean), n = on.filter(w => mine.has(w.o)).length; return on.length && (n === on.length || (led && !n)) ? { on, from: [...q] } : null; };
+      // 和设备一起选中（同组，或整批一起挪）的管线：接着设备的那头听设备的（没选中的设备不动，那头就不动），没接的那头跟着大家挪
+      const leads = new Map(moving.filter(o => o.pts && !o.lock && !held.has(o.grp)).map(p => [p.id, list.find(o => o.grp && o.grp === p.grp) || (whole_ ? list[0] : null)]).filter(([, o]) => o).map(([id, o]) => [id, { o, x: o.x, y: o.y }]));
       const was = new Map(data.pipes.map(p => [p.id, structuredClone(p.pts)])), live = new Set(moving.filter(o => o.pts).map(o => o.id)), ends = ['a', 'b'];
-      let rest = data.pipes.filter(p => !ids.has(p.id) && !p.lock && !held.has(p.grp)).map(p => ({ p, pts: was.get(p.id), a: at(p.pts[0]), b: at(p.pts.at(-1)) }));
+      let rest = data.pipes.filter(p => leads.has(p.id) || (!ids.has(p.id) && !p.lock && !held.has(p.grp))).map(p => { const lead = leads.get(p.id); return { p, lead, pts: was.get(p.id), a: at(p.pts[0], lead), b: at(p.pts.at(-1), lead) }; });
       // 接在管线上的那头：主管会动才跟；主管又可能是被别的管线带着动的，一层层找
       for (const l of rest) for (const k of ends) if (!l[k] && l.p.tee?.includes(k)) { const on = hostsOf(data.pipes, l.p, k); if (on.length) l[k] = { hosts: on, from: [...(k === 'a' ? l.pts[0] : l.pts.at(-1))], was }; }
       const moves = w => w && (!w.hosts || w.hosts.every(h => live.has(h.id)));
       for (let n = -1; n !== live.size;) { n = live.size; for (const l of rest) if (ends.some(k => moves(l[k]))) live.add(l.p.id); }
-      rest = rest.filter(l => live.has(l.p.id)); for (const l of rest) for (const k of ends) if (!moves(l[k])) l[k] = null;
+      rest = rest.filter(l => live.has(l.p.id)); for (const l of rest) for (const k of ends) if (!l.lead && !moves(l[k])) l[k] = null;
       // 先算主管再算支管；绕成一圈的，解不开的那头当作不动
-      const ready = new Set(moving.filter(o => o.pts).map(o => o.id)), out = [], waits = w => w?.hosts && !w.hosts.every(h => ready.has(h.id));
+      const later = new Set(rest.map(l => l.p.id)), ready = new Set(data.pipes.filter(p => !later.has(p.id)).map(p => p.id)), out = [], waits = w => w?.hosts && !w.hosts.every(h => ready.has(h.id));
       while (rest.length) { let i = rest.findIndex(l => !ends.some(k => waits(l[k]))); if (i < 0) { // 只断圈里的一处，圈外的支管照样跟
         const next = l => { for (const k of ends) if (waits(l[k])) { const h = l[k].hosts.find(h => !ready.has(h.id)); return { k, to: rest.find(r => r.p === h) }; } }; let l = rest[0]; for (const seen = new Set(); !seen.has(l); l = next(l).to) seen.add(l); l[next(l).k] = null; continue;
       } const [l] = rest.splice(i, 1); ready.add(l.p.id); out.push(l); }
@@ -817,14 +834,22 @@
     }
     /** 设备挪好以后调，总是从 tie 那一刻的样子算。off = 按着 Alt：管线留在原地 */
     function follow(links, off) {
-      const port = ({ o, own }) => PORTS.place(DRAW.boxy(o.type) ? c.grown(o) : o, [own])[0]; // 用动手时记下的触点重算：不重新找（自制部件的外形会随运行状态变）
-      const by = end => { const to = off || !end ? [] : end.hosts ? end.hosts.map(h => PORTS.ride(end.was.get(h.id), h.pts, end.from) || [NaN]) : end.on.map(port); return to.length && to.every(q => touch(q, to[0])) ? [to[0][0] - end.from[0], to[0][1] - end.from[1]] : [0, 0]; };
+      kept.clear();
+      const free = ({ lead }) => lead ? [lead.o.x - lead.x, lead.o.y - lead.y] : [0, 0], turned = [];
+      const by = (end, l, k) => { const to = off || !end ? [] : end.hosts ? end.hosts.map(h => PORTS.ride(end.was.get(h.id), h.pts, end.from) || [NaN]) : end.on.map(w => portNow(w, end.from) || [NaN]); if (!to.length || !to.every(q => touch(q, to[0]))) return free(l); if (end.on && to[0][2] !== end.on[0].dir) turned.push([k, to[0]]); /* 触点换了朝向：最后一段重新拐 */ return [to[0][0] - end.from[0], to[0][1] - end.from[1]]; };
       const whole = end => !off && end?.hosts?.length === 1 && PORTS.slid(end.was.get(end.hosts[0].id), end.hosts[0].pts), eq = (p, q) => p && q && touch(p, q);
       for (const l of links) { // 主管顺着自己的方向挪，支管留在原地仍是直的；只有两头一起挪一样多，才整条平移
-        let a = by(l.a), b = by(l.b); const wa = whole(l.a), wb = whole(l.b); if (eq(wa, wb)) a = b = wa; else if (eq(wa, b)) a = b; else if (eq(a, wb)) b = a;
-        l.p.pts = PORTS.trail(l.pts, a, b);
+        turned.length = 0; let a = by(l.a, l, 'a'), b = by(l.b, l, 'b'); const wa = whole(l.a), wb = whole(l.b); if (eq(wa, wb)) a = b = wa; else if (eq(wa, b)) a = b; else if (eq(a, wb)) b = a;
+        let pts = PORTS.trail(l.pts, turned.some(([k]) => k === 'a') ? [0, 0] : a, turned.some(([k]) => k === 'b') ? [0, 0] : b);
+        for (const [k, to] of turned) { if (pts.length < 2) break; if (k === 'a') pts.reverse(); pts = PORTS.pull(pts.slice(0, -1), pts.at(-1), to); if (k === 'a') pts.reverse(); }
+        if (pts.length < 2 && turned.length > 1) pts = PORTS.join([turned[0][1].slice(0, 2)], turned[1][1], true); // 同一台设备翻过来，两头对调：中间会缩成一点，从两个新触点重新连
+        if (!off && l.a?.on && l.a.on[0].o === l.b?.on?.[0].o && pts.every(q => touch(q, pts[0]))) { const to = portNow(l.b.on[0], l.b.from); if (to) pts = PORTS.join([[...l.pts[0]]], to, true); } // 两头接在同一台、换的图形只剩一个触点：一头接上，另一头留在原处，不缩成看不见的一点
+        if (pts.length > 1) l.p.pts = pts;
+        if (!off) for (const k of ['a', 'b']) if (l[k]?.hosts?.every(h => PORTS.on(h.pts, k === 'a' ? l.p.pts[0] : l.p.pts.at(-1)))) kept.add(l.p.id + k); // 确实还在原来的主管上：途中和别的管线压在一起也不算断开
       }
     }
+    /** 改设备的大小、角度、图形等（不是挪）：接着的管线跟着触点走 */
+    function reshape(list, fn) { const links = tie(list.filter(o => o.type)); fn(); if (links.length) { c.draw(); follow(links); } }
     /** 拖动设备（单台或一组）到 (x, y)：中心吸附，管线跟着走 */
     function shiftTo(d, x, y, e) {
       const dx = round(x - d.x), dy = round(y - d.y); if (!d.moved && !dx && !dy) return; d.moved = true; back(d);
@@ -837,16 +862,17 @@
     /** 只留下真的还接着的那几头。先全部算好再改：几条支管汇在一点时，先改掉的不能被后面的当成主管。ok(管线, 头, 接着的几条) 另外把关 */
     const keepTee = (pipes, ok = () => true) => { for (const [p, tee] of pipes.filter(p => p.tee).map(p => [p, [...p.tee].filter(k => { const on = hostsOf(pipes, p, k); return on.length && ok(p, k, on); }).join('')])) setTee(p, tee); };
     const fresh = new Set(); // 这次操作里刚吸上的头：管线 id + 哪一头
+    const kept = new Set(); // 最后一次 follow 以后确实还在原来主管上的头
     /** 每改一处以后：挪开了、主管删了的，马上当作断开，免得以后碰巧压上又算连着 */
     const unhook = () => {
       if (data.pipes.some(p => p.tee)) { // 原来接着的，改完还得接着同一条：挪过去碰巧压上另一条的不算
-        const was = JSON.parse(last).data.pipes; keepTee(data.pipes, (p, k, on) => { const q = was.find(o => o.id === p.id); if (!q?.tee?.includes(k) || fresh.has(p.id + k)) return true; const ids = new Set(hostsOf(was, q, k).map(h => h.id)); return on.some(h => ids.has(h.id)); });
+        const was = JSON.parse(last).data.pipes; keepTee(data.pipes, (p, k, on) => { const q = was.find(o => o.id === p.id); if (!q?.tee?.includes(k) || fresh.has(p.id + k) || kept.has(p.id + k)) return true; const ids = new Set(hostsOf(was, q, k).map(h => h.id)); return on.some(h => ids.has(h.id)); });
       }
-      fresh.clear();
+      fresh.clear(); kept.clear();
     };
     let nudge = null; // 连着按方向键算一次挪动：途中碰到别的管线端点不带走。选的东西变了、画面另外改过就重新认
     function push_(list, dx, dy) {
-      const key = list.map(o => o.id).join(); if (nudge?.key !== key || nudge.snap !== last) nudge = { key, links: tie(list) };
+      const key = list.map(o => o.id).join(); if (nudge?.key !== key || nudge.snap !== last) nudge = { key, links: tie(list, true) };
       for (const o of list) moveBy(o, dx, dy); follow(nudge.links); changed(); nudge.snap = last;
     }
     const ortho = (a, x, y) => Math.abs(x - a[0]) > Math.abs(y - a[1]) ? [round(x), a[1]] : [a[0], round(y)]; // 管线横平竖直
@@ -867,8 +893,8 @@
     async function dropBack() { if (!await A.ask(t('bgDropAsk'), t('bgDrop'), true)) return; impSeq++; html = ''; await c.setBack(stage, ''); data.items = data.items.filter(i => i.type !== 'html'); sel = cand = null; many = []; changed(); props(); }
 
     // 属性面板
-    const field = (k, el) => [h('label', {}, t(k), el)], num = (o, k, def, opt = {}) => A.number(o[k] ?? def, x => { if (x == null) delete o[k]; else o[k] = x; changed(); }, { required: ['w', 'h'].includes(k), ...opt });
-    const text = (o, k) => h(o.type === 'text' ? 'textarea' : 'input', { value: o[k] || '', maxLength: o.type === 'text' ? 200 : 80, ...(o.type === 'text' ? { rows: 2 } : {}), onchange: e => { o[k] = e.target.value.trim(); if (o.type === 'text') o.h = Math.max(o.h, Math.ceil(o[k].split('\n').length * (o.size || 18) * 1.3)); /* 行多了把框撑高，好点中 */ changed(); renote(); } });
+    const field = (k, el) => [h('label', {}, t(k), el)], num = (o, k, def, opt = {}) => A.number(o[k] ?? def, x => { reshape([o], () => { if (x == null) delete o[k]; else o[k] = x; }); changed(); }, { required: ['w', 'h'].includes(k), ...opt });
+    const text = (o, k) => h(o.type === 'text' ? 'textarea' : 'input', { value: o[k] || '', maxLength: o.type === 'text' ? 200 : 80, ...(o.type === 'text' ? { rows: 2 } : {}), onchange: e => { reshape([o], () => { o[k] = e.target.value.trim(); }); /* 方框会随字加宽 */ if (o.type === 'text') o.h = Math.max(o.h, Math.ceil(o[k].split('\n').length * (o.size || 18) * 1.3)); /* 行多了把框撑高，好点中 */ changed(); renote(); } });
     const colorField = (shapes, redraw) => { const same = k => shapes.every(o => o[k] === shapes[0][k]) ? shapes[0][k] || '' : '';
       const set = (k, x) => { for (const o of shapes) if (x) o[k] = x; else delete o[k]; changed(); if (redraw) redraw(); };
       return [field('fontFamily', sel_([['', t('fontAuto')], ...Object.keys(FONTS).map(k => [k, t('font_' + k)])], same('font'), x => set('font', x))),
@@ -887,7 +913,7 @@
       changed(); props();
     }
     const textStyle = o => o.type === 'text' && !data.panel ? [field('textAlign', sel_(ALIGNS(), o.align || '', x => setAlign([o], x))), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.bold, onchange: e => { if (e.target.checked) o.bold = true; else delete o.bold; changed(); } }), t('bold'))] : [];
-    const check = (o, k, l) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o[k], onchange: e => { if (e.target.checked) o[k] = true; else delete o[k]; changed(); } }), t(l));
+    const check = (o, k, l) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o[k], onchange: e => { reshape([o], () => { if (e.target.checked) o[k] = true; else delete o[k]; }); changed(); } }), t(l));
     const unwait = (o, k) => { if (o.wait) { delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; } };
     const bind = (o, k, l) => [field(l, A.picker(o.bind[k], id => { if (id !== o.bind[k] && !(id != null && o.wait?.[k])) /* 给等着的信号选点：第几位、系数是文件里写好的，留着 */ for (const x of { run: ['on', 'inv', 'runBit'], fault: ['invF', 'faultBit'], value: ['mul'], level: ['min', 'max'], back: ['backBit', 'backOn', 'invB', 'backRun'] }[k] || []) delete o.bind[x]; if (id == null) delete o.bind[k]; else { o.bind[k] = id; unwait(o, k); } /* 换了点，原来的界限不能留着 */ changed(); props(); }, { label: t(l) })),
       o.wait?.[k] && h('div', { class: 'waitNote' }, t('waitNote', { x: o.wait[k].join(':') }), h('button', { onclick: () => { unwait(o, k); changed(); props(); } }, t('waitDrop')))];
@@ -898,21 +924,21 @@
     function angles(list) {
       const all = list.map(o => DRAW.angles(o.type)), now = list.map(o => o.rot || 0), same_ = now.every(a => a === now[0]) ? now[0] : null, fix = all[0].filter(a => all.every(x => x.includes(a))), belt = list.every(o => o.type === 'conveyor');
       const icon = a => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '-15 -13 30 26'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = `<g transform="rotate(${a})" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${belt ? '<rect x="-12" y="-2" width="24" height="6" rx="3"/><path d="M-7 -6H7" stroke-dasharray="3 2.5"/>' : '<path d="M-8 -5H8V5H-8Z"/><path d="M0 -5V-11M-3 -8L0 -11L3 -8"/>'}</g>`; return s; };
-      const box = h('div', { class: 'angles', role: 'group', 'aria-label': t('rot') }), pick = a => { if (!fix.includes(a)) return; /* 旧角度那一格只是告诉人现在是多少 */ for (const o of list) if (o.type === 'text') hug(o, true); /* 先收框，字原地转 */ for (const o of list) if (a) { o.rot = a; o.neat = true; } else { delete o.rot; delete o.neat; } changed(); fill(a); box.querySelector('.on')?.focus(); };
+      const box = h('div', { class: 'angles', role: 'group', 'aria-label': t('rot') }), pick = a => { if (!fix.includes(a)) return; /* 旧角度那一格只是告诉人现在是多少 */ for (const o of list) if (o.type === 'text') hug(o, true); /* 先收框，字原地转 */ reshape(list, () => { for (const o of list) if (a) { o.rot = a; o.neat = true; } else { delete o.rot; delete o.neat; } }); changed(); fill(a); box.querySelector('.on')?.focus(); };
       const fill = at => box.replaceChildren(...(at == null || fix.includes(at) ? fix : [...fix, at]).map(a => h('button', { type: 'button', class: a === at ? 'on' : '', 'aria-pressed': String(a === at), onclick: () => pick(a) }, icon(a), `${a === 180 ? '' : a > 0 ? '+' : a < 0 ? '−' : ''}${Math.abs(a)}°`)));
       fill(same_); return box;
     }
     const autoNote = o => { const a = [['nZh', 'zh'], ['nSr', 'sr'], ['nEn', 'en']].map(([k, c]) => [k, A.texts.source(o, 'label_', c), A.texts.pick(o, 'label_', c)]).filter(([, own, now]) => own != null && now !== own); return note = h('p', { class: 'muted' }, a.length > 0 && t('txAuto'), a.flatMap(([k, , now]) => [h('br'), `${t(k)}: ${now}`])); };
     function multiProps() {
       const list = objs(), shapes = list.filter(o => !o.pts), turnable = list.filter(canTurn), btn = (k, fn, off) => h('button', { onclick: fn, disabled: off }, t(k));
-      const one = list[0].grp && list.every(o => o.grp === list[0].grp), n = units(list).length, allLocked = list.every(o => o.lock);
+      const one = list[0].grp && list.every(o => o.grp === list[0].grp), n = freeUnits(list).length, allLocked = list.every(o => o.lock);
       side.replaceChildren(h('h3', {}, t(one ? 'groupN' : 'multiN', { x: list.length })),
         h('div', { class: 'row' }, one ? btn('ungrp', ungroup) : btn('grp', group), btn(allLocked ? 'unlockPos' : 'lockPos', () => setLock(list)), list.some(o => o.type === 'text') && btn('centerText', centerText)),
         h('h3', {}, t('alignH')), n > 1 && h('p', { class: 'muted' }, t('anchorHint')), n > 1 && h('div', { class: 'row', style: 'margin-bottom:6px' }, btn('nextAnchor', nextAnchor)), h('div', { class: 'alignGrid' }, btn('alLeft', () => align('left'), n < 2), btn('alCenter', () => align('center'), n < 2), btn('alRight', () => align('right'), n < 2), btn('alTop', () => align('top'), n < 2), btn('alMiddle', () => align('middle'), n < 2), btn('alBottom', () => align('bottom'), n < 2)),
         h('h3', {}, t('spreadH')), h('div', { class: 'row' }, btn('spreadX', () => spread('x'), n < 3), btn('spreadY', () => spread('y'), n < 3)),
         h('h3', {}, t('sameH')), h('div', { class: 'row' }, btn('sameW', () => same('w'), shapes.length < 2), btn('sameHt', () => same('h'), shapes.length < 2)),
         ...(turnable.length ? [h('h3', {}, t('rotH')), angles(turnable)] : []),
-        h('div', { class: 'form', style: 'margin-top:14px' }, h('label', {}, t('fontSize')), A.number(shapes.every(o => o.size === shapes[0]?.size) ? shapes[0]?.size : null, x => { for (const o of shapes) if (x == null) delete o.size; else o.size = x; changed(); }, { min: 8, max: 80 }), ...(shapes.length ? colorField(shapes) : []), ...(shapes.some(o => o.type === 'text') ? [h('label', {}, t('textAlign'), sel_(ALIGNS(), shapes.filter(o => o.type === 'text').every((o, i, a) => o.align === a[0].align) ? shapes.find(o => o.type === 'text').align || '' : '', x => setAlign(shapes.filter(o => o.type === 'text'), x)))] : [])),
+        h('div', { class: 'form', style: 'margin-top:14px' }, h('label', {}, t('fontSize')), A.number(shapes.every(o => o.size === shapes[0]?.size) ? shapes[0]?.size : null, x => { reshape(shapes, () => { for (const o of shapes) if (x == null) delete o.size; else o.size = x; }); changed(); }, { min: 8, max: 80 }), ...(shapes.length ? colorField(shapes) : []), ...(shapes.some(o => o.type === 'text') ? [h('label', {}, t('textAlign'), sel_(ALIGNS(), shapes.filter(o => o.type === 'text').every((o, i, a) => o.align === a[0].align) ? shapes.find(o => o.type === 'text').align || '' : '', x => setAlign(shapes.filter(o => o.type === 'text'), x)))] : [])),
         h('div', { class: 'row', style: 'margin-top:14px' }, btn('copy', () => paste(structuredClone(list))), btn('front', () => order(true)), btn('back', () => order(false)), h('button', { class: 'danger', onclick: remove }, t('del'))),
         h('p', { class: 'muted' }, t('multiKeys')));
     }
@@ -942,7 +968,7 @@
       const groupBtn = data.panel && o.type === 'frame' && h('div', { class: 'varBox' }, h('button', { class: 'primary', onclick: () => A.panel.editRows(data, o.id, next => { data.items = next.items; data.h = next.h; changed(); props(); }) }, t('editVars')));
       const kinds = DRAW.TYPES.filter(k => !['value', 'text', 'frame', 'button'].includes(k)); if (DRAW.isPart(o.type) && !kinds.includes(o.type)) kinds.push(o.type); // 换图形：位置、名称、信号、变量都留着（用户 2027-01-02）；新图形画不出来的信号在弹窗里看，不要了自己解开
       const has = (...ks) => ks.some(k => o.bind[k] != null || o.wait?.[k]);
-      const swap = k => { const [dw, dh] = DRAW.size(k), z = Math.sqrt(o.w * o.h / (dw * dh)), w = Math.max(20, Math.round(dw * z)), hh = Math.max(20, Math.round(dh * z)); /* 中心不动，占地差不多，按新图形的比例 */ o.x = Math.round(o.x + (o.w - w) / 2); o.y = Math.round(o.y + (o.h - hh) / 2); o.w = w; o.h = hh; o.type = k; const hidden = (!DRAW.can(k, 'run') && has('run', 'fault')) || (!DRAW.can(k, 'level') && has('level')) || (['orebin', 'cyclonering'].includes(k) && has('value')) || (!canBack({ type: k }) && has('back')); if (!DRAW.tint(k)) delete o.liquid; if (k === 'orebin') { delete o.flip; } else for (const x of ['high', 'drop', 'span', 'angle']) delete o[x]; if (k !== 'cyclonering') for (const v of o.vars || []) for (const x of RINGKEYS) delete v[x]; if (!DRAW.turns(k)) delete o.rev; if (o.rot && !DRAW.angles(k).includes(o.rot)) { delete o.rot; delete o.neat; } const more = isMulti({ type: k }) ? (o.vars || []).filter(v => v.show).length - MAX_PROBES : 0, notes = [hidden && t('swapKept'), more > 0 && t(isRing(o) ? 'ringCut' : 'pileCut', { x: MAX_PROBES, y: more })].filter(Boolean); if (notes.length) A.toast(notes.join(' '), 6000); changed(); props(); };
+      const swap = k => { const links = tie([o]), [dw, dh] = DRAW.size(k), z = Math.sqrt(o.w * o.h / (dw * dh)), w = Math.max(20, Math.round(dw * z)), hh = Math.max(20, Math.round(dh * z)); /* 中心不动，占地差不多，按新图形的比例 */ o.x = Math.round(o.x + (o.w - w) / 2); o.y = Math.round(o.y + (o.h - hh) / 2); o.w = w; o.h = hh; o.type = k; const hidden = (!DRAW.can(k, 'run') && has('run', 'fault')) || (!DRAW.can(k, 'level') && has('level')) || (['orebin', 'cyclonering'].includes(k) && has('value')) || (!canBack({ type: k }) && has('back')); if (!DRAW.tint(k)) delete o.liquid; if (k === 'orebin') { delete o.flip; } else for (const x of ['high', 'drop', 'span', 'angle']) delete o[x]; if (k !== 'cyclonering') for (const v of o.vars || []) for (const x of RINGKEYS) delete v[x]; if (!DRAW.turns(k)) delete o.rev; if (o.rot && !DRAW.angles(k).includes(o.rot)) { delete o.rot; delete o.neat; } const more = isMulti({ type: k }) ? (o.vars || []).filter(v => v.show).length - MAX_PROBES : 0, notes = [hidden && t('swapKept'), more > 0 && t(isRing(o) ? 'ringCut' : 'pileCut', { x: MAX_PROBES, y: more })].filter(Boolean); if (notes.length) A.toast(notes.join(' '), 6000); if (links.length) { c.draw(); follow(links); } changed(); props(); };
       const varBox = (hasVars(o.type) || o.vars?.length) && !data.panel && h('div', { class: 'varBox' }, h('h3', {}, t('vars')), h('p', { class: 'muted' }, o.vars?.length ? t('varsN', { x: o.vars.length, y: isMulti(o) ? probes(o).length : onCard(o).length }) : t('varsNone')), h('button', { class: 'primary', onclick: () => editVars(o) }, t('editVars')), isMulti(o) && h('p', { class: 'muted' }, t(isPile(o) ? 'pileHint' : 'ringHint')), isMulti(o) && o.vars?.filter(v => v.show).length > MAX_PROBES && h('p', { class: 'muted' }, t(isPile(o) ? 'pileCut' : 'ringCut', { x: MAX_PROBES, y: o.vars.filter(v => v.show).length - MAX_PROBES })), onCard(o).length > 0 && h('p', { class: 'muted' }, t('cardHint')));
       side.replaceChildren(h('h3', {}, kindOf(o)), ...cardNote, ...(varBox ? [varBox] : []), ...(groupBtn ? [groupBtn] : []), f(kinds.includes(o.type) && field('swap', sel_(kinds.map(k => [k, kindOf({ type: k })]), o.type, swap)), field('nZh', text(o, 'label_zh')), field('nSr', text(o, 'label_sr')), field('nEn', text(o, 'label_en')), ...textStyle(o), ...colorField([o]), autoNote(o),
         (DRAW.can(o.type, 'run') || has('run', 'fault')) && [runBox, faultBox], (canBack(o) || has('back')) && backBox, /* 部件改过、不再有这种信号，已经绑的还要能解开 */
