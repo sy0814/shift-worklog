@@ -296,6 +296,13 @@ const DRAW = (() => {
   }
   const flagOf = (g, st) => { const flag = g.querySelector(':scope>.flag'); if (flag && flag.textContent !== (st.flag || '')) flag.textContent = st.flag || ''; };
   const pipePath = pts => pts.map((p, i) => (i ? 'L' : 'M') + p[0] + ' ' + p[1]).join('');
-  const pipe = p => `<path class="pipeBody" d="${pipePath(p.pts)}"/><path class="pipeFlow" d="${pipePath(p.pts)}"/>`;
+  /** 起点那头缩短 by；那一段不够长就只留一点点 */
+  const trim = (pts, by) => { if (!by) return pts; const [a, b] = pts, n = Math.hypot(b[0] - a[0], b[1] - a[1]), k = n ? Math.min(by, Math.max(0, n - .5)) / n : 0; return [[+(a[0] + (b[0] - a[0]) * k).toFixed(2), +(a[1] + (b[1] - a[1]) * k).toFixed(2)], ...pts.slice(1)]; };
+  /** cut = { a, b }：接在别的管线上的那头缩短多少。管身那头是平的，流动条再短一个圆头 */
+  const pipe = (p, cut) => {
+    if (!cut) return `<path class="pipeBody" d="${pipePath(p.pts)}"/><path class="pipeFlow" d="${pipePath(p.pts)}"/>`;
+    const round = (p.thick || 8) / 4, both = k => [...trim([...trim(p.pts, cut.a && cut.a + k)].reverse(), cut.b && cut.b + k)].reverse(), dot = q => `<path class="pipeBody" d="M${q[0]} ${q[1]}h0"/>`;
+    return `<path class="pipeBody flatEnd" d="${pipePath(both(0))}"/>${cut.a ? '' : dot(p.pts[0])}${cut.b ? '' : dot(p.pts.at(-1))}<path class="pipeFlow" d="${pipePath(both(round))}"/>`;
+  };
   return { esc, get TYPES() { return [...OWN, ...[...added].filter(([, p]) => p.active).map(([k]) => k)]; }, isPart: type => /^part_/.test(type), opens, addPart, clearParts, liquid: partLiquid, LIQUID, COLOR, tint, can, size: t => [of(t)[0], of(t)[1]], shape, item, foot, sloped, boxy, angles, turns, apply, pipe, pipePath, surface };
 })();

@@ -117,5 +117,55 @@ const PORTS = (() => {
     for (let i = 1; i < out.length; i++) { if (i < out.length - 1 && line(keep.at(-1), out[i], out[i + 1])) continue; keep.push(out[i]); } // 台阶挪平了就去掉多余的点，来回挪不会越积越多
     return [ends[0], ...keep.slice(1, -1), ends[1]]; // 两头准准地落在触点上，差 0.01 下次就认不出来了
   }
-  return { has: type => !!T[type] || inLib(type) || NONE.includes(type), of: o => inLib(o.type) ? lib(o) : T[o.type]?.(o.w, o.h, o) || [], place, join, pull, trail };
+  // ---- 管线接管线（三通、汇流、首尾相接）----
+  const LINE = .02; // 存两位小数，离中心线这么近就算在线上
+  const near1 = (v, a, b) => Math.min(Math.max(a, b), Math.max(Math.min(a, b), v)), dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  /** 一段管线：k = 1 横的（y 固定）、0 竖的；斜的没有 k */
+  const segs = pts => pts.slice(1).map((b, i) => ({ i, a: pts[i], b, k: same(pts[i][1], b[1]) ? 1 : same(pts[i][0], b[0]) ? 0 : null }));
+  /** 离 q 最近的点，q 在这一段里的落点 */
+  function foot(s, q) { const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1], n = dx * dx + dy * dy, t = n ? near1(((q[0] - s.a[0]) * dx + (q[1] - s.a[1]) * dy) / n, 0, 1) : 0; return [s.a[0] + dx * t, s.a[1] + dy * t]; }
+  /** q 在不在这条管线的中心线上 */
+  const on = (pts, q) => segs(pts).some(s => dist(foot(s, q), q) < LINE);
+  /** 鼠标 (x, y) 附近能接到这条管线的哪里：先两头，再横平竖直的中段（斜段中间不接）。far = 多近才吸；from = 支管的上一个点；snap = 取整到网格。
+      返回 [x, y, 从哪一侧接进来, 离鼠标多远, 是不是中段] */
+  function land(pts, x, y, far, from, snap) {
+    const side = (q, k) => !from ? null : k === 1 ? (from[1] > q[1] ? 'b' : 't') : k === 0 ? (from[0] > q[0] ? 'r' : 'l') : Math.abs(from[0] - q[0]) > Math.abs(from[1] - q[1]) ? (from[0] > q[0] ? 'r' : 'l') : from[1] > q[1] ? 'b' : 't';
+    const ends = [pts[0], pts.at(-1)].map(q => [...q, side(q), dist(q, [x, y]), false]).filter(q => q[3] <= far).sort((a, b) => a[3] - b[3]); if (ends.length) return ends[0];
+    let best = null;
+    for (const s of segs(pts)) {
+      if (s.k == null) continue; const q = foot(s, [x, y]), d = dist(q, [x, y]); if (d > far || (best && best[3] <= d)) continue;
+      const j = 1 - s.k, v = from && Math.abs(from[j] - q[j]) <= far ? from[j] : snap(q[j]); // 和上一个点对齐，支管就是直的；否则落在网格上
+      q[j] = v === near1(v, s.a[j], s.b[j]) ? v : fx(q[j]); q[s.k] = s.a[s.k]; best = [q[0], q[1], side(q, s.k), d, true];
+    }
+    return best;
+  }
+  /** 支管接到主管：最后一段一定垂直于主管，离得再近也不斜着、不贴着主管走 */
+  function tee(pts, to) {
+    const a = pts.at(-1), end = [to[0], to[1]], j = flat(to[2]) ? 0 : 1; // 竖着接进来：先把 x 走到位
+    const k = [...end]; k[j] = a[j]; return tidy([...pts, ...(same(k[0], a[0]) && same(k[1], a[1]) ? [] : [k]), end]);
+  }
+  /** 拖管线的一头接到主管（参数同 pull） */
+  function meet(rest, old, to) {
+    const n = rest.at(-1), h = same(n[1], old[1]), v = same(n[0], old[0]);
+    return (h || v) && !(h && flat(to[2])) && !(v && !flat(to[2])) ? tee(rest, to) : pull(rest, old, to);
+  }
+  /** 从主管上起头的支管：接到设备时别贴着主管走，先垂直离开。k = 起点那段主管的方向 */
+  function leave(pts, k) {
+    if (pts.length !== 3 || k == null) return pts; const [a, b, c] = pts, j = 1 - k; if (!same(a[k], b[k]) || same(a[j], b[j]) || Math.abs(c[k] - a[k]) < 20) return pts;
+    const mid = Math.round((a[k] + c[k]) / 20) * 10, m1 = [...a], m2 = [...c]; m1[k] = m2[k] = mid; return [a, m1, m2, c];
+  }
+  /** 主管从 was 变成 now，原来接在 q 的支管现在该接哪。两头跟两头；中段留在原来那一段上，只垂直于主管挪，那段短到够不着就到它的端点 */
+  function ride(was, now, q) {
+    for (const i of [0, -1]) if (dist(was.at(i), q) < LINE) return [...now.at(i)];
+    const s = segs(was).filter(s => dist(foot(s, q), q) < LINE)[0], list = segs(now); if (!s) return null;
+    const to = n => { const p = s.k != null && n.k === s.k ? [0, 1].map(i => i === s.k ? n.a[i] : near1(q[i], n.a[i], n.b[i])) : foot(n, q); return p.map(fx); };
+    const kept = now.length === was.length && list[s.i].k === s.k ? list[s.i] : null; if (kept) return to(kept);
+    const along = list.filter(n => s.k != null && n.k === s.k).map(to), pool = along.length ? along : list.map(to), gap = p => s.k == null ? 0 : Math.abs(p[1 - s.k] - q[1 - s.k]); // 先看够不够得着，再看远近
+    return pool.sort((a, b) => gap(a) - gap(b) || dist(a, q) - dist(b, q))[0];
+  }
+  /** 整条平移了多少；形状变了 = null */
+  function slid(was, now) { const d = [0, 1].map(k => now[0][k] - was[0][k]); return was.length === now.length && was.every((p, i) => [0, 1].every(k => Math.abs(now[i][k] - p[k] - d[k]) < LINE)) ? d : null; }
+  /** 接在 q 的是主管中段时，那一段的方向；两头或不在线上 = undefined */
+  const way = (pts, q) => [pts[0], pts.at(-1)].some(p => dist(p, q) < LINE) ? undefined : segs(pts).find(s => dist(foot(s, q), q) < LINE)?.k;
+  return { on, land, tee, meet, leave, ride, slid, way, has: type => !!T[type] || inLib(type) || NONE.includes(type), of: o => inLib(o.type) ? lib(o) : T[o.type]?.(o.w, o.h, o) || [], place, join, pull, trail };
 })();
