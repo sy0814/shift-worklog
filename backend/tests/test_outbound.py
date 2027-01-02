@@ -192,6 +192,8 @@ def test_overlaps_escapes_and_keys():
         assert r.restore(masked) == text
     mail = json.dumps({"content": "first\nprobni@example.test"})
     assert "probni" not in r.mask(mail) and json.loads(r.mask(mail)) and r.restore(r.mask(mail)) == mail
+    path = r"C:\Users\u1234@example.test"
+    assert "u1234" not in r.mask(path) and r.restore(r.mask(path)) == path
     args = '{"PUMP_ID": "Test User"}'
     assert json.loads(r.restore(r.mask(args))) == json.loads(args)
 

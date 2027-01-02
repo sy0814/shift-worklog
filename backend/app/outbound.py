@@ -100,7 +100,8 @@ def _people() -> tuple[list[str], list[str]]:
 _KEEP = re.compile(r'(?:NAME|NO|TAG|MAIL|TEL|ID|IP|MAC)_X\d{2,}|PERSON_\d{2,}|"[a-z][a-z0-9_]*"(?=\s*:)|_')
 
 
-_ESCAPE = re.compile(r"\\(?:u[0-9a-fA-F]{4}|[nrtbf])")
+# 发出去的 JSON 不转中文，\\uXXXX 只会是控制字符；路径里的 \\u1234 不算
+_ESCAPE = re.compile(r"\\(?:u00[01][0-9a-fA-F]|[nrtbf])")
 
 
 def _spaced(text: str) -> str:
