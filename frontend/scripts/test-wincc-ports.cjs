@@ -92,6 +92,7 @@ assert.equal(P.land(host, 50, 20, 8, null, ten), null)
 assert.equal(P.land([[0, 0], [100, 100]], 50, 52, 8, null, ten), null) // 斜段中间不接
 assert.deepEqual(js(P.tee([[200, 8]], [40, 0, 'b'])), [[200, 8], [40, 8], [40, 0]]) // 离得再近也垂直接入
 assert.deepEqual(js(P.tee([[40, 80]], [40, 0, 'b'])), [[40, 80], [40, 0]])
+assert.deepEqual(js(P.meet([[100, 100]], [100, 200], [200, 110, 't', 0, true])), [[100, 100], [200, 100], [200, 110]]) // 不贴着主管走
 assert.deepEqual(js(P.leave([[40, 0], [90, 0], [90, 60]], 1)), [[40, 0], [40, 30], [90, 30], [90, 60]]) // 不贴着主管走
 assert.deepEqual(js(P.leave([[40, 0], [40, 60], [90, 60]], 1)), [[40, 0], [40, 60], [90, 60]])
 const ride = (now, q, was = host) => js(P.ride(was, now, q))

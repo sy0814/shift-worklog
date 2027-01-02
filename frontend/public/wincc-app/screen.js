@@ -638,7 +638,7 @@
       const groups = new Map(); for (const o of made) if (o.grp) groups.set(o.grp, (groups.get(o.grp) || 0) + 1); const renamed = new Map([...groups].filter(([, n]) => n > 1).map(([g]) => [g, newId()]));
       for (const o of made) { delete o.lock; if (renamed.has(o.grp)) o.grp = renamed.get(o.grp); else delete o.grp; o.id = ids.get(o.id); if (ids.has(o.g)) o.g = ids.get(o.g); else if (o.g != null && !data.items.some(i => i.type === 'frame' && i.id === o.g)) delete o.g; /* 从别的画面粘来的分组这里没有 */ moveBy(o, 20, 20); }
       if (data.panel && !freeRows(made, src)) { A.toast(t('pnFull'), 5000); return; }
-      const pipes_ = made.filter(o => o.pts); for (const o of pipes_) keepTee(o, pipes_); // 一起复制的才仍然连着
+      const pipes_ = made.filter(o => o.pts); keepTee(pipes_); // 一起复制的才仍然连着
       for (const o of made) (o.pts ? data.pipes : data.items).push(o);
       sel = null; many = made.map(o => o.id); if (made.length === 1) { sel = many[0]; many = []; } changed(); props();
     }
@@ -777,11 +777,11 @@
     /** 拖管线的一个点到 (x, y)：中间的拐点随便拖；两头的会吸到触点，并保持横平竖直 */
     function pullTo(d, x, y, e) {
       const { o, pt, pts } = d, end = pt === 0 || pt === pts.length - 1; o.pts = structuredClone(pts); spots = null;
-      const which = pt ? 'b' : 'a', mark = is => setTee(o, [...'ab'].filter(k => k === which ? is : d.tee?.includes(k)).join('')), done = () => { follow(d.links); paint(); }; setTee(o, d.tee);
+      const which = pt ? 'b' : 'a', mark = is => setTee(o, [...'ab'].filter(k => k === which ? is : d.tee?.includes(k)).join('')), done = () => { follow(d.links); /* 支管始终跟着：这里的 Alt 是自由摆放，不是断开 */ paint(); }; setTee(o, d.tee); fresh.delete(o.id + which);
       if (!end || e.altKey) { o.pts[pt] = [round(x), round(y)]; if (end) mark(false); done(); return; }
       const port = portAt(x, y, e), rest = pt ? pts.slice(0, -1) : pts.slice(1).reverse(), line = port ? null : lineAt(x, y, e, rest.at(-1), o), hot = port || line?.q;
       const to = line ? PORTS.meet(rest, pts[pt], hot) : PORTS.pull(rest, pts[pt], hot || [round(x), round(y)]);
-      if (to.length > 1) { o.pts = pt ? to : to.reverse(); mark(!!line); } /* 拖到另一头上了：不算 */ done(); over.insertAdjacentHTML('beforeend', portMarks(x, y, hot, e, line));
+      if (to.length > 1) { o.pts = pt ? to : to.reverse(); mark(!!line); if (line) fresh.add(o.id + which); } /* 拖到另一头上了：不算 */ done(); over.insertAdjacentHTML('beforeend', portMarks(x, y, hot, e, line));
     }
     /** 正在画的管线接上 (x, y) 以后的全部点 */
     function routed(x, y, e) {
@@ -805,7 +805,9 @@
       rest = rest.filter(l => live.has(l.p.id)); for (const l of rest) for (const k of ends) if (!moves(l[k])) l[k] = null;
       // 先算主管再算支管；绕成一圈的，解不开的那头当作不动
       const ready = new Set(moving.filter(o => o.pts).map(o => o.id)), out = [], waits = w => w?.hosts && !w.hosts.every(h => ready.has(h.id));
-      while (rest.length) { let i = rest.findIndex(l => !ends.some(k => waits(l[k]))); if (i < 0) { i = 0; for (const k of ends) if (waits(rest[0][k])) rest[0][k] = null; } const [l] = rest.splice(i, 1); ready.add(l.p.id); out.push(l); }
+      while (rest.length) { let i = rest.findIndex(l => !ends.some(k => waits(l[k]))); if (i < 0) { // 只断圈里的一处，圈外的支管照样跟
+        const next = l => { for (const k of ends) if (waits(l[k])) { const h = l[k].hosts.find(h => !ready.has(h.id)); return { k, to: rest.find(r => r.p === h) }; } }; let l = rest[0]; for (const seen = new Set(); !seen.has(l); l = next(l).to) seen.add(l); l[next(l).k] = null; continue;
+      } const [l] = rest.splice(i, 1); ready.add(l.p.id); out.push(l); }
       return out;
     }
     /** 设备挪好以后调，总是从 tie 那一刻的样子算。off = 按着 Alt：管线留在原地 */
@@ -827,10 +829,16 @@
     /** 回到拖动之前的位置 */
     function back(d) { for (const { q, from } of d.group || [{ q: d.o, from: { x: d.ox, y: d.oy } }]) if (q.pts) q.pts = structuredClone(from.pts); else { q.x = from.x; q.y = from.y; } for (const l of d.links) l.p.pts = structuredClone(l.pts); }
     const setTee = (p, tee) => { if (tee) p.tee = tee; else delete p.tee; };
-    /** 只留下真的还接着的那几头 */
-    const keepTee = (p, pipes) => { if (p.tee) setTee(p, [...p.tee].filter(k => hostsOf(pipes, p, k).length).join('')); };
+    /** 只留下真的还接着的那几头。先全部算好再改：几条支管汇在一点时，先改掉的不能被后面的当成主管。ok(管线, 头, 接着的几条) 另外把关 */
+    const keepTee = (pipes, ok = () => true) => { for (const [p, tee] of pipes.filter(p => p.tee).map(p => [p, [...p.tee].filter(k => { const on = hostsOf(pipes, p, k); return on.length && ok(p, k, on); }).join('')])) setTee(p, tee); };
+    const fresh = new Set(); // 这次操作里刚吸上的头：管线 id + 哪一头
     /** 每改一处以后：挪开了、主管删了的，马上当作断开，免得以后碰巧压上又算连着 */
-    const unhook = () => { for (const p of data.pipes) keepTee(p, data.pipes); };
+    const unhook = () => {
+      if (data.pipes.some(p => p.tee)) { // 原来接着的，改完还得接着同一条：挪过去碰巧压上另一条的不算
+        const was = JSON.parse(last).data.pipes; keepTee(data.pipes, (p, k, on) => { const q = was.find(o => o.id === p.id); if (!q?.tee?.includes(k) || fresh.has(p.id + k)) return true; const ids = new Set(hostsOf(was, q, k).map(h => h.id)); return on.some(h => ids.has(h.id)); });
+      }
+      fresh.clear();
+    };
     let nudge = null; // 连着按方向键算一次挪动：途中碰到别的管线端点不带走。选的东西变了、画面另外改过就重新认
     function push_(list, dx, dy) {
       const key = list.map(o => o.id).join(); if (nudge?.key !== key || nudge.snap !== last) nudge = { key, links: tie(list) };

@@ -147,7 +147,8 @@ const PORTS = (() => {
   /** 拖管线的一头接到主管（参数同 pull） */
   function meet(rest, old, to) {
     const n = rest.at(-1), h = same(n[1], old[1]), v = same(n[0], old[0]);
-    return (h || v) && !(h && flat(to[2])) && !(v && !flat(to[2])) ? tee(rest, to) : pull(rest, old, to);
+    if ((h || v) && !(h && flat(to[2])) && !(v && !flat(to[2]))) return tee(rest, to);
+    const r = pull(rest, old, to), a = r.at(-2), b = r.at(-1); return to[4] && (h || v) && a && !same(a[flat(to[2]) ? 1 : 0], b[flat(to[2]) ? 1 : 0]) ? tee(rest, to) : r; // 接中段：最后一段不能贴着主管走
   }
   /** 从主管上起头的支管：接到设备时别贴着主管走，先垂直离开。k = 起点那段主管的方向 */
   function leave(pts, k) {
