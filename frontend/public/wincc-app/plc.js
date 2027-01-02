@@ -35,7 +35,7 @@ Object.assign(TXT, {
   P.headOf = rows => {
     for (let i = 0; i < Math.min(rows.length, 20); i++) {
       if (A.vars.isName(rows[i][0] || '')) {
-        const cells = rows[i].map(fold), cols = {}; let clear = true; for (const k of KEYS) { const hit = cells.flatMap((c, j) => j && HEAD[k].includes(c) ? [j] : []); if (hit.length === 1) cols[k] = hit[0]; else clear = false; }
+        const cells = rows[i].map(fold), cols = {}; let clear = !rows[i].some(x => /^\s*(\d+|DB\s*\d.*)\s*$/i.test(x)); /* 表头里不会有数字、地址，有就是数据行 */ for (const k of KEYS) { const hit = cells.flatMap((c, j) => j && HEAD[k].includes(c) ? [j] : []); if (hit.length === 1) cols[k] = hit[0]; else clear = false; }
         if (clear || cells.filter(Boolean).length > 1) return { at: i, cols, width: cells.length, other: !clear };
       } else if (known(rows[i]) || rows[i].filter(x => x.trim()).length > 5) break;
     }
