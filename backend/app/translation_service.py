@@ -603,7 +603,10 @@ def _translate_spare(spare_id: int) -> str:
     except translator.TranslationError as error:
         log.warning("translate spare %s failed: %s", spare_id, error)
         return "pending"
+    from .spare_service import lock_catalog
     with SessionLocal() as db:
+        # 先锁车间再锁备件，和自检、合并同序：名称、备注分两次写同一行，第二次会等车间
+        lock_catalog(db, db.scalar(select(SparePart.department_id).where(SparePart.id == spare_id)))
         part = db.get(SparePart, spare_id, with_for_update=True)
         if part is None:
             return "missing"

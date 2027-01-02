@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select, update
 
 from . import audit, equipment_access, spare_duplicates, spare_issue_service, spare_service
+from .db import begin_sqlite_write
 from .models import (Department, SpareBalance, SpareCodeHistory, SpareIssue, SpareMerge, SpareMovement,
                      SparePart, SpareUsage, utcnow)
 
@@ -76,12 +77,9 @@ def _locations(keep, source):
 def reconcile(db, user, dept, issue_id, keep_id, *, who, token=None):
     """Calculate the same plan for both endpoints. Only a matching confirmation can write."""
     applying = token is not None
-    if applying:
-        db.scalar(select(Department.id).where(Department.id == dept).with_for_update())
-        # SQLite ignores FOR UPDATE. Acquire the write lock before reading the pair.
-        if db.get_bind().dialect.name == "sqlite":
-            db.execute(update(SpareIssue).where(SpareIssue.id == issue_id,
-                       SpareIssue.department_id == dept).values(updated_at=SpareIssue.updated_at))
+    # 预览也锁：分几次读申请和库存，中间有人取消申请会误报账不平。SQLite 不认 FOR UPDATE，先拿整库写锁
+    begin_sqlite_write(db)
+    db.scalar(select(Department.id).where(Department.id == dept).with_for_update())
     query = select(SpareIssue).where(SpareIssue.id == issue_id, SpareIssue.department_id == dept,
                                      SpareIssue.origin == "self_check", SpareIssue.visibility == "department")
     issue = db.scalar(query.with_for_update() if applying else query)
