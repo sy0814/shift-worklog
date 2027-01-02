@@ -14,7 +14,7 @@ from ..config import get_settings
 from ..db import begin_sqlite_write
 from ..models import (Equipment, EquipmentPoint, ExperienceCard, HealthBaseline, HealthCase, HealthSetup, Task,
                       TaskEquipment, User, WinccEvent, WinccPoint)
-from ..wincc import anomalies, health, library, scope
+from ..wincc import anomalies, health, library, scope, screen_scale
 from ..wincc.health_templates import BUILTINS
 from ..wincc.signals import is_signal
 from ..wincc.store import history
@@ -201,8 +201,10 @@ def detail(eid: int, db: DB, w: View, pid: Target):
     e = _device(db, w, pid, eid)
     setup = _setup(db, eid, pid)
     linked = _linked(db, eid, pid)
+    displays = screen_scale.shown(db, pid)
     points = [dict(id=p.id, source=p.source, item_id=p.item_id, names=_names(p), unit=p.unit, kind=p.kind,
-                   checked=p.name_checked) for _, p in linked]
+                   checked=p.name_checked, screen=sorted({(mul, label or screen_scale.unit(p.unit))
+                                                          for mul, label in displays.get(p.id, ())})) for _, p in linked]
     signals = {name: [dict(id=p.id, bit=getattr(link, name + "_bit")) for link, p in linked if is_signal(link, name)]
                for name in ("run", "fault")}
     config = setup.config if setup else {}
@@ -227,7 +229,9 @@ def detail(eid: int, db: DB, w: View, pid: Target):
     by_id = {p.id: p for _, p in linked}
     quality = []
     # 按原始配置查：取消关联 / 停用的点不参与计算，但要提示
-    for key, (ids, scale) in health.bound(setup.config).items():
+    slots = config.get("slots") or {}
+    used, scale_issues = screen_scale.resolve(db, setup, slots, data.items)
+    for key, (ids, scale) in health.bound(config | {"slots": used}).items():  # scale 空 = 画面说法不一
         spec = data.items[key]
         for i in ids:
             p, issues = by_id.get(i), []
@@ -243,8 +247,12 @@ def detail(eid: int, db: DB, w: View, pid: Target):
                     issues.append("stuck")
                 if i in data.bad:
                     issues.append("range")
-                if p.unit and spec["unit"] and p.unit.replace("°C", "℃").lower() != spec["unit"].lower() and scale == 1:
-                    issues.append("unit")
+                if key in scale_issues:
+                    issues.append(scale_issues[key])
+                elif (p.unit and spec["unit"] and screen_scale.unit(p.unit) != screen_scale.unit(spec["unit"])
+                      and scale == 1
+                      and screen_scale.unit(spec["unit"]) not in {label for _, label in displays.get(i, ())}):
+                    issues.append("unit")  # 画面上按模板的单位显示过的不算
             if p is not None and not p.name_checked:
                 issues.append("name")
             good = sum(hour - k * HOUR in data.raw.get(i, {}) for k in range(24))
@@ -261,7 +269,9 @@ def detail(eid: int, db: DB, w: View, pid: Target):
                      limits=_limits(config, v.get("limits", {})))
                 for v in reversed(history_list)]
     out.update(
-        setup=dict(enabled=setup.enabled, paused=setup.paused, rev=setup.rev, slots=config.get("slots") or {},
+        setup=dict(enabled=setup.enabled, paused=setup.paused, rev=setup.rev,
+                   slots={k: v | {"auto": screen_scale.follows(v)} for k, v in slots.items()},
+                   scales={k: v.get("scale", 1) for k, v in used.items()},
                    template=_summary(template), limits=config.get("limits", {}),
                    params=health.params(config), baseline_until=config.get("baseline_until"), versions=versions),
         state=state(hour), hour=hour * 1000, stable_day=len(recent),
@@ -275,6 +285,7 @@ def detail(eid: int, db: DB, w: View, pid: Target):
 class SlotIn(BaseModel):
     points: list[int] = Field(max_length=24)
     scale: float = Field(1, ge=1e-6, le=1e6, allow_inf_nan=False)
+    auto: bool | None = None  # 倍率跟着画面走。旧网页不带这个，按 screen_scale.follows 判断
     checked: bool = False
     bit: int | None = Field(None, ge=0, le=31)
 
@@ -368,11 +379,14 @@ def _config(db, w, body, row):
             if (i, slot.bit) in used:
                 raise HTTPException(422, "health point used twice")
             used.add((i, slot.bit))
-        slots[key] = slot.model_dump(exclude_none=True)
+        slots[key] = slot.model_dump(exclude_none=True) | ({"scale": 1} if slot.auto else {})
     config.update(slots=slots, params=_params(config, body.params))
     limits = _limits(config, row.config.get("limits", {}) if body.limits is None else body.limits)
     if template:
         config["limits"] = limits
+    if health.template_ref(row.config) == health.template_ref(config):
+        for key, slot in slots.items():
+            screen_scale.keep_choice(slot, (row.config.get("slots") or {}).get(key))
     changed = _criteria(row.config) != _criteria(config)
     if body.baseline_until is not None and not changed:
         if not db.scalar(select(HealthBaseline.id).where(*health.baseline_filter(row),
@@ -380,6 +394,12 @@ def _config(db, w, body, row):
             raise HTTPException(422, "invalid health setup")
         config["baseline_until"] = body.baseline_until
     return config, changed
+
+
+def _meaning(config, key):
+    """比较设置有没有真的改：早先存的没写倍率跟不跟画面，补上再比。"""
+    value = config.get(key)
+    return {k: v | {"auto": screen_scale.follows(v)} for k, v in (value or {}).items()} if key == "slots" else value
 
 
 def _drop_unreviewed(db, eid, pid, since=0):
@@ -405,14 +425,15 @@ def save(eid: int, body: SetupIn, db: DB, w: View, uid: Edit, pid: Target):
         db.add(row)
     else:
         old = dict(enabled=row.enabled, paused=row.paused,
-                   **{k: v for k, v in row.config.items() if k != "history"})
+                   **{k: v for k, v in row.config.items() if k not in ("history", "screen_scale")})
     config, changed = _config(db, w, body, row)
-    changed = changed or any(row.config.get(k) != config.get(k) for k in ("slots", "params", "limits"))
+    changed = changed or any(_meaning(row.config, k) != _meaning(config, k) for k in ("slots", "params", "limits"))
     new = dict(enabled=body.enabled, paused=body.paused, **config)
     if old != new:
         audit.log(db, user_id=uid, entity="equipment", entity_id=eid, action="update", field="health_monitor",
                   old=_audit_setup(old), new=_audit_setup(new), extra={"plant_id": pid})
-        row.config = config | {"history": _versions(row, config, uid)}
+        row.config = config | {"history": _versions(row, config, uid),
+                               "screen_scale": row.config.get("screen_scale") or {}}
         row.enabled, row.paused, row.rev = body.enabled, body.paused, row.rev + 1
         if changed:
             # 点位、倍率、参数改了，没复核过的卡按新口径重算
@@ -464,6 +485,7 @@ def recompute(eid: int, db: DB, w: View, uid: Edit, pid: Target):
     # 开始时间早于窗口的卡保留：窗口里重算不出它前面那段
     db.execute(delete(HealthCase).where(HealthCase.equipment_id == eid, HealthCase.plant_id == pid,
                                         HealthCase.verdict == "", HealthCase.start > hour - health.BACKFILL * HOUR))
+    health.follow_screen(db, setup)  # 先记下画面现在的倍率，免得下一次定时又重算一遍
     health.evaluate(db, setup, hour, health.BACKFILL)
     health.snapshot(db, setup, (hour + HOUR) // DAY * DAY)
     setup.mark = hour
@@ -476,8 +498,9 @@ def recompute(eid: int, db: DB, w: View, uid: Edit, pid: Target):
 def _series(db, setup, key, start, end, step):
     """画曲线用，没有数据的时刻留空。"""
     config = setup.config
-    slots = health.bound(config)
     items, derived = health.measurements(config), health.derived(config)
+    used, _ = screen_scale.resolve(db, setup, config.get("slots") or {}, items)
+    slots = health.bound(config | {"slots": used})
     parts = derived.get(key, (key,))
     if any(x not in slots for x in parts):
         raise HTTPException(404)
@@ -493,7 +516,7 @@ def _series(db, setup, key, start, end, step):
         got = rows.get(t, {})
 
         def values(x):
-            return [got[i] * slots[x][1] for i in slots[x][0] if i in got]
+            return [got[i] * slots[x][1] for i in slots[x][0] if i in got] if slots[x][1] else []  # 倍率说不准就不画
         if key in derived and len(parts) == 1:
             v = values(parts[0])
             value = max(v) - min(v) if len(v) > 1 else None
