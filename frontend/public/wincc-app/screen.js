@@ -9,6 +9,7 @@
 (() => {
   const A = APP, { h, t } = A, NS = 'http://www.w3.org/2000/svg', SNAP = 10;
   const MEDIA = ['slurry', 'water', 'air', 'reagent', 'solid'];
+  A.MARK_MS = 10000; // 黄框闪多久
   const SIG = ['run', 'fault', 'value', 'level'], KEEP = 'wincc_screen';
   let list = null, cur = null, editNext = false; // 所有画面；正在看的；导入后直接进编辑
   let checking = false, checks = new Map(); // 现场核对：画面/设备 → 结果
@@ -126,7 +127,7 @@
   const firstId = () => (list.find(x => !x.data.hidden) || list[0])?.id ?? null;
   async function load(here) { const first = !list,  [got] = await Promise.all([A.offline ? A.offline.screens : A.call('/screens'), A.parts.load(), A.texts.renew(), !A.offline && A.only == null && A.disp.load()]); if (!here()) return; if (!A.offline && A.only == null) A.drawTabs(); /* 显示设置可能刚改过 */ list = got.map(s => ({ ...s, data: clean(s.data) })); list.sort((a, b) => a.sort - b.sort || a.id - b.id); if (!list.some(s => s.id === cur && !(first && s.data.hidden) /* 上次看的后来隐藏了，重新打开不停在它上面 */)) cur = firstId(); }
 
-  /** arg：{screen, item} = 打开哪张、定位哪台；keep = 只是换一张看，不重新取全部画面 */
+  /** arg：{screen, item} = 打开哪张、定位哪台；marks = 不放大、不开小窗，只在这几台上闪黄框；keep = 只是换一张看，不重新取全部画面 */
   A.pages.flow = async (v, arg, here) => {
     v.className = 'flush'; if (!list || !(A.offline || arg?.keep)) await load(here);
     if (!here()) return; if (arg?.screen && list.some(s => s.id === arg.screen)) cur = arg.screen;
@@ -134,7 +135,7 @@
     if (checking && !A.offline) { await loadChecks(); if (!here()) return; }
     if (!list.length) { v.className = ''; v.append(h('div', { class: 'empty' }, t(!A.meta.can_edit && A.disp.get('screens') ? 'dsNoScreens' : 'noScreens'), A.meta.can_edit && h('div', { class: 'row' }, A.meta.can_import && h('button', { class: 'primary', onclick: () => A.manage.pick() }, t('importData')), h('button', { onclick: () => create(sampleData()) }, t('sample')), h('button', { onclick: () => create({ w: 1500, h: 800, items: [], pipes: [] }) }, t('newScreen')), A.meta.can_import && h('button', { onclick: () => importNew().catch(A.fail) }, t('bgImport')))), A.meta.can_import && h('p', { class: 'muted' }, t('imHint')), A.meta.can_import && h('p', { class: 'muted' }, t('bgHint'))); if (A.meta.can_edit) A.manage.drop(v); return; }
     if (editNext) { editNext = false; if (A.meta.can_edit && innerWidth > 760) { await edit(v, list.find(x => x.id === cur), here); return; } }
-    (list.find(x => x.id === cur).data.panel ? viewPanel : view)(v, here, arg?.item);
+    (list.find(x => x.id === cur).data.panel ? viewPanel : view)(v, here, arg?.item, arg?.marks);
   };
   async function loadChecks() { checks = new Map((await A.call('/screens/checks')).map(c => [c.screen_id + '/' + c.item_id, c])); return checks; }
   /** 选一个 HTML / SVG / 图片文件，读好、清洗好 */
@@ -221,6 +222,12 @@
     c.zoom = (f, x, y) => { const most = bound ? Math.max(data.w, data.h * svg.clientWidth / (svg.clientHeight || 1)) : data.w * 4 /* 整张都看得见时有多宽 */, w = Math.min(most, Math.max(120, c.box[2] * f)); f = w / c.box[2]; c.box = [x - (x - c.box[0]) * f, y - (y - c.box[1]) * f, w, c.box[3] * f]; c.whole = false; set(); };
     /** 转到一台设备：放大到看得清，闪几下。win = 旁边会开小窗，给它留位置 */
     c.goto = (it, win = true) => { const r = c.rect(it), slim = innerWidth <= 760, k = svg.clientHeight / (svg.clientWidth || 1) || .6, w = slim ? Math.max(r.w * 1.7, r.h * 5 / k, 200) : Math.max(r.w * 5, Math.min(data.w, 520)); c.box = [r.x + r.w / 2 - w / 2, r.y + r.h / 2 - w * k * (slim ? .2 : .5), w, w * k]; /* 手机上小窗占下半边，设备放在上面 */ c.whole = false; c.room = !win ? null : slim ? { b: svg.clientHeight * .6 } : { r: 320 }; set(); root.querySelector('.found')?.remove(); const e = document.createElementNS(NS, 'rect'); e.setAttribute('class', 'found'); for (const [a, b] of [['x', r.x - 8], ['y', r.y - 8], ['width', r.w + 16], ['height', r.h + 16], ['rx', 8]]) e.setAttribute(a, b); root.append(e); };
+    /** 闪黄框提醒，不动视野；不传就去掉。返回看得到的有几个。单独一层，重画不会擦掉；框按屏幕大小留边，整张画面很大时也看得见 */
+    c.mark = list => {
+      svg.querySelector('.marks')?.remove(); if (!list) return 0; const g = document.createElementNS(NS, 'g'), k = svg.getScreenCTM()?.a || 1; let n = 0; g.setAttribute('class', 'marks');
+      for (const it of list) { const r = c.rect(it); if (r.x >= data.w || r.y >= data.h || r.x + r.w <= 0 || r.y + r.h <= 0) continue; const w = Math.max(r.w + 12 / k, 24 / k), hh = Math.max(r.h + 12 / k, 24 / k), e = document.createElementNS(NS, 'rect'); for (const [a, b] of [['x', r.x + r.w / 2 - w / 2], ['y', r.y + r.h / 2 - hh / 2], ['width', w], ['height', hh], ['rx', 6 / k]]) e.setAttribute(a, b); g.append(e); n++; }
+      svg.append(g); return n;
+    };
     c.rect = it => { if (!it.pts) { if (!it.rot) return it; const [a, b] = turn(it.rot, it.w / 2, 0), [e, f] = turn(it.rot, 0, it.h / 2), w = 2 * (Math.abs(a) + Math.abs(e)), hh = 2 * (Math.abs(b) + Math.abs(f)); return { x: it.x + (it.w - w) / 2, y: it.y + (it.h - hh) / 2, w, h: hh }; } const x = it.pts.map(p => p[0]), y = it.pts.map(p => p[1]), a = Math.min(...x), b = Math.min(...y); return { x: a, y: b, w: Math.max(...x) - a, h: Math.max(...y) - b }; };
     /** 键盘走到的设备不在视野里：平移过去，不改大小 */
     c.reveal = it => { const r = c.rect(it), [x, y, w, hh] = c.box; if (r.x >= x && r.y >= y && r.x + r.w <= x + w && r.y + r.h <= y + hh) return; c.box = [r.x + r.w / 2 - w / 2, r.y + r.h / 2 - hh / 2, w, hh]; c.room = null; set(); };
@@ -348,7 +355,7 @@
     });
   }
   /** 数据面板当一张画面看 */
-  function viewPanel(v, here, focus) {
+  function viewPanel(v, here, focus, marks) {
     if (isFull) leaveFull(); const s = list.find(x => x.id === cur), edits = A.meta.can_edit && !A.offline, box = h('div', { class: 'pn' }), all = listed(), at = all.indexOf(s), hop = d => A.go('flow', { screen: all[(at + d + all.length) % all.length].id, keep: true });
     const flip = async e => { const b = e.currentTarget; b.disabled = true; try { await setHidden(s, !s.data.hidden); if (!here()) return; await A.go('flow'); } catch (x) { b.disabled = false; A.fail(x); } };
     const [pick] = picker(A.disp.title), many = all.length > 1;
@@ -356,11 +363,11 @@
       !A.offline && h('button', { class: 'hideS', onclick: () => A.panel.link(s.data.panel) }, t('pnEmbed')),
       edits && h('button', { class: 'hideS', title: t('pnHideTip'), onclick: flip }, t(s.data.hidden ? 'pnShow' : 'pnHide')),
       edits && [h('button', { class: 'hideS', onclick: () => edit(v, s, here).catch(A.fail) }, t('edit')), A.meta.can_import && h('button', { class: 'hideS', onclick: () => A.manage.pick() }, t('importData')), h('button', { class: 'hideS', onclick: () => A.manage.open().catch(A.fail) }, t('manage'))]), h('div', { class: 'pnPage' }, box));
-    A.panel.mount(box, () => list.find(x => x.id === s.id), focus); A.onTexts = () => A.panel.redraw(); if (edits) A.manage.drop(v);
+    A.panel.mount(box, () => list.find(x => x.id === s.id), focus, null, marks); A.onTexts = () => A.panel.redraw(); if (edits) A.manage.drop(v);
     const keys = e => { if (e.repeat || e.target.closest?.('input,select,dialog,.twin') || e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === '/') A.manage.find(); else if (e.key === 'PageDown' && many) hop(1); else if (e.key === 'PageUp' && many) hop(-1); else return; e.preventDefault(); };
     addEventListener('keydown', keys); A.cleanup = () => removeEventListener('keydown', keys);
   }
-  function view(v, here = () => true, focus = null) {
+  function view(v, here = () => true, focus = null, marks = null) {
     const all = listed(), s = all.find(x => x.id === cur), c = canvas(s.data, true), stage = h('div', { class: 'stage' + (A.disp.get('show_labels') ? '' : ' noLabels') + (A.disp.get('show_values') ? '' : ' noValues') }, c.svg), edits = A.meta.can_edit && !A.offline;
     const goto = id => A.go('flow', { screen: id, keep: true }), many = all.length > 1, [nav, renav] = many ? screenNav(goto) : [];
     const hop = d => { const a = nav?.offsetParent ? all.filter(x => !x.data.panel) : all /* 画面摊开时翻页跳过数据面板，不然会退出全屏 */; navFocus = !!document.activeElement?.closest?.('.screenNav'); goto(a[(a.indexOf(s) + d + a.length) % a.length].id); };
@@ -383,8 +390,8 @@
     const top = navTop; redraw();
     if (nav) { nav.scrollTop = top; const on = nav.querySelector('.on'); on.scrollIntoView({ block: 'nearest' }); if (navFocus) on.focus({ preventScroll: true }); } navFocus = false; // 名称填好、行高定了再滚
     A.onTexts = () => { redraw(); nav?.querySelector('.on').scrollIntoView({ block: 'nearest' }); /* 译文后到，行高会变 */ A.panel.redraw(); }; if (edits) A.manage.drop(v);
-    const first = focus && parts(s).find(i => i.id === focus); if (first) { const win = opens(first); c.goto(first, win); if (win) show(first); }
-    backOf(s).then(x => x && here() && c.setBack(stage, x)).then(() => { if (!here()) return; redraw(); if (first) c.goto(first, !!open); }).catch(e => { if (here()) A.fail(e); });
+    const lit = marks && parts(s).filter(i => marks.includes(i.id)), first = !lit && focus && parts(s).find(i => i.id === focus); if (first) { const win = opens(first); c.goto(first, win); if (win) show(first); } if (lit) c.mark(lit);
+    backOf(s).then(x => x && here() && c.setBack(stage, x)).then(() => { if (!here()) return; redraw(); if (first) c.goto(first, !!open); }).catch(e => { if (here()) A.fail(e); }).then(() => { if (!lit || !here()) return; if (!c.mark(lit)) A.toast(t('wuOut'), 6000); setTimeout(() => c.mark(), A.MARK_MS); }); // 底图量好位置再闪一遍，从这时算时间
 
     function facts(it) {
       const b = it.bind || {}, rows = sigs(it);
