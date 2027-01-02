@@ -657,6 +657,7 @@ Shift reports and alarm counts use the shift times of the division that owns the
 - **Display settings** (edit permission): set "Whole plant (default)" first. For a workshop that differs, choose it under "Applies to", tick "Custom" and change the item. You can choose which diagrams the workshop sees, whether diagram names show the prefix (folder name) and suffix (such as ".json"), which pages and columns appear, and more. Each employee gets the settings of the workshop their unit belongs to. Only diagrams are limited, not the tag list or trends.
 - **Data output API** (system operator, at the bottom of "Settings"): lets other systems read data. "Add a system" creates a key that is shown only once, so copy it straight away. "Add a push target" sends the latest values to a URL at a set interval; click "Send a test" first. Data can only be read; equipment cannot be controlled.
 - **Trend groups**: choose points and a time span, click "Save as group" and name it. Later just pick the group; after changing the points click "Update group". Groups and your last selection belong to your account, so they are there on any computer, and others do not see them.
+- **Sharing a trend group** (needs edit permission): choose the curves and time span, click “Share…”, name it and choose “Everyone” or “Selected people”. People can be selected by workshop / unit and by role (if both are chosen, only people matching both receive it) and by name; the number of people who receive it now is shown. New people who match later receive it too. Recipients find it under “Shared” in the list, marked “new” until opened; they cannot change the original but can click “Save as group” and edit their own copy. After “Update group” everyone sees the change; “Share…” changes the name and recipients; after deletion others no longer see it.
 - **Alarms**: three tabs.
   - **Active faults**: faults reported by WinCC itself that have not cleared, newest first, updated automatically. Messages are shown exactly as in WinCC. Acknowledge them in WinCC; here you can only look.
   - **Fault history**: when a fault came in, was acknowledged and went out. Search by text, source, kind and date.
@@ -710,7 +711,7 @@ If you chose the wrong file (password book, raw WinCC export, a file that still 
 
 **Anomalies (trial)**: open “Alarm log → Anomalies (trial)”. First link WinCC points to the equipment (Equipment → Actions → WinCC points) and mark the running signal. Once an hour, compared with normal running over the last 30 days, the system records high and low values, values rising or falling for 6 hours in a row, stuck values and unexpected stops. Checking starts after 48 running hours; the page shows how far each equipment has got, and “To check” lists points with no data for 24 h or whose value never changes. To get messages in Feishu, a system operator ticks “Anomalies” for a bot under “Settings → Feishu bots” (off by default). This is a reminder based on past values: it can miss things or raise false alarms and does not replace WinCC alarms, interlocks or inspection rounds. Please mark each entry “Real” or “False alarm”.
 
-**Analysis: equipment health (pilot)**: “MPP MES → Analysis”. The template is built for a ball mill; equipment is switched on one by one and none is on by default. It only watches: no control and no notifications.
+**Analysis: equipment health (pilot)**: “MPP MES → Analysis”. There are templates for ball mill, belt conveyor, diaphragm pump, thickener, slurry pump, cone crusher and flotation cell / agitator, and you can make your own (see “Templates” below). When adding equipment, choose a template first. Equipment is switched on one by one and none is on by default. It only watches: no control and no notifications.
 
 1. In the equipment register link WinCC points to the equipment and mark the running signal.
 2. In “Analysis” choose it under “Add a pilot device”, click “Match by comments”, **check every item** (point, unit, and the scale that multiplies the raw reading), tick “Verified”, then “Enabled”, and save. Leave items you do not have empty. Only people with MPP MES edit rights can set this up.
@@ -722,6 +723,14 @@ If you chose the wrong file (password book, raw WinCC export, a file that still 
 Thresholds are pilot values to be confirmed on site; they do not replace manufacturer or WinCC protection limits or inspection rounds.
 
 **Backtest and versions**: on the health page click “Backtest and versions”, change parameters and “Run backtest”. It shows, for the last 7 / 30 / 90 days, how many cards the current and trial parameters raise, how many confirmed faults they find and how many false alarms they repeat. The backtest changes nothing. “Use trial parameters” or “Restore” saves them; unreviewed cards are recalculated.
+
+**Analysis: templates**: “Analysis → Templates”. A template defines what is watched for a type of equipment and how it is judged.
+
+- With edit permission you can click “New template”, or “Copy” one and change the copy; built-in templates can be edited too, and “Restore default” brings back the original. The ball mill has dedicated rules: it cannot be edited directly but can be copied.
+- For each item enter the name, unit, plausible range, judging (above, below or different from usual) and matching words. Mark load, speed and the like as “Operating condition”.
+- A new template is visible only to you at first; “Share…” shares it with everyone or with people chosen by workshop, role or name. Only its author can change the original (the company business administrator can also change shared ones).
+- **Changing a template does not affect equipment already using it**: the equipment page shows “The template has a new version”; it takes effect only after you click “Update template”, verify the points and save. Limits for each piece of equipment are in its own settings.
+- Equipment on a general template is not included in Feishu summaries. States such as belt slip, misalignment or diaphragm rupture are display only; rely on WinCC alarms for urgent cases.
 
 **Analysis: process (grinding)**: “Analysis → Process analysis”.
 

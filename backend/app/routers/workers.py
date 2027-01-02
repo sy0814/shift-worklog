@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import app_settings, areas, audit, departments, permissions, worker_history
@@ -264,20 +264,7 @@ def list_workers(include_inactive: bool = False, db: Session = Depends(get_db),
                 out[worker.id].manages.append(code)
         return list(out.values())
     scope = areas.of(db, user)
-    if not plant_scope.company_people(who):
-        places = [Worker.id == who.worker_id, Worker.department_id.in_(who.plant_depts)]
-        if who.home_plant is not None:
-            # 单厂仍保留原来可选的公司直属人员（只给姓名等原有字段）。
-            places.append(Worker.department_id.is_(None) & Worker.workshop_id.is_(None) &
-                          Worker.plant_id.is_(None) & ~plant_scope.multiple_plants())
-            places += [Worker.plant_id == who.home_plant,
-                       Worker.workshop_id.in_(select(Workshop.id).join(Plant, Workshop.plant == Plant.code)
-                                              .where(Plant.id == who.home_plant))]
-        if scope.plants or scope.workshops:
-            places += [Worker.department_id.in_(areas.departments_of(db, user)),
-                       Worker.plant_id.in_(select(Plant.id).where(Plant.code.in_(scope.plants))),
-                       Worker.workshop_id.in_(scope.workshops)]
-        q = q.where(or_(*places))
+    q = plant_scope.visible_workers(db, who, scope, q)
     return [w if "all" in scopes or ("plant" in scopes and w.department_id in who.plant_depts)
             or departments.sees(who, w.department_id)
             or areas.covers(db, scope, w.department_id, w.workshop_id, w.plant_id) else WorkerOut.model_validate(w).model_dump()
