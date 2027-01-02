@@ -157,6 +157,15 @@ class Redactor:
                            Redactor([n for n in names if n], [n for n in numbers if n], loose=True)._re]
         return self._loose
 
+    @staticmethod
+    def _hits(known: re.Pattern, text: str):
+        """只看含下划线的那一行 / 那一个字符串：大段内容里的下划线多半是字段名，整段再扫一遍太慢。"""
+        spaced = _spaced(text)
+        for part in re.finditer(r'[^"\n]+', spaced):
+            a, b = part.span()
+            if part[0] != text[a:b]:
+                yield from known.finditer(spaced, a, b)
+
     def _replace(self, m: re.Match) -> str:
         kind, value = m.lastgroup, m.group(0)
         if kind == "NAME":
@@ -176,11 +185,11 @@ class Redactor:
 
     def mask(self, text: str, *, joined: bool = True) -> str:
         text = self._re.sub(self._replace, text)
-        if not joined or "_" not in text:
+        if not joined or _spaced(text) == text:
             return text
         for known in self._joined():
             out, at = [], 0
-            for m in known.finditer(_spaced(text)):
+            for m in self._hits(known, text):
                 a, b = m.span()
                 if a == b or (m.lastgroup == "IPSIX" and not _ip(m[0])):
                     continue
@@ -195,8 +204,8 @@ class Redactor:
         if start <= 0 and end >= len(text):
             return text
         lo, hi = start, end
-        for known, s in ((self._re, text), *((k, _spaced(text)) for k in (self._joined() if "_" in text else ()))):
-            for m in known.finditer(s):
+        for found in (self._re.finditer(text), *(self._hits(k, text) for k in (self._joined() if _spaced(text) != text else ()))):
+            for m in found:
                 if m.start() < start < m.end():
                     lo = max(lo, m.end())
                 if m.start() < end < m.end():
