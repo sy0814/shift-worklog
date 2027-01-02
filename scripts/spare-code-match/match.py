@@ -320,6 +320,48 @@ def compare(model, name):
     return "parts" if pieces and all(p.find(name) for p in pieces) else ""
 
 
+def _squeeze(s):
+    """只留英文和数字。小数点、数字和数字之间的分隔要留着：1.5 不是 15，125-250 不是 125250。"""
+    out = ""
+    for x in re.findall(r"\d+(?:[.,]\d+)?|[A-Z]+", s):
+        out += ("-" if out[-1:].isdigit() and x[0].isdigit() else "") + x.replace(",", ".")
+    return out
+
+
+@lru_cache(maxsize=100000)
+def letters(s):
+    """一段文字里的英文和数字：照原来顺序连起来的，和按词排好序的（厂家写在前后都算）。太普通的（24V、M8）不算。"""
+    words = [w for w in map(_squeeze, re.split(r"[^A-Z0-9.,\-_+]+", norm(s))) if w]
+    return frozenset((_squeeze(norm(s)), " ".join(sorted(words)))) if strong(" ".join(words)) else frozenset()
+
+
+@lru_cache(maxsize=5000)
+def _ours_letters(names, model, maker):
+    own = {model, f"{maker} {model}"} if model else set()
+    for n in names:
+        own |= {n, f"{n} {model}", f"{n} {maker} {model}"} if model else {n}
+    return frozenset().union(*map(letters, own))
+
+
+@lru_cache(maxsize=100000)
+def _line_letters(line):
+    return frozenset().union(*map(letters, {line, *line.split(" | ")}))
+
+
+def relation(spare, line):
+    """same 英文和数字完全一样；其余见 compare。"""
+    # 型号是从名称里取的就只比整个名称，不拿取出来的那段单独比
+    model = "" if spare.get("guessed") else filled(spare["model"])
+    names = tuple(filled(spare.get(k)) for k in ("zh", "sr", "en") if filled(spare.get(k)))
+    if _ours_letters(names, model, filled(spare.get("maker"))) & _line_letters(line):
+        return "same"
+    return compare(spare["model"], line)
+
+
+def shown_letters(s):
+    return " ".join(w for w in re.findall(r"[A-Z0-9][A-Z0-9.,\-_/+]*", norm(s)))
+
+
 def doubts(spare, name):
     """型号虽然在名称里，还有没有可疑的地方。"""
     out = []
@@ -416,7 +458,7 @@ def detail(m, depts, i):
 
 
 def solid(spare, c):
-    return c["how"] == "exact" and strong(spare["model"]) or c["how"] == "order"
+    return c["how"] == "exact" and strong(spare["model"]) or c["how"] in ("order", "same")
 
 
 def candidates(spare, index, depts):
@@ -427,18 +469,19 @@ def candidates(spare, index, depts):
         # 同一代码有几行资料时，型号和部门要在同一行里对上
         lines = [x for x, d in m["lines"] if not depts or d in depts]
         in_dept = bool(lines)
-        how = max((compare(spare["model"], x) for x in lines or [m["text"]]), key=("", "close", "parts", "exact").index)
+        how = max((relation(spare, x) for x in lines or [x for x, _ in m["lines"]]), key=("", "close", "parts", "exact", "same").index)
         by_order = bool(order and strong(order) and any(compare(order, x) == "exact" for x in lines or [m["text"]]))
         if not how and not by_order and i not in sim:
             continue
         maker = filled(spare.get("maker"))
-        points = {"exact": 100 if strong(spare["model"]) else 35, "parts": 70, "close": 55}.get(how, 0) + 90 * by_order + 40 * sim.get(i, 0)
+        points = {"same": 130, "exact": 100 if strong(spare["model"]) else 35, "parts": 70, "close": 55}.get(how, 0) + 90 * by_order + 40 * sim.get(i, 0)
         points += 8 * bool(maker and norm(maker) in norm(" ".join([m["text"], *m["suppliers"]])))
         points += 15 * in_dept
-        found.append({"m": m, "name": label(m, depts), "ru": detail(m, depts, 1), "unit": detail(m, depts, 2), "how": "order" if by_order and how != "exact" else how, "in_dept": in_dept, "score": points})
+        found.append({"m": m, "name": label(m, depts), "ru": detail(m, depts, 1), "unit": detail(m, depts, 2), "how": "order" if by_order and how not in ("exact", "same") else how, "in_dept": in_dept, "score": points})
     # 本部门型号或订货号完全对上的一定排在最前面；个数在截取之前数，免得漏掉第二个
     found.sort(key=lambda c: (not (c["in_dept"] and solid(spare, c)), -c["score"], c["m"]["code"]))
-    exact = sum(c["in_dept"] and solid(spare, c) for c in found)
+    same = sum(c["in_dept"] and c["how"] == "same" for c in found)  # 有完全一样的，就不和只对上一部分的并列
+    exact = same or sum(c["in_dept"] and solid(spare, c) for c in found)
     return found[:CANDIDATES], exact
 
 
@@ -517,7 +560,7 @@ def ask(model, spare, cands):
 
 
 # ---------- 判断 ----------
-HOW = {"exact": "型号一致", "parts": "型号的主要部分一致", "close": "型号前面一致，后面多了后缀", "order": "订货号一致", "": "只是名称相像"}
+HOW = {"same": "英文和数字完全一致", "exact": "型号一致", "parts": "型号的主要部分一致", "close": "型号前面一致，后面多了后缀", "order": "订货号一致", "": "只是名称相像"}
 SURE, CHECK, NONE, DONE = "可信", "需核对", "没找到", "已经是公司代码"
 
 
@@ -531,20 +574,21 @@ def decide(spare, cands, count, answer, known, asked):
     """返回 (判断, 选中的候选, 依据)。可信 = 规则唯一对上、没有疑点，而且模型也同意；都要人确认。"""
     if spare["code"] in known:
         m = known[spare["code"]]
-        if solid(spare, {"how": compare(spare["model"], m["text"])}):
+        if solid(spare, {"how": max((relation(spare, x) for x, _ in m["lines"]), key=("", "close", "parts", "exact", "same").index)}):
             return DONE, None, "现在的编码就在公司物料表里，型号也一致"
         return CHECK, None, f"现在的编码和公司的「{m['name']}」一样，但型号对不上，请核对是不是同一种"
     pick = cands[answer["choice"] - 1] if answer and answer["choice"] else None
     note = (f"；模型：{answer['reason'] or ('选了 ' + pick['m']['code'] if pick else '都不是')}" if answer
             else "；模型没有回答" if asked else "；没有用模型核对")
     exact = [c for c in cands if c["in_dept"] and solid(spare, c)]
+    exact = [c for c in exact if c["how"] == "same"] or exact
     if count > 1:
         c = pick if pick in exact else exact[0]
         return CHECK, c, "；".join([f"有 {count} 个公司代码都对得上", *warnings(c)]) + note
     if exact:
         c = exact[0]
         odd = doubts(spare, c["name"]) + warnings(c)
-        if spare.get("guessed") and all(norm(spare.get(k)) != norm(c["name"]) for k in ("zh", "sr", "en")):
+        if spare.get("guessed") and c["how"] != "same" and all(norm(spare.get(k)) != norm(c["name"]) for k in ("zh", "sr", "en")):
             odd.append("型号不是系统里填的，请对一下名称")
         agreed = pick is c and answer["sure"]
         if asked and not agreed:
@@ -597,12 +641,14 @@ def write(path, results, depts):
         main.append([s["code"], m["code"] if m else "", "", r["state"], r["why"],
                      " / ".join(filled(s.get(k)) for k in ("zh", "sr") if filled(s.get(k))), s["model"], r["pick"]["name"] if m else "",
                      s.get("maker", ""), s.get("params", ""), r["pick"]["ru"] if m else "", "、".join(m["depts"]) if m else "",
-                     s.get("unit", ""), r["pick"]["unit"] if m else ""])
+                     s.get("unit", ""), r["pick"]["unit"] if m else "",
+                     shown_letters(" ".join([filled(s.get("zh")) or filled(s.get("sr")) or filled(s.get("en")), "" if s.get("guessed") else filled(s["model"])])),
+                     shown_letters(r["pick"]["name"]) if m else ""])
     order = {CHECK: 0, NONE: 1, SURE: 2}
     main.sort(key=lambda x: (order.get(x[3], 3), x[0]))
     ws = add_sheet(wb, "对照表", ["旧编码", "新编码", "确认", "判断", "依据", "系统里的名称", "系统里的型号", "公司物料名称", "系统里的厂家",
-                                "系统里的参数", "公司俄文名称", "申请部门", "系统单位", "公司单位"], main,
-                   [20, 20, 7, 11, 38, 26, 24, 38, 16, 26, 28, 20, 9, 9])
+                                "系统里的参数", "公司俄文名称", "申请部门", "系统单位", "公司单位", "系统里的英文数字", "公司的英文数字"], main,
+                   [20, 20, 7, 11, 38, 26, 24, 38, 16, 26, 28, 20, 9, 9, 28, 28])
     for row in ws.iter_rows(min_row=2, max_col=5):
         for cell in row:
             cell.fill = PatternFill("solid", fgColor=FILLS[row[3].value])

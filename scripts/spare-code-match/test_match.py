@@ -332,3 +332,22 @@ def test_swapped_or_same_files(tmp_path, monkeypatch):
     monkeypatch.setattr(match, "choose_file", lambda _: files.pop(0))
     left = answers(monkeypatch, "")
     assert match.choose_files() == (a, b) and not files and not left
+
+
+@pytest.mark.parametrize("zh,model,name,same", [
+    ("等离子切割系统 / 虚构牌 PMX-1055 SYNC", "", "切割机（PMX1055 sync）/ 等离子", True),
+    ("轴承 / SKF 6308-2RS", "", "6308-2RS 深沟球轴承 SKF", True), ("轴承", "6308-2RS", "深沟球轴承 6308 2RS", True),
+    ("轴承 6308-2RS", "6308-2RS", "深沟球轴承 6308-2RS", True), ("轴承", "6308-2RS", "轴承 6308-2Z", False),
+    ("电机 YE3-132 1.5kW", "", "电机 YE3-132 15kW", False), ("泵 125-250", "", "泵 125250", False),
+    ("电磁阀 24V", "", "继电器 24V", False), ("扳手", "", "扳手", False), ("轴承 6308", "", "轴承 6308 2RS", False),
+])
+def test_letters_and_digits(zh, model, name, same):
+    assert (match.relation({"zh": zh, "model": model}, name) == "same") is same
+
+
+def test_same_letters_beat_partial(tmp_path):
+    a = [ours("SP-1", "切割机 / 甲牌 PMX-1055 SYNC", "")]
+    b = [stock("001", "切割系统 / 乙写法 PMX1055 SYNC"), stock("002", "切割系统 PMX-1055 SYNC PRO"), stock("003", "切割系统 PMX-85 SYNC")]
+    got, _ = run(tmp_path, a, b, "--no-ai", "--dept", "")
+    assert got["SP-1"]["新编码"] == "001" and "英文和数字完全一致" in got["SP-1"]["依据"]
+    assert got["SP-1"]["系统里的英文数字"] == "PMX-1055 SYNC" and got["SP-1"]["公司的英文数字"] == "PMX1055 SYNC"
