@@ -489,8 +489,8 @@ def tool_on_duty(ctx: Ctx, which: str = "current") -> dict:
             "busy": sum(r["status"] == "busy" for r in people), "people": people}
 
 
-def _doc_targets(ctx: Ctx, name: str) -> list[list[Equipment]]:
-    """查资料的设备，越准的越前：编号完全对上的只认那一台；其次名称完全一致的；再是部分匹配的。
+def _doc_targets(ctx: Ctx, name: str, query: str) -> tuple[list[list[Equipment]], bool]:
+    """查资料的设备（几组，关键词是不是只是其中一台的编号），越准的越前：编号完全对上的只认那一台；其次名称完全一致的；再是部分匹配的。
 
     每组最多 DOC_EQUIPMENT + 1 台（多的那台只表示没列全）。逐级在库里判断，不会被编号、名称相近的挤掉。
     """
@@ -499,33 +499,36 @@ def _doc_targets(ctx: Ctx, name: str) -> list[list[Equipment]]:
     if not ctx.company:
         scope.append(equipment_access.code_scope(ctx.dept or ctx.who.dept_id))
 
-    def find(where) -> list[Equipment]:
-        return list(ctx.db.scalars(select(Equipment).where(*scope, where).order_by(
+    def find(*where) -> list[Equipment]:
+        return list(ctx.db.scalars(select(Equipment).where(*scope, *where).order_by(
             Equipment.is_active.desc(), Equipment.code, Equipment.id).limit(DOC_EQUIPMENT + 1)))
 
-    same = find(Equipment.code == name) or find(func.lower(Equipment.code) == name.lower())
+    def by_code(code: str, *where) -> list[Equipment]:
+        return find(Equipment.code == code, *where) or find(func.lower(Equipment.code) == code.lower(), *where)
+
+    same = by_code(name)
     if same:
-        return [same]
+        return [same], query.lower() == name.lower()
     names = (Equipment.name_zh, Equipment.name_sr, Equipment.name_en)
-    return [x for x in (find(or_(*(func.lower(n) == name.lower() for n in names))),
-                        find(ctx.matches(name, Equipment.code, *names))) if x]
+    similar = or_(*(c.icontains(name, autoescape=True) for c in (Equipment.code, *names)))
+    coded = by_code(query, similar) if query else []
+    if coded:
+        return [coded], True
+    return [x for x in (find(or_(*(func.lower(n) == name.lower() for n in names))), find(similar)) if x], False
 
 
 def tool_search_documents(ctx: Ctx, query: str = "", equipment: str = "") -> dict:
     query, equipment = (query or "").strip(), (equipment or "").strip()
-    groups, coded = [], []
+    groups, coded = [], False
     if equipment:
-        groups = _doc_targets(ctx, equipment)
+        groups, coded = _doc_targets(ctx, equipment, query)
         if not groups:
             return {"note": f"no equipment matches '{equipment}'"}
-        # 关键词只是其中一台的编号，等于没给关键词
-        coded = [e for e in groups[-1] if e.code == query] or [e for e in groups[-1] if e.code.lower() == query.lower()]
-        if coded:
-            groups = [coded]
         scopes = [[e.id for e in g[:DOC_EQUIPMENT]] for g in groups]
     else:
         scopes = [list(ctx.db.scalars(select(Equipment.id).where(*_equipment_scope(ctx))))]
-    hits, total, used = [], 0, groups[0] if groups else []
+    # 看过的设备：没命中时两组都搜过，任何一组没查全都要说明
+    hits, total, used = [], 0, max(groups[:1] if coded or not query else groups, key=len, default=[])
     for n, ids in enumerate([] if coded else scopes):
         hits = knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang, mask=ctx.mask)
         if hits:
@@ -547,7 +550,7 @@ def tool_search_documents(ctx: Ctx, query: str = "", equipment: str = "") -> dic
         ctx.sources[("doc", h["doc_id"], h["page"])] = {
             "type": "doc", "id": h["doc_id"], "title": h["doc"], "filename": h["filename"],
             "equipment": h["equipment"], "page": h["page"]}
-    if hits and not ctx.mask:  # 外部接口有自己的遮盖
+    if not ctx.mask and any("_" in h["doc"] + h["filename"] for h in hits):  # 外部接口有自己的遮盖
         clean = outbound.file_names()
         for h in hits:
             h["doc"], h["filename"] = clean(h["doc"]), clean(h["filename"])
@@ -560,6 +563,7 @@ def tool_search_documents(ctx: Ctx, query: str = "", equipment: str = "") -> dic
     elif not hits:
         notes.append("nothing found in the uploaded documents")
     if more or (len(used) > 1 and (total or not hits)):
+        # 只列了名称完全一致的几台，相近的只是搜过
         notes.append(f"{f'More than {DOC_EQUIPMENT}' if more else len(used)} pieces of equipment match '{equipment}'"
                      f"{f'; only {DOC_EQUIPMENT} of them were checked' if more else ''}. Tell the user and ask for the exact code"
                      f"{' and plant' if ctx.company else ''} if one was meant.")

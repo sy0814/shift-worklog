@@ -224,31 +224,34 @@ def file_names():
     """返回一个函数，处理给模型看的资料标题和文件名：manual_姓名.pdf、BM-901_wiring.dwg 里的下划线
     挡住了上面的规则，把紧挨着姓名、工号、电话、地址、编号的下划线换成空格，出口和飞书就都认得出。
     只用在标题和文件名上；正文、提示词和字段名里的下划线不动。"""
+    def plain(t: str) -> str:
+        return " ".join(t.replace("_", " ").split())
+
     names, numbers = _people()
     things = _things(False)
-    plain = {" ".join(n.replace("_", " ").split()).casefold(): n for n in names}
-    people = Redactor(list(plain.values()) + [k for k in plain if k not in {n.casefold() for n in names}],
-                      [n.replace("_", " ") for n in numbers], [])
-    codes = {t.casefold() for t in things}
-    tags = Redactor([], [], [t.replace("_", " ") for t in things])
+    people = Redactor(sorted({plain(n) for n in names}), sorted({plain(n) for n in numbers}), [])
+    tags = Redactor([], [], sorted({plain(t) for t in things}))
+    # 库里登记的写法：本来就带下划线的账号、编号照登记的写，出口才认得出
+    steps = [(r, {plain(t).casefold(): t for t in known}, {t.casefold() for t in known})
+             for r, known in ((tags, things), (people, [*names, *numbers]))]  # 完整的编号优先，PUMP_01 不当成账号 pump
+    doubled = any("__" in t for t in (*names, *numbers, *things))
 
     def clean(text: str) -> str:
         if "_" not in text:
             return text
+        if not doubled:
+            text = re.sub("__+", "_", text)
         spaced, out = text.replace("_", " "), list(text)  # 一个字换一个字，位置不变
         used = [False] * len(text)
-        for r in (tags, people):  # 完整的编号优先，PUMP_01 不当成账号 pump
+        for r, written, known in steps:
             for m in r._re.finditer(spaced):
                 a, b = m.span()
                 if a == b or any(used[a:b]) or (m.lastgroup == "IPSIX" and not _ip(m.group())):
                     continue
                 used[a:b] = [True] * (b - a)
-                if text[a:b].casefold() not in codes:
-                    out[a:b] = spaced[a:b]
-                    full = plain.get(m.group().casefold())
-                    if full and len(full) != b - a and " " in full:  # 名册里姓名中间多打了空格
-                        out[a] = full
-                        out[a + 1:b] = [""] * (b - a - 1)
+                if text[a:b].casefold() not in known:
+                    out[a] = written.get(plain(m.group()).casefold(), spaced[a:b])
+                    out[a + 1:b] = [""] * (b - a - 1)
                 for i in (a - 1, b):
                     if 0 <= i < len(text) and text[i] == "_" and not used[i]:
                         out[i] = " "

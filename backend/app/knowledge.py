@@ -494,15 +494,14 @@ def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int 
         return []
     q = (select(EquipmentDocChunk, EquipmentDoc).join(EquipmentDoc, EquipmentDoc.id == EquipmentDocChunk.doc_id)
          .where(EquipmentDoc.is_active.is_(True), EquipmentDocChunk.lang.is_(None),
-                or_(*(EquipmentDocChunk.text.icontains(t, autoescape=True) if mask
-                      else EquipmentDocChunk.text.ilike(f"%{t}%") for t in terms))))
+                or_(*(EquipmentDocChunk.text.icontains(t, autoescape=True) for t in terms))))
     if equipment_ids is not None:
         q = q.where(EquipmentDoc.equipment_id.in_(equipment_ids or [-1]))
     scored = []
     for chunk, doc in db.execute(q.limit(400)).all():
         low = chunk.text.lower()
         hits = [t for t in terms if t.lower() in low]
-        if not hits:  # ILIKE 把 _、% 当通配符，选中的不一定真有
+        if not hits:  # 大小写折叠规则库里和这里不完全一样
             continue
         scored.append((len(hits) + sum(low.count(t.lower()) for t in hits) * 0.1, chunk, doc, hits))
     scored.sort(key=lambda x: -x[0])

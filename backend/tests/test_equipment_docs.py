@@ -276,6 +276,18 @@ def test_assistant_lists_docs_of_equipment(client, admin_h, equip, lang, query, 
         assert r["truncated"] and r["total"] == 2 and "Showing 1 of 2" in r["note"]
 
 
+def test_search_underscore_is_literal(client, admin_h, equip):
+    root = f"/api/equipment/{equip['id']}/docs"
+    did = client.post(root, headers=admin_h, files={"file": ("a.png", b"u")}).json()["id"]
+    with SessionLocal() as db:
+        for n in range(401):
+            db.add(EquipmentDocChunk(doc_id=did, seq=n, page=n + 1, text="uq_1 found" if n == 400 else "uq-1"))
+        db.flush()
+        hit, = knowledge.search(db, "uq_1", [equip["id"]])
+        assert hit["page"] == 401
+        db.rollback()
+
+
 def test_assistant_docs_picks_the_right_equipment(client, admin_h):
     import json
     import uuid
@@ -298,7 +310,7 @@ def test_assistant_docs_picks_the_right_equipment(client, admin_h):
         def ask(*args):
             ctx = assistant.Ctx(db, admin, permissions.who(db, admin), dept, "zh")
             r = assistant.tool_search_documents(ctx, *args)
-            return r, [x["doc"] for x in r["results"]], ctx
+            return r, [x["doc"] for x in r.get("results", [])], ctx
 
         # 停用的设备排在后面，也不能被编号相近的 10 台挤掉
         add(p + "-100", p + "压滤机", "目标图", is_active=False)
@@ -319,6 +331,18 @@ def test_assistant_docs_picks_the_right_equipment(client, admin_h):
         # 名称完全一致的先搜，11 台相近的也挤不掉它；它没有才看相近的
         assert ask("目标图", p + "压滤机")[1] == ["目标图"]
         assert ask("别的图11", p + "压滤机")[1] == ["别的图11"]
+        # 关键词是编号：排在第 12 台也找得到；下划线不是通配符
+        for n in range(12):
+            add(f"{p}-J{n:02d}", p + "计量泵", f"计量{n}")
+        assert ask(p + "-J11", p + "计量泵")[1] == ["计量11"]
+        assert ask("", p + "_J11")[0]["note"].startswith("no equipment matches")
+        # 名称一致的那台没有，相近的又没搜全：要说明
+        assert ask("计量11", p + "计量")[0]["truncated"]
+        add(p + "-K", p + "选矿泵", "总图")
+        for n in range(11):
+            add(f"{p}-K{n:02d}", p + "选矿泵附件", f"附件{n}")
+        r, docs, _ = ask("附件10", p + "选矿泵")
+        assert docs == ["总图"] and r["truncated"] and "More than 10" in r["note"]
         # 匹配的设备太多、都没查到时，也说明没查全
         for n in range(11):
             add(f"{p}-E{n:02d}", p + "空设备")
