@@ -482,6 +482,8 @@
       return h('div', { class: 'checkBar' }, h('b', {}, t('ckDone', { x: done, y: a.length })), h('progress', { max: a.length || 1, value: done }), h('span', {}, t('ckBad', { x: bad })), stale > 0 && h('span', {}, t('ckStale', { x: stale })), h('span', { class: 'grow' }), h('button', { onclick: next }, t('ckNext')), A.meta.can_export && h('button', { class: 'hideS', onclick: () => A.manage.checksCsv().catch(A.fail) }, t('ckCsv')));
     }
     function next() { const a = todo(), i = a.findIndex(x => x.id === open?.id), it = [...a.slice(i + 1), ...a.slice(0, i + 1)].find(x => ['none', 'stale'].includes(mark(x))); if (!it) { A.toast(t('ckAll'), 4000); return; } c.goto(it); show(it); }
+    /** 这台设备用到的计算测点，和现在看到的是第几版算法 */
+    const calcsOf = it => Object.fromEntries([...SIG.map(k => it.bind?.[k]), ...(it.vars || []).map(v => v.point)].filter(id => id < 0 && A.byId.has(id)).map(id => [id, A.byId.get(id).content_rev]));
     function checkBox(it, st) {
       let back = null; // 问的时候是不是反转
       const r = result(it), says = h('small', { class: 'muted' }), note = h('input', { value: r?.note || '', maxLength: 300, placeholder: t('ckNote'), 'aria-label': t('ckNote'), oninput: e => { notes.set(it.id, e.target.value); } });
@@ -490,8 +492,8 @@
       const ask = h('p'), okBtn = h('button', { class: r?.result === 'ok' && !r.stale ? 'on' : '', onclick: () => put('ok', true) }, t('ckOk'));
       const put = async (res, go) => {
         const now = shown(it); if (res === 'ok' && (now !== st || stateOf(it).back !== back || lost())) { A.toast(t('ckMoved', { x: word(it) }), 6000); show(it); return; } // 点的时候状态已经变了
-        try { await A.call(`/screens/${s.id}/checks`, { method: 'PUT', body: { item_id: it.id, version: s.version, result: res, note: note.value.trim() } }); notes.delete(it.id); await loadChecks(); }
-        catch (e) { A.fail(e); return; }
+        try { await A.call(`/screens/${s.id}/checks`, { method: 'PUT', body: { item_id: it.id, version: s.version, result: res, note: note.value.trim(), calcs: calcsOf(it) } }); notes.delete(it.id); await loadChecks(); }
+        catch (e) { A.fail(e); if (e.status === 409) A.loadPoints().catch(() => {}); return; }
         if (!here()) return; badges(); v.querySelector('.checkBar')?.replaceWith(checkBar()); if (go) next(); else show(it);
       };
       sync = () => { st = shown(it); back = stateOf(it).back; ask.textContent = t('ckAsk', { x: word(it) }); const blind = st === 'na' || st === 'free' || lost(); okBtn.disabled = blind; says.textContent = blind ? t('ckBlind') : r ? (r.stale ? t('ckChanged') : t('ckBy', { x: r.by, y: A.time(r.at) })) : t('ckNever'); info?.querySelector('dl')?.replaceWith(facts(it)); }; sync();
@@ -524,7 +526,7 @@
     await A.transfer('wincc_html'); await A.flow.load(); if (A.denied) return; // 能看的画面可能刚改过
     const all = list; for (const s of all) await backOf(s); // 等的时候切换画面会换掉 list
     const get = f => fetch(f, { cache: 'no-store' }).then(r => { if (!r.ok) throw Error(f + ' ' + r.status); return r.text(); });
-    const [css, ...js] = await Promise.all(['app.css', 'i18n.js', 'draw.js', 'backdrop.js', 'chart.js', 'app.js', 'keys.js', 'display.js', 'trendview.js', 'parts.js', 'texts.js', 'screen.js', 'panel.js', 'manage.js', 'pages.js'].map(get)), safe = s => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
+    const [css, ...js] = await Promise.all(['app.css', 'i18n.js', 'draw.js', 'ports.js', 'backdrop.js', 'chart.js', 'app.js', 'keys.js', 'display.js', 'trendview.js', 'parts.js', 'texts.js', 'screen.js', 'panel.js', 'manage.js', 'pages.js'].map(get)), safe = s => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
     const data = JSON.stringify({ lang: A.lang, view: A.disp.mine, meta: { sources: A.meta.sources }, points: A.points, calcs: A.calcs.map(c => ({ ...c, def: undefined })), screens: all, parts: A.parts.used(all.flatMap(s => s.data.items)), texts: A.texts.used(all), live: { ...A.live, faults: undefined }, lost: A.lost }).replace(/</g, '\\u003c');
     const page = `<!doctype html><html lang="${A.locale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WinCC</title><style>${css}</style></head><body><header id="bar"><nav id="tabs" role="tablist"></nav><div id="sources"></div></header><p id="notice" hidden></p><main id="view"></main><div id="toast"></div><script id="offlineData" type="application/json">${data}<\/script>${js.map(x => `<script>${safe(x)}<\/script>`).join('')}<script>APP.start()<\/script></body></html>`;
     if (A.denied) return; await A.download(`WinCC_${A.stamp()}.html`, page, 'text/html');
@@ -541,7 +543,7 @@
   /** 画面用到的点，浏览器里的点表还没有（刚接上的），先重新取一次 */
   const known = async all => { if (all.some(s => parts(s).some(o => SIG.some(k => o.bind?.[k] != null && !A.byId.has(o.bind[k])) || (o.vars || []).some(v => v.point != null && !A.byId.has(v.point))))) await A.loadPoints(); };
   /** 点表里出现了等着的信号：正在看的画面马上接上，和服务器读取时一样 */
-  function adopt(now) { if (!list) return 0; const m = new Map([...A.points, ...A.calcs].map(p => [p.source + ':' + p.item_id, p.id])); let n = 0; for (const s of new Set(now ? [...list, now] : list)) for (const o of parts(s)) for (const k of Object.keys(o.wait || {})) { const id = m.get(o.wait[k].join(':')); if (id == null) continue; o.bind[k] = id; delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; n++; }
+  function adopt(now) { if (!list) return 0; const m = { get: k => A.byTag(k[0], k.slice(2))?.id }; let n = 0; for (const s of new Set(now ? [...list, now] : list)) for (const o of parts(s)) for (const k of Object.keys(o.wait || {})) { const id = m.get(o.wait[k].join(':')); if (id == null) continue; o.bind[k] = id; delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; n++; }
     for (const s of new Set(now ? [...list, now] : list)) for (const v of parts(s).flatMap(o => o.vars || [])) { const id = v.wait && m.get(v.wait.join(':')); if (id == null || v.wait == null) continue; v.point = id; delete v.wait; n++; } return n; }
   // manage.js 用
   A.flow = { all: () => list || [], forget: () => { list = null; },  load: async here => { await load(() => !A.denied && (!here || here())); if (list) await known(list); }, known, clean, stateOf, adopt, label, backOf, toFile, fileName, sigs, meters, shown, parts, title, word, kindOf, toCheck, loadChecks, newId, saveData, pickSignal, blank: () => create({ w: 1500, h: 800, items: [], pipes: [] }), importBack: () => importNew(), saveHtml, setHidden };
@@ -1064,8 +1066,8 @@
     function importFile() { const f = h('input', { type: 'file', accept: '.json', onchange: async () => { const my = ++impSeq; try {
       const got = A.manage.parse(await f.files[0].text()); if (got.error || got.screens.length !== 1) { A.toast(t(got.error || 'imOne'), 9000); return; } const d = got.screens[0]; try { await A.transfer('wincc_import'); } catch (e) { A.fail(e); return; } if (my !== impSeq || !here()) return;
       if (got.parts.length) { await A.parts.send(got.parts, false); if (my !== impSeq || !here()) return; fillPalette(); }
-      for (const o of [...d.data.items, ...d.data.pipes]) for (const k of SIG) if (o.bind?.[k] != null) { const g = d.tags?.[o.bind[k]], p = g && [...A.points, ...A.calcs].find(x => x.source === g[0] && x.item_id === g[1]); if (p) o.bind[k] = p.id; else { delete o.bind[k]; if (g) (o.wait ||= {})[k] = [g[0], g[1]]; } } // 点按位号重新对上，别的服务器编号不同
-      for (const v of d.data.items.flatMap(i => i.vars || [])) if (v.point != null) { const g = d.tags?.[v.point], p = g && [...A.points, ...A.calcs].find(x => x.source === g[0] && x.item_id === g[1]); if (p) v.point = p.id; else { delete v.point; if (g) v.wait = [g[0], g[1]]; } }
+      for (const o of [...d.data.items, ...d.data.pipes]) for (const k of SIG) if (o.bind?.[k] != null) { const g = d.tags?.[o.bind[k]], p = g && A.byTag(g[0], g[1]); if (p) o.bind[k] = p.id; else { delete o.bind[k]; if (g) (o.wait ||= {})[k] = [g[0], g[1]]; } } // 点按位号重新对上，别的服务器编号不同
+      for (const v of d.data.items.flatMap(i => i.vars || [])) if (v.point != null) { const g = d.tags?.[v.point], p = g && A.byTag(g[0], g[1]); if (p) v.point = p.id; else { delete v.point; if (g) v.wait = [g[0], g[1]]; } }
       for (const k of Object.keys(data)) delete data[k]; Object.assign(data, d.data); html = typeof d.html === 'string' && BACK.bytes(d.html) <= BACK.MAX ? d.html : ''; if (!backs.includes(html)) backs.push(html); await c.setBack(stage, html); if (my !== impSeq || !here()) return; sel = cand = null; many = []; changed(); props(); c.fit(); } catch { A.toast(t('badFile'), 5000); } } }); f.click(); }
     async function delScreen() { if (await A.ask(t('delScreen', { x: A.name(names) }), t('del'), true)) try { await A.manage.backup([s]); await A.call('/screens/' + s.id, { method: 'DELETE' }); dirty = false; A.go('flow'); } catch (e) { A.fail(e); } }
     async function save() { if (saving) return; saving = true; buttons(); const sent = last, o = JSON.parse(sent), bg = backs[o.bg]; try { const r = await A.call('/screens/' + s.id, { method: 'PUT', slow: true, body: { base_version: s.version, ...o.names, data: o.data, ...(bg !== (s.html || '') ? { html: bg } : {}) } }); s.version = r.version; Object.assign(s, o.names, { data: o.data, html: bg, has_html: !!bg }); dirty = last !== sent; A.toast(t('saved')); A.texts.renew(); } catch (e) { if (e.status === 409) A.dialog(t('title'), h('p', {}, t('conflict')), [[t('close'), '', null], [t('dlMine'), 'primary', () => exportFile('wincc_backup')]]); else A.fail(e); } saving = false; buttons(); }

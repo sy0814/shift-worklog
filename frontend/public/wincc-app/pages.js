@@ -104,7 +104,7 @@
   const loadShared = async () => { const mine = ++sharedTurn, r = await A.lib.list('trend'); if (mine === sharedTurn) shared = r.items; };
   /** 打开页面时读一次；读不到不挡着看数据 */
   A.loadGroups = async () => {
-    try { const r = await A.call('/trend-groups'); groups = r.groups; if (r.last) { T.ids = r.last.point_ids.filter(i => A.byId.has(i)); T.span = r.last.span * 1000; L.sel = new Set(T.ids.filter(i => A.usable(A.byId.get(i)))); } lastSaved = JSON.stringify(lastBody()); } catch { /* 下次打开再读 */ }
+    try { const r = await A.call('/trend-groups'); groups = r.groups; if (r.last) { T.ids = r.last.point_ids.filter(i => A.byId.has(i)); T.span = r.last.span * 1000; L.sel = new Set(T.ids.filter(i => i > 0 && A.usable(A.byId.get(i)))); } lastSaved = JSON.stringify(lastBody()); } catch { /* 下次打开再读 */ }
   };
   A.pages.trend = async (v, ids, here) => {
     T.span ??= A.disp.get('span') * 1000;
@@ -120,7 +120,7 @@
     const [btns, mark] = A.plotBar(() => plot, span => { T.span = span; saveSoon(); plot.show({ span }); });
     const many = { all: true, calc: true, max: 8, have: () => T.ids, add: ids => setIds([...T.ids, ...ids].slice(0, 8)) }, several = A.manyButton(many);
     const add = A.picker(null, id => { if (id == null || T.ids.includes(id)) return; if (T.ids.length >= 8) { A.toast(t('max8')); return; } setIds([...T.ids, id]); }, { many, clear: true, all: true, calc: true, placeholder: t('addPoint'), label: t('addPoint') }); // 已删来源的历史也能查
-    const setIds = x => { T.ids = x; L.sel = new Set(x.filter(i => A.usable(A.byId.get(i)))); saveSoon(); csvBtn.disabled = true; heads(); plot.setIds(x); };
+    const setIds = x => { T.ids = x; L.sel = new Set(x.filter(i => i > 0 && A.usable(A.byId.get(i)))); saveSoon(); csvBtn.disabled = true; heads(); plot.setIds(x); };
     // ---- 曲线组 ----
     let boxKey = ''; const box = h('div', { class: 'row gap' }), group = () => allGroups().find(g => g.key === T.group), newMark = g => g.item && A.lib.fresh(g.item) ? ` · ${t('lbNew')}` : '';
     function drawGroups() {
@@ -235,7 +235,7 @@
       A.dialog(d.title, box, [[t('close'), '', null]]).style.width = 'min(900px,96vw)';
     }
     /** 一张数据面板或流程画面上连着的全部点 */
-    const screenPoints = s => [...new Set((s.data?.items || []).flatMap(i => [...['value', 'run', 'fault', 'level', 'back'].map(k => i.bind?.[k]), ...(i.vars || []).map(x => x.point)]).filter(id => A.byId.has(id)))];
+    const screenPoints = s => [...new Set((s.data?.items || []).flatMap(i => [...['value', 'run', 'fault', 'level', 'back'].map(k => i.bind?.[k]), ...(i.vars || []).map(x => x.point)]).filter(id => id > 0 && A.byId.has(id)))]; // 报表不收计算测点
     const MAX_REPORT_NAME = 80;
     async function form(r, copy) {
       const [belts, screens, hints] = await Promise.all([A.call('/reports/belts'), A.call('/screens'), A.call('/reports/names?lang=' + A.code())]), beltName = b => b.names[A.code()] || b.names.zh || '#' + b.id;

@@ -22,11 +22,12 @@
     clAddRow: ['加一行', 'Dodaj red', 'Add line'], clUnknown: ['无法判断', 'nepoznato', 'unknown'], clMet: ['满足', 'ispunjeno', 'met'], clUnmet: ['不满足', 'nije ispunjeno', 'not met'], clBit: ['第几位', 'Bit', 'Bit'], clUp: ['上移', 'Gore', 'Move up'], clKindRow: ['这一行是什么', 'Vrsta reda', 'Kind of line'], clOp: ['运算', 'Operacija', 'Operation'],
     clNeedName: ['请填名称', 'Unesite naziv', 'Enter a name'], clDupName: ['已经有叫这个名字的计算测点了', 'Računska tačka sa tim nazivom već postoji', 'A calculated point with this name already exists'], clNameNote: ['填一种语言就行，没填的语言显示已填的。', 'Dovoljan je jedan jezik; za ostale se prikazuje popunjeni.', 'One language is enough; the others show what is filled in.'],
     clEditWarn: ['改了算法，用到它的画面、面板、曲线都跟着变（曲线的历史也按新算法显示），用到它的设备要重新现场核对。', 'Izmena načina računanja menja sve šeme, panele i trendove (i istoriju), a opremu koja je koristi treba ponovo proveriti na licu mesta.', 'Changing the calculation changes every screen, panel and trend using it, including past curves, and equipment using it must be checked on site again.'],
+    clTooMany: ['最多用 16 个不同的测点', 'Najviše 16 različitih tačaka', 'At most 16 different points'],
     clOneSrc: ['只能用同一个来源的测点；历史曲线最多看最近 7 天。', 'Sve tačke moraju biti iz istog izvora; trend obuhvata najviše poslednjih 7 dana.', 'All points must come from one source; the trend covers at most the last 7 days.'],
     clBad: ['内容不对，请检查每一行', 'Neispravan sadržaj, proverite svaki red', 'Not valid, please check every line'], clMany: ['本厂已经有 100 个计算测点了，先删掉不用的', 'Već postoji 100 računskih tačaka; obrišite nepotrebne', 'There are already 100 calculated points; delete ones you no longer need'], clInUse: ['有画面在用，不能删除。先在画面里去掉它。', 'Koristi se na šemi i ne može se obrisati. Prvo je uklonite sa šeme.', 'A screen is using it, so it cannot be deleted. Remove it from the screen first.'], clOneSource: ['用到的测点要来自同一个来源', 'Sve tačke moraju biti iz istog izvora', 'All points must come from one source'], clBusy: ['正在算别的历史曲线，请稍后再试', 'Računaju se drugi trendovi, pokušajte malo kasnije', 'Other trends are being worked out, try again shortly'],
     clNoCsv: ['计算测点不能导出，只导出了真实测点', 'Računske tačke se ne izvoze; izvezene su samo stvarne', 'Calculated points cannot be exported; only real points were'], clNoShare: ['计算测点还不能放进推送的曲线组，先去掉再推送', 'Računske tačke se još ne mogu slati u grupi; prvo ih uklonite', 'Calculated points cannot be in a shared group yet; remove them first'],
   });
-  const C = A.calc = {}, MAX = 12, OPS = [['+', '＋'], ['-', '－'], ['*', '×'], ['/', '÷']], CMP = [['>', '>'], ['>=', '≥'], ['<', '<'], ['<=', '≤'], ['=', '='], ['!=', '≠']], LANGS = [['zh', '中文'], ['sr', 'Srpski'], ['en', 'English']];
+  const C = A.calc = {}, MAX = 12, MAX_POINTS = 16, OPS = [['+', '＋'], ['-', '－'], ['*', '×'], ['/', '÷']], CMP = [['>', '>'], ['>=', '≥'], ['<', '<'], ['<=', '≤'], ['=', '='], ['!=', '≠']], LANGS = [['zh', '中文'], ['sr', 'Srpski'], ['en', 'English']];
   const copy = x => JSON.parse(JSON.stringify(x)), sign = (list, k) => list.find(x => x[0] === k)?.[1] || k;
   const select = (list, value, fn, more = {}) => h('select', { ...more, onchange: e => fn(e.target.value) }, list.map(([k, text]) => h('option', { value: k, selected: k === value }, text)));
   const plain = v => v == null ? '—' : v.toLocaleString(A.locale(), { maximumSignificantDigits: 6 });
@@ -59,14 +60,15 @@
   }
   const sayTest = r => (r.not ? t('clNot') + ' ' : '') + ('group' in r ? `(${sayCond(r.group)})` : 'l' in r ? `${sayX(r.l)} ${sign(CMP, r.op)} ${sayX(r.r)}` : `${pn(r.point)}${r.bit != null ? ` [${r.bit}]` : ''} = ${t(r.op === 'on' ? 'clYes' : 'clNo')}`);
   const sayCond = c => c.rows.length === 1 ? sayTest(c.rows[0]) : `${t(c.mode === 'all' ? 'clAll' : 'clAny')}: ${c.rows.map(sayTest).join('; ')}`;
-  const say = d => d.kind === 'bool' ? sayCond(d.cond) : sayCalc(d.calc) + (d.when ? `  ·  ${t('clWhen')}: ${sayCond(d.when)}` : '');
+  const say = d => d.kind === 'bool' ? sayCond(d.cond) : sayCalc(d.calc) + (d.when ? `  ·  ${t('clWhen')}: ${sayCond(d.when)}` + (d.other != null ? `  ·  ${t('clElse')}: ${plain(d.other)}` : '') : '');
 
   // ---- 列表 ----
   C.open = async () => {
-    await A.loadPoints(); const body = h('tbody'), edit = A.meta.can_edit, vals = new Map(); let d;
-    const live = () => { for (const [id, e] of vals) { const n = A.now(id); e.textContent = n.fresh ? A.fmt(n.v, n.p) : '—'; } };
+    await A.loadPoints(); const body = h('tbody'), edit = A.calcEdit, vals = new Map(); let d;
+    let drawn = ''; const version = () => JSON.stringify([A.calcOn, A.calcs.map(c => [c.id, c.rev])]);
+    const live = () => { if (version() !== drawn) { if (on) on.checked = A.calcOn; draw(); return; } /* 别人改了算法：怎么算和数值要一起换 */ for (const [id, e] of vals) { const n = A.now(id); e.textContent = n.fresh ? A.fmt(n.v, n.p) : '—'; } };
     function draw() {
-      vals.clear(); body.replaceChildren(...A.calcs.map(c => {
+      drawn = version(); vals.clear(); body.replaceChildren(...A.calcs.map(c => {
         const val = h('td', { class: 'num clVal' }); vals.set(c.id, val);
         return h('tr', {}, h('td', {}, A.name(c)), val, h('td', { class: 'clSay' }, say(c.def)), h('td', { class: 'nw' }, h('div', { class: 'row clActs' }, A.disp.get('tabs').includes('trend') && h('button', { type: 'button', onclick: () => { d.close(); A.go('trend', [c.id]); } }, t('trend')),
           edit && h('button', { type: 'button', onclick: () => editor(c, draw) }, t('editR')), edit && h('button', { type: 'button', class: 'danger', onclick: () => remove(c).then(draw).catch(A.fail) }, t('del')))));
@@ -89,7 +91,7 @@
   function editor(c, done, kind = c.kind) {
     const o = c ? { ...Object.fromEntries(LANGS.map(([k]) => ['name_' + k, c['name_' + k]])), unit: c.unit, decimals: c.decimals, def: copy(c.def) } : { name_zh: '', name_sr: '', name_en: '', unit: '', decimals: 2, def: kind === 'bool' ? { kind, cond: newCond() } : { kind, calc: newCalc(), when: null, other: null } };
     const def = o.def, start = JSON.stringify(o), box = h('div', { class: 'clEdit' }), result = h('b'), why = h('span', { class: 'muted' }), err = h('div', { class: 'err' }), bool = kind === 'bool';
-    let cells = new Map(), seq = 0, soon = 0, d;
+    let cells = new Map(), seq = 0, soon = 0, busy = false, again = false, stop = false, d;
     /** 每一行右边的「现在是多少」。宽度固定，数变了不跳 */
     const cell = (path, show) => { const e = h('span', { class: 'clNow' }, '—'); cells.set(path, s => { const [text, cls] = s ? show(s) : ['—', '']; e.textContent = text; e.className = 'clNow ' + (cls || ''); }); return e; };
     const verdict = s => s.v == null ? [t('clUnknown'), 'na'] : s.v ? ['✓ ' + t('clMet'), 'yes'] : ['✗ ' + t('clUnmet'), 'no'];
@@ -98,10 +100,12 @@
       result.textContent = !r ? '—' : bool ? yes(r.value) : r.value == null ? '—' : A.fmt(r.value, { unit: o.unit.trim(), decimals: o.decimals }); why.textContent = r?.value == null && steps.when?.v === false ? t('clSkipped') : r?.why ? t('why_' + r.why) : '';
     }
     async function preview() {
-      clearTimeout(soon); const my = ++seq; if (!full(def)) { show(null); why.textContent = t('clUnfinished'); return; }
-      try { const r = await A.call('/calcs/preview', { method: 'POST', body: { def } }); if (my === seq && box.isConnected) show(r); } catch (e) { if (my === seq && box.isConnected) { show(null); why.textContent = e.message; } }
+      clearTimeout(soon); soon = 0; if (stop) return; const bad = !full(def) ? 'clUnfinished' : pointsOf(def).length > MAX_POINTS ? 'clTooMany' : ''; if (bad) { show(null); why.textContent = t(bad); return; }
+      if (busy) { again = true; return; } busy = true; const my = seq; // 一次只问一个，网慢时不会互相作废
+      try { const r = await A.call('/calcs/preview', { method: 'POST', body: { def } }); if (my === seq && box.isConnected) show(r); } catch (e) { if (e.status === 403) stop = true; if (my === seq && box.isConnected) { show(null); why.textContent = e.message; } } finally { busy = false; }
+      if (again) { again = false; if (!soon) preview(); }
     }
-    const changed = () => { seq++; clearTimeout(soon); soon = setTimeout(preview, 300); };
+    const changed = () => { seq++; clearTimeout(soon); show(null); why.textContent = t('clWait'); /* 旧算法的数不能留着 */ soon = setTimeout(preview, 300); };
     /** 结构变了就整片重画；滚动位置和焦点留着 */
     const redraw = focus => { const top = d ? d.scrollTop : 0; build(); if (d) d.scrollTop = top; if (focus) box.querySelector(`[data-f="${focus}"]`)?.focus(); changed(); };
 
@@ -154,12 +158,13 @@
     const dirty = () => JSON.stringify(o) !== start;
     d = A.dialog(c ? A.name(c) : t(bool ? 'clNewBool' : 'clNewNum'), body, [[t('cancel'), '', () => !dirty() || A.ask(t('tpLeave'), t('ok'), true)], [t('save'), 'primary kb-ctrl', async () => {
       err.textContent = ''; if (!A.valid(body)) return false; const NM = LANGS.map(([k]) => 'name_' + k); for (const k of [...NM, 'unit']) o[k] = o[k].trim();
-      if (!NM.some(k => o[k])) { err.textContent = t('clNeedName'); return false; } if (!full(def)) { err.textContent = t('clUnfinished'); return false; }
+      if (!NM.some(k => o[k])) { err.textContent = t('clNeedName'); return false; } if (!full(def)) { err.textContent = t('clUnfinished'); return false; } if (pointsOf(def).length > MAX_POINTS) { err.textContent = t('clTooMany'); return false; }
       if (A.calcs.some(x => x.id !== c?.id && A.name(x) === A.name(o))) { err.textContent = t('clDupName'); return false; } // 选点时靠名称分
       try { await A.call('/calcs' + (c ? '/' + c.id : ''), { method: c ? 'PUT' : 'POST', body: { ...o, ...(c && { rev: c.rev }) } }); } catch (e) { err.textContent = e.message; return false; }
       await reload().catch(A.fail); done(); A.toast(t('saved'));
     }]]);
     d.classList.add('clBox'); d.addEventListener('cancel', e => { if (!dirty()) return; e.preventDefault(); A.ask(t('tpLeave'), t('ok'), true).then(x => { if (x) d.close(); }); });
-    build(); preview(); const timer = setInterval(() => { if (!document.hidden && !document.activeElement?.closest?.('.unitPop')) preview(); }, 2000); d.addEventListener('close', () => { seq++; clearInterval(timer); clearTimeout(soon); });
+    const was = A.isDirty, mine = A.isDirty = () => dirty() || !!was?.(); /* 切厂、关页面以前先问 */ const unload = e => { if (dirty()) e.preventDefault(); }; addEventListener('beforeunload', unload);
+    build(); preview(); const timer = setInterval(() => { if (!soon && !busy && !document.hidden && !document.activeElement?.closest?.('.unitPop')) preview(); }, 2000); d.addEventListener('close', () => { stop = true; seq++; clearInterval(timer); clearTimeout(soon); removeEventListener('beforeunload', unload); if (A.isDirty === mine) A.isDirty = was; });
   }
 })();

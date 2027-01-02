@@ -1379,6 +1379,7 @@ class ScreenCheck(BaseModel):
     version: StrictInt
     result: Literal["ok", "bad"] | None
     note: str = Field("", max_length=300, pattern=r"^[^\x00]*$")
+    calcs: dict[int, int] | None = Field(None, max_length=100)  # 看到的计算测点：编号 → content_rev
 
 
 @router.get("/screens/checks")
@@ -1402,6 +1403,7 @@ def screen_checks(db: DB, w: View, pid: Target):
 
 @router.put("/screens/{id}/checks")
 def set_screen_check(id: int, body: ScreenCheck, db: DB, uid: Edit, pid: Target):
+    calcs.lock(db, pid, shared=True)
     screen = _get(db, WinccScreen, id, pid, True)
     _check_version(screen, body.version)
     shape = drawings.indexed(screen.data).get(body.item_id)
@@ -1418,7 +1420,11 @@ def set_screen_check(id: int, body: ScreenCheck, db: DB, uid: Edit, pid: Target)
             db.add(check)
         ids = [v for k, v in shape.get("bind", {}).items() if k in drawings.PARAMS]
         ids.extend(v["point"] for v in drawings.orebin_meters(shape) if v.get("point") is not None)
-        check.sig = drawings.signature(shape, drawings.point_tags(db, pid, ids, checks=True))
+        tags = drawings.point_tags(db, pid, ids, checks=True)
+        # 网页带上它看到的计算版本。别人刚改了算法时，不能把旧数值的核对记到新算法上。
+        if any(ident in tags and tags[ident][2] != rev for ident, rev in (body.calcs or {}).items() if ident < 0):
+            raise HTTPException(409, "wincc calc was changed by someone else")
+        check.sig = drawings.signature(shape, tags)
         check.result = body.result
         check.note = body.note
         check.user_id = uid

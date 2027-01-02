@@ -260,12 +260,13 @@ def belts(screens):
                 continue
             values = sorted(
                 (i for i in items if i.get("type") == "value" and i.get("g") == head.get("g")
-                 and i.get("row") == head.get("row") and isinstance((i.get("bind") or {}).get("value"), int)),
+                 and i.get("row") == head.get("row")
+                 and (isinstance((i.get("bind") or {}).get("value"), int) or (i.get("wait") or {}).get("value"))),
                 key=lambda i: i.get("col") or 0,
             )
             if values:
-                ids = [i["bind"]["value"] for i in values]
-                # 按原列判断。重量列是计算测点时，不能把后面的累计列挪成重量。
+                ids = [(i.get("bind") or {}).get("value") for i in values]
+                # 按原列判断。重量列是计算测点或还没接上时，不能把后面的累计列挪成重量。
                 if real_point(ids[0]):
                     slots[int(match[1])] = (ids[0], ids[1] if len(ids) > 1 and real_point(ids[1]) else None)
         if slots:

@@ -90,6 +90,21 @@ def test_only_fully_selected_panels():
     assert [s.id for s, _ in reports._chosen(db, report)] == [1]
 
 
+def test_waiting_or_calculated_weight_is_not_replaced_by_total():
+    p = _panel()
+    first = [i for i in p.data["items"] if i.get("type") == "value"][0]
+    before = reports.belts([p])[0][1]
+    for change in (dict(bind={"value": -3}), dict(bind={}, wait={"value": ["A", "calc:abcdefghijkl"]})):
+        old = dict(first)
+        first.pop("wait", None)
+        first.update(change)
+        after = reports.belts([p])
+        assert not after or set(after[0][1]) < set(before)
+        first.clear()
+        first.update(old)
+    assert reports.belts([p])[0][1] == before
+
+
 def test_old_shift_is_not_read_from_current_values():
     end = reports._epoch(datetime(2026, 7, 6, 15, 0))
     assert reports._read_at(end) == end + reports.GIVE_UP

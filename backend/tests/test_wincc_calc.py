@@ -414,6 +414,11 @@ def test_screen_import_wait_signature_and_in_use(site):
     assert not any(x["stale"] for x in call("GET", "/screens/checks"))
     changed = call("PUT", path, payload(ratio(s.b, s.a), rev=2))
     assert changed["content_rev"] == 2 and all(x["stale"] for x in call("GET", "/screens/checks"))
+    # 页面还在显示旧算法的数值时，不能把核对记到新算法上；不带版本的旧网页照常。
+    seen = dict(item_id="v", version=1, result="ok")
+    assert call("PUT", check, seen | dict(calcs={str(ident): 1}), status=409)["detail"] == "wincc calc was changed by someone else"
+    call("PUT", check, seen | dict(calcs={str(ident): 2}))
+    call("PUT", check, seen)
     call("DELETE", f"/screens/{sid}")
     # 已接回但没有重存的 wait、变量中的 wait 都属于在用。
     wait = dict(items=[dict(id="w", wait=dict(run=tag), vars=[dict(id="var", wait=tag)])])

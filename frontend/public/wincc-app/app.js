@@ -249,7 +249,9 @@ const APP = (() => {
   function newest() { A.newest = {}; for (const [id, v] of Object.entries(A.live.values)) { const c = A.byId.get(+id)?.source; if (c) A.newest[c] = Math.max(A.newest[c] || 0, v[2]); } }
   async function loadPoints() { const ops = A.meta?.ops_only, [got, calc] = await Promise.all([ops ? A.meta.output_points : call('/points'), ops ? null : call('/calcs').catch(e => { if (e.status === 403) throw e; return null; /* 取不到就先用手上的，不挡着看数据 */ })]); if (A.denied) throw Error(t('noPerm')); A.points = got; if (calc) A.setCalcs(calc); A.pointsAt = Date.now(); fillPoints(); }
   /** 计算测点补齐测点的字段，显示、选点、曲线就能照测点用；没有报警和界限。总开关关着 = 停用 */
-  A.setCalcs = r => { A.calcOn = r.enabled; A.calcs = r.items.map(c => ({ ...c, calc: true, active: r.enabled, source_deleted: false, alias: '', lo: null, hi: null, alarm: false })); };
+  A.setCalcs = r => { const old = new Map(A.calcs.map(c => [c.id, c.active + ':' + c.content_rev])); for (const c of r.items) if (old.has(c.id) && old.get(c.id) !== r.enabled + ':' + c.content_rev) A.dropTail?.(c.id); /* 关过、改过算法：曲线末尾攒着的旧值不能再接上 */ A.calcOn = r.enabled; A.calcEdit = r.can_edit; A.calcs = r.items.map(c => ({ ...c, calc: true, active: r.enabled, source_deleted: false, alias: '', lo: null, hi: null, alarm: false })); };
+  /** 来源 + 位号 → 点。calc:… 是计算测点的保留位号，只认计算测点，不能接到同名的真实测点上 */
+  A.byTag = (src, tag) => (/^calc:[a-z0-9]{12}$/.test(tag) ? A.calcs : A.points).find(p => p.source === src && p.item_id === tag);
   function setLang(l) { const i = CODES.indexOf(l); if (i < 0 || i === A.lang) return; A.lang = i; if (!A.meta || A.denied) return; fillPoints(); drawTabs(); srcEls.clear(); drawSources(); Promise.resolve(A.relang ? A.relang() : go(A.tab)).then(() => { A.panel.redraw(); A.twin?.redraw(); }); /* 开着的弹窗：等画面重新取完再换 */ }
 
   async function start() {

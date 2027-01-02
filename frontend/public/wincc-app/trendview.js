@@ -19,7 +19,7 @@ Object.assign(TXT, {
   // ---- 实时尾巴：每次取到实时值记一笔，只留 3 分钟（历史最多晚 71 秒左右） ----
   const KEEP = 180000, tails = new Map(); let watching = 0;
   const period = p => A.live.sources.find(s => s.code === p.source)?.period_ms || 1000;
-  A.forgetTail = () => tails.clear();
+  A.forgetTail = () => tails.clear(); A.dropTail = id => tails.delete(id);
   A.tail = () => {
     if (A.offline) return;
     if (!watching && A.points.length > 1000) { if (tails.size) tails.clear(); return; } // 点不多就一直攒着，双击时马上接得上；点太多时只在开着曲线时攒
