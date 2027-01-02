@@ -23,7 +23,7 @@ Object.assign(TXT, {
   A.tail = () => {
     if (A.offline) return;
     if (!watching && A.points.length > 1000) { if (tails.size) tails.clear(); return; } // 点不多就一直攒着，双击时马上接得上；点太多时只在开着曲线时攒
-    for (const p of A.points) {
+    for (const p of [...A.points, ...A.calcs]) {
       const n = A.now(p.id), a = tails.get(p.id) || [], last = a.at(-1);
       if (n.fresh) { if (last && n.at <= last[0]) continue; if (last && last[1] != null && n.at - last[0] > Math.max(6000, 3 * period(p) + 3000)) a.push([last[0] + 1, null]); a.push([n.at, +n.v]); }
       else if (last && last[1] != null) a.push([last[0] + 1, null]); else continue;

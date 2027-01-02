@@ -6,7 +6,7 @@ const APP = (() => {
   const CODES = ['zh', 'sr', 'en'], LOC = ['zh-CN', 'sr-Latn-RS', 'en-GB'];
   const q = new URLSearchParams(location.search), off = document.getElementById('offlineData');
   const A = { lang: Math.max(0, CODES.indexOf(q.get('lang') || localStorageGet('lang'))), offline: off ? JSON.parse(off.textContent) : null, only: q.get('panel'), /* 只显示这一个数据面板 */
-    meta: null, points: [], byId: new Map(), live: { now: 0, sources: [], values: {} }, newest: {}, lost: false, tab: 'flow', pages: {}, leave: null, onLive: null };
+    meta: null, points: [], calcs: [], /* 计算测点，编号是负数；单独放，只有画面、面板、曲线用（calc.js） */ byId: new Map(), live: { now: 0, sources: [], values: {} }, newest: {}, lost: false, tab: 'flow', pages: {}, leave: null, onLive: null };
   function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
   if (A.offline) A.lang = A.offline.lang;
   const $ = s => document.querySelector(s);
@@ -20,7 +20,7 @@ const APP = (() => {
   const locale = () => LOC[A.lang], code = () => CODES[A.lang];
 
   /** 服务器的错误文字 → 三语。没列出的 409 一律当「别人刚改过」 */
-  const ERRORS = [[/^invalid wincc excel file$/, 'plcTBadFile'], [/^wincc excel file too large$/, 'plcTBig'], [/^wincc excel too many rows$/, 'plcTRows'], [/^invalid wincc plc fields$/, 'plcTBadField'], [/^invalid library item$/, 'lib_bad'], [/^too many library items$/, 'lib_many'], [/^library item (was changed|not found)$/, 'changed'], [/^backtest is busy$/, 'lib_busy'], [/^invalid process sample$/, 'process_sample'], [/^invalid health setup$/, 'health_bad'], [/^health point not linked to this equipment$/, 'health_link'], [/^health point type does not fit$/, 'health_type'], [/^health point used twice$/, 'health_twice'], [/^health monitoring is off$/, 'health_off'], [/^plant is not enabled for business records/, 'notActive'], [/^choose a plant and reload/, 'botReload'], [/^plant not found/, 'changed'], [/^wincc view settings were changed/, 'dsConflict'], [/^too many wincc output/, 'ouMany'], [/^invalid wincc push url/, 'ouBadHost'], [/^wincc screen was changed/, 'conflict'], [/^wincc part is in use/, 'pInUse'], [/^wincc part (was changed|not found)/, 'changed'], [/^too many wincc parts/, 'pMany'], [/^invalid wincc part/, 'pInvalid'], [/^feishu is not configured/, 'noFeishu'], [/^wincc report has no active points/, 'rpEmpty'], [/^feishu: some bots failed: (.+)/, 'x_feishuPart'], [/^feishu: delivery failed/, 'x_feishu'], [/^invalid feishu webhook/, 'x_webhook'], [/^too many wincc bots/, 'x_bots'], [/^wincc (bot|screen|source|text) not found|^invalid wincc (bot|source)|^duplicate wincc source/, 'changed'], [/^wincc source code is retired/, 'x_retired'], [/^wincc point source is retired/, 'x_retired'], [/^duplicate wincc trend group/, 'x_groupDup'], [/^too many wincc trend groups/, 'x_groupMany'], [/^wincc (trend group|point) not found/, 'changed'], [/^invalid wincc alarm delay/, 'x_delay'], [/^wincc low limit must be below/, 'x_lohi'], [/^wincc alarm requires a limit/, 'x_nolimit'], [/^wincc screen html exceeds/, 'bgBig'], [/^invalid wincc screen html/, 'bgRead']];
+  const ERRORS = [[/^invalid wincc calc$/, 'clBad'], [/^too many wincc calcs$/, 'clMany'], [/^wincc calc (was changed|not found)/, 'changed'], [/^wincc calc is in use/, 'clInUse'], [/^wincc calc points must share one source/, 'clOneSource'], [/^wincc calc is busy/, 'clBusy'], [/^invalid wincc excel file$/, 'plcTBadFile'], [/^wincc excel file too large$/, 'plcTBig'], [/^wincc excel too many rows$/, 'plcTRows'], [/^invalid wincc plc fields$/, 'plcTBadField'], [/^invalid library item$/, 'lib_bad'], [/^too many library items$/, 'lib_many'], [/^library item (was changed|not found)$/, 'changed'], [/^backtest is busy$/, 'lib_busy'], [/^invalid process sample$/, 'process_sample'], [/^invalid health setup$/, 'health_bad'], [/^health point not linked to this equipment$/, 'health_link'], [/^health point type does not fit$/, 'health_type'], [/^health point used twice$/, 'health_twice'], [/^health monitoring is off$/, 'health_off'], [/^plant is not enabled for business records/, 'notActive'], [/^choose a plant and reload/, 'botReload'], [/^plant not found/, 'changed'], [/^wincc view settings were changed/, 'dsConflict'], [/^too many wincc output/, 'ouMany'], [/^invalid wincc push url/, 'ouBadHost'], [/^wincc screen was changed/, 'conflict'], [/^wincc part is in use/, 'pInUse'], [/^wincc part (was changed|not found)/, 'changed'], [/^too many wincc parts/, 'pMany'], [/^invalid wincc part/, 'pInvalid'], [/^feishu is not configured/, 'noFeishu'], [/^wincc report has no active points/, 'rpEmpty'], [/^feishu: some bots failed: (.+)/, 'x_feishuPart'], [/^feishu: delivery failed/, 'x_feishu'], [/^invalid feishu webhook/, 'x_webhook'], [/^too many wincc bots/, 'x_bots'], [/^wincc (bot|screen|source|text) not found|^invalid wincc (bot|source)|^duplicate wincc source/, 'changed'], [/^wincc source code is retired/, 'x_retired'], [/^wincc point source is retired/, 'x_retired'], [/^duplicate wincc trend group/, 'x_groupDup'], [/^too many wincc trend groups/, 'x_groupMany'], [/^wincc (trend group|point) not found/, 'changed'], [/^invalid wincc alarm delay/, 'x_delay'], [/^wincc low limit must be below/, 'x_lohi'], [/^wincc alarm requires a limit/, 'x_nolimit'], [/^wincc screen html exceeds/, 'bgBig'], [/^invalid wincc screen html/, 'bgRead']];
   /** 登录的是谁（令牌里的账号）。别的标签页换了账号，这里就整页重来，不把前一个人选的点存到后一个人名下 */
   const who = () => { const k = localStorageGet('token') || ''; try { return String(JSON.parse(atob(k.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub); } catch { return k; } };
   let me = null;
@@ -45,14 +45,14 @@ const APP = (() => {
 
   // ---- 显示用 ----
   const name = o => o ? ((o.data && A.texts ? A.texts.pick(o, 'name_') : '') /* 画面名称也自动翻译 */ || o['name_' + code()] || o.name_zh || o.name_en || o.name_sr || o.alias || o.item_id || o.name || '') : '';
-  const pname = p => { const n = name(p); return n === p.item_id ? n : `${n}（${p.item_id}）`; };
+  const pname = p => { const n = name(p); if (p.calc) return `${n}（${t('clTag')}）`; return n === p.item_id ? n : `${n}（${p.item_id}）`; };
   /** 看的时候测点叫什么（「显示设置」里选备注名、位号或两者）；选点、改点仍用 name / pname */
-  const pshow = p => { const how = A.disp.get('point_name'); return how === 'tag' ? p.item_id : how === 'both' ? pname(p) : name(p); };
+  const pshow = p => { const how = A.disp.get('point_name'); return p.calc ? name(p) : how === 'tag' ? p.item_id : how === 'both' ? pname(p) : name(p); };
   /** 选点用：带来源代号，两台 WinCC 位号相同也分得清 */
   const pkey = p => `${pname(p)} · ${p.source}`;
   function fmt(v, p, unit = true) {
     if (v == null) return '—';
-    if (p?.kind === 'bool') return t(v >= .5 ? 'onT' : 'offT');
+    if (p?.kind === 'bool') return t(p.calc ? (v >= .5 ? 'clYes' : 'clNo') : v >= .5 ? 'onT' : 'offT');
     const d = p?.decimals ?? (Math.abs(v) >= 100 ? 1 : 2);
     return v.toLocaleString(locale(), { minimumFractionDigits: p?.decimals ?? 0, maximumFractionDigits: d }) + (unit && p?.unit && A.disp.get('show_unit') ? ' ' + p.unit : '');
   }
@@ -99,6 +99,8 @@ const APP = (() => {
   // ---- 选点：输入框 + 候选；onpick(点id 或 null) ----
   /** 能选来用的点：没停用、来源没删 */
   const usable = p => p.active && !p.source_deleted;
+  /** 能选的点：opt.all = 已删来源的也算；opt.calc = 这个地方能用计算测点（编号是负数，报表、报警、输出这些不行） */
+  const poolOf = opt => [...(opt.all ? A.points : A.points.filter(usable)), ...(opt.calc ? A.calcs.filter(usable) : [])].filter(opt.only || (() => true));
   const TOUCH = matchMedia('(pointer: coarse)'); // 手机、平板：点选点框直接开整屏的选点窗口，不弹小下拉
   const hay = p => [pkey(p), p.name_zh, p.name_sr, p.name_en, p.alias].join(' ').toLowerCase();
   /** 空格隔开的几个词都要对上 */
@@ -129,7 +131,7 @@ const APP = (() => {
   const MAX_FOUND = 50, MAX_ROWS = 200;
   /** 选一个点的框。opt.all = 已删来源的点也能选（查历史曲线）；opt.many = 这个地方能连多个（见 choose），手机上点框就开多选 */
   function picker(id, onpick, opt = {}) {
-    const pool = () => opt.all ? A.points : A.points.filter(usable);
+    const pool = () => poolOf(opt), from = { all: opt.all, calc: opt.calc, only: opt.only };
     const box = h('input', { class: 'pick', value: id && A.byId.has(id) ? pkey(A.byId.get(id)) : '', placeholder: opt.placeholder || t('pickPoint'), 'aria-label': opt.label || t('pickPoint'), autocomplete: 'off' });
     let many = false; const find = s => { const k = s.trim().toLowerCase(); if (!k) return null; const only = f => { const m = pool().filter(f); if (m.length > 1) many = true; return m.length === 1 ? m[0] : undefined; }; many = false; return only(p => pkey(p).toLowerCase() === k) || only(p => [p.item_id, name(p), pname(p)].some(x => x.toLowerCase() === k)); };
     box.onchange = () => { const p = find(box.value); box.setCustomValidity(p === undefined ? t(many ? 'whichSource' : 'badPoint') : ''); if (p === undefined) { box.reportValidity(); return; } onpick(p ? p.id : null); if (opt.clear) box.value = ''; };
@@ -137,7 +139,7 @@ const APP = (() => {
     const take = v => { box.value = v; box.onchange(); };
     if (TOUCH.matches) {
       box.readOnly = true;
-      box.onclick = () => choose(opt.many ? { all: opt.all, ...opt.many } : { all: opt.all, single: true, clearable: !!box.value, add: ids => take(ids.length ? pkey(A.byId.get(ids[0])) : '') });
+      box.onclick = () => choose(opt.many ? { ...from, ...opt.many } : { ...from, single: true, clearable: !!box.value, add: ids => take(ids.length ? pkey(A.byId.get(ids[0])) : '') });
       box.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); box.onclick(); } };
     } else dropMenu(box, typed => {
       const found = matching(pool(), typed ? box.value : '');
@@ -148,7 +150,7 @@ const APP = (() => {
   /** 选点窗口：搜索、按来源筛选；多选时勾选、全选搜到的。
       o = { add(ids), have(): 已经连上的点, room(): 还能加几个, max: 连同已有最多几个, all, single, clearable } */
   function choose(o) {
-    const pool = o.all ? A.points : A.points.filter(usable), had = new Set(o.have?.() || []), picked = new Set();
+    const pool = poolOf(o), had = new Set(o.have?.() || []), picked = new Set();
     const room = () => o.room ? o.room() : o.max ? o.max - had.size : Infinity, full = () => picked.size >= room();
     const codes = [...new Set(pool.map(p => p.source))];
     let found = pool, onlyPicked = false;
@@ -183,7 +185,7 @@ const APP = (() => {
   }
   /** 能连多个点的地方放的按钮 */
   const manyButton = (o, label = 'pickMany') => h('button', { type: 'button', class: 'multiPick', onclick: () => choose(o) }, t(label));
-  function fillPoints() { A.byId = new Map(A.points.map(p => [p.id, p])); }
+  function fillPoints() { A.byId = new Map([...A.points, ...A.calcs].map(p => [p.id, p])); }
 
   // ---- 顶栏 ----
   const TABS = () => A.meta.ops_only ? ['settings'] : A.offline ? ['flow', 'list'] : [...A.disp.tabs(), ...(A.meta.health ? ['health'] : []), ...(A.meta.can_edit ? ['display'] : []), ...(A.meta.is_admin ? ['settings'] : [])];
@@ -228,7 +230,7 @@ const APP = (() => {
   /** 看门狗：请求卡住、电脑睡眠后醒来，旧数据超过 10 秒就不再当真 */
   function watchdog() { if (!A.lost && !A.denied && A.okAt && Date.now() - A.okAt > 10000) { A.lost = true; refresh(); } }
   /** 权限被收回：清掉页面上和内存里的数据 */
-  function deny() { A.leaveList(null); A.plc?.forget(); A.leaveFull?.(); A.twin?.close(); A.denied = true; A.leave = A.onLive = A.onPoints = A.relang = A.onTexts = null; A.cleanup?.(); A.cleanup = null; A.points = []; A.live = { now: 0, sources: [], values: {} }; A.forgetTail?.(); A.disp.forget(); A.faults?.clear(); A.flow.forget(); fillPoints(); srcEls.clear(); document.querySelectorAll('dialog').forEach(x => x.close()); $('#sources').replaceChildren(); $('#tabs').replaceChildren(); $('#notice').hidden = true; const v = $('#view'); v.className = ''; v.replaceChildren(h('div', { class: 'empty' }, t('noPerm'))); }
+  function deny() { A.leaveList(null); A.plc?.forget(); A.leaveFull?.(); A.twin?.close(); A.denied = true; A.leave = A.onLive = A.onPoints = A.relang = A.onTexts = null; A.cleanup?.(); A.cleanup = null; A.points = []; A.calcs = []; A.live = { now: 0, sources: [], values: {} }; A.forgetTail?.(); A.disp.forget(); A.faults?.clear(); A.flow.forget(); fillPoints(); srcEls.clear(); document.querySelectorAll('dialog').forEach(x => x.close()); $('#sources').replaceChildren(); $('#tabs').replaceChildren(); $('#notice').hidden = true; const v = $('#view'); v.className = ''; v.replaceChildren(h('div', { class: 'empty' }, t('noPerm'))); }
 
   A.deny = deny;
 
@@ -239,19 +241,21 @@ const APP = (() => {
     try {
       const l = await call('/live'); if (A.denied) return; /* 等回答时权限被收回了 */ A.lost = false; A.okAt = Date.now(); A.live = l; refresh(); // 先把断线、坏质量画出来，别等下面取点表
       // 别人改了名称、单位、限值，或采集端加了点、改了类型：最多 1 分钟跟上
-      const age = Date.now() - (A.pointsAt || 0); if (age > 60000 || (age > 15000 && Object.keys(l.values).some(id => !A.byId.has(+id)))) { const old = JSON.stringify(A.points); await loadPoints(); A.disp.renew().catch(e => { if (e.status === 403) deny(); }); /* 不等它，别耽误实时数据 */ if (JSON.stringify(A.points) !== old) { again = true; A.onPoints?.(); A.twin?.redraw(); } }
+      const age = Date.now() - (A.pointsAt || 0); if (age > 60000 || (age > 15000 && Object.keys(l.values).some(id => !A.byId.has(+id)))) { const old = JSON.stringify([A.points, A.calcs]); await loadPoints(); A.disp.renew().catch(e => { if (e.status === 403) deny(); }); /* 不等它，别耽误实时数据 */ if (JSON.stringify([A.points, A.calcs]) !== old) { again = true; A.onPoints?.(); A.twin?.redraw(); } }
     } catch (e) { if (e.status === 403) { deny(); return; } A.lost = true; again = true; } finally { busy = false; }
     if (again) refresh();
   }
   /** 每个来源最新的采样时间（采集机的钟），用来看出单个点停更 */
   function newest() { A.newest = {}; for (const [id, v] of Object.entries(A.live.values)) { const c = A.byId.get(+id)?.source; if (c) A.newest[c] = Math.max(A.newest[c] || 0, v[2]); } }
-  async function loadPoints() { const got = A.meta?.ops_only ? A.meta.output_points : await call('/points'); if (A.denied) throw Error(t('noPerm')); A.points = got; A.pointsAt = Date.now(); fillPoints(); }
+  async function loadPoints() { const ops = A.meta?.ops_only, [got, calc] = await Promise.all([ops ? A.meta.output_points : call('/points'), ops ? null : call('/calcs').catch(e => { if (e.status === 403) throw e; return null; /* 取不到就先用手上的，不挡着看数据 */ })]); if (A.denied) throw Error(t('noPerm')); A.points = got; if (calc) A.setCalcs(calc); A.pointsAt = Date.now(); fillPoints(); }
+  /** 计算测点补齐测点的字段，显示、选点、曲线就能照测点用；没有报警和界限。总开关关着 = 停用 */
+  A.setCalcs = r => { A.calcOn = r.enabled; A.calcs = r.items.map(c => ({ ...c, calc: true, active: r.enabled, source_deleted: false, alias: '', lo: null, hi: null, alarm: false })); };
   function setLang(l) { const i = CODES.indexOf(l); if (i < 0 || i === A.lang) return; A.lang = i; if (!A.meta || A.denied) return; fillPoints(); drawTabs(); srcEls.clear(); drawSources(); Promise.resolve(A.relang ? A.relang() : go(A.tab)).then(() => { A.panel.redraw(); A.twin?.redraw(); }); /* 开着的弹窗：等画面重新取完再换 */ }
 
   async function start() {
     const v = $('#view'); v.replaceChildren(h('div', { class: 'empty' }, t('loading')));
     try {
-      if (A.offline) { A.meta = { can_edit: false, is_admin: false, ...A.offline.meta }; A.points = A.offline.points; A.live = A.offline.live; A.lost = !!A.offline.lost; await A.disp.load(); fillPoints(); newest(); }
+      if (A.offline) { A.meta = { can_edit: false, is_admin: false, ...A.offline.meta }; A.points = A.offline.points; A.calcs = A.offline.calcs || []; A.live = A.offline.live; A.lost = !!A.offline.lost; await A.disp.load(); fillPoints(); newest(); }
       else {
         A.meta = await call('/meta');
         if (A.meta.ops_only) { await loadPoints(); return go('settings'); }

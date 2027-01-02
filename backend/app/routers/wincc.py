@@ -49,7 +49,7 @@ from ..models import (
     WinccTrendGroup,
 )
 from ..security import get_session_user, require_ops
-from ..wincc import ai, anomalies, library, parts, point_excel, protocol, reports, screens as drawings, scope, store, texts, views
+from ..wincc import ai, anomalies, calcs, library, parts, point_excel, protocol, reports, screens as drawings, scope, store, texts, views
 from ..wincc.views import revision as _revision
 from ..wincc.receiver import SKEW_MS, millis, service_fresh, source_version, state, worker_missing
 from . import transfers, translation
@@ -461,18 +461,20 @@ router.add_api_route("/points/import", import_points, methods=["POST"], route_cl
 router.add_api_route("/points", put_points, methods=["PUT"], route_class_override=_PointWriteRoute)
 
 
-@router.get("/live")
-def live(db: DB, w: View, pid: Target):
+def _snapshot(db, pid, need_kinds):
     now, sources, values = millis(), [], {}
     alarms = {}
     data = store.history().live()
     configured = _sources(db, pid)
     # 接收服务独立重载。多厂再按在用点表核对旧实时文件，不能只信快照的外层来源代号。
     owners = None
-    if departments.single_plant(db) is None:
-        rows = select(WinccPoint.id, WinccPoint.source).where(
+    if need_kinds or departments.single_plant(db) is None:
+        columns = [WinccPoint.id, WinccPoint.source]
+        if need_kinds:
+            columns.append(WinccPoint.kind)
+        rows = select(*columns).where(
             WinccPoint.active, WinccPoint.source.in_([s.code for s in configured]))
-        owners = {str(i): code for i, code in db.execute(rows)}
+        owners = {str(r[0]): (r[1], r[2] if need_kinds else None) for r in db.execute(rows)}
     statuses = []
     for s in configured:
         item = data.get(s.code, {}) if s.enabled and s.key_enc else {}
@@ -497,14 +499,23 @@ def live(db: DB, w: View, pid: Target):
                 completeness=item.get("completeness", 0) if now - item.get("last_at", 0) < 3600000 else 0,
             )
         )
-        values.update((k, v) for k, v in item.get("values", {}).items() if owners is None or owners.get(k) == s.code)
+        values.update((k, v) for k, v in item.get("values", {}).items() if owners is None or owners.get(k, (None,))[0] == s.code)
         alarms.update((k, v) for k, v in item.get("alarms", {}).items()
-                      if v in ("lo", "hi") and (owners is None or owners.get(k) == s.code))
+                      if v in ("lo", "hi") and (owners is None or owners.get(k, (None,))[0] == s.code))
     # 接收进程尚未重载或已停止时，也不能展示停用点的旧值。
     if owners is None:
         for ident in db.scalars(select(WinccPoint.id).where(~WinccPoint.active)):
             values.pop(str(ident), None)
             alarms.pop(str(ident), None)
+    return now, sources, values, alarms, configured, statuses, owners
+
+
+@router.get("/live")
+def live(db: DB, w: View, pid: Target):
+    definitions = calcs.for_live(db, pid)
+    now, sources, values, alarms, configured, statuses, owners = _snapshot(db, pid, bool(definitions))
+    if definitions:
+        calcs.add_live(db, pid, definitions, sources, values, owners)
     total, latest = _current_faults(db, configured, 1)
     faults = dict(total=total, latest=latest[0] if latest else None, sources=statuses)
     return dict(now=now, sources=sources, values=values, alarms=alarms, faults=faults)
@@ -661,8 +672,11 @@ def _group(row):
 def trend_groups(db: DB, w: View, pid: Target):
     query = select(WinccTrendGroup).where(WinccTrendGroup.user_id == w.user.id, WinccTrendGroup.plant_id == pid).order_by(WinccTrendGroup.name)
     rows = db.scalars(query).all()
-    if rows and departments.single_plant(db) is None:
-        scope.check_points(db, pid, (i for row in rows for i in row.point_ids))
+    if rows:
+        ids = {i for row in rows for i in row.point_ids}
+        calcs.require(db, pid, ids)
+        if departments.single_plant(db) is None:
+            scope.check_points(db, pid, (i for i in ids if i >= 0))
     last, groups = None, []
     for row in rows:
         if row.name:
@@ -674,7 +688,7 @@ def trend_groups(db: DB, w: View, pid: Target):
 
 def _locked_groups(db, uid, pid):
     # 锁账号，首次保存和检查数量上限时也能串行。
-    begin_sqlite_write(db)
+    calcs.lock(db, pid, shared=True)  # 删除计算测点会清理所有人的组，改名也不能覆盖清理结果。
     db.scalar(select(User.id).where(User.id == uid).with_for_update())
     return db.scalars(select(WinccTrendGroup).where(WinccTrendGroup.user_id == uid, WinccTrendGroup.plant_id == pid)).all()
 
@@ -702,7 +716,8 @@ def _save_group(db, uid, pid, body, ident=None):
         ids = row.point_ids
     else:
         ids = list(dict.fromkeys(body.point_ids))
-        scope.check_points(db, pid, ids)
+        calcs.require(db, pid, ids)
+        scope.check_points(db, pid, (i for i in ids if i >= 0))
     fields = dict(name=name, point_ids=ids, span=body.span or row.span)
     if row is None:
         row = WinccTrendGroup(user_id=uid, plant_id=pid, **fields)
@@ -742,17 +757,22 @@ def delete_group(ident: int, db: DB, w: View, pid: Target):
     db.commit()
 
 
-def _range(db, points, start, end, limit, step=None, *, plant_id, max_samples=None):
+def _range(db, points, start, end, limit, step=None, *, plant_id, max_samples=None, allow_calcs=False):
     try:
         ids = list(dict.fromkeys(map(int, points.split(","))))
     except ValueError:
         raise HTTPException(422) from None
-    if not 1 <= len(ids) <= 8 or any(i <= 0 or i > 2147483647 for i in ids) or not 0 <= start < end <= 253402300799999:
+    if (not 1 <= len(ids) <= 8 or any(not 1 <= abs(i) <= 2147483647 or i < 0 and not allow_calcs for i in ids)
+            or not 0 <= start < end <= 253402300799999):
         raise HTTPException(422)
-    scope.check_points(db, plant_id, ids)
+    definitions = calcs.require(db, plant_id, ids)
+    real = [i for i in ids if i > 0] if definitions else ids
+    scope.check_points(db, plant_id, real)
     start, end = (start + 999) // 1000, (end + 999) // 1000
     cfg = store.settings(db)
-    age = millis() // 1000 - start
+    now = millis() // 1000
+    age = now - start
+    changes = None
     minimum = 1
     if cfg["sec_days"] and age > cfg["sec_days"] * store.DAY:
         minimum = 60
@@ -763,7 +783,8 @@ def _range(db, points, start, end, limit, step=None, *, plant_id, max_samples=No
         base = max(minimum, 3600 if desired >= 3600 else 60 if desired >= 60 else 1)
         step = max(1, math.ceil(desired / base)) * base
         if base == 1:
-            sources = db.scalars(select(WinccPoint.source).where(WinccPoint.id.in_(ids)).distinct())
+            sources = set(db.scalars(select(WinccPoint.source).where(WinccPoint.id.in_(real)).distinct())) if real else set()
+            sources.update(row.source for row in definitions.values())
             changes = store.history().period_history()
             cycle = max(
                 (seconds for src in sources for _, _, seconds in store.periods(changes[src], start, end)), default=1
@@ -777,12 +798,18 @@ def _range(db, points, start, end, limit, step=None, *, plant_id, max_samples=No
         raise HTTPException(422)
     # 桶以第一个可用的采样时间起算，不把范围之前的数据算进去。
     start = (start + base - 1) // base * base
-    return store.history().trend(ids, start, end, step, base)
+    if not definitions:
+        return store.history().trend(ids, start, end, step, base)
+    with calcs.history_slot():
+        result = store.history().trend(real, start, end, step, base)
+        cutoff = now - min(7, cfg["sec_days"] or 7) * store.DAY
+        calcs.add_trends(db, plant_id, definitions, ids, result, start, end, cutoff, changes)
+        return result
 
 
 @router.get("/trend")
 def trend(db: DB, w: View, pid: Target, points: str, start: int, end: int, max: int = Query(1500, ge=1, le=10000)):
-    return _range(db, points, start, end, max, plant_id=pid)
+    return _range(db, points, start, end, max, plant_id=pid, allow_calcs=True)
 
 
 def _safe(text):
@@ -1340,7 +1367,7 @@ def screen_checks(db: DB, w: View, pid: Target):
     rows = db.execute(query.where(c.screen_id.in_(views.screen_ids(db, w, pid)))).all()
     result = []
     if rows:
-        points = drawings.point_tags(db, pid)
+        points = drawings.point_tags(db, pid, checks=True)
         query = select(WinccScreen.id, WinccScreen.data).where(WinccScreen.id.in_({r.screen_id for r, _ in rows}))
         shapes = {sid: drawings.indexed(data) for sid, data in db.execute(query)}
         for check, name in rows:
@@ -1370,7 +1397,7 @@ def set_screen_check(id: int, body: ScreenCheck, db: DB, uid: Edit, pid: Target)
             db.add(check)
         ids = [v for k, v in shape.get("bind", {}).items() if k in drawings.PARAMS]
         ids.extend(v["point"] for v in drawings.orebin_meters(shape) if v.get("point") is not None)
-        check.sig = drawings.signature(shape, drawings.point_tags(db, pid, ids) if ids else {})
+        check.sig = drawings.signature(shape, drawings.point_tags(db, pid, ids, checks=True))
         check.result = body.result
         check.note = body.note
         check.user_id = uid

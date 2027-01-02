@@ -18,6 +18,7 @@
 | [docs/SPARE_PARTS_DESIGN.md](docs/SPARE_PARTS_DESIGN.md) | 备件模块设计 |
 | [docs/WINCC_DESIGN.md](docs/WINCC_DESIGN.md) | WinCC 监控：组成、UDP 协议、存储、接口（采集端说明在 `collector/README.md`） |
 | [docs/WINCC_LIBRARY_DESIGN.md](docs/WINCC_LIBRARY_DESIGN.md) | 推送的曲线组、分析模板（皮带机、隔膜泵、浓密机等）：规则、数据、接口、内置模板 |
+| [docs/WINCC_CALC_DESIGN.md](docs/WINCC_CALC_DESIGN.md) | 计算测点（由几个测点算数值或是 / 否，与或非）：规则、负数编号、定义格式、接口 |
 | [docs/LEARNING_DESIGN.md](docs/LEARNING_DESIGN.md) | 从现场数据里学习：四步路线、第一步方案：测点关联设备、故障快照（都已做，等现场试点）；第二步维修经验卡（已做）见 [docs/EXPERIENCE_DESIGN.md](docs/EXPERIENCE_DESIGN.md) |
 | [docs/COMPANY_DESIGN.md](docs/COMPANY_DESIGN.md) | 扩展到公司级（多厂）：「本厂」权限、数据归属、各厂设置、跨厂确认、分步顺序（第 1～4 步已做，第 5 步待审核验收） |
 | `deploy/windows/README*.md` | 三语部署指南（面向初学者） |

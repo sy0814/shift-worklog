@@ -136,7 +136,7 @@
       const name = l.name ? h('input', { value: label(l.name), maxLength: 80, placeholder: t('varName'), 'aria-label': t('varName'), onchange: e => rename(l.name, e.target.value.trim()) }) : h('input', { placeholder: t('varName'), 'aria-label': t('varName'), maxLength: 80, onchange: e => { const i = l.cells.find(Boolean) || newCell(l, 0); l.name = i; rename(i, e.target.value.trim()); } });
       const cells = m0.cols.map((_, n) => {
         const i = l.cells[n]; if (l.note) return h('span');
-        const p = A.picker(i ? point(i) : null, id => { if (id == null && !l.cells[n]) return; const c = l.cells[n] || newCell(l, n); setPoint(c, id); if (id != null && nameIfEmpty(l, A.name(A.byId.get(id)))) name.value = label(l.name); if (single) redraw(l); }, { label: m0.heads[n] || t('varPoint'), placeholder: i && waiting(i) ? t('waiting') + ' ' + waiting(i).join(':') : undefined });
+        const p = A.picker(i ? point(i) : null, id => { if (id == null && !l.cells[n]) return; const c = l.cells[n] || newCell(l, n); setPoint(c, id); if (id != null && nameIfEmpty(l, A.name(A.byId.get(id)))) name.value = label(l.name); if (single) redraw(l); }, { calc: true, label: m0.heads[n] || t('varPoint'), placeholder: i && waiting(i) ? t('waiting') + ' ' + waiting(i).join(':') : undefined });
         p.onmouseover = () => { p.title = p.value; }; return p;
       });
       const i = l.cells[0], extra = [];
@@ -152,7 +152,7 @@
     box.style.setProperty('--n', m0.cols.length); box.classList.toggle('matrix', !single);
     box.append(h('div', { class: 'varLine varHead' }, [t('varName'), ...m0.cols.map((_, n) => m0.heads[n] || t('varPoint')), ...(single ? [t('unit'), t('decimals')] : []), ''].map(x => h('span', {}, x))), ...lines.map(row)); ends();
     foot.push(h('button', { type: 'button', onclick: () => { if (full()) return; addLine(newLine()); ends(); box.lastChild.querySelector('input').focus(); } }, t('addVar')));
-    foot.push(A.manyButton({ have: used, room: () => MAX_ROWS - lines.length, add: ids => { for (const id of ids) { if (full()) break; const l = newLine(); setPoint(l.cells[0], id); if (l.name) rename(l.name, A.name(A.byId.get(id)).slice(0, 80)); addLine(l); } ends(); box.lastChild.scrollIntoView({ block: 'nearest' }); } }, 'addVars'));
+    foot.push(A.manyButton({ calc: true, have: used, room: () => MAX_ROWS - lines.length, add: ids => { for (const id of ids) { if (full()) break; const l = newLine(); setPoint(l.cells[0], id); if (l.name) rename(l.name, A.name(A.byId.get(id)).slice(0, 80)); addLine(l); } ends(); box.lastChild.scrollIntoView({ block: 'nearest' }); } }, 'addVars'));
     const frame = src.items.find(i => i.id === gid);
     const d = A.dialog(t('editVars') + (frame && label(frame) ? ' · ' + label(frame) : ''), h('div', {}, h('p', { class: 'muted' }, t('pnEditHint')), box, h('div', { class: 'varFoot' }, ...foot)), [[t('cancel'), '', null], [t('ok'), 'primary kb-ctrl', async () => {
       const bad = box.querySelector(':invalid'); if (bad) { bad.reportValidity(); return false; }

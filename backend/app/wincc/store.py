@@ -118,6 +118,14 @@ class Summary:
             self.n, self.last = total, r.last
 
 
+def empty_series(ids, start, end, step):
+    times = list(range(start, end, step))
+    return {
+        pid: dict(id=pid, t=[t * 1000 for t in times], **{k: [None] * len(times) for k in ("avg", "min", "max")})
+        for pid in ids
+    }
+
+
 class Store:
     def __init__(self, bind):
         self.pg = bind.dialect.name == "postgresql"
@@ -371,11 +379,7 @@ class Store:
 
     def trend(self, ids, start, end, step, base):
         # 范围左闭右开，按 UTC 整秒、整分钟或整小时读。
-        times = list(range(start, end, step))
-        series = {
-            pid: dict(id=pid, t=[t * 1000 for t in times], **{k: [None] * len(times) for k in ("avg", "min", "max")})
-            for pid in ids
-        }
+        series = empty_series(ids, start, end, step)
         name = {1: "sec", 60: "minute", 3600: "hour"}[base]
         counts = defaultdict(int)
 

@@ -173,7 +173,7 @@ def wincc_translations():
     root = ROOT / "frontend/public/wincc-app"
     source = (root / "app.js").read_text(encoding="utf-8")
     rules = re.search(r"const ERRORS = \[(.*?)\];", source, re.S)[1]
-    messages = "\n".join((root / name).read_text(encoding="utf-8") for name in ("i18n.js", "library.js"))
+    messages = "\n".join((root / name).read_text(encoding="utf-8") for name in ("i18n.js", "library.js", "calc.js"))
     for match in JS_RULE.finditer(rules + ","):
         key = ast.literal_eval(match["key"])
         entry = re.search(rf"\b{key}:\s*(\[{JS_STRING},\s*{JS_STRING},\s*{JS_STRING}\])", messages)

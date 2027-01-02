@@ -62,7 +62,7 @@ def screen_hints(db, who, plant_id):
         for shape, variables, row_head, _ in screens.labelled_shapes(data):
             bind = shape.get("bind") or {}
             # 反转位也表明这是状态字，但不能拿它建议运行位或故障位。
-            if type(bind.get("back")) is int:
+            if screens.real_point(bind.get("back")):
                 pid, bit = bind["back"], bind.get("backBit")
                 bits[pid]["back"].add(bit)
                 if bit is not None:
@@ -70,7 +70,7 @@ def screen_hints(db, who, plant_id):
             # 没有文字的图形也可以设位。反相或无效的绑定不能当作「没设过」。
             for role, inv in (("run", "inv"), ("fault", "invF")):
                 pid, bit = bind.get(role), bind.get(role + "Bit")
-                if type(pid) is int and (bit is not None or bind.get(inv)):
+                if screens.real_point(pid) and (bit is not None or bind.get(inv)):
                     valid = type(bit) is int and 0 <= bit <= 31 and not bind.get(inv)
                     bits[pid][role].add(bit if valid else None)
                     if bit is not None:
@@ -82,15 +82,15 @@ def screen_hints(db, who, plant_id):
                 # bind 也含 runBit、mul 等数值参数，不能当成点编号。
                 for key in screens.PARAMS:
                     pid = bind.get(key)
-                    if type(pid) is int:
+                    if screens.real_point(pid):
                         names[pid].update(labels)
             # 变量的标签只属于它自己，不能带到图形的其他绑定上。
             for var in variables:
                 pid, bit = var.get("point"), var.get("bit")
-                if type(pid) is int and type(bit) is int and 0 <= bit <= 31:  # 旋流器组状态环
+                if screens.real_point(pid) and type(bit) is int and 0 <= bit <= 31:  # 旋流器组状态环
                     bits[pid]["run"].add(bit)
                     bits[pid]["word"].add(("run", bit))
-                if type(pid) is int:
+                if screens.real_point(pid):
                     names[pid].update(labels | _labels(var))
     return names, bits
 

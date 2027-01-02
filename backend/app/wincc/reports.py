@@ -18,7 +18,7 @@ from ..db import SessionLocal
 from ..models import Plant, WinccPoint, WinccReport, WinccScreen, WinccSource
 from ..shifts import NIGHT
 from . import ai, scope
-from .screens import labelled_shapes
+from .screens import labelled_shapes, real_point
 from .store import Summary, expected, history, periods
 
 log = logging.getLogger("wincc")
@@ -163,16 +163,16 @@ def screen_names(db, pid, lang, screens=None):
             own = "" if o.get("type") == "text" else text(o)
             for var in variables:
                 point = var.get("point")
-                if isinstance(point, int) and isinstance(var.get("bit"), int):  # 状态环按位看的状态字，不算均值
+                if real_point(point) and isinstance(var.get("bit"), int):  # 状态环按位看的状态字，不算均值
                     entry = (var["bit"], False, " ".join(filter(None, (own, text(var)))) or f"bit {var['bit']}")
                     if entry not in bits.setdefault(point, []):
                         bits[point].append(entry)
-                elif isinstance(point, int) and text(var):
+                elif real_point(point) and text(var):
                     by_var.setdefault(point, " ".join(filter(None, (own, text(var)))))
                     valued.add(point)
             bind = o.get("bind") or {}
             point = bind.get("value")
-            if isinstance(point, int):
+            if real_point(point):
                 valued.add(point)
                 label = own
                 if not label and row_head:
@@ -182,7 +182,7 @@ def screen_names(db, pid, lang, screens=None):
                     by_value.setdefault(point, label)
             for key, invert in (("run", "inv"), ("fault", "invF"), ("back", "invB")):
                 point = bind.get(key)
-                if not isinstance(point, int):
+                if not real_point(point):
                     continue
                 suffix = LABELS[key + "_bit"][i] if key != "run" else ""
                 bit = bind.get(key + "Bit")
@@ -252,7 +252,9 @@ def belts(screens):
             )
             if values:
                 ids = [i["bind"]["value"] for i in values]
-                slots[int(match[1])] = (ids[0], ids[1] if len(ids) > 1 else None)
+                # 按原列判断。重量列是计算测点时，不能把后面的累计列挪成重量。
+                if real_point(ids[0]):
+                    slots[int(match[1])] = (ids[0], ids[1] if len(ids) > 1 and real_point(ids[1]) else None)
         if slots:
             found.append((screen, slots))
     return found

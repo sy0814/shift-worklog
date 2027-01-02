@@ -21,7 +21,7 @@ from .routers import exam_mine, exam_papers, exam_results, exam_scores, exams, t
 from .routers import work_planning, spares, spares_excel, spare_issues, spare_issue_explain, change_undo
 from .routers import document_reviews, equipment_docs, assistant as assistant_router, topology as topology_router, camera_topology, dashboard, feedback
 from .routers import equipment_point_groups, equipment_points, experience, fault_snapshots, feishu, part_recognition, transfers
-from .routers import wincc, wincc_health, wincc_library, wincc_out, wincc_out_admin, wincc_process, wincc_view
+from .routers import wincc, wincc_calc, wincc_health, wincc_library, wincc_out, wincc_out_admin, wincc_process, wincc_view
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"  # 前端构建产物
 
@@ -36,6 +36,9 @@ async def lifespan(_: FastAPI):
         from .permissions import ensure_builtin_roles
 
         ensure_builtin_roles(db)  # 新版本加的内置角色（例如车间管理员）
+        from .wincc import calcs
+
+        calcs.prime(db)
         from . import restore_service, update_service
 
         api_keys.check_restore(db)
@@ -114,6 +117,7 @@ app.include_router(transfers.router)
 app.include_router(topology_router.router)
 app.include_router(camera_topology.router)
 app.include_router(wincc.router)
+app.include_router(wincc_calc.router)
 app.include_router(wincc_view.router)
 app.include_router(wincc_health.router)
 app.include_router(wincc_library.router)
