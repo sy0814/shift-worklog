@@ -7,7 +7,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import audit  # noqa: F401  注册 audit_log 的 after_create 触发器
 from . import departments as _departments  # noqa: F401  注册员工车间跟班组同步（before_flush）
-from . import feishu_chat
+from . import api_keys, feishu_chat
+from .routers import api_keys as api_keys_router, ext
 from .routers import feishu_chat as feishu_chat_api
 from .db import SessionLocal, engine, get_db
 from . import drawing_translate, migrate, translation_service
@@ -37,6 +38,7 @@ async def lifespan(_: FastAPI):
         ensure_builtin_roles(db)  # 新版本加的内置角色（例如车间管理员）
         from . import restore_service, update_service
 
+        api_keys.check_restore(db)
         restore_service.audit_finished(db)  # 刚从备份恢复完（restore.ps1 恢复后启动服务）：把恢复记录补进操作记录
         db.commit()
         update_service.sync_history(db)  # 网页上的在线更新同理，另外把新装的版本记进更新记录
@@ -71,6 +73,8 @@ app.include_router(nav_fixed.router)
 app.include_router(branding.router)
 app.include_router(overtime.router)
 app.include_router(users.router)
+app.include_router(api_keys_router.router)
+app.include_router(ext.router)
 app.include_router(roles.router)
 app.include_router(projects.router)
 app.include_router(work_planning.router)

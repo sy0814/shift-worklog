@@ -15,6 +15,7 @@ const token = ref('')
 const tokenBox = ref(null)
 const form = reactive({ name: '', tools: [], days: 90 })
 const DAYS = [30, 90, 180, 365]
+const hold = computed(() => busy.value || !!token.value)
 const full = computed(() => (data.value?.items.length || 0) >= 10)
 const blocked = computed(() => !data.value?.enabled || !data.value.can_create || full.value)
 
@@ -56,9 +57,9 @@ async function copy() {
 </script>
 
 <template>
-  <!-- 明文只显示一次：显示着的时候不能点外面或按 Esc 误关 -->
+  <!-- 明文只显示一次：正在新建、显示着的时候不能关掉 -->
   <el-dialog v-model="open" data-enter="save" :title="t('ak.mine')" width="min(600px, 94vw)" append-to-body class="api-keys-dialog"
-             :close-on-click-modal="!token" :close-on-press-escape="!token" :show-close="!token" @closed="token = ''">
+             :close-on-click-modal="!hold" :close-on-press-escape="!hold" :show-close="!hold" @closed="token = ''">
     <template v-if="data">
       <p class="muted">{{ t('ak.intro') }}</p>
       <el-alert type="warning" :closable="false" show-icon :title="t('ak.warn')" />
@@ -92,7 +93,7 @@ async function copy() {
     <template #footer>
       <el-button v-if="token" type="primary" @click="token = ''">{{ t('ak.saved') }}</el-button>
       <template v-else>
-        <el-button @click="open = false">{{ t('common.close') }}</el-button>
+        <el-button :disabled="busy" @click="open = false">{{ t('common.close') }}</el-button>
         <el-button v-if="!blocked" type="primary" :loading="busy" :disabled="!form.name.trim() || !form.tools.length" @click="create">{{ t('ak.create') }}</el-button>
       </template>
     </template>
@@ -106,5 +107,5 @@ async function copy() {
 .row { display: flex; gap: 8px; margin: 6px 0 14px; }
 .token :deep(input) { font-family: monospace; }
 ol { padding-left: 20px; margin: 4px 0 0; }
-code { background: var(--el-fill-color-light); border-radius: 3px; padding: 1px 5px; overflow-wrap: anywhere; }
+code { background: var(--el-fill-color-light); border-radius: 3px; padding: 1px 5px; white-space: nowrap; }
 </style>

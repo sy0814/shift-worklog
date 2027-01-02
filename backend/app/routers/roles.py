@@ -143,7 +143,7 @@ def confirm_wide(role_id: int, body: ReviewIn, db: Session = Depends(get_db), ad
 @router.get("/perms", response_model=list[PermDef])
 def perm_defs(_: User = Depends(get_current_user)):
     """所有权限和每个权限可选的范围（页面按这个画表格）。"""
-    sensitive = {*TRANSFER_PERMS, "equipment.retire", "equipment.docs_delete", "ai.import", "spare.adjust",
+    sensitive = {*TRANSFER_PERMS, "equipment.retire", "equipment.docs_delete", "ai.import", "api.use", "spare.adjust",
                  "worker.assign_role", "worker.account", "topology.edit", "camera.edit", "wincc.edit", "wincc.link", "wincc.snapshot_edit"}
     needs = {"ai.import": ["equipment.docs_upload"], "equipment.import": ["equipment.manage"],
              "wincc.export": ["wincc.view"], "wincc.import": ["wincc.edit"],
@@ -175,7 +175,8 @@ def presets(_: User = Depends(get_current_user)):
         elif group == "exam":
             options = {"off": off, "assign": off | {"exam.assign": "dept", "exam.scores": "dept"}, "full": full}
         elif group == "ai":
-            options = {"off": off, "ask": off | {"ai.ask": "dept"}, "full": full}
+            full.pop("api.use")  # AI 快捷档不顺带授予外部接口
+            options = {"off": off, "ask": {"ai.ask": "dept", "analysis": "none"}, "full": full}
         elif group == "topology":
             view = {"topology.view": "all", "camera.view": "all", "topology.edit": "none", "camera.edit": "none"}
             # 导出、导入单独授权：快捷档不带，也不关掉已经给的

@@ -1,6 +1,6 @@
 <script setup>
 // 总览、各厂看板、MPP MES 共用的顶栏：总览 / 采矿厂 / 选矿厂 / 市场处固定在最上面。
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElButton } from 'element-plus'
@@ -9,6 +9,7 @@ import { localName } from '../i18n'
 import { useLogout } from '../logout'
 import { fixedName, navRow } from '../navRow'
 import { useAuth } from '../stores/auth'
+import ApiKeysDialog from './ApiKeysDialog.vue'
 import LangSwitch from './LangSwitch.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
 import { themeChosen } from '../theme'
@@ -42,6 +43,7 @@ const current = computed(() => {
 })
 
 const logout = useLogout()
+const apiKeys = ref(null) // 我的接口密钥：公司业务管理在系统设置里有，班组里的在姓名菜单里也有
 onMounted(() => { auth.loadNav() })
 </script>
 
@@ -56,6 +58,10 @@ onMounted(() => { auth.loadNav() })
       <LangSwitch />
       <template v-if="auth.user">
         <span class="user">{{ $pn(auth.user.display_name) }}</span>
+        <template v-if="auth.can('api.use') && !auth.isCompanyAdmin">
+          <el-button size="small" @click="apiKeys.show()">{{ t('ak.mine') }}</el-button>
+          <ApiKeysDialog ref="apiKeys" />
+        </template>
         <el-button size="small" @click="logout">{{ t('plant.logout') }}</el-button>
       </template>
     </span>

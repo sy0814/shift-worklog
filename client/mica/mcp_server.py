@@ -53,7 +53,7 @@ def build(api: Api, allowed: list[str] | None = None) -> MCPServer:
         """Who is on duty in the current or next shift, by team, and whether they are busy. Names are codes."""
         return call("on_duty", which=which)
 
-    def search_documents(query: Annotated[str, Field(description="a few keywords", min_length=1, max_length=200)],
+    def search_documents(query: Annotated[str, Field(description="a few keywords", min_length=1, max_length=100)],
                          equipment: Device = "") -> dict:
         """Search the text of uploaded equipment manuals and drawings. Returns excerpts with file name and page."""
         return call("search_documents", query=query, equipment=equipment)

@@ -19,7 +19,7 @@ async function revoke(k) {
 </script>
 
 <template>
-  <ul class="api-key-list">
+  <ul v-rove class="api-key-list">
     <li v-for="k in items" :key="k.id">
       <div class="info">
         <b>{{ k.name }}</b> <span class="muted">…{{ k.hint }}<template v-if="k.user_name"> · {{ $pn(k.user_name) }}</template></span>

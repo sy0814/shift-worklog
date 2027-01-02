@@ -76,6 +76,32 @@ class Ctx:
             self.dept = getattr(self.who, "dept_id", None)
         self.sched = sched.for_dept(None if self.company else self.dept)
 
+    # 外部只读接口在取数时提供脱敏器，搜索按字面匹配。AI 问答仍在调用模型前处理。
+    mask = None
+
+    def matches(self, word, *columns):
+        if self.mask:
+            return or_(*(c.icontains(word.strip(), autoescape=True) for c in columns))
+        return or_(*(c.ilike(f"%{word.strip()}%") for c in columns))
+
+    def worker_name(self, worker):
+        return self.mask.worker(worker.id) if self.mask else worker.name
+
+    def excerpt(self, text, start, size):
+        return self.mask.excerpt(text, start, size) if self.mask else text[start:start + size]
+
+    def history_equipment(self, name):
+        return _equipment_ids(self, name, 3)
+
+    def duty_slot(self, which):
+        d, k = self.sched.shift_at(self.now)
+        if which == "next":
+            d, k = self.sched.next_shift(d, k)
+        pres = _on_duty(self, d, k, self.now if which != "next" else None)
+        workers = {w.id: w for w in self.db.scalars(select(Worker).where(Worker.id.in_(list(pres) or [-1])))}
+        busy = _busy(self, set(pres))
+        return d, k, [(workers[i].name, p.team_id, busy.get(i, "idle")) for i, p in pres.items() if i in workers]
+
 
 # ---------------- 小工具 ----------------
 def _l(obj, f: str, lang: str) -> str:
@@ -128,19 +154,17 @@ def _on_duty(ctx: Ctx, d: date, k: str, now: datetime | None) -> dict:
 
 
 def _equipment_label(ctx, e):
-    label = f"{outbound.tag(e.code)} {_l(e, 'name', ctx.lang)}"
+    name = _l(e, "name", ctx.lang)
+    label = f"{outbound.tag(e.code)} {ctx.mask.text(name) if ctx.mask else name}"
     return f"{label} (plant_id={e.plant_id})" if ctx.company else label
 
 
 def _equipment_ids(ctx: Ctx, name: str, limit: int = 5) -> list[Equipment]:
-    like = f"%{name.strip()}%"
     from . import equipment_access
     scope = _equipment_scope(ctx)
     if not ctx.company:
         scope.append(equipment_access.code_scope(ctx.dept or ctx.who.dept_id))
-    q = (select(Equipment).where(*scope,
-                                 or_(Equipment.code.ilike(like), *[getattr(Equipment, f"name_{l}").ilike(like)
-                                                                   for l in ("zh", "sr", "en")]))
+    q = (select(Equipment).where(*scope, ctx.matches(name, Equipment.code, Equipment.name_zh, Equipment.name_sr, Equipment.name_en))
          .order_by(Equipment.is_active.desc(), Equipment.code).limit(limit))
     return list(ctx.db.scalars(q))
 
@@ -168,11 +192,11 @@ def _hours(t: Task) -> float | None:
 
 def _task_row(ctx: Ctx, t: Task, teams: dict, eq: dict, parts: dict, cfg: dict, devices: list) -> dict:
     ctx.sources[("task", t.id)] = {"type": "task", "id": t.id, "title": _text(t, ctx.lang)[:100]}
-    lead = next((w.name for w in t.workers if w.id == t.lead_worker_id), None)
+    lead = next((ctx.worker_name(w) for w in t.workers if w.id == t.lead_worker_id), None)
     row = {
         "id": t.id, "date": t.shift_date.isoformat(), "shift": t.shift_kind, "team": teams.get(t.team_id, "-"),
-        "status": t.status, "kind": t.kind, "content": _text(t, ctx.lang)[:300],
-        "lead": lead, "workers": [w.name for w in t.workers],
+        "status": t.status, "kind": t.kind, "content": ctx.excerpt(_text(t, ctx.lang), 0, 300),
+        "lead": lead, "workers": [ctx.worker_name(w) for w in t.workers],
     }
     if devices:
         row["equipment"] = "; ".join(eq.get(d.equipment_id, "?") for d in devices)
@@ -183,7 +207,7 @@ def _task_row(ctx: Ctx, t: Task, teams: dict, eq: dict, parts: dict, cfg: dict, 
         if checked:
             row["devices"] = checked  # 每台设备的检查结果 normal / fixed / pending、部件、故障类别
     if (left := _text(t, ctx.lang, "leftover")):
-        row["leftover"] = left[:200]
+        row["leftover"] = ctx.excerpt(left, 0, 200)
     if (h := _hours(t)) is not None:
         row["hours"] = h
     if t.status in OPEN and planning_service.is_overdue(t, utcnow(), cfg["overdue_hours"], cfg["overdue_handovers"]):
@@ -223,9 +247,7 @@ def tool_search_tasks(ctx: Ctx, keyword: str = "", equipment: str = "", worker: 
             return {"total": 0, "items": [], "note": f"no person matches '{worker}'"}
         q = q.where(Task.workers.any(Worker.id.in_([w.id for w in ws])))
     if team:
-        like = f"%{team.strip()}%"
-        tids = [t.id for t in ctx.db.scalars(select(Team).where(or_(*[getattr(Team, f"name_{l}").ilike(like)
-                                                                      for l in ("zh", "sr", "en")])))]
+        tids = [t.id for t in ctx.db.scalars(select(Team).where(ctx.matches(team, Team.name_zh, Team.name_sr, Team.name_en)))]
         q = q.where(Task.team_id.in_(tids or [-1]))
     if status == "open":
         q = q.where(Task.status.in_(OPEN))
@@ -240,9 +262,8 @@ def tool_search_tasks(ctx: Ctx, keyword: str = "", equipment: str = "", worker: 
     if (d := _date(date_to)):
         q = q.where(Task.shift_date <= d)
     if keyword:
-        like = f"%{keyword.strip()}%"
-        q = q.where(or_(*[getattr(Task, f"{p}_{l}").ilike(like) for p in ("content", "leftover")
-                          for l in ("zh", "sr", "en")]))
+        q = q.where(ctx.matches(keyword, *(getattr(Task, f"{p}_{l}") for p in ("content", "leftover")
+                                          for l in ("zh", "sr", "en"))))
     if overdue_only:
         from .task_service import overdue_clause
 
@@ -255,7 +276,7 @@ def tool_search_tasks(ctx: Ctx, keyword: str = "", equipment: str = "", worker: 
 
 
 def tool_equipment_history(ctx: Ctx, equipment: str, days: int = 180) -> dict:
-    es = _equipment_ids(ctx, equipment, 3)
+    es = ctx.history_equipment(equipment)
     if not es:
         return {"note": f"no equipment matches '{equipment}'"}
     since = ctx.now.date() - timedelta(days=max(7, min(int(days or 180), 1095)))
@@ -434,15 +455,9 @@ def _busy(ctx: Ctx, ids: set[int]) -> dict[int, str]:
 
 
 def tool_on_duty(ctx: Ctx, which: str = "current") -> dict:
-    d, k = ctx.sched.shift_at(ctx.now)
-    if which == "next":
-        d, k = ctx.sched.next_shift(d, k)
-    pres = _on_duty(ctx, d, k, ctx.now if which != "next" else None)
-    workers = {w.id: w for w in ctx.db.scalars(select(Worker).where(Worker.id.in_(list(pres) or [-1])))}
-    busy = _busy(ctx, set(pres))
+    d, k, rows = ctx.duty_slot(which)
     teams = _team_names(ctx)
-    people = [{"name": workers[i].name, "team": teams.get(p.team_id, "-"), "status": busy.get(i, "idle")}
-              for i, p in pres.items() if i in workers]
+    people = [{"name": name, "team": teams.get(tid, "-"), "status": status} for name, tid, status in rows]
     people.sort(key=lambda r: (r["team"], r["name"]))
     return {"shift_date": d.isoformat(), "shift": k, "on_duty": len(people),
             "busy": sum(r["status"] == "busy" for r in people), "people": people}
@@ -455,7 +470,7 @@ def tool_search_documents(ctx: Ctx, query: str, equipment: str = "") -> dict:
             return {"note": f"no equipment matches '{equipment}'"}
     else:
         ids = list(ctx.db.scalars(select(Equipment.id).where(*_equipment_scope(ctx))))
-    hits = knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang)
+    hits = knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang, mask=ctx.mask)
     names = {e.id: _equipment_label(ctx, e) for e in ctx.db.scalars(
         select(Equipment).where(Equipment.id.in_({h["equipment_id"] for h in hits} or {-1})))}
     for h in hits:
@@ -496,10 +511,8 @@ def tool_recommend_workers(ctx: Ctx, equipment: str = "", kind: str = "", descri
 def tool_search_spares(ctx: Ctx, keyword: str) -> dict:
     if not ctx.who.has("spare.view"):
         return {"note": "this user has no permission to see spare parts"}
-    like = f"%{keyword.strip()}%"
-    q = select(SparePart).where(SparePart.is_active.is_(True), or_(
-        SparePart.code.ilike(like), SparePart.model.ilike(like), SparePart.manufacturer.ilike(like),
-        *[getattr(SparePart, f"name_{l}").ilike(like) for l in ("zh", "sr", "en")]))
+    q = select(SparePart).where(SparePart.is_active.is_(True), ctx.matches(
+        keyword, SparePart.code, SparePart.model, SparePart.manufacturer, SparePart.name_zh, SparePart.name_sr, SparePart.name_en))
     q = _in_unit(ctx, q, SparePart.department_id, "spare.view")
     spares = list(ctx.db.scalars(q.limit(15)))
     bal = {}

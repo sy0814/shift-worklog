@@ -116,3 +116,21 @@ def test_mcp_stdio(server):
     dumped = good.model_dump(mode="json")
     assert "更换轴承" in json.dumps(dumped, ensure_ascii=False)
     assert bad.model_dump().get("isError", bad.model_dump().get("is_error")) is True
+
+
+def test_env_token_needs_server(server, monkeypatch):
+    api.save_config({"server": "https://old.example"})
+    monkeypatch.delenv("MICA_SERVER")
+    with pytest.raises(SystemExit, match="MICA_SERVER"):
+        run(monkeypatch, "status")
+
+
+def test_other_server_drops_unit(server, monkeypatch):
+    api.save_config({"server": "https://old.example", "dept": 9, "ca": "missing.pem"})
+    run(monkeypatch, "status")
+    assert "X-Department" not in server[-1][2]
+
+
+def test_zero_is_sent(server, monkeypatch):
+    run(monkeypatch, "tasks", "--limit", "0")
+    assert server[-1][1]["limit"] == ["0"]

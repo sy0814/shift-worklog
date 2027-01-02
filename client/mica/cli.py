@@ -5,13 +5,14 @@ import getpass
 import json
 import sys
 import unicodedata
+from pathlib import Path
 
 from . import __version__
 from .api import LANGS, Api, MicaError, check_server, delete_token, load_config, save_config, save_token
 
 STATUS = {"not_started": "未开始", "in_progress": "进行中", "done": "已完成", "handed_over": "已移交", "discarded": "已废弃",
           "paused": "已暂停", "busy": "忙碌", "assigned": "已安排", "idle": "空闲"}
-SHIFT = {"day": "白班", "mid": "中班", "night": "夜班"}
+SHIFT = {"day": "白班", "middle": "中班", "night": "夜班"}
 
 
 # ---------------- 输出 ----------------
@@ -92,8 +93,9 @@ def login(a) -> None:
     server = check_server(a.server or input("服务器地址："))
     # 密钥不从命令行参数收：会留在命令历史里
     token = (getpass.getpass("密钥（输入时不显示）：") if sys.stdin.isatty() else sys.stdin.readline()).strip()
-    cfg = {"server": server, "lang": a.lang or "zh"} | ({"dept": a.dept} if a.dept else {}) | ({"ca": a.ca} if a.ca else {})
-    me = Api(server, token, lang=cfg["lang"], dept=a.dept, ca=a.ca).me()
+    ca = str(Path(a.ca).resolve()) if a.ca else None  # AI 工具启动时的工作目录不一样，要存完整路径
+    cfg = {"server": server, "lang": a.lang or "zh"} | ({"dept": a.dept} if a.dept else {}) | ({"ca": ca} if ca else {})
+    me = Api(server, token, lang=cfg["lang"], dept=a.dept, ca=ca).me()
     save_token(server, token)
     save_config(cfg)
     print("登录成功。\n" + _about(me))

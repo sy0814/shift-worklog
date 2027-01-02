@@ -13,12 +13,15 @@ const auth = useAuth()
 const data = ref(null)
 const busy = ref(false)
 const mine = ref(null)
-const load = async () => { data.value = (await api.get('/api-keys/all')).data }
+async function load() {
+  const [own, all] = await Promise.all([api.get('/api-keys'), api.get('/api-keys/all')])
+  data.value = { enabled: own.data.enabled, items: all.data }
+}
 onMounted(load)
 async function toggle(enabled) {
   busy.value = true
   try {
-    await api.put('/api-keys/settings', { enabled })
+    data.value.enabled = (await api.put('/api-keys/settings', { enabled })).data.enabled
     await load()
   } finally {
     busy.value = false

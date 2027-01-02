@@ -50,7 +50,7 @@ mica tasks 轴承 --equipment P-101 --status open
 ## 密钥和证书
 
 - 密钥存在 Windows 凭据管理器，不写进设置文件。服务器地址、语言存在 `%APPDATA%\mica\config.json`。
-- 没有凭据管理器的环境用环境变量 `MICA_TOKEN`、`MICA_SERVER`。
+- 没有凭据管理器的环境用环境变量 `MICA_TOKEN` 和 `MICA_SERVER`，两个要一起设。
 - 证书默认用系统里装过的；也可以 `mica login --ca 根证书文件`。程序不提供关闭证书检查的选项。
 - 不走系统代理。
 

@@ -70,9 +70,10 @@ def save_token(server: str, token: str) -> None:
 def delete_token(server: str) -> None:
     keyring, error = _keyring()
     try:
-        keyring.delete_password(SERVICE, server)
+        if keyring.get_password(SERVICE, server) is not None:
+            keyring.delete_password(SERVICE, server)
     except error:
-        pass  # 本来就没有
+        raise MicaError("凭据管理器打不开，密钥没有删掉。请稍后再试，或到网页上撤销这把密钥。") from None
 
 
 def find_token(server: str) -> str:
@@ -102,6 +103,7 @@ def _context(ca: str | None) -> ssl.SSLContext:
 _DETAILS = {
     "external api is off": "外部接口没有打开，请联系系统运维人员。",
     "names are hidden in this api": "这个接口隐去了人名，不能按人名、工号或账号搜索。",
+    "invalid query": "参数不对，请检查日期、天数和条数。",
 }
 
 
@@ -138,15 +140,20 @@ class Api:
     @classmethod
     def from_config(cls, *, lang: str | None = None, dept: int | None = None) -> "Api":
         cfg = load_config()
+        if os.environ.get("MICA_TOKEN") and not os.environ.get("MICA_SERVER"):
+            # 不然会把这把密钥发给以前登录过的服务器
+            raise MicaError("用环境变量 MICA_TOKEN 时，也要设置 MICA_SERVER。")
         server = os.environ.get("MICA_SERVER") or cfg.get("server")
         if not server:
             raise MicaError("还没有登录，先运行 mica login")
         server = check_server(server)
+        if server != cfg.get("server"):
+            cfg = {"lang": cfg.get("lang")}  # 单位和根证书是另一台服务器的
         return cls(server, find_token(server), lang=lang or cfg.get("lang") or "zh",
                    dept=dept if dept is not None else cfg.get("dept"), ca=os.environ.get("MICA_CA") or cfg.get("ca"))
 
     def _get(self, path: str, params: dict) -> dict:
-        params = {k: v for k, v in params.items() if v not in (None, "", False)} | {"lang": self.lang}
+        params = {k: v for k, v in params.items() if v is not None and v is not False and v != ""} | {"lang": self.lang}
         try:
             r = self.http.get(path, params=params)
         except httpx.ConnectError as e:
