@@ -17,6 +17,7 @@ import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 
 try:
@@ -354,7 +355,10 @@ def materials(rows):
         m["info"].append((filled(r.get("dept")), filled(r.get("ru")), filled(r.get("unit"))))
         m["ru"] = m["ru"] or filled(r.get("ru"))
         m["unit"] = m["unit"] or filled(r.get("unit"))
+    longest = max(map(len, items), default=0)
     for m in items.values():
+        # 和最长的代码一样长的（10 位这种），前面不像少了 0，不用逐条提醒
+        m["numeric"] = m["numeric"] and not (len(m["code"]) == longest >= 8)
         m["name"] = m["names"].most_common(1)[0][0] if m["names"] else ""
         m["text"] = " | ".join([*m["names"], *m["models"], m["ru"]])
     return list(items.values()), numeric
@@ -646,6 +650,48 @@ def choose_file(title):
         return input(title + "（粘贴文件路径）：").strip().strip('"')
 
 
+def kind(path):
+    """看表头是哪张表：ours 系统导出的，company 公司的，空 = 认不出。"""
+    books = [list(islice(rows, HEAD_ROWS)) for _, rows in sheets(path)]
+    def has(wanted, needed):
+        return any(locate(rows, wanted, needed, level) for rows in books for level in range(3))
+    return "ours" if has(OURS, {"code", "zh"}) else "company" if has(COMPANY, {"code", "name"}) else ""
+
+
+def choose_files():
+    while True:
+        ours = choose_file("第 1 步：选系统「备件管理」里导出的库存台账（有「备件编码」那一列）")
+        company = choose_file("第 2 步：选公司的物料库存表（有「物料代码」那一列）")
+        kinds = kind(ours), kind(company)
+        if kinds == ("company", "ours"):
+            print("两张表选反了，已经自动换过来")
+            return company, ours
+        if kinds[0] != "company" and kinds[1] != "ours":
+            return ours, company
+        both = "公司的物料库存表" if kinds[0] == "company" else "系统导出的库存台账"
+        print(f"\n这两张都像是{both}：\n  1. {ours}\n  2. {company}\n要两张不同的表才能对：一张是系统里导出的，一张是公司的。")
+        if input("直接回车 = 重新选；确定没选错就输入 y：").strip().lower() == "y":
+            return ours, company
+
+
+def merge_spares(rows):
+    """同一个编码有几行的合成一条，空着的栏互相补；名称或型号不一样的记下来给人看。"""
+    spares = {}
+    for r in rows:
+        s = {k: text(r.get(k)) for k in OURS} | {"code": code_text(r["code"])}
+        if not s["code"]:
+            continue
+        old = spares.setdefault(s["code"], s)
+        if old is s:
+            continue
+        if any(filled(old[k]) and filled(s[k]) and norm(old[k]) != norm(s[k]) for k in ("zh", "sr", "en", "model")):
+            old["mixed"] = True
+        for k in OURS:
+            if not filled(old[k]):
+                old[k] = s[k]
+    return list(spares.values())
+
+
 def choose_depts(items, asked):
     counts = Counter(d for m in items for d in m["depts"])
     if not counts:
@@ -679,32 +725,28 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description="备件和公司物料代码匹配（只在本机运行）")
-    ap.add_argument("ours", nargs="?", help="系统导出的库存台账 .xlsx")
+    ap.add_argument("ours", nargs="?", help="系统导出的库存台账 .xlsx（两个文件要么都给，要么都不给）")
     ap.add_argument("company", nargs="?", help="公司的库存明细 .xlsx")
     ap.add_argument("--dept", help="申请部门（含这几个字的都算，逗号隔开）；给空字符串 = 不限")
     ap.add_argument("--model", help="Ollama 模型名，默认自动找")
     ap.add_argument("--no-ai", action="store_true", help="只按规则匹配")
     ap.add_argument("--out", help="结果文件")
     a = ap.parse_args(argv)
-    ours = a.ours or choose_file("第 1 步：选系统导出的「库存台账」")
-    company = a.company or choose_file("第 2 步：选公司的物料库存表")
+    ours, company = (a.ours, a.company) if a.ours and a.company else choose_files()
     out = Path(a.out) if a.out else Path(ours).with_name(f"编码对照表-{datetime.now():%Y%m%d-%H%M%S}.xlsx")
     if out.exists():
         sys.exit(f"{out} 已经有了，不覆盖。请换一个文件名")
 
     confirm = not (a.ours and a.company)  # 双击运行时，先给人看认到的列
     _, rows, _ = table(ours, OURS, {"code", "zh"}, confirm)
-    spares = []
-    for r in rows:
-        s = {k: text(r.get(k)) for k in OURS} | {"code": code_text(r["code"])}
-        if s["code"] in {x["code"] for x in spares}:
-            sys.exit(f"系统导出的表里编码 {s['code']} 出现了两次。每个车间要分开导出、分开匹配")
+    spares = merge_spares(rows)
+    if len(spares) < sum(bool(code_text(r["code"])) for r in rows):
+        print("系统表里同一个编码有好几行，已经合成一条")
+    for s in spares:
         if not filled(s["model"]):
             guess = next(filter(None, (model_in(s[k]) for k in ("zh", "sr", "en"))), "")
             if guess:
                 s |= {"model": guess, "guessed": True}
-        if s["code"]:
-            spares.append(s)
     _, rows, _ = table(company, COMPANY, {"code", "name"}, confirm)
     items, numeric = materials(rows)
     print(f"系统备件 {len(spares)} 条；公司表 {len(rows)} 行，合并成 {len(items)} 种物料")
@@ -735,6 +777,8 @@ def main(argv=None):
         state, pick, why = decide(s, cands, count, answer, known, bool(model))
         if s.get("guessed"):
             why = f"系统里没填型号，从名称里取的是「{s['model']}」；" + why
+        if s.get("mixed"):
+            state, why = CHECK if state == SURE else state, "系统表里这个编码有几行，名称或型号不一样，请先核对；" + why
         results.append({"spare": s, "cands": cands, "pick": pick, "state": state, "why": why})
         print(f"\r  {n}/{len(spares)}", end="", flush=True)
     print()

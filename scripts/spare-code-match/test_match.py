@@ -313,3 +313,22 @@ def test_name_maker_model_in_one_column(tmp_path, ollama):
     assert (got["SP-1"]["新编码"], got["SP-1"]["判断"]) == ("001", match.SURE)
     assert (got["SP-2"]["新编码"], got["SP-2"]["判断"]) == ("004", match.CHECK)
     assert "从名称里取的是「6308-2RS」" in got["SP-2"]["依据"]
+
+
+def test_repeated_codes_are_merged(tmp_path, ollama):
+    ollama["reply"] = lambda _: {"choice": 1, "sure": True, "reason": "相同"}
+    name = "等离子切割系统 / 虚构牌 PMX-1055 SYNC / 等离子切割"
+    a = [ours("SP-1", name, ""), ours("SP-1", name, "", 单位="台"), ours("SP-2", "泵", "RM-4112"), ours("SP-2", "风机", "RM-4112")]
+    b = [stock(9000000001, name)] * 3 + [stock(9000000002, "泵 RM-4112")]
+    got, _ = run(tmp_path, a, b, "--dept", "选矿")
+    assert len(got) == 2
+    assert (got["SP-1"]["新编码"], got["SP-1"]["判断"], got["SP-1"]["系统单位"]) == ("9000000001", match.SURE, "台")
+    assert got["SP-2"]["判断"] == match.CHECK and "名称或型号不一样" in got["SP-2"]["依据"]
+
+
+def test_swapped_or_same_files(tmp_path, monkeypatch):
+    a, b = book(tmp_path / "a.xlsx", OURS, A), book(tmp_path / "b.xlsx", COMPANY, B)
+    files = [b, b, b, a]  # 先两次都选公司表，重选时又选反
+    monkeypatch.setattr(match, "choose_file", lambda _: files.pop(0))
+    left = answers(monkeypatch, "")
+    assert match.choose_files() == (a, b) and not files and not left
