@@ -140,22 +140,77 @@ def test_multimodal_text_is_masked_without_touching_images():
     assert body["messages"][1]["content"][1]["text"].startswith("王测试")
 
 
-def test_document_file_names(monkeypatch):
-    """资料文件名里用下划线连着的姓名、工号、编号也要脱敏（虚构数据）。"""
+def test_joined_names():
+    """文件名里用下划线连着的姓名、工号、编号也要脱敏，换回来一字不差（虚构数据）。"""
     people = ["Demo Probni", "Dupli  Razmak", "pump", "王测试", "tuser_one"], ["1234", "A321", "A_321"]
     things = ["BM-901", "PUMP_01", "BM 77", "BM__902"]
-    monkeypatch.setattr(outbound, "_people", lambda: people)
-    monkeypatch.setattr(outbound, "_things", lambda translating: things)
-    clean = outbound.file_names()
     for name, hidden in {"manual_Demo Probni.pdf": "probni", "manual_demo_probni_v2.pdf": "probni", "Wang_Ceshi_1.pdf": "ceshi",
                          "x_Dupli_Razmak_y.pdf": "razmak", "cert_1234.pdf": "1234", "tuser_one.pdf": "tuser", "x_TUSER_one_y.pdf": "tuser", "no_A_321_b.pdf": "321",
                          "Demo__Probni.pdf": "probni", "BM__902___Demo__Probni.pdf": "probni", "x_BM__902.pdf": "902", "cert_A321_b.pdf": "a321",
-                         "BM-901_wiring.dwg": "bm-901", "plan_PUMP_01_a.pdf": "pump", "plan_BM_77.pdf": "77",
+                         "BM-901_wiring.dwg": "bm-901", "plan_PUMP_01_a.pdf": "pump", "plan_BM_77.pdf": "77", "图_王测试_1.pdf": "王测试",
                          "tel_13800000000.txt": "1380", "sw_aabb.ccdd.eeff.pdf": "aabb", "log_fe80::1.txt": "fe80"}.items():
         r = outbound.Redactor(*people, things)
-        masked = r.mask(clean(name))
+        masked = r.mask(f"看 {name}，谢谢")
         assert hidden not in masked.lower(), (name, masked)
-    assert r.restore(r.mask(clean("BM-901_wiring.dwg"))) == "BM-901 wiring.dwg"
-    assert clean("plan_PUMP_01_a.pdf") == "plan PUMP_01 a.pdf"  # 编号本身不改
-    for same in ("hydraulic_plan_v2.pdf", "BM-9010_a.pdf", "plain.pdf"):  # 没有敏感内容的不动
-        assert clean(same) == same
+        assert r.restore(masked).casefold() == f"看 {name}，谢谢".casefold()
+        assert outbound.Redactor(*people, things).mask(masked) == masked  # 代号本身不会再被拆
+    r = outbound.Redactor(*people, things)
+    for same in ("hydraulic_plan_v2.pdf", "BM-9010_a.pdf", "plain.pdf", '{"pump_id": 3, "shift_date": "2027-01-02"}', "NAME_X01 PERSON_01"):
+        assert r.mask(same) == same
+    body = r.body({"messages": [{"role": "system", "content": "call pump_status"}, {"role": "user", "content": "pump_a.pdf"}]})
+    assert body["messages"][0]["content"].startswith("call pump_status") and "pump" not in body["messages"][1]["content"]
+
+
+def test_window_keeps_names_whole():
+    r = outbound.Redactor(["Demo Probni"], [], ["BM-901"])
+    for text in ("aaa Demo Probni bbb", "aaa_Demo_Probni_bbb"):
+        for end in range(5, 15):
+            assert "D" not in r.window(text, 0, end), (text, end)
+        assert r.window(text, 0, 15) == text[:15] and r.window(text, 8, 19) == text[15:]
+        assert r.window(text, 6, 9) == "" and r.window(text, 0, 99) == text
+
+
+def test_longest_name_wins_and_json_line_breaks():
+    r = outbound.Redactor(["Demo Probni", "demo", "pump"], [], ["PUMP_01"])
+    for text in ("Demo Probni_v2.pdf", "a_Demo_Probni", "PUMP_01 / pump_a", "Demo Probni"):
+        masked = r.mask(text)
+        assert "robni" not in masked and "ump" not in masked.lower(), masked
+        assert r.restore(masked) == text
+    assert "TAG_X" in r.mask("PUMP_01")
+    # 工具结果是 JSON，任务内容里的换行写成 \\n，行首的姓名也要认出来
+    content = {"content": "first\nDemo Probni fixed\n\tDemo_Probni.pdf\u0001Demo Probni"}
+    text = json.dumps(content, ensure_ascii=False)
+    masked = r.mask(text)
+    assert "robni" not in masked and json.loads(r.restore(masked)) == content
+
+
+def test_overlaps_escapes_and_keys():
+    r = outbound.Redactor(["Test User", "pump"], [], ["VALVE_TEST"])
+    for text in (r"C:\test_user.pdf", "VALVE_TEST_User.pdf", "VALVE_TEST User", "PUMP_a.pdf"):
+        masked = r.mask(text)
+        assert "user" not in masked.lower() and "pump" not in masked.lower(), masked
+        assert r.restore(masked) == text
+    mail = json.dumps({"content": "first\nprobni@example.test"})
+    assert "probni" not in r.mask(mail) and json.loads(r.mask(mail)) and r.restore(r.mask(mail)) == mail
+    path = r"C:\Users\u1234@example.test"
+    assert "u1234" not in r.mask(path) and r.restore(r.mask(path)) == path
+    args = '{"PUMP_ID": "Test User"}'
+    assert json.loads(r.restore(r.mask(args))) == json.loads(args)
+
+
+def test_feishu_keeps_tags_but_not_names(monkeypatch):
+    monkeypatch.setattr(outbound, "_people", lambda: (["Demo Probni", "pump", "demo1"], []))
+    monkeypatch.setattr(outbound, "_codes", lambda: ["PUMP_01", "sw_Demo Probni", "VALVE_DEMO"])
+    assert outbound.scrub("PC_01 (demo1)") == ("PC_01 (［人名］)", True)  # 网络设备名不豁免
+    assert outbound.scrub("PUMP_01 running") == ("PUMP_01 running", False)
+    for text in ("manual_Demo_Probni.pdf", "sw_Demo Probni", "VALVE_DEMO_Probni"):
+        clean, changed = outbound.scrub(text)
+        assert changed and "robni" not in clean, clean
+
+
+def test_cutter_reads_people_only_when_needed(monkeypatch):
+    calls = []
+    monkeypatch.setattr(outbound, "_people", lambda: calls.append(1) or (["Demo Probni"], []))
+    cut = outbound.cutter()
+    assert cut("Demo", 0, 9) == "Demo" and not calls
+    assert cut("aa Demo Probni", 0, 7) == cut("aa Demo Probni", 0, 9) == "aa " and len(calls) == 1

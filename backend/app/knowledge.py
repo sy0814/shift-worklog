@@ -487,7 +487,7 @@ def terms_of(query: str) -> list[str]:
     return res[:12]
 
 
-def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int = 5, lang: str = "zh", *, mask=None) -> list[dict]:
+def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int = 5, lang: str = "zh", *, mask=None, cut=None) -> list[dict]:
     """按关键词找资料里的段落：命中的关键词越多越靠前。equipment_ids = None 不限设备（调用方已按车间限好）。"""
     terms = terms_of(query)
     if not terms:
@@ -512,7 +512,7 @@ def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int 
         start = max(0, pos - 300)
         out.append({"doc_id": doc.id, "doc": getattr(doc, f"title_{lang}", None) or doc.title,
                     "filename": doc.filename, "equipment_id": doc.equipment_id, "page": chunk.page,
-                    "text": mask.excerpt(chunk.text, start, 900) if mask else chunk.text[start:start + 900]})
+                    "text": mask.excerpt(chunk.text, start, 900) if mask else (cut or (lambda t, a, b: t[a:b]))(chunk.text, start, start + 900)})
     # 图纸、扫描件可能没有正文。只补充未命中的文件，避免丢失已有的页码引用。
     meta = select(EquipmentDoc).where(EquipmentDoc.is_active.is_(True), or_(*[
         col.icontains(term, autoescape=True)

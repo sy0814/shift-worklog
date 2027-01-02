@@ -201,5 +201,8 @@ def signature(shape, by_id):
         for var in orebin_meters(shape):
             point, mul = var.get("point"), var.get("mul")
             tag = by_id.get(point, point) if point is not None else var.get("wait")
-            values["vars"].append([tag, 1 if mul is None else _number(mul)])
+            dot = [tag, 1 if mul is None else _number(mul)]
+            if var.get("bit") is not None:  # 没设第几位时保留旧摘要
+                dot.append(var["bit"])
+            values["vars"].append(dot)
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()

@@ -357,7 +357,7 @@ def _ask(open_id: str, source: tuple[str, str], question: str, lang: str) -> str
             tools = engine.ALLOWED_TOOLS.set(READ_TOOLS)
             local = engine.LOCAL_ONLY.set(not external)
             try:
-                got_answer = api.ask(api.AskIn(question=question[:MAX_TEXT], lang=user.lang, history=[]), db=db, user=user,
+                got_answer = api.ask(api.AskIn(question=outbound.cutter()(question, 0, MAX_TEXT), lang=user.lang, history=[]), db=db, user=user,
                                      dept=dept).answer
                 got_answer = engine.plain_doc_links(got_answer)
             except HTTPException as e:

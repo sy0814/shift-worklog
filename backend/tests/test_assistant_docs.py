@@ -1,11 +1,13 @@
 """问答语言、图纸引用和查看历史时的权限。只用虚构资料和模拟回答。"""
 
 import json
+import re
 
+import httpx
 import pytest
 from sqlalchemy import event, select
 
-from app import assistant, feishu_chat
+from app import assistant, feishu_chat, outbound, translation_service
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import AiQuestion, AppSetting, EquipmentDoc, EquipmentDocChunk, User
@@ -174,3 +176,59 @@ def test_bare_reference_keeps_single_page():
 
     assert assistant._document_links(ctx(None, 12), "See doc 4, page 12.") == "See [Demo](#doc-4-12), page 12."
     assert assistant._document_links(ctx(3, 12), "See doc 4.") == "See [Demo](#doc-4)."
+
+
+def test_titles_with_names_are_masked_every_round(client, leader_h, equip, monkeypatch):
+    """下划线连着的姓名（虚构）：设备历史、追问带上的历史回答、翻译标题，发出去的都不能有真名。"""
+    title, sent = "manual_Demo_Probni.pdf", []
+    monkeypatch.setattr(outbound, "_people", lambda: (["Demo Probni"], []))
+    monkeypatch.setattr(get_settings(), "deepseek_api_key", "test-key")
+    did = drawing(equip)
+    with SessionLocal.begin() as db:
+        doc = db.get(EquipmentDoc, did)
+        doc.title = doc.title_en = doc.filename = title
+        doc.title_zh = doc.title_sr = None
+    replies = [{"tool_calls": [{"id": "1", "type": "function", "function": {
+        "name": "equipment_history", "arguments": json.dumps({"equipment": equip["code"]})}}]},
+        {"content": f"See doc {did}"}, {"content": "ok"}]
+
+    def answer(request):
+        sent.append(request.content.decode())
+        return httpx.Response(200, json={"choices": [{"message": replies.pop(0)}]})
+
+    monkeypatch.setattr(translation_service, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(answer)))
+    url = "/api/assistant/ask"
+    got = ok(client.post(url, headers=leader_h, json={"question": "Which manuals?", "lang": "en"}))
+    assert got["answer"] == f"See [{title}](#doc-{did})"  # 用户看到的仍是原标题
+    long = "x" * 1993 + " Demo Probni " + got["answer"]  # 截断处正好落在姓名里
+    for text in (got["answer"], long):
+        replies[:] = [{"content": "ok"}]
+        ok(client.post(url, headers=leader_h, json={"question": f"And {title}?", "lang": "en", "history": [
+            {"role": "user", "content": "Which manuals?"}, {"role": "assistant", "content": text}]}))
+    assert len(sent) == 4 and f"#doc-{did}" in sent[1] and f"#doc-{did}" in sent[2]
+    assert not [s for s in sent if "demo p" in s.lower() or "probni" in s.lower()]
+
+    # 模型照抄带代号的完整链接时，用户看到的也是原标题
+    def copy(request):
+        body = request.content.decode()
+        sent.append(body)
+        code = re.search(r"manual_NAME_X\d+\.pdf", body)
+        return httpx.Response(200, json={"choices": [{"message": {"content": f"[{code[0]}](#doc-{did})"}}]})
+
+    monkeypatch.setattr(translation_service, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(copy)))
+    assert ok(client.post(url, headers=leader_h, json={"question": title, "lang": "en"}))["answer"] == f"[{title}](#doc-{did})"
+
+    # 翻译：发出去的没有真名，入库的译文换回原样
+    def translate(request):
+        body = json.loads(request.content)["messages"][-1]["content"]
+        sent.append(body)
+        code = re.search(r"NAME_X\d+", body)[0]
+        out = {"source_lang": "en", "zh": f"手册_{code}", "sr": f"Uputstvo_{code}", "en": title}
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(out)}}]})
+
+    monkeypatch.setattr(translation_service, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(translate)))
+    translation_service.translate_doc(did)
+    with SessionLocal() as db:
+        doc = db.get(EquipmentDoc, did)
+        assert (doc.title_zh, doc.title_sr) == ("手册_Demo_Probni", "Uputstvo_Demo_Probni")
+    assert not [s for s in sent if "probni" in s.lower()]
