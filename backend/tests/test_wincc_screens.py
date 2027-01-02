@@ -338,6 +338,9 @@ def test_cyclonering_signature():
     assert signature(dict(type="cyclonering", vars=[dict(signals[0], mul=-1), *signals[1:]]), points) != sig
     bits = [signature(dict(type="cyclonering", vars=[dict(signals[0], bit=b), *signals[1:]]), points) for b in (None, 0, 1)]
     assert bits[0] == sig and len(set(bits)) == 3
+    limits = [signature(dict(type="cyclonering", vars=[dict(signals[0], bit=1, **x), *signals[1:]]), points)
+              for x in ({}, dict(inv=False), dict(inv=True), dict(shut=2), dict(shut=2, shutInv=True))]
+    assert limits[0] == limits[1] == bits[2] and len(set(limits)) == 4
 
 
 def test_orebin_check(api, hidden_points):

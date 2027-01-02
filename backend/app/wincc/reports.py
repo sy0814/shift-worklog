@@ -54,6 +54,7 @@ LABELS = {
     "fault_bit": ("故障", "kvar", "fault"),
     "back_bit": ("反转", "obrnut smer", "reverse"),
     "now_on": ("当前动作：", "Trenutno aktivno: ", "Active now: "),
+    "both_ends": ("开、关同时到位，信号不对：", "Oba kraja odjednom, pogrešan signal: ", "Open and closed at once, wrong signal: "),
     "none_on": ("当前没有动作的信号", "Nema aktivnih signala", "No signal active now"),
     "run_min": ("运行 {n} 分钟", "rad {n} min", "ran {n} min"),
     "start_n": ("启动 {n} 次", "pokretanja: {n}", "starts: {n}"),
@@ -164,7 +165,9 @@ def screen_names(db, pid, lang, screens=None):
             for var in variables:
                 point = var.get("point")
                 if isinstance(point, int) and isinstance(var.get("bit"), int):  # 状态环按位看的状态字，不算均值
-                    entry = (var["bit"], False, " ".join(filter(None, (own, text(var)))) or f"bit {var['bit']}")
+                    entry = (var["bit"], bool(var.get("inv")), " ".join(filter(None, (own, text(var)))) or f"bit {var['bit']}")
+                    if isinstance(var.get("shut"), int):  # 还接了关到位：两位都到 = 信号不对
+                        entry += (var["shut"], bool(var.get("shutInv")))
                     if entry not in bits.setdefault(point, []):
                         bits[point].append(entry)
                 elif isinstance(point, int) and text(var):
@@ -204,8 +207,18 @@ def _word_text(row, lang):
     i = LANGS.index(lang)
     if row["last"] is None:
         return "—"
-    on = list(dict.fromkeys(name for bit, invert, name in row["bits"] if bool(int(row["last"]) >> bit & 1) != invert))
-    return LABELS["now_on"][i] + "、".join(on) if on and lang == "zh" else LABELS["now_on"][i] + ", ".join(on) if on else LABELS["none_on"][i]
+    word = int(row["last"])
+
+    def active(bit, invert):
+        return bool(word >> bit & 1) != invert
+
+    on, wrong = {}, {}  # 开、关同时到位的单列，不算在动作
+    for bit, invert, name, *shut in row["bits"]:
+        if active(bit, invert):
+            (wrong if shut and active(*shut) else on)[name] = None
+    comma, stop = ("、", "；") if lang == "zh" else (", ", "; ")
+    parts = [LABELS[k][i] + comma.join(names) for k, names in (("now_on", on), ("both_ends", wrong)) if names]
+    return stop.join(parts) or LABELS["none_on"][i]
 
 
 def preview(db, report, window=None, screens=None):
