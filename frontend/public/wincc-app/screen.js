@@ -3,7 +3,7 @@
    画面数据：{w, h, items:[{id,type,x,y,w,h,rot,neat,flip,rev,size,label_zh/sr/en, bind:{run,runBit,on,inv,fault,faultBit,invF,value,mul,level,min,max,back,backBit,backOn,invB,backRun}}],
    back：反转信号。图形反着走，矿仓的落料口移到对面；backOn：大于它算反转；backRun：这个信号本身就代表反向运行（正转、反转各一个信号时用）
    runBit / faultBit / backBit：这个点是状态字，只看第几位（0 = 最低位）；mul：显示前乘多少
-              pipes:[{id,pts:[[x,y]…],medium,thick,bind:{run,runBit,on,inv}}]}
+              pipes:[{id,pts:[[x,y]…],medium,thick,bind:{run,runBit,on,inv},tee}]}  tee = 哪一头吸附在别的管线上：'a' 起点、'b' 终点、'ab'；接的是谁按坐标找
    wait:{run:['A','位号']…}：文件里有、点表里还没有的信号。显示成「没有数据」；点表里一有这个位号，服务器就换成 bind。
    数据面板（panel.js）：data.panel = 代号，items 多 g / row / col / unit / dec / tab；type = 'button' 的 open = 要弹出的面板代号；data.hidden = true：不列在下拉框、画面按钮里，照样能打开。
    type = 'html' 的是导入底图上的一个元素：el = 它的编号，x/y/w/h 按底图量出来，不能拖。底图正文另外存（backdrop.js）。 */
@@ -39,6 +39,10 @@
     const peer = (i < 0 ? list : list.slice(0, i)).findLast(word), n = peer ? peer.bit : 1; if (n != null) v.bit = n;
   };
   const dotsOf = it => ({ w: it.w, h: it.h, list: probes(it).map(v => { const r = reading(v); return r.na ? { on: null } : { on: r.on ?? A.now(v.point).v * (A.byId.get(v.point).kind === 'bool' ? 1 : v.mul ?? 1) > .5 /* 和 reading 一样：开关量不乘倍率 */, alarm: !!r.alarm }; }) });
+  /** 管线 p 的起点（a）/ 终点（b）接在哪几条管线上。几条支管汇在同一点时，别的支管的那一头不算主管 */
+  const hostsOf = (pipes, p, k) => { const q = k === 'a' ? p.pts[0] : p.pts.at(-1), meet = r => Math.hypot(r[0] - q[0], r[1] - q[1]) < .02; return pipes.filter(h => h !== p && PORTS.on(h.pts, q) && !(h.tee?.includes('a') && meet(h.pts[0])) && !(h.tee?.includes('b') && meet(h.pts.at(-1)))); };
+  /** 支管接在主管中段的那头，画的时候缩短主管粗细的一半：看着是接在管壁上，不压住主管。首尾相接的不缩 */
+  const cutOf = (pipes, p) => { if (!p.tee) return null; const of = k => p.tee.includes(k) ? Math.max(0, ...hostsOf(pipes, p, k).filter(h => PORTS.way(h.pts, k === 'a' ? p.pts[0] : p.pts.at(-1)) !== undefined).map(h => (h.thick || 8) / 2)) : 0, a = of('a'), b = of('b'); return a || b ? { a, b } : null; };
   const onCard = it => isMulti(it) ? [] : (it.vars || []).filter(v => v.show), probes = it => (it.vars || []).filter(v => v.show).slice(0, MAX_PROBES);
   const DROP = 25, dropTo = x => Math.round(Math.min(95, Math.max(5, x)) * 10) / 10, where = (v, i, n) => v.pos ?? (i + .5) / n * 100;
   const varName = v => A.texts.pick(v, 'label_') || (A.byId.has(v.point) ? A.name(A.byId.get(v.point)) : v.wait?.[1] || '—');
@@ -94,7 +98,7 @@
     const key = v => typeof v === 'string' && A.panel.KEY.test(v), nth = v => Number.isInteger(v) && v >= 0 && v <= 200;
     return tidy({ w: num(d?.w, 1500, 300, 6000), h: num(d?.h, 800, 200, 6000), ...(key(d?.panel) ? { panel: d.panel, ...(d.hidden === true ? { hidden: true } : {}) } : {}),
       items: arr(d?.items).filter(okItem).map(i => { const [w, hh] = DRAW.size(i.type), min = i.type === 'html' ? 1 : 20, max = i.type === 'html' ? 6000 : MAX_SIZE, o = { id: id(i.id), type: i.type, x: num(i.x, 0), y: num(i.y, 0), w: num(i.w, w, min, max), h: num(i.h, hh, min, max), bind: bind(i.bind), ...wait(i.bind, i.wait), ...extra(i) }; if (i.type === 'html') o.el = i.el; for (const c of ['zh', 'sr', 'en']) if (typeof i['label_' + c] === 'string') o['label_' + c] = i['label_' + c].slice(0, i.type === 'text' ? 200 : 80); /* 说明文字可以长一点、分几行 */ if (i.type === 'text') { if (i.align === 'middle' || i.align === 'end') o.align = i.align; if (i.bold === true) o.bold = true; } if (typeof i.g === 'string' && /^[\w-]{1,40}$/.test(i.g)) o.g = i.g; for (const k of ['row', 'col']) if (nth(i[k])) o[k] = i[k]; if (typeof i.unit === 'string' && i.unit) o.unit = i.unit.slice(0, 20); if (Number.isInteger(i.dec) && i.dec >= 0 && i.dec <= 6) o.dec = i.dec; if (i.tab === true) o.tab = true; if (key(i.open)) o.open = i.open; if (num(i.rot)) o.rot = num(i.rot, 0, -360, 360); if (num(i.size)) o.size = num(i.size, 13, 8, 80); for (const k of ['flip', 'rev']) if (i[k] === true) o[k] = true; if (i.neat === true && o.rot) o.neat = true; if (isPile(i)) { for (const k of ['rot', 'neat', 'flip', 'rev']) delete o[k]; /* 不能转、不能镜像 */ if (num(i.high)) o.high = num(i.high, 9, .1, 10000); if (Number.isFinite(i.drop)) o.drop = num(i.drop, DROP, 5, 95); if (Number.isFinite(i.span)) o.span = num(i.span, 24, .5, 1000); if (Number.isFinite(i.angle)) o.angle = num(i.angle, 37, 10, 60); } if (DRAW.COLOR.test(i.liquid || '') && typeof i.liquid === 'string') o.liquid = i.liquid.toLowerCase(); return o; }),
-      pipes: arr(d?.pipes).map(p => ({ id: id(p.id), ...held(p), pts: arr(p.pts).filter(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)).map(q => [num(q[0]), num(q[1])]), medium: MEDIA.includes(p.medium) ? p.medium : 'slurry', thick: num(p.thick, 8, 2, 40), bind: bind(p.bind), ...wait(p.bind, p.wait) })).filter(p => p.pts.length > 1) });
+      pipes: arr(d?.pipes).map(p => ({ id: id(p.id), ...held(p), pts: arr(p.pts).filter(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)).map(q => [num(q[0]), num(q[1])]), medium: MEDIA.includes(p.medium) ? p.medium : 'slurry', thick: num(p.thick, 8, 2, 40), bind: bind(p.bind), ...wait(p.bind, p.wait), ...(['a', 'b', 'ab'].includes(p.tee) ? { tee: p.tee } : {}) })).filter(p => p.pts.length > 1) });
   }
   /** 数据面板只有三层：标签页 → 分组 → 读数。放错的、指向不存在分组的一律移到最外层，读数不能因此消失 */
   function tidy(d) {
@@ -280,7 +284,7 @@
       c.els.clear(); c.cards = []; root.replaceChildren(); c.back?.reset(); c.back?.resize(data.w, data.h); clip?.setAttribute('width', data.w); clip?.setAttribute('height', data.h);
       const add = (o, cls, html) => { const g = document.createElementNS(NS, 'g'); g.dataset.id = o.id; g.setAttribute('class', cls); g.innerHTML = html; root.append(g); c.els.set(o.id, g); return g; };
       for (const it of data.items.filter(i => i.type === 'frame')) one(it);
-      for (const p of data.pipes) { const g = add(p, `pipeG ${MEDIA.includes(p.medium) ? p.medium : 'slurry'}`, DRAW.pipe(p) + `<path class="pipeHit" d="${DRAW.pipePath(p.pts)}"/>`); g.style.setProperty('--t', p.thick || 8); if (bound && opens(p)) { g.classList.add('dev'); for (const [k, x] of [['tabindex', -1], ['role', 'button'], ['aria-label', kindOf(p)]]) g.setAttribute(k, x); } }
+      for (const p of data.pipes) { const g = add(p, `pipeG ${MEDIA.includes(p.medium) ? p.medium : 'slurry'}`, DRAW.pipe(p, cutOf(data.pipes, p)) + `<path class="pipeHit" d="${DRAW.pipePath(p.pts)}"/>`); g.style.setProperty('--t', p.thick || 8); if (bound && opens(p)) { g.classList.add('dev'); for (const [k, x] of [['tabindex', -1], ['role', 'button'], ['aria-label', kindOf(p)]]) g.setAttribute(k, x); } }
       for (const it of data.items.filter(i => i.type !== 'frame')) one(it);
       for (const it of data.items.filter(i => onCard(i).length)) { const g = document.createElementNS(NS, 'g'), at = cardAt(it); g.dataset.id = it.id; g.setAttribute('class', 'vcard'); dress(g, it); g.setAttribute('transform', `translate(${it.x + at.dx} ${it.y + at.dy})`); root.append(g); c.cards.push([it, g]); }
       function one(it) { const g = add(it, 'it', ''); body(g, it); g.classList.add('t-' + it.type); dress(g, it); if (bound && (it.type === 'button' || opens(it))) for (const [k, x] of [['tabindex', 0], ['role', 'button'], ['aria-label', label(it) || kindOf(it)]]) g.setAttribute(k, x); if (bound && it.type !== 'button' && opens(it)) g.classList.add('dev'); }
@@ -545,7 +549,7 @@
     c.viewed = () => bars.forEach(b => b.update());
     let off = [0, 0]; // 改宽高时内容一共挪了多少：撤销时，还没画完的管线照着挪回去
     let many = []; // 多选的编号（2 个以上时 sel = null）
-    let sel = null, drag = null, pipe = null, tap = 0, dirty = false, past = [], future = [], cand = null; // cand = 点中了、还没绑信号的底图元素
+    let sel = null, drag = null, pipe = null, joined = {}, tap = 0, dirty = false, past = [], future = [], cand = null; // cand = 点中了、还没绑信号的底图元素
     const backs = html ? ['', html] : ['']; let impSeq = 0, saving = false; // impSeq：换底图要读文件、排版，后一次操作开始后前一次作废
     const snap = () => JSON.stringify({ data, names, bg: backs.indexOf(html), off }), over = document.createElementNS(NS, 'g'); let last = snap();
     c.svg.append(over); c.svg.setAttribute('tabindex', 0); c.svg.setAttribute('aria-label', t('flow'));
@@ -634,6 +638,7 @@
       const groups = new Map(); for (const o of made) if (o.grp) groups.set(o.grp, (groups.get(o.grp) || 0) + 1); const renamed = new Map([...groups].filter(([, n]) => n > 1).map(([g]) => [g, newId()]));
       for (const o of made) { delete o.lock; if (renamed.has(o.grp)) o.grp = renamed.get(o.grp); else delete o.grp; o.id = ids.get(o.id); if (ids.has(o.g)) o.g = ids.get(o.g); else if (o.g != null && !data.items.some(i => i.type === 'frame' && i.id === o.g)) delete o.g; /* 从别的画面粘来的分组这里没有 */ moveBy(o, 20, 20); }
       if (data.panel && !freeRows(made, src)) { A.toast(t('pnFull'), 5000); return; }
+      const pipes_ = made.filter(o => o.pts); keepTee(pipes_); // 一起复制的才仍然连着
       for (const o of made) (o.pts ? data.pipes : data.items).push(o);
       sel = null; many = made.map(o => o.id); if (made.length === 1) { sel = many[0]; many = []; } changed(); props();
     }
@@ -652,7 +657,7 @@
       changed(); c.fit();
     }
     const shift = (dx, dy) => { off = [off[0] + dx, off[1] + dy]; if (pipe) for (const q of pipe) { q[0] += dx; q[1] += dy; } }; // 正在画、还没画完的管线一起挪
-    function changed(redraw = true) { sync(); const n = snap(); if (n === last) return; past.push(last); if (past.length > 100) past.shift(); future = []; last = n; dirty = true; if (redraw) paint(); buttons(); }
+    function changed(redraw = true) { sync(); unhook(); const n = snap(); if (n === last) return; past.push(last); if (past.length > 100) past.shift(); future = []; last = n; dirty = true; if (redraw) paint(); buttons(); }
     function jump(from, to) { if (!from.length) return; to.push(last); last = from.pop(); const o = JSON.parse(last), resized = o.data.w !== data.w || o.data.h !== data.h; shift(o.off[0] - off[0], o.off[1] - off[1]); for (const k of Object.keys(data)) delete data[k]; Object.assign(data, o.data); Object.assign(names, o.names); dirty = true; cand = null; if (!get()) sel = null; impSeq++; if (backs[o.bg] !== html) { html = backs[o.bg]; showBack(); } paint(); props(); buttons(); if (resized) c.fit(); }
     const showBack = () => c.setBack(stage, html).then(() => { paint(); props(); });
     function paint() { spots = null; c.draw(); marks(); rewide(); }
@@ -664,7 +669,7 @@
       let o = get(); if (pipe) { over.innerHTML = `<path class="sel" d="${DRAW.pipePath(pipe)}"/>` + pipe.map(p => `<circle class="handle pt" cx="${p[0]}" cy="${p[1]}" r="5"/>`).join(''); return; }
       if (cardSel && o && !o.pts && onCard(o).length) { const at = cardAt(o), [, w, hh] = cardSvg(o); over.innerHTML = `<rect class="sel card" x="${o.x + at.dx - 3}" y="${o.y + at.dy - 3}" width="${w + 6}" height="${hh + 6}"/>`; return; }
       if (o && !o.pts) o = c.grown(o);
-      over.innerHTML = !o ? '' : o.pts ? o.pts.map((p, i) => `<circle class="handle pt" data-pt="${i}" cx="${p[0]}" cy="${p[1]}" r="7"/>`).join('') : frameOf(o) + `<g ${spun(o, o.x + o.w / 2, o.y + o.h / 2)}>` + (o.type === 'html' ? '' : `<rect class="handle" data-size="1" x="${o.x + o.w - 2}" y="${o.y + o.h - 2}" width="13" height="13" rx="2"/>`) + '</g>';
+      over.innerHTML = !o ? '' : o.pts ? o.pts.map((p, i) => `<circle class="handle pt${(!i && o.tee?.includes('a')) || (i && i === o.pts.length - 1 && o.tee?.includes('b')) ? ' tied' : ''}" data-pt="${i}" cx="${p[0]}" cy="${p[1]}" r="7"/>`).join('') : frameOf(o) + `<g ${spun(o, o.x + o.w / 2, o.y + o.h / 2)}>` + (o.type === 'html' ? '' : `<rect class="handle" data-size="1" x="${o.x + o.w - 2}" y="${o.y + o.h - 2}" width="13" height="13" rx="2"/>`) + '</g>';
     }
     let cardSel = false; // 选中的是设备的数值小面板（不是设备本身）：方向键只挪面板
     const pick = id => { if (cardSel) { cardSel = false; if (sel === id && !many.length) { marks(); props(); return; } } if (sel === id && !many.length) return; many = []; if (cand?.id !== id) cand = null; sel = id; marks(); props(); };
@@ -697,14 +702,14 @@
       if (many.length && many.includes(hitId()) && !e.altKey) drag = holdGroup();
       else if ((d.size || d.pt) && o.lock) drag = { stuck: true, x, y };
       else if (d.size) drag = { o, size: true, x, y, from: { x: o.x, y: o.y, w: o.w, h: o.h }, big: { ...c.grown(o) } /* 要复制：不是方框的返回原对象，会跟着拖动变 */ };
-      else if (d.pt) drag = { o, pt: +d.pt, pts: structuredClone(o.pts) };
-      else { if (e.altKey) pick(hitId() || null); /* Alt：只选组里这一个 */ else pickG(hitId() || null); const n = get(); if (n?.type === 'html') return; if (many.length) drag = holdGroup(); else if (n?.lock) drag = { stuck: true, x, y }; else if (n) drag = n.pts ? { o: n, x, y, all: structuredClone(n.pts) } : { o: n, x, y, ox: n.x, oy: n.y, links: tie([n]) }; else if (e.pointerType === 'touch') { c.down(e); return; } else drag = { box: true, plain: true, x, y, x2: x, y2: y, sx: e.clientX, sy: e.clientY }; }
+      else if (d.pt) drag = { o, pt: +d.pt, pts: structuredClone(o.pts), tee: o.tee, links: tie([o]) };
+      else { if (e.altKey) pick(hitId() || null); /* Alt：只选组里这一个 */ else pickG(hitId() || null); const n = get(); if (n?.type === 'html') return; if (many.length) drag = holdGroup(); else if (n?.lock) drag = { stuck: true, x, y }; else if (n) drag = n.pts ? { o: n, x, y, all: structuredClone(n.pts), links: tie([n]) } : { o: n, x, y, ox: n.x, oy: n.y, links: tie([n]) }; else if (e.pointerType === 'touch') { c.down(e); return; } else drag = { box: true, plain: true, x, y, x2: x, y2: y, sx: e.clientX, sy: e.clientY }; }
       drag.id = e.pointerId; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ }
     };
     c.svg.onpointermove = e => {
       if (second(e)) { if (!drag && !pipe) c.move(e); return; }
       const [x, y] = c.at(e);
-      if (pipe && !(e.buttons & 4)) { const { hot, pts } = routed(x, y, e); marks(); if (pipe.length) over.firstChild?.setAttribute('d', DRAW.pipePath(pts)); over.insertAdjacentHTML('beforeend', portMarks(x, y, hot, e)); return; }
+      if (pipe && !(e.buttons & 4)) { const { hot, line, pts } = routed(x, y, e); marks(); if (pipe.length) over.firstChild?.setAttribute('d', DRAW.pipePath(pts)); over.insertAdjacentHTML('beforeend', portMarks(x, y, hot, e, line)); return; }
       if (!drag) { c.move(e); return; }
       if (e.pointerId !== drag.id) return;
       if (drag.box) { drag.x2 = x; drag.y2 = y; marks(); over.insertAdjacentHTML('beforeend', `<rect class="sel box" x="${Math.min(x, drag.x)}" y="${Math.min(y, drag.y)}" width="${Math.abs(x - drag.x)}" height="${Math.abs(y - drag.y)}"/>`); return; }
@@ -719,7 +724,7 @@
         if (o.rot) { const [bx, by] = turn(o.rot, -o.w / 2, -o.h / 2); o.x = Math.round(px - bx - o.w / 2); o.y = Math.round(py - by - o.h / 2); }
       }
       else if (drag.pt != null) { drag.moved = true; pullTo(drag, x, y, e); return; }
-      else if (drag.all) { const dx = round(x - drag.x), dy = round(y - drag.y); o.pts = drag.all.map(p => [p[0] + dx, p[1] + dy]); }
+      else if (drag.all) { const dx = round(x - drag.x), dy = round(y - drag.y); o.pts = drag.all.map(p => [p[0] + dx, p[1] + dy]); follow(drag.links, e.altKey); }
       else { shiftTo(drag, x, y, e); return; }
       paint();
     };
@@ -731,9 +736,9 @@
         const had = chosen().map(o => o.id), ids = [...new Set([...had, ...expand(inside)])]; select(had.length ? ids : anchorFirst(ids)); return;
       }
       if (done.chute && e.type === 'pointercancel') { if (done.old == null) delete done.chute.drop; else done.chute.drop = done.old; c.refresh(); return; } // 系统打断的（来电、切走）不算数
-      if (done.pt != null && e.type === 'pointercancel') { done.o.pts = done.pts; paint(); return; }
+      if ((done.pt != null || done.all) && e.type === 'pointercancel') { done.o.pts = structuredClone(done.pts || done.all); if (done.pt != null) setTee(done.o, done.tee); fresh.clear(); for (const l of done.links) l.p.pts = structuredClone(l.pts); paint(); return; }
       if (done.pt != null && done.moved) pullTo(done, ...c.at(e), e); // 按松开时的位置和 Alt 为准
-      if (done.links && done.moved) { if (e.type === 'pointercancel') { back(done); paint(); return; } shiftTo(done, ...c.at(e), e); } // 按松开时的位置和 Alt 为准
+      if (done.links && done.moved && done.pt == null) { if (e.type === 'pointercancel') { back(done); paint(); return; } shiftTo(done, ...c.at(e), e); } // 按松开时的位置和 Alt 为准
       if (done.chute && !done.moved) return;
       if (done.stuck) return;
       if (done.group && !done.moved) { pickG(done.hit); return; } // 只点一下其中一个：改成单选
@@ -761,29 +766,59 @@
       for (const s of allSpots()) for (const q of s.at) { const at = Math.hypot(q[0] - x, q[1] - y), d = at + (s.o.type === 'frame' ? .5 / px : 0) /* 一样近时先接设备，再接框 */; if (at <= far && d < least) { least = d; best = q; } } return best;
     }
     const onPort = p => allSpots().some(s => s.at.some(q => touch(q, p)));
-    const portMarks = (x, y, hot, e) => e?.altKey ? '' : allSpots().filter(s => { const r = s.r, m = 24; return x > r.x - m && y > r.y - m && x < r.x + r.w + m && y < r.y + r.h + m; }).flatMap(s => s.at).map(q => `<circle class="port" cx="${q[0]}" cy="${q[1]}" r="4"/>`).join('') + (hot ? `<circle class="port hot" cx="${hot[0]}" cy="${hot[1]}" r="7"/>` : '');
+    /** 鼠标附近能接的管线：{ p, q: [x, y, 从哪侧接] }。已经吸上的那条要离远一点才松开，挨得近的管线之间不来回跳 */
+    let lastLine = null;
+    function lineAt(x, y, e, from, self, tail = []) {
+      if (e?.altKey) return lastLine = null; const px = c.svg.getScreenCTM()?.a || 1; let best = null, least = Infinity;
+      for (const p of data.pipes) { if (p === self || tail.some(l => l.p === p)) continue; /* 跟着它走的支管不能反过来当主管 */ const q = PORTS.land(p.pts, x, y, Math.min(16, (p.id === lastLine ? 12 : 8) / px), from, round); if (!q) continue; const d = q[3] - (q[4] ? 0 : 2 / px) - (p.id === lastLine ? 4 / px : 0); if (d < least) { least = d; best = { p, q }; } }
+      lastLine = best?.p.id || null; return best;
+    }
+    const portMarks = (x, y, hot, e, line) => line ? `<path class="port lit" style="stroke-width:${(line.p.thick || 8) + 6}" d="${DRAW.pipePath(line.p.pts)}"/><circle class="port hot" cx="${hot[0]}" cy="${hot[1]}" r="7"/>` : e?.altKey ? '' : allSpots().filter(s => { const r = s.r, m = 24; return x > r.x - m && y > r.y - m && x < r.x + r.w + m && y < r.y + r.h + m; }).flatMap(s => s.at).map(q => `<circle class="port" cx="${q[0]}" cy="${q[1]}" r="4"/>`).join('') + (hot ? `<circle class="port hot" cx="${hot[0]}" cy="${hot[1]}" r="7"/>` : '');
     /** 拖管线的一个点到 (x, y)：中间的拐点随便拖；两头的会吸到触点，并保持横平竖直 */
     function pullTo(d, x, y, e) {
       const { o, pt, pts } = d, end = pt === 0 || pt === pts.length - 1; o.pts = structuredClone(pts); spots = null;
-      if (!end || e.altKey) { o.pts[pt] = [round(x), round(y)]; paint(); return; }
-      const hot = portAt(x, y, e), to = PORTS.pull(pt ? pts.slice(0, -1) : pts.slice(1).reverse(), pts[pt], hot || [round(x), round(y)]);
-      if (to.length > 1) o.pts = pt ? to : to.reverse(); /* 拖到另一头上了：不算 */ paint(); over.insertAdjacentHTML('beforeend', portMarks(x, y, hot, e));
+      const which = pt ? 'b' : 'a', mark = is => setTee(o, [...'ab'].filter(k => k === which ? is : d.tee?.includes(k)).join('')), done = () => { follow(d.links); /* 支管始终跟着：这里的 Alt 是自由摆放，不是断开 */ paint(); }; setTee(o, d.tee); fresh.delete(o.id + which);
+      if (!end || e.altKey) { o.pts[pt] = [round(x), round(y)]; if (end) mark(false); done(); return; }
+      const port = portAt(x, y, e), rest = pt ? pts.slice(0, -1) : pts.slice(1).reverse(), line = port ? null : lineAt(x, y, e, rest.at(-1), o, d.links), hot = port || line?.q;
+      const to = line ? PORTS.meet(rest, pts[pt], hot) : PORTS.pull(rest, pts[pt], hot || [round(x), round(y)]);
+      if (to.length > 1) { o.pts = pt ? to : to.reverse(); mark(!!line); if (line) fresh.add(o.id + which); } /* 拖到另一头上了：不算 */ done(); over.insertAdjacentHTML('beforeend', portMarks(x, y, hot, e, line));
     }
     /** 正在画的管线接上 (x, y) 以后的全部点 */
-    function routed(x, y, e) { spots = null; const hot = portAt(x, y, e), pts = !pipe.length ? [hot ? [hot[0], hot[1]] : [round(x), round(y)]] : hot ? PORTS.join(pipe, hot, pipe.length === 1 && onPort(pipe[0])) : [...pipe, ortho(pipe.at(-1), x, y)]; return { hot, pts }; }
+    function routed(x, y, e) {
+      spots = null; const port = portAt(x, y, e), line = port ? null : lineAt(x, y, e, pipe.at(-1)), hot = port || line?.q;
+      if (!pipe.length) return { hot, line, pts: [hot ? [hot[0], hot[1]] : [round(x), round(y)]] };
+      const pts = line ? PORTS.tee(pipe, hot) : port ? PORTS.join(pipe, port, pipe.length === 1 && (joined.a || onPort(pipe[0]))) : [...pipe, ortho(pipe.at(-1), x, y)];
+      return { hot, line, pts: joined.a && hot && pipe.length === 1 ? PORTS.leave(pts, joined.way) : pts };
+    }
     // ---- 挪设备时，端点正好接在它触点上的管线跟着走。关系在动手挪的那一刻按坐标认一次，不存进画面；宁可漏跟也不误动 ----
     /** moving = 要挪的图形和管线。自己也在挪的、锁定的管线不算；一个位置有几台设备的触点，要全都在挪才跟 */
     const touch = (p, q) => Math.abs(p[0] - q[0]) < .006 && Math.abs(p[1] - q[1]) < .006; // 触点和管线都存两位小数，差 0.01 就不是同一点
     function tie(moving) {
-      const ids = new Set(moving.map(o => o.id)), list = moving.filter(o => !o.pts); if (!list.length) return []; spots = null;
-      const held = new Set(everything().filter(o => o.lock && o.grp).map(o => o.grp)), mine = new Set(list), all = allSpots(), at = q => { const on = all.map(s => ({ o: s.o, own: s.at.find(p => touch(p, q))?.[3] })).filter(w => w.own); return on.length && on.every(w => mine.has(w.o)) ? { on, from: [...q] } : null; };
-      return data.pipes.filter(p => !ids.has(p.id) && !p.lock && !held.has(p.grp)).map(p => ({ p, pts: structuredClone(p.pts), a: at(p.pts[0]), b: at(p.pts.at(-1)) })).filter(l => l.a || l.b);
+      const ids = new Set(moving.map(o => o.id)), list = moving.filter(o => !o.pts); spots = null;
+      const held = new Set(everything().filter(o => o.lock && o.grp).map(o => o.grp)), mine = new Set(list), all = list.length ? allSpots() : [], at = q => { const on = all.map(s => ({ o: s.o, own: s.at.find(p => touch(p, q))?.[3] })).filter(w => w.own); return on.length && on.every(w => mine.has(w.o)) ? { on, from: [...q] } : null; };
+      const was = new Map(data.pipes.map(p => [p.id, structuredClone(p.pts)])), live = new Set(moving.filter(o => o.pts).map(o => o.id)), ends = ['a', 'b'];
+      let rest = data.pipes.filter(p => !ids.has(p.id) && !p.lock && !held.has(p.grp)).map(p => ({ p, pts: was.get(p.id), a: at(p.pts[0]), b: at(p.pts.at(-1)) }));
+      // 接在管线上的那头：主管会动才跟；主管又可能是被别的管线带着动的，一层层找
+      for (const l of rest) for (const k of ends) if (!l[k] && l.p.tee?.includes(k)) { const on = hostsOf(data.pipes, l.p, k); if (on.length) l[k] = { hosts: on, from: [...(k === 'a' ? l.pts[0] : l.pts.at(-1))], was }; }
+      const moves = w => w && (!w.hosts || w.hosts.every(h => live.has(h.id)));
+      for (let n = -1; n !== live.size;) { n = live.size; for (const l of rest) if (ends.some(k => moves(l[k]))) live.add(l.p.id); }
+      rest = rest.filter(l => live.has(l.p.id)); for (const l of rest) for (const k of ends) if (!moves(l[k])) l[k] = null;
+      // 先算主管再算支管；绕成一圈的，解不开的那头当作不动
+      const ready = new Set(moving.filter(o => o.pts).map(o => o.id)), out = [], waits = w => w?.hosts && !w.hosts.every(h => ready.has(h.id));
+      while (rest.length) { let i = rest.findIndex(l => !ends.some(k => waits(l[k]))); if (i < 0) { // 只断圈里的一处，圈外的支管照样跟
+        const next = l => { for (const k of ends) if (waits(l[k])) { const h = l[k].hosts.find(h => !ready.has(h.id)); return { k, to: rest.find(r => r.p === h) }; } }; let l = rest[0]; for (const seen = new Set(); !seen.has(l); l = next(l).to) seen.add(l); l[next(l).k] = null; continue;
+      } const [l] = rest.splice(i, 1); ready.add(l.p.id); out.push(l); }
+      return out;
     }
     /** 设备挪好以后调，总是从 tie 那一刻的样子算。off = 按着 Alt：管线留在原地 */
     function follow(links, off) {
       const port = ({ o, own }) => PORTS.place(DRAW.boxy(o.type) ? c.grown(o) : o, [own])[0]; // 用动手时记下的触点重算：不重新找（自制部件的外形会随运行状态变）
-      const by = end => { const to = !off && end ? end.on.map(port) : []; return to.length && to.every(q => touch(q, to[0])) ? [to[0][0] - end.from[0], to[0][1] - end.from[1]] : [0, 0]; };
-      for (const l of links) l.p.pts = PORTS.trail(l.pts, by(l.a), by(l.b));
+      const by = end => { const to = off || !end ? [] : end.hosts ? end.hosts.map(h => PORTS.ride(end.was.get(h.id), h.pts, end.from) || [NaN]) : end.on.map(port); return to.length && to.every(q => touch(q, to[0])) ? [to[0][0] - end.from[0], to[0][1] - end.from[1]] : [0, 0]; };
+      const whole = end => !off && end?.hosts?.length === 1 && PORTS.slid(end.was.get(end.hosts[0].id), end.hosts[0].pts), eq = (p, q) => p && q && touch(p, q);
+      for (const l of links) { // 主管顺着自己的方向挪，支管留在原地仍是直的；只有两头一起挪一样多，才整条平移
+        let a = by(l.a), b = by(l.b); const wa = whole(l.a), wb = whole(l.b); if (eq(wa, wb)) a = b = wa; else if (eq(wa, b)) a = b; else if (eq(a, wb)) b = a;
+        l.p.pts = PORTS.trail(l.pts, a, b);
+      }
     }
     /** 拖动设备（单台或一组）到 (x, y)：中心吸附，管线跟着走 */
     function shiftTo(d, x, y, e) {
@@ -793,17 +828,28 @@
     }
     /** 回到拖动之前的位置 */
     function back(d) { for (const { q, from } of d.group || [{ q: d.o, from: { x: d.ox, y: d.oy } }]) if (q.pts) q.pts = structuredClone(from.pts); else { q.x = from.x; q.y = from.y; } for (const l of d.links) l.p.pts = structuredClone(l.pts); }
+    const setTee = (p, tee) => { if (tee) p.tee = tee; else delete p.tee; };
+    /** 只留下真的还接着的那几头。先全部算好再改：几条支管汇在一点时，先改掉的不能被后面的当成主管。ok(管线, 头, 接着的几条) 另外把关 */
+    const keepTee = (pipes, ok = () => true) => { for (const [p, tee] of pipes.filter(p => p.tee).map(p => [p, [...p.tee].filter(k => { const on = hostsOf(pipes, p, k); return on.length && ok(p, k, on); }).join('')])) setTee(p, tee); };
+    const fresh = new Set(); // 这次操作里刚吸上的头：管线 id + 哪一头
+    /** 每改一处以后：挪开了、主管删了的，马上当作断开，免得以后碰巧压上又算连着 */
+    const unhook = () => {
+      if (data.pipes.some(p => p.tee)) { // 原来接着的，改完还得接着同一条：挪过去碰巧压上另一条的不算
+        const was = JSON.parse(last).data.pipes; keepTee(data.pipes, (p, k, on) => { const q = was.find(o => o.id === p.id); if (!q?.tee?.includes(k) || fresh.has(p.id + k)) return true; const ids = new Set(hostsOf(was, q, k).map(h => h.id)); return on.some(h => ids.has(h.id)); });
+      }
+      fresh.clear();
+    };
     let nudge = null; // 连着按方向键算一次挪动：途中碰到别的管线端点不带走。选的东西变了、画面另外改过就重新认
     function push_(list, dx, dy) {
       const key = list.map(o => o.id).join(); if (nudge?.key !== key || nudge.snap !== last) nudge = { key, links: tie(list) };
       for (const o of list) moveBy(o, dx, dy); follow(nudge.links); changed(); nudge.snap = last;
     }
     const ortho = (a, x, y) => Math.abs(x - a[0]) > Math.abs(y - a[1]) ? [round(x), a[1]] : [a[0], round(y)]; // 管线横平竖直
-    function addPt(x, y, e) { const { hot, pts } = routed(x, y, e); pipe = pts.filter((p, i) => !i || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]); marks(); over.insertAdjacentHTML('beforeend', portMarks(x, y, hot, e)); }
-    function endPipe(keep) { const p = pipe; pipe = null; pipeBtn.classList.remove('on'); hint.textContent = t('addHint'); if (keep && p.length > 1) { const n = { id: newId(), pts: p, medium: 'slurry', thick: 8, bind: {} }; data.pipes.push(n); sel = n.id; changed(); props(); } else marks(); }
+    function addPt(x, y, e) { const { hot, line, pts } = routed(x, y, e); if (!pipe.length) joined = { a: !!line, like: line?.p, way: line && PORTS.way(line.p.pts, hot) }; joined.b = !!line; joined.end = line?.p; pipe = pts.filter((p, i) => !i || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]); marks(); over.insertAdjacentHTML('beforeend', portMarks(x, y, hot, e, line)); }
+    function endPipe(keep) { const p = pipe; pipe = null; pipeBtn.classList.remove('on'); hint.textContent = t('addHint'); if (keep && p.length > 1) { const like = joined.like || joined.end /* 支管先用主管的介质和粗细 */, n = { id: newId(), pts: p, medium: like?.medium || 'slurry', thick: like?.thick || 8, bind: {} }; setTee(n, (joined.a ? 'a' : '') + (joined.b ? 'b' : '')); data.pipes.push(n); sel = n.id; changed(); props(); } else marks(); }
     function add(type) { const [w, hh] = DRAW.size(type), [x, y, bw, bh] = c.box, n = { id: newId(), type, x: round(x + bw / 2 - w / 2), y: round(y + bh / 2 - hh / 2), w, h: hh, bind: {} }; const base = TXT['t_' + type]; if (!['value', 'lamp', 'frame', 'button'].includes(type)) [n.label_zh, n.label_sr, n.label_en] = base; if (type === 'button' && A.panel.all().length === 1) n.open = A.panel.all()[0].data.panel; while (data.items.some(i => i.x === n.x && i.y === n.y)) { n.x += 20; n.y += 20; } data.items.push(n); sel = n.id; changed(); props(); }
     function remove() { const gone = new Set(many.length ? many : [sel]); if (!sel && !many.length) return; cand = null; for (const i of data.items) if (gone.has(i.g)) delete i.g; data.items = data.items.filter(i => !gone.has(i.id)); data.pipes = data.pipes.filter(i => !gone.has(i.id)); loneGroups(); sel = null; many = []; changed(); props(); }
-    function dup() { const o = structuredClone(get()); o.id = newId(); delete o.grp; delete o.lock; if (o.pts) { o.pts = o.pts.map(p => [p[0] + 20, p[1] + 20]); data.pipes.push(o); } else { o.x += 20; o.y += 20; if (o.row != null) { const used = new Set(data.items.filter(i => i.g === o.g && (i.col ?? 0) === (o.col ?? 0)).map(i => i.row ?? 0)); let r = Math.min(200, Math.max(...used) + 1); while (r > 0 && used.has(r)) r--; if (used.has(r)) { A.toast(t('pnFull'), 5000); return; } o.row = r; } /* 表格里另找空行，不和原来的挤一格 */ data.items.push(o); } sel = o.id; changed(); props(); }
+    function dup() { const o = structuredClone(get()); o.id = newId(); delete o.grp; delete o.lock; delete o.tee; if (o.pts) { o.pts = o.pts.map(p => [p[0] + 20, p[1] + 20]); data.pipes.push(o); } else { o.x += 20; o.y += 20; if (o.row != null) { const used = new Set(data.items.filter(i => i.g === o.g && (i.col ?? 0) === (o.col ?? 0)).map(i => i.row ?? 0)); let r = Math.min(200, Math.max(...used) + 1); while (r > 0 && used.has(r)) r--; if (used.has(r)) { A.toast(t('pnFull'), 5000); return; } o.row = r; } /* 表格里另找空行，不和原来的挤一格 */ data.items.push(o); } sel = o.id; changed(); props(); }
     function order(front) { const move = new Set(many.length ? many : [sel]); for (const k of ['items', 'pipes']) { const hit = data[k].filter(o => move.has(o.id)), rest = data[k].filter(o => !move.has(o.id)); data[k] = front ? [...rest, ...hit] : [...hit, ...rest]; } changed(); }
 
     async function importBack() {
@@ -1008,7 +1054,7 @@
     async function save() { if (saving) return; saving = true; buttons(); const sent = last, o = JSON.parse(sent), bg = backs[o.bg]; try { const r = await A.call('/screens/' + s.id, { method: 'PUT', slow: true, body: { base_version: s.version, ...o.names, data: o.data, ...(bg !== (s.html || '') ? { html: bg } : {}) } }); s.version = r.version; Object.assign(s, o.names, { data: o.data, html: bg, has_html: !!bg }); dirty = last !== sent; A.toast(t('saved')); A.texts.renew(); } catch (e) { if (e.status === 409) A.dialog(t('title'), h('p', {}, t('conflict')), [[t('close'), '', null], [t('dlMine'), 'primary', () => exportFile('wincc_backup')]]); else A.fail(e); } saving = false; buttons(); }
 
     const hint = h('span', { class: 'muted' }, t('addHint')), saveBtn = h('button', { class: 'primary', onclick: save }, t('save')), undoBtn = h('button', { onclick: () => jump(past, future) }, t('undo')), redoBtn = h('button', { onclick: () => jump(future, past) }, t('redo'));
-    const pipeBtn = h('button', { class: 'wide', onclick: () => { if (pipe) { endPipe(false); return; } sel = null; many = []; props(); pipe = []; spots = null; marks(); pipeBtn.classList.add('on'); hint.textContent = t('pipeHint'); } }, t('drawPipe'));
+    const pipeBtn = h('button', { class: 'wide', onclick: () => { if (pipe) { endPipe(false); return; } sel = null; many = []; props(); pipe = []; joined = {}; lastLine = null; spots = null; marks(); pipeBtn.classList.add('on'); hint.textContent = t('pipeHint'); } }, t('drawPipe'));
     const exitBtn = h('button', { onclick: () => A.go('flow') }, t('exitEdit')), words = () => { for (const [b, k] of [[saveBtn, 'save'], [undoBtn, 'undo'], [redoBtn, 'redo'], [exitBtn, 'exitEdit'], [pipeBtn, 'drawPipe'], [partsBtn, 'partsBtn'], [hint, pipe ? 'pipeHint' : 'addHint']]) b.textContent = t(k); };
     const buttons = () => { saveBtn.disabled = !dirty || saving; undoBtn.disabled = !past.length; redoBtn.disabled = !future.length; };
     /** 自己加的部件排在最前面；开着部件库改完，回来就能用 */

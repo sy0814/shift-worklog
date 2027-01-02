@@ -81,3 +81,36 @@ for (let i = 0; i < 20000; i++) {
   assert.ok(pts.length <= 12)
 }
 console.log('触点测试通过：' + all.length + ' 种图形')
+
+// ---- 管线接管线 ----
+const host = [[0, 0], [100, 0], [100, 100]], ten = n => Math.round(n / 10) * 10, land = (x, y, from, far = 8) => js(P.land(host, x, y, far, from, ten))?.filter((_, i) => i !== 3)
+assert.deepEqual(land(43, 5, [200, 50]), [40, 0, 'b', true]) // 落在中心线上、网格上，从下面接进来
+assert.deepEqual(land(43, 5, [47, 50]), [47, 0, 'b', true]) // 和上一个点对齐：支管是直的
+assert.deepEqual(land(3, 4, [0, 50]), [0, 0, 'b', false]) // 先接两头
+assert.deepEqual(land(104, 52, [200, 48]), [100, 48, 'r', true])
+assert.equal(P.land(host, 50, 20, 8, null, ten), null)
+assert.equal(P.land([[0, 0], [100, 100]], 50, 52, 8, null, ten), null) // 斜段中间不接
+assert.deepEqual(js(P.tee([[200, 8]], [40, 0, 'b'])), [[200, 8], [40, 8], [40, 0]]) // 离得再近也垂直接入
+assert.deepEqual(js(P.tee([[40, 80]], [40, 0, 'b'])), [[40, 80], [40, 0]])
+assert.deepEqual(js(P.meet([[100, 100]], [100, 200], [200, 110, 't', 0, true])), [[100, 100], [200, 100], [200, 110]]) // 不贴着主管走
+assert.deepEqual(js(P.leave([[40, 0], [90, 0], [90, 60]], 1)), [[40, 0], [40, 30], [90, 30], [90, 60]]) // 不贴着主管走
+assert.deepEqual(js(P.leave([[40, 0], [40, 60], [90, 60]], 1)), [[40, 0], [40, 60], [90, 60]])
+const ride = (now, q, was = host) => js(P.ride(was, now, q))
+assert.deepEqual(ride([[10, 20], [110, 20], [110, 120]], [40, 0]), [40, 20]) // 整条平移：支管在主管上滑，还是直的
+assert.deepEqual(js(P.slid(host, [[10, 20], [110, 20], [110, 120]])), [10, 20]); assert.equal(P.slid(host, [[0, 30], [100, 30], [100, 100]]), null)
+assert.deepEqual(ride([[0, 30], [100, 30], [100, 100]], [40, 0]), [40, 30]) // 只垂直挪
+assert.deepEqual(ride([[0, 0], [20, 0], [20, 100]], [40, 0]), [20, 0]) // 那段短了：到它的端点
+assert.deepEqual(ride([[-30, 0], [100, 0], [100, 100]], [0, 0]), [-30, 0]) // 两头跟两头
+assert.deepEqual(ride([[0, 0], [50, 0], [50, 40], [100, 40]], [70, 0], [[0, 0], [100, 0]]), [70, 40]) // 中间多了台阶
+assert.deepEqual(ride([[0, 0], [50, 0], [50, 40], [100, 40]], [30, 0], [[0, 0], [100, 0]]), [30, 0])
+assert.deepEqual(ride([[0, 0], [100, 0]], [70, 40], [[0, 0], [50, 0], [50, 40], [100, 40]]), [70, 0]) // 台阶没了
+const u = [[0, 0], [100, 0], [100, 50], [0, 50]]; assert.deepEqual(ride([[60, 0], [100, 0], [100, 50], [0, 50]], [20, 0], u), [60, 0]) // U 形：不跳到另一条边
+for (let i = 0; i < 20000; i++) { // 主管随便变，接头总在它的中心线上
+  let pts = [[rnd(40) * 10 + 0.5, rnd(40) * 10 + 0.37]]
+  for (let n = 1 + rnd(4), h = rnd(2); n > 0; n--, h = !h) { const q = [...pts.at(-1)]; q[h ? 0 : 1] += (1 + rnd(9)) * (rnd(2) ? 10 : -10); pts.push(q) }
+  const s = rnd(pts.length - 1), f = rnd(101) / 100, q = [0, 1].map(k => Math.round((pts[s][k] + (pts[s + 1][k] - pts[s][k]) * f) * 100) / 100)
+  const now = js(P.trail(pts, [rnd(20) * 10 - 100, rnd(20) * 10 - 100], rnd(2) ? O : [rnd(20) * 10 - 100, rnd(20) * 10 - 100]))
+  assert.ok(P.on(pts, q)); const r = js(P.ride(pts, now, q)); assert.ok(P.on(now, r), JSON.stringify([pts, now, q, r]))
+  const from = [rnd(400), rnd(400)], l = js(P.land(pts, q[0] + 3, q[1] - 4, 8, from, ten)); if (l) { assert.ok(P.on(pts, l), JSON.stringify([pts, q, l])); const b = js(P.tee([from], l)); assert.ok(straight(b) && !folds(b)); assert.deepEqual(b.at(-1), l.slice(0, 2)) }
+}
+console.log('管线接管线测试通过')

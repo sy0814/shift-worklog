@@ -883,6 +883,7 @@ class Shape(BaseModel):
     span: Num | None = Field(None, ge=0.5, le=1000)
     angle: Num | None = Field(None, ge=10, le=60)
     pts: list[tuple[Num, Num]] = []
+    tee: Literal["a", "b", "ab"] | None = None  # 管线哪一头吸附在别的管线上
     bind: dict[str, StrictBool | Num] = {}
     wait: dict[Literal["run", "fault", "back", "value", "level"], Tag] = {}
     vars: list[Variable] = Field([], max_length=60)
