@@ -2,13 +2,16 @@
 
 import hashlib
 import json
+import re
 from itertools import chain, islice
 
 from sqlalchemy import select
 
 from .. import departments
-from ..models import WinccPoint, WinccScreenCheck
-from . import scope
+from ..models import WinccCalc, WinccPoint, WinccScreen, WinccScreenCheck
+from . import calcs, scope
+
+CALC_TAG = re.compile(r"calc:[a-z0-9]{12}")
 
 PARAMS = {
     "run": ("runBit", "on", "inv"),
@@ -17,6 +20,10 @@ PARAMS = {
     "value": ("mul",),
     "level": ("min", "max"),
 }
+
+
+def real_point(ident):
+    return type(ident) is int and 0 < ident <= 2147483647
 
 
 def shapes(data):
@@ -72,33 +79,65 @@ def point_ids(db, plant_id):
     # 停用、隐藏都不撤销点的身份。不要按当前可见性筛选。
     p = WinccPoint
     query = select(p.source, p.item_id, p.id).where(scope.source_in(db, plant_id))
-    return {(src, tag): pid for src, tag, pid in db.execute(query)}
+    # calc:uid 是画面文件中的保留位号，缺定义时绝不能回退到同名真实点。
+    points = {(src, tag): pid for src, tag, pid in db.execute(query) if not CALC_TAG.fullmatch(tag)}
+    c = WinccCalc
+    for source, uid, ident in db.execute(select(c.source, c.uid, c.id).where(c.plant_id == plant_id)):
+        points[source, "calc:" + uid] = -ident
+    return points
 
 
-def point_tags(db, plant_id, ids=None):
+def point_tags(db, plant_id, ids=None, *, checks=False):
     p = WinccPoint
     query = select(p.source, p.item_id, p.id).where(scope.source_in(db, plant_id))
     if ids is not None:
-        query = query.where(p.id.in_(ids))
-    return {pid: (src, tag) for src, tag, pid in db.execute(query)}
+        query = query.where(p.id.in_([i for i in ids if 0 < i <= 2147483647]))
+    tags = {pid: (src, tag) for src, tag, pid in db.execute(query)}
+    c = WinccCalc
+    query = select(c.source, c.uid, c.id, c.content_rev).where(c.plant_id == plant_id)
+    for src, uid, ident, rev in db.execute(query):
+        pair = (src, "calc:" + uid)
+        if checks:  # wait 接回前后用同一份摘要。未保存的自动接点仍以 wait 存在库里。
+            tags[pair] = tags[-ident] = (*pair, rev)
+        elif ids is None or -ident in ids:
+            tags[-ident] = pair
+    return tags
+
+
+def references(shape):
+    for key, ident in (shape.get("bind") or {}).items():
+        if key in PARAMS:
+            yield ident, None
+    for tag in (shape.get("wait") or {}).values():
+        yield None, tuple(tag)
+    for var in shape.get("vars") or []:
+        if var.get("point") is not None:
+            yield var["point"], None
+        elif var.get("wait"):
+            yield None, tuple(var["wait"])
+
+
+def uses_calc(db, row):
+    pair = (row.source, row.item_id)
+    query = select(WinccScreen.data).where(WinccScreen.plant_id == row.plant_id).execution_options(yield_per=10)
+    return any(ident == -row.id or tag == pair
+               for data in db.scalars(query) for shape in shapes(data) for ident, tag in references(shape))
 
 
 def check_signals(db, pid, layouts, codes=()):
     # 导入时先把文件编号按 tags 换成本库编号。单厂旧图允许还没登记的信号。
-    if departments.single_plant(db) == pid:
-        return
     ids, sources = set(), set(codes)
     for data in layouts:
         for shape in shapes(data):
-            ids.update(v for k, v in shape.get("bind", {}).items() if k in PARAMS)
-            sources.update(tag[0] for tag in shape.get("wait", {}).values())
-            for var in shape.get("vars", []):
-                if var.get("point") is not None:
-                    ids.add(var["point"])
-                if var.get("wait"):
-                    sources.add(var["wait"][0])
-    scope.check_sources(db, pid, sources)
-    scope.check_points(db, pid, ids)
+            for ident, tag in references(shape):
+                if tag:
+                    sources.add(tag[0])
+                else:
+                    ids.add(ident)
+    calcs.require(db, pid, ids)
+    if departments.single_plant(db) != pid:
+        scope.check_sources(db, pid, sources)
+        scope.check_points(db, pid, (i for i in ids if i >= 0))
 
 
 def resolve(data, points, tags=None):
@@ -173,11 +212,15 @@ def signature(shape, by_id):
     bind = shape.get("bind", {})
     wait = shape.get("wait", {})
     values = {}
+
+    def signal(point, pending):
+        if point is not None:
+            return by_id.get(point, point)
+        return by_id.get(tuple(pending), pending) if pending else None
+
     for key, params in PARAMS.items():
-        if key in bind:
-            values[key] = by_id.get(bind[key], bind[key])
-        elif key in wait:
-            values[key] = wait[key]
+        if key in bind or key in wait:
+            values[key] = signal(bind.get(key), wait.get(key))
         elif key == "back":
             # 旧图允许任意数值和布尔扩展字段。未绑反转也未待接时，忽略同名参数。
             continue
@@ -190,7 +233,7 @@ def signature(shape, by_id):
         values["vars"] = []
         for var in orebin_meters(shape):
             point = var.get("point")
-            tag = by_id.get(point, point) if point is not None else var.get("wait")
+            tag = signal(point, var.get("wait"))
             mul = var.get("mul")
             meter = [tag, 1 if mul is None else _number(mul)]
             if var.get("pos") is not None:  # 未设置位置时保留旧摘要
@@ -200,11 +243,16 @@ def signature(shape, by_id):
         values["vars"] = []
         for var in orebin_meters(shape):
             point, mul = var.get("point"), var.get("mul")
-            tag = by_id.get(point, point) if point is not None else var.get("wait")
+            tag = signal(point, var.get("wait"))
             dot = [tag, 1 if mul is None else _number(mul)]
             if var.get("bit") is not None:  # 没设第几位时保留旧摘要
                 dot.append(var["bit"])
             if var.get("inv") or var.get("shut") is not None:  # 没用到时保留旧摘要
                 dot.append([bool(var.get("inv")), var.get("shut"), bool(var.get("shutInv"))])
             values["vars"].append(dot)
+    # 普通设备的变量原来不进摘要。只追加计算测点，保留旧图的逐字节摘要。
+    for var in shape.get("vars") or []:
+        point, pending = var.get("point"), var.get("wait")
+        if (type(point) is int and point < 0) or (pending and CALC_TAG.fullmatch(pending[1])):
+            values.setdefault("calcs", []).append([var.get("id"), signal(point, pending)])
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()

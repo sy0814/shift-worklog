@@ -205,6 +205,8 @@ WinCC 服务器 → 操作员站（MicaCollector，可用 win-x86 版） → 采
 
 推送的曲线组、分析模板（`/api/wincc/library`）和健康监测的新字段见 [WINCC_LIBRARY_DESIGN.md](WINCC_LIBRARY_DESIGN.md)。
 
+计算测点（`/api/wincc/calcs`，编号是负数，`/live`、`/trend` 也会带）见 [WINCC_CALC_DESIGN.md](WINCC_CALC_DESIGN.md)。
+
 磨矿工艺分析（`/api/wincc/process`）：`GET ""`、`PUT ""`、`GET /{回路}/analysis?days=`、`GET|POST /{回路}/samples`、`DELETE /{回路}/samples/{条}`。主库两张表 `process_circuits`、`process_samples`；打开页面时现算，无定时任务。
 
 ### 4.1 流程图部件库（用户 2026-12-28，迁移 0081）

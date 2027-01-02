@@ -100,14 +100,14 @@ def _shapes(db, plant_id=None, *, reverse=None):
         for item in screens.shapes(data):
             bind = item.get("bind") or {}
             for key, pid in bind.items():
-                if key not in screens.PARAMS or type(pid) is not int:
+                if key not in screens.PARAMS or not screens.real_point(pid):
                     continue
                 found.setdefault(pid, item.get("type"))
                 if key == "back" and reverse is not None:
                     reverse.add(pid)
             for var in item.get("vars") or []:
                 pid = var.get("point")
-                if type(pid) is int:
+                if screens.real_point(pid):
                     found.setdefault(pid, item.get("type"))
     return found
 

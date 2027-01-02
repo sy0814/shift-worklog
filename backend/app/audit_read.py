@@ -43,7 +43,8 @@ def _lookup(db, want, lang):
 
     for key, model in (("team", m.Team), ("department", m.Department), ("workshop", m.Workshop),
                        ("plant", m.Plant), ("role", m.Role), ("part", m.EquipmentPart),
-                       ("wincc_screen", m.WinccScreen), ("wincc_screen_check", m.WinccScreen)):
+                       ("wincc_calc", m.WinccCalc), ("wincc_screen", m.WinccScreen),
+                       ("wincc_screen_check", m.WinccScreen)):
         read(key, model.id, _localized(model, lang))
     for key, model in (("worker", m.Worker), ("inspection", m.InspectionTemplate),
                        ("wincc_bot", m.WinccBot), ("wincc_report", m.WinccReport),

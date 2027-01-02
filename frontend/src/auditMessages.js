@@ -19,6 +19,7 @@ const ENT = [
   ['equipment', '设备', 'opremu', 'equipment'],
   ['equipment_part', '部件', 'deo opreme', 'equipment part'],
   ['wincc_trend_group', 'WinCC 曲线组', 'WinCC grupu krivih', 'WinCC trend group'],
+  ['wincc_calc', 'WinCC 计算测点', 'WinCC računsku tačku', 'WinCC calculated point'],
   ['wincc_library', '推送的曲线组 / 分析模板', 'poslatu grupu krivih / šablon analize', 'shared trend group / analysis template'],
 ]
 const VERB = [
@@ -271,7 +272,7 @@ const FIELD = [
 const LIST_SR = {
   equipment: 'oprema', department: 'jedinica', plant: 'celina', area_admin: 'administrator celine / pogona', role: 'uloga', worker: 'radnik', team: 'ekipa',
   shift_config: 'osnova rasporeda', topology: 'topologija mreže', camera_topology: 'topologija video-nadzora', camera_photo: 'fotografija topologije',
-  spare_movement: 'promena zaliha', wincc_trend_group: 'WinCC grupa krivih', wincc_library: 'poslata grupa krivih / šablon analize', wincc_screen: 'WinCC šema', wincc_screen_check: 'provera WinCC šeme',
+  spare_movement: 'promena zaliha', wincc_trend_group: 'WinCC grupa krivih', wincc_calc: 'WinCC računska tačka', wincc_library: 'poslata grupa krivih / šablon analize', wincc_screen: 'WinCC šema', wincc_screen_check: 'provera WinCC šeme',
   wincc_point: 'WinCC tačka', wincc_point_table: 'WinCC lista tačaka', wincc_history: 'WinCC istorija', wincc_bot: 'Feishu bot', feishu_webhook: 'zajednički Feishu bot',
 }
 // 取值（枚举）。同一个词在不同字段里意思不同，按「字段」分开；对象有自己说法的写成「对象.字段」

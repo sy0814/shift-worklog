@@ -34,7 +34,7 @@ def shown(db, plant_id):
 
     def add(pid, mul, label):
         mul = 1 if mul is None else mul
-        if type(pid) is int and type(mul) in (int, float) and LOW <= mul <= HIGH:
+        if screens.real_point(pid) and type(mul) in (int, float) and LOW <= mul <= HIGH:
             out[pid].add((float(mul), unit(label) if isinstance(label, str) else ""))
     points = None
     for data in db.scalars(select(WinccScreen.data).where(WinccScreen.plant_id == plant_id)):

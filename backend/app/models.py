@@ -1582,6 +1582,34 @@ class WinccPoint(Base):
     plc_address: Mapped[str] = mapped_column(Text, server_default="", deferred=True)
 
 
+class WinccCalc(Base):
+    """画面和个人曲线使用 -id，画面文件使用稳定的 calc:uid。"""
+
+    __tablename__ = "wincc_calcs"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"), index=True)
+    uid: Mapped[str] = mapped_column(String(12), unique=True)
+    source: Mapped[str] = mapped_column(String(1))
+    name_zh: Mapped[str] = mapped_column(String(80), server_default="")
+    name_sr: Mapped[str] = mapped_column(String(80), server_default="")
+    name_en: Mapped[str] = mapped_column(String(80), server_default="")
+    unit: Mapped[str] = mapped_column(String(20), server_default="")
+    decimals: Mapped[int] = mapped_column(server_default="2")
+    kind: Mapped[str] = mapped_column(String(10))
+    definition: Mapped[dict] = mapped_column("def", JSON)
+    rev: Mapped[int] = mapped_column(server_default="1")
+    content_rev: Mapped[int] = mapped_column(server_default="1")
+    updated_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow,
+                                                  onupdate=utcnow, server_default=func.now())
+
+    @property
+    def item_id(self):
+        return "calc:" + self.uid
+
+
 class EquipmentPoint(Base):
     """设备关联的 WinCC 测点（多对多，迁移 0077）。读写在 routers/equipment_points.py。"""
 

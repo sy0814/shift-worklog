@@ -79,6 +79,8 @@ def save(body: CircuitIn, db: DB, w: View, uid: Edit, pid: Target):
     if body.equipment_id is not None and body.equipment_id not in {e.id for e in _mills(db, w, pid)}:
         raise HTTPException(422, "invalid health setup")
     ids = {i for v in body.vars.values() for i in v.points}
+    if any(i < 1 or i > 2147483647 for i in ids):
+        raise HTTPException(422, "invalid health setup")
     known = set(db.scalars(select(WinccPoint.id).where(WinccPoint.id.in_(ids), WinccPoint.active,
                                                        WinccPoint.kind.not_in(("bool", "string")),
                                                        scope.source_in(db, pid))))

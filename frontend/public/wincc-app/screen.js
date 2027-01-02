@@ -482,6 +482,8 @@
       return h('div', { class: 'checkBar' }, h('b', {}, t('ckDone', { x: done, y: a.length })), h('progress', { max: a.length || 1, value: done }), h('span', {}, t('ckBad', { x: bad })), stale > 0 && h('span', {}, t('ckStale', { x: stale })), h('span', { class: 'grow' }), h('button', { onclick: next }, t('ckNext')), A.meta.can_export && h('button', { class: 'hideS', onclick: () => A.manage.checksCsv().catch(A.fail) }, t('ckCsv')));
     }
     function next() { const a = todo(), i = a.findIndex(x => x.id === open?.id), it = [...a.slice(i + 1), ...a.slice(0, i + 1)].find(x => ['none', 'stale'].includes(mark(x))); if (!it) { A.toast(t('ckAll'), 4000); return; } c.goto(it); show(it); }
+    /** 这台设备用到的计算测点，和现在看到的是第几版算法 */
+    const calcsOf = it => Object.fromEntries([...SIG.map(k => it.bind?.[k]), ...(it.vars || []).map(v => v.point)].filter(id => id < 0 && A.byId.has(id)).map(id => [id, A.byId.get(id).content_rev]));
     function checkBox(it, st) {
       let back = null; // 问的时候是不是反转
       const r = result(it), says = h('small', { class: 'muted' }), note = h('input', { value: r?.note || '', maxLength: 300, placeholder: t('ckNote'), 'aria-label': t('ckNote'), oninput: e => { notes.set(it.id, e.target.value); } });
@@ -490,8 +492,8 @@
       const ask = h('p'), okBtn = h('button', { class: r?.result === 'ok' && !r.stale ? 'on' : '', onclick: () => put('ok', true) }, t('ckOk'));
       const put = async (res, go) => {
         const now = shown(it); if (res === 'ok' && (now !== st || stateOf(it).back !== back || lost())) { A.toast(t('ckMoved', { x: word(it) }), 6000); show(it); return; } // 点的时候状态已经变了
-        try { await A.call(`/screens/${s.id}/checks`, { method: 'PUT', body: { item_id: it.id, version: s.version, result: res, note: note.value.trim() } }); notes.delete(it.id); await loadChecks(); }
-        catch (e) { A.fail(e); return; }
+        try { await A.call(`/screens/${s.id}/checks`, { method: 'PUT', body: { item_id: it.id, version: s.version, result: res, note: note.value.trim(), calcs: calcsOf(it) } }); notes.delete(it.id); await loadChecks(); }
+        catch (e) { A.fail(e); if (e.status === 409) A.loadPoints().catch(() => {}); return; }
         if (!here()) return; badges(); v.querySelector('.checkBar')?.replaceWith(checkBar()); if (go) next(); else show(it);
       };
       sync = () => { st = shown(it); back = stateOf(it).back; ask.textContent = t('ckAsk', { x: word(it) }); const blind = st === 'na' || st === 'free' || lost(); okBtn.disabled = blind; says.textContent = blind ? t('ckBlind') : r ? (r.stale ? t('ckChanged') : t('ckBy', { x: r.by, y: A.time(r.at) })) : t('ckNever'); info?.querySelector('dl')?.replaceWith(facts(it)); }; sync();
@@ -517,15 +519,16 @@
     };
     addEventListener('keydown', keys); A.cleanup = () => { untap(); removeEventListener('keydown', keys); };
     let seen = A.pointsAt; // 点表重新取过，看看等着的信号有没有来
-    A.onLive = () => { if (seen !== A.pointsAt) { seen = A.pointsAt; const was = open && JSON.stringify(open); if (!A.offline && adopt(s)) { redraw(); if (open && JSON.stringify(open) !== was) show(open, true); /* 别的设备接上了，不动正在看的 */ } } c.refresh(); tally(); if (!open) return; sync?.(); /* 只更新读数：小窗重建会丢掉正在填的、滚到的和焦点 */ };
+    const revs = () => A.calcs.map(c => c.id + ':' + c.content_rev).join(); let algos = revs(); // 计算测点的算法变了：核对过的要重新核对
+    A.onLive = () => { if (checking && !A.offline && algos !== revs()) { algos = revs(); loadChecks().then(() => { if (!here()) return; badges(); v.querySelector('.checkBar')?.replaceWith(checkBar()); if (open) show(open, true); }).catch(() => { algos = ''; }); } if (seen !== A.pointsAt) { seen = A.pointsAt; const was = open && JSON.stringify(open); if (!A.offline && adopt(s)) { redraw(); if (open && JSON.stringify(open) !== was) show(open, true); /* 别的设备接上了，不动正在看的 */ } } c.refresh(); tally(); if (!open) return; sync?.(); /* 只更新读数：小窗重建会丢掉正在填的、滚到的和焦点 */ };
   }
   /** 下载单个 HTML：程序 + 画面 + 此刻的数值，不联网也能看 */
   async function saveHtml() {
     await A.transfer('wincc_html'); await A.flow.load(); if (A.denied) return; // 能看的画面可能刚改过
     const all = list; for (const s of all) await backOf(s); // 等的时候切换画面会换掉 list
     const get = f => fetch(f, { cache: 'no-store' }).then(r => { if (!r.ok) throw Error(f + ' ' + r.status); return r.text(); });
-    const [css, ...js] = await Promise.all(['app.css', 'i18n.js', 'draw.js', 'backdrop.js', 'chart.js', 'app.js', 'keys.js', 'display.js', 'trendview.js', 'parts.js', 'texts.js', 'screen.js', 'panel.js', 'manage.js', 'pages.js'].map(get)), safe = s => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
-    const data = JSON.stringify({ lang: A.lang, view: A.disp.mine, meta: { sources: A.meta.sources }, points: A.points, screens: all, parts: A.parts.used(all.flatMap(s => s.data.items)), texts: A.texts.used(all), live: { ...A.live, faults: undefined }, lost: A.lost }).replace(/</g, '\\u003c');
+    const [css, ...js] = await Promise.all(['app.css', 'i18n.js', 'draw.js', 'ports.js', 'backdrop.js', 'chart.js', 'app.js', 'keys.js', 'display.js', 'trendview.js', 'parts.js', 'texts.js', 'screen.js', 'panel.js', 'manage.js', 'pages.js'].map(get)), safe = s => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
+    const data = JSON.stringify({ lang: A.lang, view: A.disp.mine, meta: { sources: A.meta.sources }, points: A.points, calcs: A.calcs.map(c => ({ ...c, def: undefined })), screens: all, parts: A.parts.used(all.flatMap(s => s.data.items)), texts: A.texts.used(all), live: { ...A.live, faults: undefined }, lost: A.lost }).replace(/</g, '\\u003c');
     const page = `<!doctype html><html lang="${A.locale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WinCC</title><style>${css}</style></head><body><header id="bar"><nav id="tabs" role="tablist"></nav><div id="sources"></div></header><p id="notice" hidden></p><main id="view"></main><div id="toast"></div><script id="offlineData" type="application/json">${data}<\/script>${js.map(x => `<script>${safe(x)}<\/script>`).join('')}<script>APP.start()<\/script></body></html>`;
     if (A.denied) return; await A.download(`WinCC_${A.stamp()}.html`, page, 'text/html');
   }
@@ -541,7 +544,7 @@
   /** 画面用到的点，浏览器里的点表还没有（刚接上的），先重新取一次 */
   const known = async all => { if (all.some(s => parts(s).some(o => SIG.some(k => o.bind?.[k] != null && !A.byId.has(o.bind[k])) || (o.vars || []).some(v => v.point != null && !A.byId.has(v.point))))) await A.loadPoints(); };
   /** 点表里出现了等着的信号：正在看的画面马上接上，和服务器读取时一样 */
-  function adopt(now) { if (!list) return 0; const m = new Map(A.points.map(p => [p.source + ':' + p.item_id, p.id])); let n = 0; for (const s of new Set(now ? [...list, now] : list)) for (const o of parts(s)) for (const k of Object.keys(o.wait || {})) { const id = m.get(o.wait[k].join(':')); if (id == null) continue; o.bind[k] = id; delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; n++; }
+  function adopt(now) { if (!list) return 0; const m = { get: k => A.byTag(k[0], k.slice(2))?.id }; let n = 0; for (const s of new Set(now ? [...list, now] : list)) for (const o of parts(s)) for (const k of Object.keys(o.wait || {})) { const id = m.get(o.wait[k].join(':')); if (id == null) continue; o.bind[k] = id; delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; n++; }
     for (const s of new Set(now ? [...list, now] : list)) for (const v of parts(s).flatMap(o => o.vars || [])) { const id = v.wait && m.get(v.wait.join(':')); if (id == null || v.wait == null) continue; v.point = id; delete v.wait; n++; } return n; }
   // manage.js 用
   A.flow = { all: () => list || [], forget: () => { list = null; },  load: async here => { await load(() => !A.denied && (!here || here())); if (list) await known(list); }, known, clean, stateOf, adopt, label, backOf, toFile, fileName, sigs, meters, shown, parts, title, word, kindOf, toCheck, loadChecks, newId, saveData, pickSignal, blank: () => create({ w: 1500, h: 800, items: [], pipes: [] }), importBack: () => importNew(), saveHtml, setHidden };
@@ -889,7 +892,7 @@
     const textStyle = o => o.type === 'text' && !data.panel ? [field('textAlign', sel_(ALIGNS(), o.align || '', x => setAlign([o], x))), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o.bold, onchange: e => { if (e.target.checked) o.bold = true; else delete o.bold; changed(); } }), t('bold'))] : [];
     const check = (o, k, l) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!o[k], onchange: e => { if (e.target.checked) o[k] = true; else delete o[k]; changed(); } }), t(l));
     const unwait = (o, k) => { if (o.wait) { delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; } };
-    const bind = (o, k, l) => [field(l, A.picker(o.bind[k], id => { if (id !== o.bind[k] && !(id != null && o.wait?.[k])) /* 给等着的信号选点：第几位、系数是文件里写好的，留着 */ for (const x of { run: ['on', 'inv', 'runBit'], fault: ['invF', 'faultBit'], value: ['mul'], level: ['min', 'max'], back: ['backBit', 'backOn', 'invB', 'backRun'] }[k] || []) delete o.bind[x]; if (id == null) delete o.bind[k]; else { o.bind[k] = id; unwait(o, k); } /* 换了点，原来的界限不能留着 */ changed(); props(); }, { label: t(l) })),
+    const bind = (o, k, l) => [field(l, A.picker(o.bind[k], id => { if (id !== o.bind[k] && !(id != null && o.wait?.[k])) /* 给等着的信号选点：第几位、系数是文件里写好的，留着 */ for (const x of { run: ['on', 'inv', 'runBit'], fault: ['invF', 'faultBit'], value: ['mul'], level: ['min', 'max'], back: ['backBit', 'backOn', 'invB', 'backRun'] }[k] || []) delete o.bind[x]; if (id == null) delete o.bind[k]; else { o.bind[k] = id; unwait(o, k); } /* 换了点，原来的界限不能留着 */ changed(); props(); }, { label: t(l), calc: true })),
       o.wait?.[k] && h('div', { class: 'waitNote' }, t('waitNote', { x: o.wait[k].join(':') }), h('button', { onclick: () => { unwait(o, k); changed(); props(); } }, t('waitDrop')))];
     /** 没自己写译文的语言，写明现在自动显示成什么。译文来了只换这一段，不动正在填的框 */
     let note = null; const renote = () => { const o = get(); if (o && note?.isConnected) note.replaceWith(autoNote(o)); };
@@ -973,7 +976,7 @@
       };
       const row = v => { const narrow = matchMedia('(max-width:900px)').matches, hint_ = k => narrow ? t(k) : ''; /* 窄屏没有表头，框里要写明是什么 */
         const name = h('input', { value: A.texts.pick(v, 'label_'), maxLength: 80, placeholder: t('varName'), 'aria-label': t('varName'), onchange: e => rename(v, e.target.value.trim()) });
-        const point = A.picker(v.point ?? null, id => { if (id == null) delete v.point; else { v.point = id; delete v.wait; if (!name.value) { name.value = A.name(A.byId.get(id)).slice(0, 80); rename(v, name.value); } presetBit(o, list_, v); if (ring) ring.sync(); } unit.placeholder = A.byId.get(v.point)?.unit || hint_('unit'); }, { label: t('varPoint') });
+        const point = A.picker(v.point ?? null, id => { if (id == null) delete v.point; else { v.point = id; delete v.wait; if (!name.value) { name.value = A.name(A.byId.get(id)).slice(0, 80); rename(v, name.value); } presetBit(o, list_, v); if (ring) ring.sync(); } unit.placeholder = A.byId.get(v.point)?.unit || hint_('unit'); }, { label: t('varPoint'), calc: true });
         point.onmouseover = () => { point.title = point.value; };
         if (v.wait) point.placeholder = t('waiting') + ' ' + v.wait.join(':');
         const unit = h('input', { class: 'unit', value: v.unit || '', maxLength: 20, placeholder: A.byId.get(v.point)?.unit || hint_('unit'), 'aria-label': t('unit'), onchange: e => { const x = e.target.value.trim(); if (x) v.unit = x; else delete v.unit; keepUnit(x); } });
@@ -988,7 +991,7 @@
       box.append(head, ...list_.map(row)); ends();
       const add_ = h('button', { onclick: () => { if (list_.length >= MAX_VARS) return; const v = { id: newId(), ...(isMulti(o) ? { show: true } : {}) }; list_.push(v); box.append(row(v)); ends(); box.lastChild.querySelector('input').focus(); } }, t('addVar'));
       const addPoints = ids => { for (const id of ids) { if (list_.length >= MAX_VARS) break; const v = { id: newId(), point: id, ['label_' + code]: A.name(A.byId.get(id)).slice(0, 80), ...(isMulti(o) && list_.filter(x => x.show).length < MAX_PROBES ? { show: true } : {}) }; presetBit(o, list_, v); list_.push(v); box.append(row(v)); } ends(); box.lastChild.scrollIntoView({ block: 'nearest' }); };
-      const several = A.manyButton({ have: () => list_.map(v => v.point).filter(x => x != null), room: () => MAX_VARS - list_.length, add: addPoints }, 'addVars');
+      const several = A.manyButton({ calc: true, have: () => list_.map(v => v.point).filter(x => x != null), room: () => MAX_VARS - list_.length, add: addPoints }, 'addVars');
       const d = A.dialog(t('vars') + ' · ' + title({ data }, o), h('div', {}, h('p', { class: 'muted' }, t(isPile(o) ? 'pileHint' : isRing(o) ? 'ringHint' : 'varsHint')), box, h('div', { class: 'varFoot' }, add_, several, format)), [[t('cancel'), '', null], [t('ok'), 'primary kb-ctrl', () => { if (box.querySelector(':invalid')) return false; if (isRing(o)) { for (const v of list_) tidyRing(v); const bad = list_.find(v => v.shut != null && (v.bit == null || (v.bit === v.shut && !v.inv === !v.shutInv))); if (bad) { A.toast(t(bad.bit == null ? 'ringNeedOpen' : 'ringSame', { x: varName(bad) }), 6000); return false; } } const keep = list_.filter(v => v.point != null || v.wait || ['zh', 'sr', 'en'].some(k => v['label_' + k])); if (isMulti(o) && keep.filter(v => v.show).length > Math.max(MAX_PROBES, (o.vars || []).filter(v => v.show).length) /* 换图形带来的多出来的可以留着，不能再加 */) { A.toast(t(isPile(o) ? 'pileMax' : 'ringMax', { x: MAX_PROBES }), 5000); return false; } if (isPile(o)) { const at = keep.filter(v => v.show).slice(0, MAX_PROBES).map((v, i, a) => where(v, i, a.length)).sort((a, b) => a - b); if (at.some((x, i) => i && x - at[i - 1] < 1)) { A.toast(t('pilePosSame'), 5000); return false; } } if (twoAlign) o.twoAlign = twoAlign; else delete o.twoAlign; if (keep.length) o.vars = keep; else delete o.vars; changed(); props(); }]]); d.classList.add('wide');
     }
     /** 旧画面上单独的数值框：按距离给出归到哪台设备、叫什么名字，人工确认后才改 */
@@ -1064,8 +1067,8 @@
     function importFile() { const f = h('input', { type: 'file', accept: '.json', onchange: async () => { const my = ++impSeq; try {
       const got = A.manage.parse(await f.files[0].text()); if (got.error || got.screens.length !== 1) { A.toast(t(got.error || 'imOne'), 9000); return; } const d = got.screens[0]; try { await A.transfer('wincc_import'); } catch (e) { A.fail(e); return; } if (my !== impSeq || !here()) return;
       if (got.parts.length) { await A.parts.send(got.parts, false); if (my !== impSeq || !here()) return; fillPalette(); }
-      for (const o of [...d.data.items, ...d.data.pipes]) for (const k of SIG) if (o.bind?.[k] != null) { const g = d.tags?.[o.bind[k]], p = g && A.points.find(x => x.source === g[0] && x.item_id === g[1]); if (p) o.bind[k] = p.id; else { delete o.bind[k]; if (g) (o.wait ||= {})[k] = [g[0], g[1]]; } } // 点按位号重新对上，别的服务器编号不同
-      for (const v of d.data.items.flatMap(i => i.vars || [])) if (v.point != null) { const g = d.tags?.[v.point], p = g && A.points.find(x => x.source === g[0] && x.item_id === g[1]); if (p) v.point = p.id; else { delete v.point; if (g) v.wait = [g[0], g[1]]; } }
+      for (const o of [...d.data.items, ...d.data.pipes]) for (const k of SIG) if (o.bind?.[k] != null) { const g = d.tags?.[o.bind[k]], p = g && A.byTag(g[0], g[1]); if (p) o.bind[k] = p.id; else { delete o.bind[k]; if (g) (o.wait ||= {})[k] = [g[0], g[1]]; } } // 点按位号重新对上，别的服务器编号不同
+      for (const v of d.data.items.flatMap(i => i.vars || [])) if (v.point != null) { const g = d.tags?.[v.point], p = g && A.byTag(g[0], g[1]); if (p) v.point = p.id; else { delete v.point; if (g) v.wait = [g[0], g[1]]; } }
       for (const k of Object.keys(data)) delete data[k]; Object.assign(data, d.data); html = typeof d.html === 'string' && BACK.bytes(d.html) <= BACK.MAX ? d.html : ''; if (!backs.includes(html)) backs.push(html); await c.setBack(stage, html); if (my !== impSeq || !here()) return; sel = cand = null; many = []; changed(); props(); c.fit(); } catch { A.toast(t('badFile'), 5000); } } }); f.click(); }
     async function delScreen() { if (await A.ask(t('delScreen', { x: A.name(names) }), t('del'), true)) try { await A.manage.backup([s]); await A.call('/screens/' + s.id, { method: 'DELETE' }); dirty = false; A.go('flow'); } catch (e) { A.fail(e); } }
     async function save() { if (saving) return; saving = true; buttons(); const sent = last, o = JSON.parse(sent), bg = backs[o.bg]; try { const r = await A.call('/screens/' + s.id, { method: 'PUT', slow: true, body: { base_version: s.version, ...o.names, data: o.data, ...(bg !== (s.html || '') ? { html: bg } : {}) } }); s.version = r.version; Object.assign(s, o.names, { data: o.data, html: bg, has_html: !!bg }); dirty = last !== sent; A.toast(t('saved')); A.texts.renew(); } catch (e) { if (e.status === 409) A.dialog(t('title'), h('p', {}, t('conflict')), [[t('close'), '', null], [t('dlMine'), 'primary', () => exportFile('wincc_backup')]]); else A.fail(e); } saving = false; buttons(); }

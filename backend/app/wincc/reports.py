@@ -18,7 +18,7 @@ from ..db import SessionLocal
 from ..models import Plant, WinccPoint, WinccReport, WinccScreen, WinccSource
 from ..shifts import NIGHT
 from . import ai, scope
-from .screens import labelled_shapes
+from .screens import labelled_shapes, point_ids, real_point, waiting
 from .store import Summary, expected, history, periods
 
 log = logging.getLogger("wincc")
@@ -164,18 +164,18 @@ def screen_names(db, pid, lang, screens=None):
             own = "" if o.get("type") == "text" else text(o)
             for var in variables:
                 point = var.get("point")
-                if isinstance(point, int) and isinstance(var.get("bit"), int):  # 状态环按位看的状态字，不算均值
+                if real_point(point) and isinstance(var.get("bit"), int):  # 状态环按位看的状态字，不算均值
                     entry = (var["bit"], bool(var.get("inv")), " ".join(filter(None, (own, text(var)))) or f"bit {var['bit']}")
                     if isinstance(var.get("shut"), int):  # 还接了关到位：两位都到 = 信号不对
                         entry += (var["shut"], bool(var.get("shutInv")))
                     if entry not in bits.setdefault(point, []):
                         bits[point].append(entry)
-                elif isinstance(point, int) and text(var):
+                elif real_point(point) and text(var):
                     by_var.setdefault(point, " ".join(filter(None, (own, text(var)))))
                     valued.add(point)
             bind = o.get("bind") or {}
             point = bind.get("value")
-            if isinstance(point, int):
+            if real_point(point):
                 valued.add(point)
                 label = own
                 if not label and row_head:
@@ -185,7 +185,7 @@ def screen_names(db, pid, lang, screens=None):
                     by_value.setdefault(point, label)
             for key, invert in (("run", "inv"), ("fault", "invF"), ("back", "invB")):
                 point = bind.get(key)
-                if not isinstance(point, int):
+                if not real_point(point):
                     continue
                 suffix = LABELS[key + "_bit"][i] if key != "run" else ""
                 bit = bind.get(key + "Bit")
@@ -244,28 +244,40 @@ WRITE_WAIT = 15  # 整点后等最后一分钟入库；之后每分钟看一次�
 GIVE_UP = 3300  # 最后一小时一直没写进来：到下一个整点前 5 分钟照发，缺的写“—”
 
 
-def belts(screens):
+def belts(screens, points=None):
     """[(画面, {几点开始: (重量点, 累计点或 None)})]，只要有这种行的数据面板。"""
     found = []
     for screen in screens:
         items = (screen.data or {}).get("items") or []
         if not (screen.data or {}).get("panel"):
             continue
-        slots = {}
+        slots, rows = {}, []
+        # 旧画面里坐标可能是数组或对象，这种格子当作不在表里
+        items = [i for i in items if not any(isinstance(i.get(k), (list, dict)) for k in ("g", "row", "col"))]
         for head in items:
             if head.get("type") != "text" or head.get("col") != 0:
                 continue
             match = next(filter(None, (SLOT.match(str(head.get("label_" + x) or "")) for x in LANGS)), None)
             if not match or int(match[1]) > 23:
                 continue
-            values = sorted(
-                (i for i in items if i.get("type") == "value" and i.get("g") == head.get("g")
-                 and i.get("row") == head.get("row") and isinstance((i.get("bind") or {}).get("value"), int)),
-                key=lambda i: i.get("col") or 0,
-            )
-            if values:
-                ids = [i["bind"]["value"] for i in values]
-                slots[int(match[1])] = (ids[0], ids[1] if len(ids) > 1 else None)
+            rows.append((int(match[1]), head.get("g"), head.get("row")))
+        cells = {}
+        for i in items:
+            if i.get("type") == "value":
+                cells.setdefault((i.get("g"), i.get("row")), {}).setdefault(i.get("col") or 0, i)
+        for hour, group, row in rows:
+            # 第一列是重量、第二列是累计，按整组的列定位。空格、还没接上、计算测点都不能让累计顶到重量的位置。
+            columns = sorted({c for _, g, r in rows if g == group for c in cells.get((g, r), ())})[:2]
+            ids = []
+            for col in columns:
+                cell = cells.get((group, row), {}).get(col) or {}
+                point = (cell.get("bind") or {}).get("value")
+                pending = (cell.get("wait") or {}).get("value")
+                if point is None and pending:  # 画面读取时会自动接上，这里同样认
+                    point = (points or {}).get(tuple(pending))
+                ids.append(point if real_point(point) else None)
+            if ids and ids[0] is not None:
+                slots[hour] = (ids[0], ids[1] if len(ids) > 1 else None)
         if slots:
             found.append((screen, slots))
     return found
@@ -275,7 +287,8 @@ def plant_belts(db, pid, screens=None):
     query = select(WinccScreen) if screens is None else screens
     if pid is not None:
         query = query.where(WinccScreen.plant_id == pid)
-    panels = belts(db.scalars(query.order_by(WinccScreen.sort, WinccScreen.id)))
+    rows = list(db.scalars(query.order_by(WinccScreen.sort, WinccScreen.id)))
+    panels = belts(rows, point_ids(db, pid) if pid is not None and any(waiting(r.data or {}) for r in rows) else None)
     if not panels or pid is None or departments.single_plant(db) == pid:
         return panels
     # 第二个读数（累计点）不在报表选点里，也必须属于本厂。

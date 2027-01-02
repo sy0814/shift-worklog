@@ -17,7 +17,7 @@
     const q = h('input', { type: 'search', placeholder: t('search'), 'aria-label': t('search'), value: L.q, oninput: e => { L.q = e.target.value; limit = 200; build(); } });
     const heads = () => [!A.offline && all, ...cols.map(k => t(A.disp.COLS[k])), !A.offline && t('chkCol'), A.meta.can_edit && '', flow && ''].filter(x => x !== false).map(x => h('th', { class: x === t('value') ? 'num' : '' }, x)), top = h('tr', {}, heads());
     const checked = h('span', { class: 'muted' });
-    v.append(h('div', { class: 'row gap' }, q, select([['', t('all')], ...A.meta.sources.map(s => [s.code, srcName(s.code)])], L.src, x => { L.src = x; build(); }, { 'aria-label': t('sources') }), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.bad, onchange: e => { L.bad = e.target.checked; build(); } }), t('onlyBad')), !A.offline && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.todo, onchange: e => { L.todo = e.target.checked; limit = 200; build(); } }), t('chkOnly')), !A.offline && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.off, onchange: e => { L.off = e.target.checked; limit = 200; build(); } }), t('showOff')), count, !A.offline && checked, h('span', { class: 'grow' }), !A.offline && A.meta.can_export && h('button', { onclick: () => A.vars.save(match()).catch(A.fail) }, t('vExport')), A.meta.can_edit && !A.offline && [A.meta.can_import && h('button', { onclick: () => A.vars.open(() => { if (body.isConnected) build(); }) }, t('vImport')), A.meta.can_import && h('button', { onclick: () => A.plc.open(() => { if (body.isConnected) A.go('list'); }).catch(A.fail) }, t('plcTImport')), offBtn], !A.offline && trend),
+    v.append(h('div', { class: 'row gap' }, q, select([['', t('all')], ...A.meta.sources.map(s => [s.code, srcName(s.code)])], L.src, x => { L.src = x; build(); }, { 'aria-label': t('sources') }), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.bad, onchange: e => { L.bad = e.target.checked; build(); } }), t('onlyBad')), !A.offline && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.todo, onchange: e => { L.todo = e.target.checked; limit = 200; build(); } }), t('chkOnly')), !A.offline && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.off, onchange: e => { L.off = e.target.checked; limit = 200; build(); } }), t('showOff')), count, !A.offline && checked, h('span', { class: 'grow' }), !A.offline && h('button', { onclick: () => A.calc.open() }, t('clTitle')), !A.offline && A.meta.can_export && h('button', { onclick: () => A.vars.save(match()).catch(A.fail) }, t('vExport')), A.meta.can_edit && !A.offline && [A.meta.can_import && h('button', { onclick: () => A.vars.open(() => { if (body.isConnected) build(); }) }, t('vImport')), A.meta.can_import && h('button', { onclick: () => A.plc.open(() => { if (body.isConnected) A.go('list'); }).catch(A.fail) }, t('plcTImport')), offBtn], !A.offline && trend),
       h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, top), body)), h('div', { class: 'row', style: 'margin-top:10px' }, more));
     const wide = v.querySelector('.scroll');
     const problem = n => !n.fresh || n.over || n.out;
@@ -104,22 +104,23 @@
   const loadShared = async () => { const mine = ++sharedTurn, r = await A.lib.list('trend'); if (mine === sharedTurn) shared = r.items; };
   /** 打开页面时读一次；读不到不挡着看数据 */
   A.loadGroups = async () => {
-    try { const r = await A.call('/trend-groups'); groups = r.groups; if (r.last) { T.ids = r.last.point_ids.filter(i => A.byId.has(i)); T.span = r.last.span * 1000; L.sel = new Set(T.ids.filter(i => A.usable(A.byId.get(i)))); } lastSaved = JSON.stringify(lastBody()); } catch { /* 下次打开再读 */ }
+    try { const r = await A.call('/trend-groups'); groups = r.groups; if (r.last) { T.ids = r.last.point_ids.filter(i => A.byId.has(i)); T.span = r.last.span * 1000; L.sel = new Set(T.ids.filter(i => i > 0 && A.usable(A.byId.get(i)))); } lastSaved = JSON.stringify(lastBody()); } catch { /* 下次打开再读 */ }
   };
   A.pages.trend = async (v, ids, here) => {
     T.span ??= A.disp.get('span') * 1000;
     if (ids) { T.ids = ids.slice(0, 8); T.group = null; } T.ids = T.ids.filter(i => A.byId.has(i));
+    const real = () => T.ids.filter(i => i > 0); // 计算测点不能导出、不能推送
     const chips = h('div', { class: 'chips' }), info = h('span', { class: 'muted' });
     const local = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
     const from = h('input', { type: 'datetime-local', 'aria-label': t('from') }), to = h('input', { type: 'datetime-local', 'aria-label': t('to') });
     const plot = A.plot({ ids: T.ids, span: T.span, onRange: P => {
       T.follow = P.follow; if (P.follow && A.SPANS.some(x => x[1] === P.span) && T.span !== P.span) { T.span = P.span; saveSoon(); } // 只记常用的几档，缩放出来的不记
       const [a, b] = P.range(); if (!P.follow) { T.start = a; T.end = b; } if (document.activeElement !== from && document.activeElement !== to) { from.value = local(a); to.value = local(b); } mark(P); drawGroups();
-    }, onLoad: P => { csvBtn.disabled = !P.got; info.textContent = P.got ? A.stepText(P.got.step) : ''; } });
+    }, onLoad: P => { csvBtn.disabled = !P.got || !real().length; info.textContent = P.got ? A.stepText(P.got.step) : ''; } });
     const [btns, mark] = A.plotBar(() => plot, span => { T.span = span; saveSoon(); plot.show({ span }); });
-    const many = { all: true, max: 8, have: () => T.ids, add: ids => setIds([...T.ids, ...ids].slice(0, 8)) }, several = A.manyButton(many);
-    const add = A.picker(null, id => { if (id == null || T.ids.includes(id)) return; if (T.ids.length >= 8) { A.toast(t('max8')); return; } setIds([...T.ids, id]); }, { many, clear: true, all: true, placeholder: t('addPoint'), label: t('addPoint') }); // 已删来源的历史也能查
-    const setIds = x => { T.ids = x; L.sel = new Set(x.filter(i => A.usable(A.byId.get(i)))); saveSoon(); csvBtn.disabled = true; heads(); plot.setIds(x); };
+    const many = { all: true, calc: true, max: 8, have: () => T.ids, add: ids => setIds([...T.ids, ...ids].slice(0, 8)) }, several = A.manyButton(many);
+    const add = A.picker(null, id => { if (id == null || T.ids.includes(id)) return; if (T.ids.length >= 8) { A.toast(t('max8')); return; } setIds([...T.ids, id]); }, { many, clear: true, all: true, calc: true, placeholder: t('addPoint'), label: t('addPoint') }); // 已删来源的历史也能查
+    const setIds = x => { T.ids = x; L.sel = new Set(x.filter(i => i > 0 && A.usable(A.byId.get(i)))); saveSoon(); csvBtn.disabled = true; heads(); plot.setIds(x); };
     // ---- 曲线组 ----
     let boxKey = ''; const box = h('div', { class: 'row gap' }), group = () => allGroups().find(g => g.key === T.group), newMark = g => g.item && A.lib.fresh(g.item) ? ` · ${t('lbNew')}` : '';
     function drawGroups() {
@@ -141,8 +142,8 @@
     /** 存好以后：期间又选了别的组就不动它，免得图上是这一组、选着的却是那一组 */
     const reShared = async (r, was) => { shared = [...shared.filter(x => x.ref !== r.ref), r]; if (T.group === was) T.group = r.ref; if (here()) drawGroups(); await loadShared(); if (here()) drawGroups(); };
     /** 选着自己能改的推送组 = 改名称和给谁看；其他 = 把现在这几条曲线推送成新的一组 */
-    const share = (g, was = T.group) => A.lib.share('trend', g?.item?.can_edit ? g.item : null, { names: g ? g.item?.names || { [A.code()]: g.name } : {}, data: lastBody() }, r => reShared(r, was)).catch(A.fail);
-    const putShared = async x => { const was = T.group; await reShared(await A.call('/library/' + x.id, { method: 'PUT', body: { rev: x.rev, data: lastBody() } }), was); };
+    const share = (g, was = T.group) => !g?.item?.can_edit && real().length < T.ids.length ? A.toast(t('clNoShare'), 5000) : A.lib.share('trend', g?.item?.can_edit ? g.item : null, { names: g ? g.item?.names || { [A.code()]: g.name } : {}, data: lastBody() }, r => reShared(r, was)).catch(A.fail);
+    const putShared = async x => { if (real().length < T.ids.length) throw Error(t('clNoShare')); const was = T.group; await reShared(await A.call('/library/' + x.id, { method: 'PUT', body: { rev: x.rev, data: lastBody() } }), was); };
     const delShared = async x => { if (!await A.ask(t('lbDel', { x: A.lib.say(x.names) }), t('del'), true)) return; await A.call(`/library/${x.id}?rev=${x.rev}`, { method: 'DELETE' }); sharedTurn++; /* 路上的旧名单作废 */ shared = shared.filter(y => y.id !== x.id); if (here()) drawGroups(); };
     const sortGroups = () => { groups.sort((a, b) => a.name.localeCompare(b.name, A.locale())); if (here()) drawGroups(); };
     async function putGroup(g, name, body = lastBody()) { const was = T.group, r = await A.call('/trend-groups' + (g ? '/' + g.id : ''), { method: g ? 'PUT' : 'POST', body: { ...body, name } }); groups = [...groups.filter(x => x.id !== r.id), r]; if (T.group === was) T.group = 'p:' + r.id; sortGroups(); }
@@ -156,7 +157,7 @@
     }
     const csvBtn = h('button', { disabled: true, onclick: () => csv().catch(A.fail) }, t('csv'));
     v.append(box, h('div', { class: 'row gap' }, add, several, btns, h('span', { class: 'row' }, from, '–', to, h('button', { onclick: () => { const a = new Date(from.value).getTime(), b = new Date(to.value).getTime(); if (!(a < b)) { A.toast(t('badRange')); return; } plot.show({ start: a, end: b }); } }, t('show'))), h('span', { class: 'grow' }), info, A.meta.can_export && csvBtn), h('div', { class: 'gap row' }, chips), h('p', { class: 'muted twHow' }, t('twHow')), plot.el);
-    async function csv() { const { got } = plot; if (!got) return; const [a, b] = plot.range(), r = await A.call(`/export.csv?points=${got.ids}&start=${Math.round(a)}&end=${Math.round(b)}&step=${got.step}`, { raw: true, slow: true }); await A.download(`WinCC_${A.stamp()}.csv`, await r.blob()); } // 导出看得见的这一段
+    async function csv() { const { got } = plot; if (!got) return; if (real().length < T.ids.length) A.toast(t('clNoCsv'), 5000); const [a, b] = plot.range(), r = await A.call(`/export.csv?points=${real()}&start=${Math.round(a)}&end=${Math.round(b)}&step=${got.step}`, { raw: true, slow: true }); await A.download(`WinCC_${A.stamp()}.csv`, await r.blob()); } // 导出看得见的这一段
     function heads() { drawGroups(); chips.replaceChildren(...T.ids.map(id => h('span', { class: 'chip' }, A.pshow(A.byId.get(id)), h('button', { 'aria-label': t('del') + ' ' + A.name(A.byId.get(id)), onclick: () => A.kb.after(chips, () => setIds(T.ids.filter(x => x !== id)), add) }, '×')))); }
     A.cleanup = () => { plot.destroy(); if (lastTimer) saveLast(); }; A.onPoints = () => { T.ids = T.ids.filter(i => A.byId.has(i)); heads(); plot.ids = T.ids; plot.rebuild(); plot.load(); }; A.onLive = plot.live;
     loadShared().then(() => { if (here()) drawGroups(); }).catch(() => { /* 取不到推送的，不挡着看曲线 */ });
@@ -234,7 +235,7 @@
       A.dialog(d.title, box, [[t('close'), '', null]]).style.width = 'min(900px,96vw)';
     }
     /** 一张数据面板或流程画面上连着的全部点 */
-    const screenPoints = s => [...new Set((s.data?.items || []).flatMap(i => [...['value', 'run', 'fault', 'level', 'back'].map(k => i.bind?.[k]), ...(i.vars || []).map(x => x.point)]).filter(id => A.byId.has(id)))];
+    const screenPoints = s => [...new Set((s.data?.items || []).flatMap(i => [...['value', 'run', 'fault', 'level', 'back'].map(k => i.bind?.[k]), ...(i.vars || []).map(x => x.point)]).filter(id => id > 0 && A.byId.has(id)))]; // 报表不收计算测点
     const MAX_REPORT_NAME = 80;
     async function form(r, copy) {
       const [belts, screens, hints] = await Promise.all([A.call('/reports/belts'), A.call('/screens'), A.call('/reports/names?lang=' + A.code())]), beltName = b => b.names[A.code()] || b.names.zh || '#' + b.id;
