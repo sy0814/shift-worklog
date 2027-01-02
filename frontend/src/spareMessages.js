@@ -316,6 +316,7 @@ export default {
       "note": "异常备注",
       "original": "查看原始数据",
       "editHint": "原问题和来源保留不变。可填写核对结果、关联资料并更新处理状态。标成已处理后，同样的问题自检不再提醒；问题有变化，或修好后又出现，会重新提醒。",
+      "linksFixed": "自检查出的问题，关联的备件和设备由系统填写，不能改。",
       "checks": {
         "part": {
           "missing_fields": "备件资料缺少：{fields}",
@@ -763,6 +764,7 @@ export default {
       "note": "Napomena",
       "original": "Prikaži izvorne podatke",
       "editHint": "Prvobitni problem i izvor ostaju sačuvani. Upišite nalaz, povežite podatke i promenite stanje obrade. Kada označite da je obrađeno, provera vas više neće podsećati na isti problem. Ako se problem promeni ili se ponovo pojavi posle popravke, biće ponovo otvoren.",
+      "linksFixed": "Kod problema koje je našla provera, deo i opremu upisuje sistem i ne mogu se menjati.",
       "checks": {
         "part": {
           "missing_fields": "Nedostaju podaci o delu: {fields}",
@@ -1210,6 +1212,7 @@ export default {
       "note": "Issue note",
       "original": "View original data",
       "editHint": "The original problem and source are retained. Add review findings, link the relevant records and update the status. Once marked as handled, the same problem is not raised again. It reopens if the problem changes or returns after being fixed.",
+      "linksFixed": "For problems found by the check, the related part and equipment are set by the system and cannot be changed.",
       "checks": {
         "part": {
           "missing_fields": "Part information missing: {fields}",

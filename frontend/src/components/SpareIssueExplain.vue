@@ -32,6 +32,8 @@ const type = computed(() => data.value?.type || '')
 const spare = computed(() => data.value?.spare)
 const item = computed(() => data.value?.part)
 const manage = computed(() => props.canManage && data.value?.can_manage)
+// 按现在的资料问题已经没有了：只说这一句，不再说原来差什么、让人去改
+const solved = computed(() => data.value?.present === false)
 const open = computed(() => props.issue.status === 'open')
 const machineText = e => [e.code, localText(e.name || {}, e.source_lang).text].filter(Boolean).join(' · ')
 const partText = p => localText(p.name || {}).text
@@ -98,14 +100,14 @@ const originText = computed(() => {
     <p v-if="failed" class="sx-line">{{ x('failed') }} <el-button link type="primary" @click="load">{{ x('retry') }}</el-button></p>
     <p v-else-if="!data" class="sx-line sx-muted">{{ x('loading') }}</p>
     <template v-else>
-      <p v-if="data.present === false && open" class="sx-gone">
+      <p v-if="solved" class="sx-gone">
         {{ x('fixedAlready') }}
-        <el-button v-if="manage" size="small" type="primary" plain :disabled="busy" @click="emit('recheck')">{{ x('recheck') }}</el-button>
+        <el-button v-if="manage && open" size="small" type="primary" plain :disabled="busy" @click="emit('recheck')">{{ x('recheck') }}</el-button>
       </p>
       <p v-if="gone" class="sx-line">{{ x('objectGone') }}</p>
 
       <template v-else-if="type === 'part.no_part'">
-        <p class="sx-line">{{ x('noPart') }}</p>
+        <p v-if="!solved" class="sx-line">{{ x('noPart') }}</p>
         <dl class="sx-facts">
           <dt>{{ x('thisSpare') }}</dt><dd>{{ spare.code }} · {{ spareName(spare) }}</dd>
           <dt>{{ t('spare.model') }}</dt><dd>{{ spare.model }}</dd>
@@ -113,13 +115,13 @@ const originText = computed(() => {
           <dt>{{ t('spare.manufacturer') }}</dt><dd>{{ maker(spare) }}</dd>
         </dl>
       </template>
-      <template v-else-if="type === 'part.equipment_mapping'"><p class="sx-line">{{ x('mapping') }}</p></template>
+      <template v-else-if="type === 'part.equipment_mapping'"><p v-if="!solved" class="sx-line">{{ x('mapping') }}</p></template>
       <template v-else-if="type === 'part.missing_fields'">
         <p class="sx-line"><b>{{ spare.code }}<template v-if="spareName(spare)"> · {{ spareName(spare) }}</template></b></p>
-        <p v-if="data.missing.length" class="sx-line">{{ x('missing', { fields: data.missing.map(f => t('spare.' + f)).join(' · ') }) }}</p>
+        <p v-if="!solved && data.missing.length" class="sx-line">{{ x('missing', { fields: data.missing.map(f => t('spare.' + f)).join(' · ') }) }}</p>
       </template>
       <template v-else-if="type.startsWith('equipment_part.')">
-        <p class="sx-line">{{ x(type === 'equipment_part.no_model' ? 'noModel' : 'noSpare') }}</p>
+        <p v-if="!solved" class="sx-line">{{ x(type === 'equipment_part.no_model' ? 'noModel' : 'noSpare') }}</p>
         <dl class="sx-facts">
           <dt>{{ x('machine') }}</dt><dd>{{ machineText(item.equipment) }}</dd>
           <dt>{{ x('component') }}</dt><dd>{{ partText(item) }}</dd>
@@ -139,7 +141,7 @@ const originText = computed(() => {
         </ul>
       </section>
 
-      <section v-if="!gone && data.candidates">
+      <section v-if="!gone && !solved && data.candidates">
         <h4>{{ x(spare ? 'similarParts' : 'similarSpares') }}</h4>
         <p v-if="!data.candidates.length" class="sx-line sx-muted">{{ x('noSimilar') }}</p>
         <article v-for="c in data.candidates" :key="(c.part || c.spare).id" class="sx-near">
@@ -167,13 +169,13 @@ const originText = computed(() => {
       </section>
 
       <template v-if="type === 'part.duplicate' && !gone">
-        <p class="sx-line">{{ x('duplicate') }}</p>
+        <p v-if="!solved" class="sx-line">{{ x('duplicate') }}</p>
         <div class="sx-scroll"><table class="sx-pair">
           <thead><tr><th></th><th v-for="s in data.spares" :key="s.id">{{ s.code }}</th><th></th></tr></thead>
           <tbody><tr v-for="row in data.rows" :key="row.field">
             <th>{{ t('spare.' + FIELD[row.field]) }}</th>
-            <td v-for="(s, i) in data.spares" :key="s.id" :class="{ 'sx-red': row.state === 'different' }">{{ cell(row, i) }}</td>
-            <td><el-tag size="small" :type="{ same: 'success', different: 'danger', missing: 'info' }[row.state]">{{ x('compare.' + row.state) }}</el-tag></td>
+            <td v-for="(s, i) in data.spares" :key="s.id" :class="{ 'sx-red': !solved && row.state === 'different' }">{{ cell(row, i) }}</td>
+            <td><el-tag v-if="!solved" size="small" :type="{ same: 'success', different: 'danger', missing: 'info' }[row.state]">{{ x('compare.' + row.state) }}</el-tag></td>
           </tr></tbody>
         </table></div>
       </template>
@@ -191,7 +193,7 @@ const originText = computed(() => {
         </dl>
       </template>
 
-      <div v-if="manage && open && !gone && type !== 'other'" class="sx-buttons sx-main">
+      <div v-if="manage && open && !gone && !solved && type !== 'other'" class="sx-buttons sx-main">
         <template v-if="type === 'part.no_part'">
           <el-button size="small" type="primary" @click="fixAll">{{ x('editSpare') }}</el-button>
           <el-button v-if="canUnlink" size="small" @click="emit('unlink')">{{ t('spare.alert.unlink') }}</el-button>

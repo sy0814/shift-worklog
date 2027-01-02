@@ -3,9 +3,9 @@ from difflib import SequenceMatcher
 
 from sqlalchemy import select
 
-from . import equipment_access, equipment_parts, part_match, spare_duplicates, spare_issue_service as issues
+from . import equipment_access, equipment_parts, part_match, plant_scope, spare_duplicates, spare_issue_service as issues
 from . import spare_service, task_service
-from .models import (Equipment, EquipmentPart, Project, Role, SpareBalance, SpareMerge,
+from .models import (Department, Equipment, EquipmentPart, Project, Role, SpareBalance, SpareMerge,
                      SpareMovement, SparePart, SpareUsage, Task, Team, User, Worker)
 
 SIMILAR = 0.8  # difflib 相似度不低于它才算相近
@@ -102,7 +102,7 @@ def _item(item, machine, who):
     return {"id": item.id, "name": equipment_parts.names(item), "model": item.model or "",
             "manufacturer": item.manufacturer or "", "technical_parameters": item.technical_parameters,
             "equipment": _machine(machine),
-            "can_manage": who.dept_ok("equipment.manage", machine.department_id)}
+            "can_manage": equipment_access.allowed(who, "equipment.manage", machine)}
 
 
 def equipment_links(db, part, who):
@@ -128,6 +128,8 @@ def _object(db, row, who):
         record = db.get({"balance": SpareBalance, "movement": SpareMovement, "usage": SpareUsage}[kind], key)
         balance = record if kind == "balance" else record and db.get(SpareBalance, record.balance_id)
         part = record and _own_part(db, row, record.spare_id)
+        if balance and part and balance.spare_id != part.id:
+            balance = None  # 关联错了的流水：那个库位可能是别的车间的，不写出来
         return out(spare_service.tri(part, "name"), part.code, balance.location if balance else None) if part else None
     if kind == "equipment":
         machine = db.scalar(select(Equipment).where(Equipment.id == key, equipment_access.visible(who)))
@@ -139,7 +141,11 @@ def _object(db, row, who):
         project, teams = db.get(Project, key), who.visible_team_ids()
         return out(spare_service.tri(project, "name")) if project and (teams is None or project.team_id in teams) else None
     if kind == "worker":
-        worker = db.get(Worker, key)
+        # 调到别的厂的人，旧异常里不再写姓名
+        q = select(Worker).where(Worker.id == key)
+        if not plant_scope.company_people(who):
+            q = q.where(Worker.id.in_(plant_scope.local_workers(row.department_id)))
+        worker = db.scalar(q)
         return out(worker.name) if worker else None
     if kind in ("team", "role"):
         item = db.get(Team if kind == "team" else Role, key)
@@ -154,7 +160,7 @@ def _object(db, row, who):
 
 def _part_issue(db, row, who, code):
     part = _own_part(db, row, row.raw.get("object_id"))
-    if part is None:
+    if part is None or db.get(SpareMerge, part.id):
         return {"spare": None}
     data = {"spare": _spare(part)}
     if code == "missing_fields":
@@ -163,9 +169,10 @@ def _part_issue(db, row, who, code):
             ("name", all(spare_service.is_blank(n) for n in names)), ("model", spare_service.is_blank(part.model))) if blank]}
     data["equipment"] = equipment_links(db, part, who)
     if code == "no_part":
-        rows = []
+        rows, plant = [], db.scalar(select(Department.plant_id).where(Department.id == row.department_id))
         for item, machine in part_match.active_parts(db, row.department_id, who):
-            found = _compare(part, item)
+            # 和自检同一个范围：别的厂的部件改成一样也不算对应
+            found = machine.plant_id == plant and _compare(part, item)
             if found:
                 rows.append((found, (machine.code, item.sort_order, item.id),
                              {"compare": found, "part": _item(item, machine, who)}))
@@ -177,7 +184,8 @@ def _equipment_part_issue(db, row, who, code):
     item = db.get(EquipmentPart, row.raw.get("object_id"))
     machine = item and db.scalar(select(Equipment).where(
         Equipment.id == item.equipment_id, equipment_access.visible(who)))
-    if machine is None or machine.department_id != row.department_id:
+    # 设备对不上 = 原来的部件删了，编号给了别的设备的新部件（SQLite）
+    if machine is None or machine.department_id != row.department_id or row.raw.get("equipment_id") not in (None, machine.id):
         return {"part": None}
     data = {"part": _item(item, machine, who)}
     if code == "no_spare":

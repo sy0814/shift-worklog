@@ -135,7 +135,7 @@
             const word = r.point != null && A.byId.get(r.point)?.kind !== 'bool';
             what = [point(r, p, false, id => { const w = id != null && A.byId.get(id).kind !== 'bool'; if (!w) r.bit = null; if (w !== !!word) redraw(p + '.bit'); }), word && h('label', { class: 'clBit' }, t('clBit'), A.number(r.bit, v => { r.bit = v; changed(); }, { min: 0, max: 31, int: true, required: true, class: 'clNum', 'data-f': p + '.bit' })), select([['on', t('clYes')], ['off', t('clNo')]], r.op, v => { r.op = v; changed(); }, { 'aria-label': t('clSignal') })];
           } else if (k === 'compare') {
-            const [lk, lv, lm] = operand(r.l, x => { r.l = x; }, p + '.l', true, p + '.l'), [rk, rv, rm] = operand(r.r, x => { r.r = x; }, p + '.r', true, p + '.r');
+            const [lk, lv, lm] = operand(r.l, x => { r.l = x; }, p + '.l', top, p + '.l'), [rk, rv, rm] = operand(r.r, x => { r.r = x; }, p + '.r', top, p + '.r');
             what = [h('span', { class: 'clSide' }, lk, lv), select(CMP, r.op, v => { r.op = v; changed(); }, { class: 'clOp', 'aria-label': t('clCompare') }), h('span', { class: 'clSide' }, rk, rv)]; more = [lm, rm];
           } else { what = h('span', { class: 'muted' }, t(r.group.mode === 'all' ? 'clAll' : 'clAny')); more = [condBox(r.group, p + '.g', false)]; }
           const now = k === 'compare' ? s => { const [text, cls] = verdict(s); return [`${plain(s.l)} ${sign(CMP, r.op)} ${plain(s.r)}  ${text}`, cls]; } : verdict;

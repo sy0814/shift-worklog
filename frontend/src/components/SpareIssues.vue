@@ -153,6 +153,7 @@ async function edit(row = null) {
     if (row?.equipment && !equipment.value.some(e => e.id === row.equipment_id)) equipment.value.unshift(row.equipment)
   } finally { if (sequence === editSequence) formLoading.value = false }
 }
+const fixedLinks = computed(() => editing.value?.origin === 'self_check') // 自检说的是哪个对象由系统维护
 const valid = computed(() => !formLoading.value && (editing.value || form.problem?.trim()))
 async function save() {
   if (!valid.value || saving.value || !requireStockOnline(t)) return
@@ -175,7 +176,7 @@ function merged() {
 }
 // 设备取消了、备件还在：人工去掉停用设备的关联并写原因，自检就不再报（用户 2026-12-15）
 const UNLINK_CODES = ['no_part', 'equipment_mapping']
-const canUnlink = row => row.status === 'open' && row.spare_id && rowCanManage(row) && row.raw?.object_type === 'part' && UNLINK_CODES.includes(row.raw?.check_code)
+const canUnlink = row => row.status === 'open' && row.spare_id && rowCanManage(row) && row.raw?.object_type === 'part' && row.raw.object_id === row.spare_id && UNLINK_CODES.includes(row.raw?.check_code)
 const unlinkOpen = ref(false), unlinkRow = ref(null), unlinkNote = ref(''), unlinking = ref(false)
 function openUnlink(row) { unlinkRow.value = row; unlinkNote.value = t('spare.alert.unlinkDefault'); unlinkOpen.value = true }
 async function unlink() {
@@ -380,14 +381,14 @@ defineExpose({ load })
         <template v-if="editing">
           <p class="spi-problem">{{ problemText(editing) }}</p>
           <p v-if="source(editing)" class="spi-muted">{{ source(editing) }}</p>
-          <p class="spi-hint">{{ t('spare.alert.editHint') }}</p>
+          <p class="spi-hint">{{ t('spare.alert.editHint') }}<template v-if="fixedLinks"><br />{{ t('spare.alert.linksFixed') }}</template></p>
         </template>
         <template v-else>
           <el-form-item :label="t('spare.alert.category')"><el-select v-model="form.category" style="width: 100%"><el-option v-for="value in categories" :key="value" :value="value" :label="categoryLabel(value)" /></el-select></el-form-item>
           <el-form-item :label="t('spare.alert.problem')" required><el-input v-model="form.problem" type="textarea" :rows="3" maxlength="5000" /></el-form-item>
         </template>
-        <el-form-item :label="t('spare.alert.relatedPart')"><el-select v-model="form.spare_id" filterable remote clearable :remote-method="searchParts" style="width: 100%"><el-option v-for="part in parts" :key="part.id" :value="part.id" :label="part.code + ' · ' + spareName(part) + ' · ' + part.model" /></el-select></el-form-item>
-        <el-form-item :label="t('spare.equipment')"><el-select v-model="form.equipment_id" filterable clearable style="width: 100%"><el-option v-for="item in equipment" :key="item.id" :value="item.id" :label="equipmentName(item)" /></el-select></el-form-item>
+        <el-form-item :label="t('spare.alert.relatedPart')"><el-select v-model="form.spare_id" :disabled="fixedLinks" filterable remote clearable :remote-method="searchParts" style="width: 100%"><el-option v-for="part in parts" :key="part.id" :value="part.id" :label="part.code + ' · ' + spareName(part) + ' · ' + part.model" /></el-select></el-form-item>
+        <el-form-item :label="t('spare.equipment')"><el-select v-model="form.equipment_id" :disabled="fixedLinks" filterable clearable style="width: 100%"><el-option v-for="item in equipment" :key="item.id" :value="item.id" :label="equipmentName(item)" /></el-select></el-form-item>
         <el-form-item :label="t('spare.alert.note')"><el-input v-model="form.note" type="textarea" :rows="4" maxlength="10000" /></el-form-item>
         <el-form-item v-if="editing" :label="t('spare.alert.status')"><el-select v-model="form.status" style="width: 100%"><el-option v-for="value in ['open', 'resolved']" :key="value" :value="value" :label="t('spare.alert.statuses.' + value)" /></el-select></el-form-item>
       </el-form>

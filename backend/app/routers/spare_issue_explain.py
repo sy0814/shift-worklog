@@ -32,6 +32,7 @@ def recheck_issue(issue_id: int, db: Session = Depends(get_db), user: User = Dep
                   dept: int | None = Depends(get_dept)):
     """改完资料后只重查这一条：问题没了自动关闭，还在就更新。"""
     who = _who(db, user, dept, "spare.manage")
+    spare_service.lock_catalog(db, dept)  # 先车间、再异常，和全部自检同序，免得互相等
     row = _issue(db, who, dept, issue_id, lock=True)
     if not service.single_check(row):
         raise HTTPException(400, "spare issue needs full check")

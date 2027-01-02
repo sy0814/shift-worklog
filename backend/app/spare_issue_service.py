@@ -11,10 +11,11 @@ import json
 import math
 import re
 
-from sqlalchemy import or_, select
+from sqlalchemy import String, and_, case, cast, or_, select
 
 from . import alerts, audit, equipment_access, migrate, part_match, permissions, spare_service, spare_duplicates
-from .models import (Department, Equipment, Project, Role, SpareBalance, SpareEquipment, SpareIssue,
+from .db import begin_sqlite_write
+from .models import (Department, Equipment, Project, Role, SpareBalance, SpareEquipment, SpareIssue, SpareMerge,
                      SpareMovement, SparePart, SpareUsage, Task, Team, User, Worker, utcnow)
 from .schedule_service import local_now
 
@@ -27,9 +28,11 @@ def safe_raw(value):
     """Keep source text and numbers, with a bounded JSON representation."""
     def clean(item):
         if isinstance(item, dict):
-            return {str(k): clean(v) for k, v in item.items()}
+            return {clean(str(k)): clean(v) for k, v in item.items()}
         if isinstance(item, (list, tuple)):
             return [clean(v) for v in item]
+        if isinstance(item, str):
+            return item.replace("\x00", "")  # PostgreSQL 取文字时不接受空字符
         if isinstance(item, float) and not math.isfinite(item):
             return str(item)
         return item
@@ -56,10 +59,17 @@ def visible_query(who, dept):
     elif not who.is_ops:
         query = query.where(business_issue())
     if equipment_access.view_plants(who) is not None:
+        def seen(column, ids, existing):
+            return or_(column.is_(None), column.in_(ids), ~column.in_(existing))  # 设备已删掉的照旧能看
+
+        # 部件异常另按原始数据里的设备核对：关联设备以前可以人工改掉（2027-01-02 起自检的不能改）。
+        # raw 可以是任意内容，按文字比较，不转成数字。
+        origin = case((and_(SpareIssue.origin == "self_check", SpareIssue.raw["object_type"].as_string() == "equipment_part"),
+                       cast(SpareIssue.raw["equipment_id"].as_string(), String)))
+        text = cast(Equipment.id, String)
         # 自检原始数据里也有部件名称和型号。列表、搜索、计数、详情和批量处理共用此范围。
-        query = query.where(or_(SpareIssue.equipment_id.is_(None),
-                                SpareIssue.equipment_id.in_(equipment_access.ids(who)),
-                                ~SpareIssue.equipment_id.in_(select(Equipment.id))))  # 设备已删掉的照旧能看
+        query = query.where(seen(SpareIssue.equipment_id, equipment_access.ids(who), select(Equipment.id)),
+                            seen(origin, equipment_access.ids(who).with_only_columns(text), select(text)))
     return query
 
 
@@ -135,31 +145,41 @@ def upsert_issue(db, user, dept, *, source_key, category, problem, note="", orig
 
 
 def outputs(db, rows, who):
+    # 自检说的是 raw 里的备件。关联以前可以人工改成别的：对不上就不显示，免得去改不相干的备件，重查或自检后会改回来。
+    # 已经合并掉的例外：合并时把关联换成了保留的那个
+    said = {r.id: (r.raw.get("ids") or []) if r.raw.get("check_code") == "duplicate" else [r.raw.get("object_id")]
+            for r in rows if single_check(r) and r.raw.get("object_type") == "part"}
+    numbers = {i for ids in said.values() for i in ids}
+    kept = dict(db.execute(select(SpareMerge.source_id, SpareMerge.target_id).where(SpareMerge.source_id.in_(numbers))).all()) if numbers else {}
+    linked = {r.id: r.spare_id if r.id not in said or r.spare_id in said[r.id] or r.spare_id in {kept.get(i) for i in said[r.id]} else None
+              for r in rows}
+    mapping = {r.id: said[r.id][0] for r in rows if r.id in said and r.raw.get("check_code") == "equipment_mapping"}
     parts = {part.id: part for part in db.scalars(select(SparePart).where(
-        SparePart.id.in_({r.spare_id for r in rows if r.spare_id is not None})))}
+        SparePart.id.in_({i for i in linked.values() if i is not None} | set(mapping.values()))))}
+    mapping = {r.id: mapping[r.id] for r in rows if r.id in mapping and mapping[r.id] not in kept and mapping[r.id] in parts
+               and parts[mapping[r.id]].department_id == r.department_id}
     equipment = {item.id: item for item in db.scalars(select(Equipment).where(
         equipment_access.visible(who), Equipment.id.in_({r.equipment_id for r in rows if r.equipment_id is not None})))}
     people = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(
         {ident for r in rows for ident in (r.created_by, r.updated_by, r.resolved_by) if ident is not None}))).all())
-    # 「适用设备包含停用……」：列表里直接写明现在是哪几台、什么情况（用户 2026-12-31）
-    mapping = {r.id for r in rows if single_check(r) and r.raw.get("check_code") == "equipment_mapping" and r.spare_id in parts}
-    links = spare_service.equipment_links(db, [parts[i] for i in {r.spare_id for r in rows if r.id in mapping}], who) if mapping else {}
+    # 列表里直接写明现在是哪几台、什么情况（用户 2026-12-31）
+    links = spare_service.equipment_links(db, [parts[i] for i in set(mapping.values())], who) if mapping else {}
     fields = ("equipment_ids", "inactive_equipment_ids")
     hidden = equipment_access.hidden_ids(db, who, (
         eid for row in rows if row.origin == "self_check" for key in fields for eid in row.raw.get(key, [])))
     result = []
     for row in rows:
-        part, machine = parts.get(row.spare_id), equipment.get(row.equipment_id)
+        part, machine = parts.get(linked[row.id]), equipment.get(row.equipment_id)
         raw = row.raw
         if hidden and row.origin == "self_check":
             raw = {**raw, **{key: [i for i in raw[key] if i not in hidden] for key in fields if key in raw}}
-        result.append({**snapshot(row), "raw": raw, "id": row.id, "equipment_id": machine.id if machine else None,
+        result.append({**snapshot(row), "raw": raw, "id": row.id, "spare_id": linked[row.id], "equipment_id": machine.id if machine else None,
             "spare": {"id": part.id, "code": part.code, "name": spare_service.tri(part, "name"),
                       "source_lang": part.source_lang, "model": part.model,
                       "technical_parameters": part.technical_parameters, "manufacturer": part.manufacturer} if part else None,
             "equipment": {"id": machine.id, "code": machine.code, "name": spare_service.tri(machine, "name"),
                           "source_lang": machine.source_lang} if machine else None,
-            "invalid_equipment": [e for e in links[row.spare_id] if not e["usable"]] if row.id in mapping else [],
+            "invalid_equipment": [e for e in links[mapping[row.id]] if not e["usable"]] if row.id in mapping else [],
             "created_at": spare_service.as_utc(row.created_at), "updated_at": spare_service.as_utc(row.updated_at),
             "resolved_at": spare_service.as_utc(row.resolved_at),
             "created_by_name": people.get(row.created_by, ""), "updated_by_name": people.get(row.updated_by, ""),
@@ -283,7 +303,10 @@ def current_finding(db, row, dept):
             else:
                 _check_part(db, part, dept, {e.id: e for e in db.scalars(select(Equipment))}, finding)
     else:
-        pair = next(((p, e) for p, e in part_match.active_parts(db, dept) if p.id == ident), None)
+        # 设备也要对得上：SQLite 会把删掉的部件编号给别的设备的新部件用，那不是原来的部件
+        machine_id = row.raw.get("equipment_id")
+        pair = next(((p, e) for p, e in part_match.active_parts(db, dept)
+                     if p.id == ident and machine_id in (None, e.id)), None)
         if pair is not None:
             spares = db.scalars(catalog.where(SparePart.is_active.is_(True)))
             matched = any(part_match.parts_by_spare(spares, [pair]).values())
@@ -293,7 +316,7 @@ def current_finding(db, row, dept):
 
 def recheck(db, user, dept, row):
     """只重查这一条：问题没了就关闭，还在就更新（同全部自检）。返回问题还在不在。"""
-    db.scalar(select(Department.id).where(Department.id == dept).with_for_update())
+    spare_service.lock_catalog(db, dept)
     value = current_finding(db, row, dept)
     if value is not None:
         upsert_issue(db, user, dept, **value, reopen=True)
@@ -321,6 +344,8 @@ def recheck_related(db, user, dept, *, spare_ids=(), item_ids=()):
 
 def self_check(db, user, dept):
     """Inspect current-workshop data and, for system admins, basic global health."""
+    # 要核对库存和流水的合计：用 FOR UPDATE，查的时候不让出入库提交（lock_catalog 的锁挡不住）
+    begin_sqlite_write(db)
     db.scalar(select(Department.id).where(Department.id == dept).with_for_update())
     modules = list(BASE_MODULES)
     if user.is_company_admin:

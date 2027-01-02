@@ -100,7 +100,7 @@ const DRAW = (() => {
   const ring = (w, h) => C(w / 2, h / 2, Math.min(w, h) * .39, 'steel') + C(w / 2, h / 2, Math.min(w, h) * .24, 'dial');
   /** 状态环会变的部分。list = [{on: true / false / null（没有数）, alarm}]，第 1 台在右上，顺时针；空的 = 还没接，画 10 个不带状态的。中间写开了几台 */
   function dots(w, h, list) {
-    const r = Math.min(w, h), n = list.length || 10, q = r * Math.min(.095, 1.05 / n), all = Array.from({ length: n }, (_, i) => { const a = (i + .5) / n * 2 * Math.PI, x = w / 2 + Math.sin(a) * r * .39, y = h / 2 - Math.cos(a) * r * .39, d = list[i]; return `<g class="dot${!d ? '' : d.on == null ? ' na' : (d.on ? ' on' : ' off') + (d.alarm ? ' alarm' : '')}"><circle cx="${fx(x)}" cy="${fx(y)}" r="${fx(q)}"/><text x="${fx(x)}" y="${fx(y)}" text-anchor="middle" dominant-baseline="central" style="font-size:${fx(q * 1.05)}px">${i + 1}</text></g>`; }).join('');
+    const r = Math.min(w, h), n = list.length || 10, q = r * Math.min(.095, 1.05 / n), all = Array.from({ length: n }, (_, i) => { const a = (i + .5) / n * 2 * Math.PI, x = w / 2 + Math.sin(a) * r * .39, y = h / 2 - Math.cos(a) * r * .39, d = list[i]; return `<g class="dot${!d ? '' : d.on == null ? ' na' : (d.on ? ' on' : d.mid ? ' mid' : ' off') + (d.alarm ? ' alarm' : '')}"><circle cx="${fx(x)}" cy="${fx(y)}" r="${fx(q)}"/><text x="${fx(x)}" y="${fx(y)}" text-anchor="middle" dominant-baseline="central" style="font-size:${fx(q * 1.05)}px">${i + 1}</text></g>`; }).join('');
     return all + (list.length ? `<text class="dotSum" x="${w / 2}" y="${h / 2}" text-anchor="middle" dominant-baseline="central" style="font-size:${fx(r * .12)}px">${list.some(d => d.on == null) ? '?' : list.filter(d => d.on).length}/${n}</text>` : '');
   }
   const bow = (w, h) => P(`M0 ${h * .5}L${w} ${h * .95}V${h * .5}L0 ${h * .95}Z`, 'body indicator');
@@ -296,6 +296,14 @@ const DRAW = (() => {
   }
   const flagOf = (g, st) => { const flag = g.querySelector(':scope>.flag'); if (flag && flag.textContent !== (st.flag || '')) flag.textContent = st.flag || ''; };
   const pipePath = pts => pts.map((p, i) => (i ? 'L' : 'M') + p[0] + ' ' + p[1]).join('');
-  const pipe = p => `<path class="pipeBody" d="${pipePath(p.pts)}"/><path class="pipeFlow" d="${pipePath(p.pts)}"/>`;
+  /** 起点那头缩短 by；那一段不够长：还有别的段就去掉这段，只有一段就只留一点点 */
+  const trim = (pts, by) => { if (!by) return pts; const [a, b] = pts, n = Math.hypot(b[0] - a[0], b[1] - a[1]), k = n <= by && pts.length > 2 ? null : n ? Math.min(by, Math.max(0, n - .5)) / n : 0; if (k == null) return pts.slice(1); return [[+(a[0] + (b[0] - a[0]) * k).toFixed(2), +(a[1] + (b[1] - a[1]) * k).toFixed(2)], ...pts.slice(1)]; };
+  /** cut = { a, b }：接在别的管线上的那头缩短多少。管身那头是平的，流动条再短一个圆头 */
+  const pipe = (p, cut) => {
+    if (!cut) return `<path class="pipeBody" d="${pipePath(p.pts)}"/><path class="pipeFlow" d="${pipePath(p.pts)}"/>`;
+    const round = (p.thick || 8) / 4, both = k => [...trim([...trim(p.pts, cut.a && cut.a + k)].reverse(), cut.b && cut.b + k)].reverse(), dot = q => `<path class="pipeBody" d="M${q[0]} ${q[1]}h0"/>`;
+    const len = p.pts.slice(1).reduce((n, q, i) => n + Math.hypot(q[0] - p.pts[i][0], q[1] - p.pts[i][1]), 0), room = len > cut.a + cut.b + round * 2; // 太短放不下流动条，就只画管身
+    return `<path class="pipeBody flatEnd" d="${pipePath(both(0))}"/>${cut.a ? '' : dot(p.pts[0])}${cut.b ? '' : dot(p.pts.at(-1))}${room ? `<path class="pipeFlow" d="${pipePath(both(round))}"/>` : ''}`;
+  };
   return { esc, get TYPES() { return [...OWN, ...[...added].filter(([, p]) => p.active).map(([k]) => k)]; }, isPart: type => /^part_/.test(type), opens, addPart, clearParts, liquid: partLiquid, LIQUID, COLOR, tint, can, size: t => [of(t)[0], of(t)[1]], shape, item, foot, sloped, boxy, angles, turns, apply, pipe, pipePath, surface };
 })();

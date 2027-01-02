@@ -247,6 +247,8 @@ def signature(shape, by_id):
             dot = [tag, 1 if mul is None else _number(mul)]
             if var.get("bit") is not None:  # 没设第几位时保留旧摘要
                 dot.append(var["bit"])
+            if var.get("inv") or var.get("shut") is not None:  # 没用到时保留旧摘要
+                dot.append([bool(var.get("inv")), var.get("shut"), bool(var.get("shutInv"))])
             values["vars"].append(dot)
     # 普通设备的变量原来不进摘要。只追加计算测点，保留旧图的逐字节摘要。
     for var in shape.get("vars") or []:

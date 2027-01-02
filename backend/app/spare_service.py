@@ -245,6 +245,12 @@ def check_unit(db, part):
         raise HTTPException(409, "spare unit already used")
 
 
+def check_minimum(part):
+    """单位和最低库存要配得上：改了其中一个（包括撤销），按改完的两个一起核对。"""
+    if part.unit in INTEGER_UNITS and D(str(part.minimum_qty)) % 1:
+        raise HTTPException(409, "spare minimum does not fit unit")
+
+
 def save_part(db, user, dept, data, part=None, change=None, *, who=None):
     """change：这次保存的编号，记进操作记录，之后按它撤销（app/change_undo.py）。"""
     data = dict(data)
@@ -275,6 +281,8 @@ def save_part(db, user, dept, data, part=None, change=None, *, who=None):
         part.minimum_qty = validate_quantity(part, data["minimum_qty"], allow_zero=True)
     elif creating:
         part.minimum_qty = 0
+    elif part.unit != old["unit"]:
+        check_minimum(part)
     part.source_lang = data.get("lang") or part.source_lang or "zh"
     for field in ("name", "note"):
         if field in data and data[field] is not None:
