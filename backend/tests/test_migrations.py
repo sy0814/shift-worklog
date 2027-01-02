@@ -67,6 +67,29 @@ def test_migrations_match_models(engine):
         assert migrate.schema_diff(c) == []
 
 
+def test_0108_wincc_library_preserves_legacy_cases(engine):
+    cfg = migrate.alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "0107")
+        c.execute(text("INSERT INTO users (id, username, password_hash, full_name, role, lang, is_active, created_at) "
+                       "VALUES (1, 'demo', 'h', 'Demo', 'staff', 'zh', true, CURRENT_TIMESTAMP)"))
+        c.execute(text("INSERT INTO equipment (id, code, source_lang, translation_status, plant_id, "
+                       "created_by, updated_by, created_at, updated_at) SELECT 1, 'DEMO-108', 'zh', 'done', "
+                       "id, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM plants WHERE code='concentrator'"))
+        c.execute(text('INSERT INTO health_cases (equipment_id, plant_id, rule, grp, level, score, start, "end", '
+                       "last_seen, evidence, rule_version, verdict) SELECT 1, plant_id, 'load', 'motor', 1, 1.5, "
+                       "1, 2, 3, '{}', 1, 'real' FROM equipment WHERE id=1"))
+        command.upgrade(cfg, "0108")
+        assert c.execute(text("SELECT rule, template, verdict FROM health_cases")).one() == ("load", "", "real")
+        assert "wincc_library" in inspect(c).get_table_names()
+        assert ["plant_id", "kind"] in [x["column_names"] for x in inspect(c).get_indexes("wincc_library")]
+        command.downgrade(cfg, "0107")
+        assert "wincc_library" not in inspect(c).get_table_names()
+        assert "template" not in {x["name"] for x in inspect(c).get_columns("health_cases")}
+        assert c.execute(text("SELECT rule, verdict FROM health_cases")).one() == ("load", "real")
+
+
 def test_0104_equipment_part_parameters(engine):
     cfg = migrate.alembic_config()
     with engine.begin() as c:

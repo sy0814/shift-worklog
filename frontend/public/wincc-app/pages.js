@@ -117,8 +117,8 @@
         T.span = n.span * 1000; plot.span = T.span; plot.follow = true; setIds(n.point_ids.filter(i => A.byId.has(i)));
       }),
       h('button', { disabled: !T.ids.length, onclick: () => groupForm() }, t('groupNew')), h('button', { disabled: !g || same || !T.ids.length || !!g.item && !g.item.can_edit, onclick: () => (g.item ? putShared(g.item) : putGroup(g.own, g.name)).then(() => A.toast(t('saved'))).catch(A.fail) }, t('groupUpdate')),
-      h('button', { disabled: !g || !!g.item && !g.item.can_edit, onclick: () => g.item ? share(g) : groupForm(g.own) }, t('rename')), h('button', { class: 'danger', disabled: !g || !!g.item && !g.item.can_delete, onclick: () => (g.item ? delShared(g.item) : delGroup(g.own)).catch(A.fail) }, t('del')),
-      canShare && h('button', { disabled: g?.item?.can_edit ? false : !T.ids.length, onclick: () => share(g) }, t(g?.item?.can_edit ? 'lbPushSet' : 'lbPush')));
+      h('button', { disabled: !g || !!g.item && !g.item.can_edit, onclick: () => g.item ? share(g) : groupForm(g.own) }, t('rename')), ...[h('button', { class: 'danger', disabled: !g || !!g.item && !g.item.can_delete, onclick: () => (g.item ? delShared(g.item) : delGroup(g.own)).catch(A.fail) }, t('del')),
+      canShare && h('button', { disabled: g?.item?.can_edit ? false : !T.ids.length, onclick: () => share(g) }, t(g?.item?.can_edit ? 'lbPushSet' : 'lbPush'))].filter(Boolean));
     }
     /** 下拉框：自己的和推送的分两段；没有推送的就不分 */
     function groupPick(onpick) {

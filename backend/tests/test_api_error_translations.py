@@ -168,8 +168,22 @@ def frontend_translations():
     return entries, rules
 
 
+def wincc_translations():
+    # 独立监控页自己匹配接口错误，三语字典也随页面加载。
+    root = ROOT / "frontend/public/wincc-app"
+    source = (root / "app.js").read_text(encoding="utf-8")
+    rules = re.search(r"const ERRORS = \[(.*?)\];", source, re.S)[1]
+    messages = "\n".join((root / name).read_text(encoding="utf-8") for name in ("i18n.js", "library.js"))
+    for match in JS_RULE.finditer(rules + ","):
+        key = ast.literal_eval(match["key"])
+        entry = re.search(rf"\b{key}:\s*(\[{JS_STRING},\s*{JS_STRING},\s*{JS_STRING}\])", messages)
+        if entry and all(text.strip() for text in ast.literal_eval(entry[1])):
+            yield re.compile(match["pattern"])
+
+
 def test_api_error_translations():
     entries, rules = frontend_translations()
+    wincc = list(wincc_translations())
     assert {key for key, _ in rules} <= entries.keys()
     for key, values in entries.items():
         assert isinstance(values, list) and len(values) == 3 and all(
@@ -184,6 +198,9 @@ def test_api_error_translations():
             if any(rule.search(sample) for sample in samples)
         }
         matched_rules.update(matches)
+        if location.startswith(("backend/app/wincc/", "backend/app/routers/wincc")) and any(
+                rule.search(sample) for rule in wincc for sample in samples):
+            continue
         if not matches and template not in ALLOW_RAW:
             missing.add(f"{location}: {template}")
 

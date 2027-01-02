@@ -138,11 +138,12 @@
       for (const k of Object.keys(slots)) { const m = T.metrics.find(x => x.key === k && !x.derived), fits = m && slots[k].points.every(i => !byId.has(i) || (m.kind === 'bool') === (byId.get(i).kind === 'bool' || slots[k].bit != null)); if (!fits) delete slots[k]; else if (T.pick) { slots[k].checked = false; if (!m.multi) slots[k].points.splice(1); } }
       redo();
     }
-    const redo = () => { form = rules(T.metrics, T.specs, T.pick && T.pick.ref !== now ? {} : setup.limits, setup.params); ruleBox.replaceChildren(...[form.limitBox && h('details', {}, h('summary', {}, t('hlLimits')), form.limitBox), h('details', {}, h('summary', {}, t('hlParams')), form.paramBox)].filter(Boolean)); tplNote.textContent = T.pick && d.setup ? t('hlTplWarn') : ''; draw(); };
+    const redo = () => { form = rules(T.metrics, T.specs, T.pick && T.pick.ref !== now ? {} : setup.limits, setup.params); ruleBox.replaceChildren(...[form.limitBox && h('details', {}, h('summary', {}, t('hlLimits')), form.limitBox), h('details', {}, h('summary', {}, t('hlParams')), form.paramBox)].filter(Boolean)); tplNote.textContent = T.pick && d.setup ? t('hlTplWarn') : ''; draw(true); };
     const ruleBox = h('div'), tplNote = h('p', { class: 'hlWarn tplNote' });
-    const draw = () => {
-      const used = new Set(Object.values(slots).flatMap(v => v.points)), open = new Map([...box.querySelectorAll('.hlGroup')].map(x => [x.dataset.g, x.open])), items = now || T.pick ? T.metrics.filter(m => !m.derived) : [];
-      box.replaceChildren(...[...new Set(items.map(m => m.group))].map(g => h('details', { class: 'hlGroup', 'data-g': g, open: open.get(g) ?? items.some(s => s.group === g && slots[s.key]?.points.length) }, h('summary', {}, t('g_' + g)),
+    /** again = 点位整批变过，有点的分组重新展开 */
+    const draw = again => {
+      const used = new Set(Object.values(slots).flatMap(v => v.points)), open = new Map(again ? [] : [...box.querySelectorAll('.hlGroup')].map(x => [x.dataset.g, x.open])), items = now || T.pick ? T.metrics.filter(m => !m.derived) : [];
+      box.replaceChildren(...[...new Set(items.map(m => m.group))].map(g => h('details', { class: 'hlGroup', 'data-g': g, open: open.get(g) ?? items.some(s => s.group === g && slots[s.key]?.points.length) }, h('summary', {}, A.lib.group(g, (T.pick?.ref || now) === 'b:ballmill')),
         items.filter(s => s.group === g).map(s => {
           const v = slots[s.key] ||= { points: [], scale: 1, checked: false };
           const fits = d.points.filter(p => !used.has(p.id) && (s.kind === 'bool' ? p.kind === 'bool' : !['bool', 'string'].includes(p.kind)));
@@ -153,7 +154,7 @@
               h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v.checked, onchange: e => { v.checked = e.target.checked; } }), t('hlChecked'))] : null));
         }))));
     };
-    const auto = () => { const used = new Set(Object.values(slots).flatMap(v => v.points)); let n = 0; for (const [k, ids] of Object.entries(T.suggest)) { if (slots[k]?.points.length) continue; const free = ids.filter(i => !used.has(i)); if (!free.length) continue; slots[k] = { points: free, scale: 1, checked: false }; free.forEach(i => used.add(i)); n++; } draw(); A.toast(t('hlAutoDone', { x: n }), 5000); };
+    const auto = () => { const used = new Set(Object.values(slots).flatMap(v => v.points)); let n = 0; for (const [k, ids] of Object.entries(T.suggest)) { if (slots[k]?.points.length) continue; const free = ids.filter(i => !used.has(i)); if (!free.length) continue; slots[k] = { points: free, scale: 1, checked: false }; free.forEach(i => used.add(i)); n++; } draw(true); A.toast(t('hlAutoDone', { x: n }), 5000); };
     redo(); if (renew) { await change(now, true); }
     const body = h('div', {}, h('div', { class: 'row gap' }, h('label', { class: 'check' }, enabled, t('hlEnabled')), h('label', { class: 'check' }, paused, t('hlPause')), h('span', { class: 'grow' }), h('button', { type: 'button', onclick: auto }, t('hlAuto'))), h('label', { class: 'row gap' }, h('b', {}, t('hlTemplate')), pickTpl), tplNote, h('p', { class: 'muted' }, t('hlSetNote')), box, ruleBox);
     A.dialog(`${t('hlSet')} · ${d.code} ${say(d.names)}`, body, [[t('cancel'), '', null], [t('save'), 'primary', async () => {
@@ -214,7 +215,7 @@
       const bad = d.quality.filter(q => q.issues.some(x => x !== 'name'));
       const notice = !d.signals.run.length ? t('hlNoRun') : !d.setup.enabled ? t('hlOff') : d.setup.paused ? t('hlPaused') : '';
       const stale = d.template_status === 'newer', status = h('div', { class: 'row gap hlState' }, h('span', { class: 'muted' }, `${lead(t('hlTemplate'))}${say(d.setup.template.names)}`), stale && h('span', { class: 'hlWarn' }, t('hlTplNew')), stale && d.can_edit && h('button', { onclick: () => settings(true) }, t('tpUpdate')), pill(t('st_' + d.state), d.state === 'run' ? 'good' : d.state == null ? 'warnP' : ''), h('span', {}, `${t('hlDataAt')} ${when(d.hour + 3600000)}`), h('span', {}, t('hlStable', { x: d.stable_day })), h('span', { class: bad.length ? 'hlWarn' : 'muted' }, bad.length ? t('hlIssues', { x: bad.length }) : t('hlNoIssues')));
-      const groups = h('div', { class: 'hlCards' }, d.group_order.filter(g => d.groups[g]).map(g => [g, d.groups[g]]).map(([g, s]) => h('div', { class: 'hlStat ' + s }, h('span', {}, t('g_' + g)), h('b', {}, t('gs_' + s)))));
+      const groups = h('div', { class: 'hlCards' }, d.group_order.filter(g => d.groups[g]).map(g => [g, d.groups[g]]).map(([g, s]) => h('div', { class: 'hlStat ' + s }, h('span', {}, A.lib.group(g, d.setup.template.ref === 'b:ballmill')), h('b', {}, t('gs_' + s)))));
       const open = d.cases.filter(c => !c.verdict), reload = () => load().catch(A.fail);
       const cards = h('section', {}, h('h2', {}, t('hlOpen') + paren(open.length)), open.length ? open.map(c => h('div', { class: 'card hlOpenCard' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, title(c)), pill(t('lv' + c.level), c.level === 2 ? 'badP' : 'warnP'), h('span', { class: 'muted' }, `${when(c.start)} – ${when(c.last_seen)}`)),
         evidence(c), h('p', {}, h('b', {}, lead(t('hlAdvice'))), advice(c)), h('div', { class: 'row' }, h('span', { class: 'hlWarn grow' }, t('hlSuspect')), h('button', { class: 'primary', onclick: () => openCase(c.id, reload).catch(A.fail) }, t('hlReview'))))) : h('p', { class: 'muted' }, t('hlNoOpen')));

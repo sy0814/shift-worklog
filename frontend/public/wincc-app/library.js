@@ -22,12 +22,14 @@
     tpOp: ['算法', 'Način', 'Method'], op_diff: ['第一项 − 第二项', 'prva − druga', 'first − second'], op_spread: ['同一项各点的最大 − 最小', 'najveća − najmanja tačka iste stavke', 'highest − lowest point of one item'], tpOf: ['用哪项', 'Stavke', 'Items'], tpNoName: ['（没写名称）', '(bez naziva)', '(no name)'],
     tpLeave: ['有没保存的修改，放弃吗？', 'Ima nesačuvanih izmena. Odbaciti?', 'There are unsaved changes. Discard them?'], auSearch: ['搜姓名', 'Traži ime', 'Search names'], tpUpdate: ['更新到新版', 'Ažuriraj šablon', 'Update template'],
     tpNeedName: ['请填名称', 'Unesite naziv', 'Enter a name'], tpNeedItem: ['至少要有一项', 'Potrebna je bar jedna stavka', 'At least one item is needed'], tpBadRange: ['「{x}」的合理范围：前一个要小于后一个', '„{x}”: početak opsega mora biti manji od kraja', '“{x}”: the range start must be below the end'], tpNeedLimit: ['「{x}」选了判断，要填超过多少算异常', '„{x}”: unesite granicu odstupanja', '“{x}”: enter the limit'], tpNeedOf: ['「{x}」没选好用哪项', '„{x}”: izaberite stavke', '“{x}”: choose the items'], tpManyTol: ['工况最多 4 项', 'Najviše 4 radna uslova', 'At most 4 operating conditions'], tpUsed: ['差值「{x}」在用它，先删那一个', 'Koristi je razlika „{x}”; prvo obrišite nju', 'The difference “{x}” uses it; delete that first'],
-    g_drive: ['减速机 / 传动', 'Reduktor / pogon', 'Gearbox / drive'], g_hyd: ['液压', 'Hidraulika', 'Hydraulics'], g_process: ['工艺', 'Proces', 'Process'],
+    g2_motor: ['电机', 'Motor', 'Motor'], g2_bearing: ['轴承和振动', 'Ležajevi i vibracije', 'Bearings and vibration'], g_drive: ['减速机 / 传动', 'Reduktor / pogon', 'Gearbox / drive'], g_hyd: ['液压', 'Hidraulika', 'Hydraulics'], g_process: ['工艺', 'Proces', 'Process'],
     lib_bad: ['内容不对，请检查', 'Neispravan sadržaj', 'The content is not valid'], lib_many: ['本厂已经有 100 个了，先删掉不用的', 'Već postoji 100 stavki; obrišite nepotrebne', 'There are already 100; delete ones you no longer need'], lib_busy: ['有人正在回测，稍后再试', 'Provera je u toku, pokušajte kasnije', 'A backtest is running, try again later'],
   });
   const L = A.lib = {}, LANGS = [['zh', '中文'], ['sr', 'Srpski'], ['en', 'English']], GROUPS = ['motor', 'drive', 'bearing', 'lub', 'cool', 'hyd', 'process', 'work'], JUDGES = ['', 'rise', 'fall', 'shift', 'up_pct', 'down_pct', 'shift_pct'];
   const say = L.say = o => o ? o[A.code()] || o.zh || o.en || o.sr || '' : '';
   const copy = x => JSON.parse(JSON.stringify(x));
+  /** 分组名。球磨机沿用「主电机、主轴承」，通用模板不带「主」 */
+  L.group = (g, mill) => t(!mill && ['motor', 'bearing'].includes(g) ? 'g2_' + g : 'g_' + g);
   L.list = kind => A.call('/library?kind=' + kind);
   const opts = (list, value) => list.map(([v, text]) => h('option', { value: v, selected: String(v) === String(value ?? '') }, text));
 
@@ -88,7 +90,7 @@
   L.share = async (kind, item, draft, done) => {
     const people = await A.call('/library/people', { slow: true }), names = { ...(item || draft).names }, who = audience(item ? item.audience : { ...EMPTY(), all: false }, people), err = h('div', { class: 'err' });
     const body = h('div', { class: 'lbShare' }, h('p', { class: 'muted' }, t(kind === 'trend' ? 'lbPushNote' : 'tpNote')), item?.builtin ? null : [h('h3', {}, t('lbName')), nameBox(names), h('p', { class: 'muted' }, t('lbNameNote'))], who.el, err);
-    A.dialog(t(kind === 'trend' ? 'lbPushTitle' : 'lbPushSet') + (item ? ` · ${say(item.names)}` : ''), body, [[t('cancel'), '', null], [t('save'), 'primary kb-ctrl', async () => {
+    A.dialog(t(kind === 'trend' ? 'lbPushTitle' : 'lbPushSet').replace('…', '') + (item ? ` · ${say(item.names)}` : ''), body, [[t('cancel'), '', null], [t('save'), 'primary kb-ctrl', async () => {
       err.textContent = '';
       try {
         if (!LANGS.some(([k]) => names[k])) throw Error(t('tpNeedName')); const to = who.get();
@@ -107,26 +109,26 @@
   const blank = key => ({ key, names: { zh: '', sr: '', en: '' }, group: 'process', kind: 'num', unit: '', low: 0, high: 1000, words: [], multi: false, pick: 'max', judge: null, limit: null, min_delta: null, tol: null });
   const pct = j => !!j && j.endsWith('_pct');
   const limitUnit = (j, unit) => pct(j) ? '%' : unit;
-  L.judgeText = m => m.judge ? `${t('j_' + m.judge)} ${m.limit ?? '?'}${limitUnit(m.judge, m.unit) ? ' ' + limitUnit(m.judge, m.unit) : ''}` : t('j_');
+  L.judgeText = m => m.judge ? `${t('j_' + m.judge).replace(/ ?%/, '')} ${m.limit ?? '?'}${limitUnit(m.judge, m.unit) ? ' ' + limitUnit(m.judge, m.unit) : ''}` : t('j_');
   /** item = 要改的；没有就按 draft 新建。readonly 只看 */
   L.edit = (item, draft, done) => {
     const off = !!item && !item.can_edit, data = copy((item || draft).data), names = { ...(item || draft).names }, err = h('div', { class: 'err' }), itemBox = h('div'), diffBox = h('div'), made = new Map();
     const title = x => say(x.names) || t('tpNoName');
     const fresh = () => { const used = new Set([...data.items, ...data.diffs].map(x => x.key)); let n = 1; while (used.has('x' + n)) n++; return 'x' + n; };
-    const field = (text, ...kids) => h('div', { class: 'tpField' }, h('span', {}, t(text)), h('div', { class: 'row' }, kids));
+    const field = (text, ...kids) => h('div', { class: 'tpField' }, h('span', {}, t(text)), h('div', { class: 'row' }, kids.flat(2)));
     const num = (o, k, more) => A.number(o[k], v => { o[k] = v; o.touch?.(); }, { class: 'hlNum', disabled: off, ...more });
     const judge = (o, redraw) => [field('tpJudge', h('select', { 'aria-label': t('tpJudge'), onchange: e => { o.judge = e.target.value || null; if (!o.judge) o.limit = o.min_delta = null; else if (!pct(o.judge)) o.min_delta = null; redraw(true); } }, opts(JUDGES.map(j => [j, t('j_' + j)]), o.judge))),
       o.judge && field('tpLimit', num(o, 'limit', { min: 0.000001, max: 1e9, 'aria-label': t('tpLimit') }), limitUnit(o.judge, o.unit), pct(o.judge) && [h('span', {}, t('tpMin')), num(o, 'min_delta', { min: 0, max: 1e9, 'aria-label': t('tpMin') }), o.unit])];
     function card(o, list, fill, drop) {
       const head = h('span', { class: 'grow' }), sum = h('span', { class: 'muted' }), body = h('div', { class: 'tpForm' }), el = h('details', { class: 'tpItem' }, h('summary', {}, h('span', { class: 'tpSum' }, head, sum)), body);
-      const mark = () => { head.textContent = title(o) + (o.unit ? ` (${o.unit})` : ''); sum.textContent = [t('g_' + o.group), o.kind === 'bool' ? t('k_bool') : o.tol ? `±${o.tol}%` : '', o.judge || (o.kind !== 'bool' && !o.tol) ? L.judgeText(o) : ''].filter(Boolean).join(' · '); };
+      const mark = () => { head.textContent = title(o) + (o.unit ? ` (${o.unit})` : ''); sum.textContent = [L.group(o.group), o.kind === 'bool' ? t('k_bool') : o.tol ? `±${o.tol}%` : '', o.judge || (o.kind !== 'bool' && !o.tol) ? L.judgeText(o) : ''].filter(Boolean).join(' · '); };
       Object.defineProperty(o, 'touch', { value: mark, configurable: true }); // 不进 JSON
       const draw = keep => { const at = keep && [...body.querySelectorAll('select')].indexOf(document.activeElement); body.replaceChildren(...[field('lbName', nameBox(o.names, mark)), ...fill(draw), !off && h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'danger', onclick: () => { const why = drop?.(); if (why) { A.toast(why, 4000); return; } list.splice(list.indexOf(o), 1); A.kb.after(el.parentNode, () => el.remove(), add); } }, t('del')))].flat().filter(Boolean)); if (at >= 0 && keep) body.querySelectorAll('select')[at]?.focus(); mark(); };
       made.set(o, { el, mark }); draw(); return el;
     }
     const itemCard = o => card(o, data.items, redraw => [
       field('tpKind', h('select', { 'aria-label': t('tpKind'), onchange: e => { const was = o.kind; o.kind = e.target.value; if (o.kind === 'bool') Object.assign(o, { group: 'state', unit: '', low: 0, high: 1, judge: null, limit: null, min_delta: null, tol: null, pick: 'max' }); else { if (was === 'bool') Object.assign(o, { group: 'process', high: 1000 }); if (o.kind === 'temp') Object.assign(o, { unit: '℃', low: -40, high: 200 }); if (o.kind === 'vib') Object.assign(o, { unit: 'mm/s', low: 0, high: 100 }); } redraw(true); } }, opts(['num', 'temp', 'vib', 'bool'].map(k => [k, t('k_' + k)]), o.kind)),
-        o.kind !== 'bool' && [h('span', {}, t('tpGroup')), h('select', { 'aria-label': t('tpGroup'), onchange: e => { o.group = e.target.value; o.touch(); } }, opts(GROUPS.map(g => [g, t('g_' + g)]), o.group))]),
+        o.kind !== 'bool' && [h('span', {}, t('tpGroup')), h('select', { 'aria-label': t('tpGroup'), onchange: e => { o.group = e.target.value; o.touch(); } }, opts(GROUPS.map(g => [g, L.group(g)]), o.group))]),
       o.kind !== 'bool' && field('tpUnit', h('input', { value: o.unit, maxLength: 12, class: 'hlNum', 'aria-label': t('tpUnit'), onchange: e => { o.unit = e.target.value.trim(); redraw(); } })),
       o.kind !== 'bool' && field('tpRange', num(o, 'low', { required: true, 'aria-label': t('tpRange') }), '–', num(o, 'high', { required: true, 'aria-label': t('tpRange') }), h('small', { class: 'muted' }, t('tpRangeNote'))),
       field('tpMulti', h('input', { type: 'checkbox', checked: o.multi, 'aria-label': t('tpMulti'), onchange: e => { o.multi = e.target.checked; } }), o.kind !== 'bool' && h('select', { 'aria-label': t('tpMulti'), onchange: e => { o.pick = e.target.value; } }, opts([['max', t('pk_max')], ['min', t('pk_min')]], o.pick))),
