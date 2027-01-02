@@ -4,15 +4,15 @@
    地址表是敏感资料：单独取、单独存在 A.plc.map 里，不放进 A.points，所以离线 HTML、画面文件、导出变量都不会带上。 */
 Object.assign(TXT, {
   plc_conn: ['连接', 'Veza', 'Connection'], plc_group: ['组', 'Grupa', 'Group'], plc_address: ['地址', 'Adresa', 'Address'],
-  pcImport: ['导入连接和地址', 'Uvezi veze i adrese', 'Import connections and addresses'],
-  pcIntro: ['用 WinCC 变量管理的表：A 列变量名，F 列连接，G 列组，H 列地址。按变量名对上的才导入，空格子不改，别的列不看。', 'Tabela iz WinCC upravljanja promenljivama: kolona A naziv, F veza, G grupa, H adresa. Uvozi se samo ono što se poklopi po nazivu. Prazna polja se ne menjaju, ostale kolone se ne čitaju.', 'Use the WinCC tag management table: column A tag name, F connection, G group, H address. Only tags that match by name are imported. Empty cells change nothing and other columns are ignored.'],
-  pcChoose: ['选 Excel 或 CSV 文件', 'Izaberi Excel ili CSV fajl', 'Choose Excel or CSV file'], pcPaste: ['也可以从 Excel 复制整行（从 A 列开始），粘贴到这里', 'Ili kopirajte cele redove iz Excela (od kolone A) i nalepite ovde', 'Or copy whole rows from Excel (starting at column A) and paste them here'],
-  pcSheet: ['工作表', 'List', 'Sheet'], pcNow: ['现在', 'Sada', 'Now'], pcNone: ['还没选文件，也没粘贴', 'Fajl nije izabran i ništa nije nalepljeno', 'No file chosen and nothing pasted'],
-  pcSum: ['要改 {a} 个，系统里没有 {c} 个，有问题 {d} 个，不用改 {e} 个。', 'Za izmenu: {a}, nema u sistemu: {c}, neispravno: {d}, bez izmene: {e}.', 'To change: {a}, not in the system: {c}, with problems: {d}, unchanged: {e}.'],
-  pcWidth: ['列数不对（CSV 里带逗号的地址要加引号）', 'Pogrešan broj kolona (adresu sa zarezom u CSV-u stavite pod navodnike)', 'Wrong number of columns (quote addresses that contain a comma in CSV)'], pcLong: ['超过 1024 个字', 'Duže od 1024 znaka', 'Longer than 1024 characters'],
-  pcDone: ['已导入 {x} 个', 'Uvezeno: {x}', 'Imported {x}'], pcCols: ['已导入 {x} 个。要在列表里看到，请在「显示设置 → 列表显示哪些列」勾上连接、组、地址。', 'Uvezeno: {x}. Da se vide u listi, u „Podešavanje prikaza → Kolone u listi” označite vezu, grupu i adresu.', 'Imported {x}. To see them in the list, tick Connection, Group and Address in “Display settings → List columns”.'],
-  pcStale: ['有人刚改过，已按最新的重新核对，请再看一遍', 'Neko je upravo izmenio podatke. Poređenje je osveženo, pregledajte ponovo.', 'Someone just changed the data. The comparison was refreshed, please check it again.'],
-  pcBadFile: ['这个文件读不了。请用 .xlsx（旧的 .xls 先另存为 .xlsx），不能有打开密码。', 'Fajl ne može da se pročita. Koristite .xlsx (stari .xls sačuvajte kao .xlsx), bez lozinke.', 'This file cannot be read. Use .xlsx (save an old .xls as .xlsx first) without a password.'], pcBig: ['文件太大（最多 10 MB）', 'Fajl je prevelik (najviše 10 MB)', 'The file is too large (10 MB at most)'], pcRows: ['行数或工作表太多（最多 10000 行、20 张）', 'Previše redova ili listova (najviše 10000 redova, 20 listova)', 'Too many rows or sheets (10,000 rows and 20 sheets at most)'], pcBadField: ['连接、组、地址填得不对', 'Veza, grupa ili adresa nisu ispravni', 'The connection, group or address is not valid'],
+  plcTImport: ['导入连接和地址', 'Uvezi veze i adrese', 'Import connections and addresses'],
+  plcTIntro: ['用 WinCC 变量管理的表：A 列变量名，F 列连接，G 列组，H 列地址。按变量名对上的才导入，空格子不改，别的列不看。', 'Tabela iz WinCC upravljanja promenljivama: kolona A naziv, F veza, G grupa, H adresa. Uvozi se samo ono što se poklopi po nazivu. Prazna polja se ne menjaju, ostale kolone se ne čitaju.', 'Use the WinCC tag management table: column A tag name, F connection, G group, H address. Only tags that match by name are imported. Empty cells change nothing and other columns are ignored.'],
+  plcTChoose: ['选 Excel 或 CSV 文件', 'Izaberi Excel ili CSV fajl', 'Choose Excel or CSV file'], plcTPaste: ['也可以从 Excel 复制整行（从 A 列开始），粘贴到这里', 'Ili kopirajte cele redove iz Excela (od kolone A) i nalepite ovde', 'Or copy whole rows from Excel (starting at column A) and paste them here'],
+  plcTSheet: ['工作表', 'List', 'Sheet'], plcTNow: ['现在', 'Sada', 'Now'], plcTNone: ['还没选文件，也没粘贴', 'Fajl nije izabran i ništa nije nalepljeno', 'No file chosen and nothing pasted'],
+  plcTSum: ['要改 {a} 个，系统里没有 {c} 个，有问题 {d} 个，不用改 {e} 个。', 'Za izmenu: {a}, nema u sistemu: {c}, neispravno: {d}, bez izmene: {e}.', 'To change: {a}, not in the system: {c}, with problems: {d}, unchanged: {e}.'],
+  plcTWidth: ['列数不对（CSV 里带逗号的地址要加引号）', 'Pogrešan broj kolona (adresu sa zarezom u CSV-u stavite pod navodnike)', 'Wrong number of columns (quote addresses that contain a comma in CSV)'], plcTLong: ['超过 1024 个字', 'Duže od 1024 znaka', 'Longer than 1024 characters'],
+  plcTDone: ['已导入 {x} 个', 'Uvezeno: {x}', 'Imported {x}'], plcTCols: ['已导入 {x} 个。要在列表里看到，请在「显示设置 → 列表显示哪些列」勾上连接、组、地址。', 'Uvezeno: {x}. Da se vide u listi, u „Podešavanje prikaza → Kolone u listi” označite vezu, grupu i adresu.', 'Imported {x}. To see them in the list, tick Connection, Group and Address in “Display settings → List columns”.'],
+  plcTStale: ['有人刚改过，已按最新的重新核对，请再看一遍', 'Neko je upravo izmenio podatke. Poređenje je osveženo, pregledajte ponovo.', 'Someone just changed the data. The comparison was refreshed, please check it again.'],
+  plcTBadFile: ['这个文件读不了。请用 .xlsx（旧的 .xls 先另存为 .xlsx），不能有打开密码。', 'Fajl ne može da se pročita. Koristite .xlsx (stari .xls sačuvajte kao .xlsx), bez lozinke.', 'This file cannot be read. Use .xlsx (save an old .xls as .xlsx first) without a password.'], plcTBig: ['文件太大（最多 10 MB）', 'Fajl je prevelik (najviše 10 MB)', 'The file is too large (10 MB at most)'], plcTRows: ['行数或工作表太多（最多 10000 行、20 张）', 'Previše redova ili listova (najviše 10000 redova, 20 listova)', 'Too many rows or sheets (10,000 rows and 20 sheets at most)'], plcTBadField: ['连接、组、地址填得不对', 'Veza, grupa ili adresa nisu ispravni', 'The connection, group or address is not valid'],
 });
 (() => {
   const A = APP, { h, t } = A, KEYS = ['plc_conn', 'plc_group', 'plc_address'], STEP = 200, MAX = 5000, P = A.plc = { KEYS, map: new Map(), ready: false };
@@ -37,11 +37,12 @@ Object.assign(TXT, {
     const { at, cols, width } = P.headOf(rows), need = Math.max(...Object.values(cols));
     return A.vars.pair(rows, at, null, src).map(({ r, from, p, dup }) => {
       const cells = [...r]; while (cells.length > width && !cells.at(-1).trim()) cells.pop();
-      const val = KEYS.map(k => (cols[k] ? r[cols[k]] || '' : '').trim()), out = { tag: r[0], from, p, val, patch: {} };
+      const val = KEYS.map(k => (cols[k] ? r[cols[k]] || '' : '').replace(/\s+/g, ' ').trim()), out = { tag: r[0], from, p, val, patch: {} };
       if (!p) return { ...out, state: 'none' };
       if (dup) return { ...out, state: 'dup' };
-      if (!loose && cells.length > width || (r.length <= need && at < 0 && r.length < 6)) return { ...out, state: 'bad', bad: t('pcWidth') };
-      if (val.some(v => v.length > 1024)) return { ...out, state: 'bad', bad: t('pcLong') };
+      if (!loose && cells.length > width || (r.length <= need && at < 0 && r.length < 6)) return { ...out, state: 'bad', bad: t('plcTWidth') };
+      if (val.some(v => /[\x00-\x1f\x7f-\x9f\ufffd]/.test(v))) return { ...out, state: 'bad', bad: t('vGarbled') }; // 一格不对，服务器整批都不收
+      if (val.some(v => v.length > 1024)) return { ...out, state: 'bad', bad: t('plcTLong') };
       const now = P.of(p.id); KEYS.forEach((k, i) => { if (val[i] && val[i] !== now[i]) out.patch[k] = val[i]; });
       return { ...out, state: Object.keys(out.patch).length ? 'change' : 'same' };
     });
@@ -52,10 +53,10 @@ Object.assign(TXT, {
   P.open = async done => {
     await P.load(); if (A.denied) return; // 先拿到最新的，才知道哪些要改
     let sheets = [], at = 0, loose = true, broken = false, src = A.meta.sources.length === 1 ? A.meta.sources[0].code : '', res = [], limit = STEP, asked = 0;
-    const fname = h('span', { class: 'muted tagcode', role: 'status' }), sheet = h('select', { 'aria-label': t('pcSheet'), title: t('pcSheet'), disabled: true, onchange: e => { at = +e.target.value; limit = STEP; draw(); } });
+    const fname = h('span', { class: 'muted tagcode', role: 'status' }), sheet = h('select', { 'aria-label': t('plcTSheet'), title: t('plcTSheet'), disabled: true, onchange: e => { at = +e.target.value; limit = STEP; draw(); } });
     const take = (list, free) => { sheets = list; loose = free; at = Math.max(0, list.findIndex(s => s.rows.length)); limit = STEP; draw(); };
     const text = (s, name) => { const { rows, loose: free } = P.rowsOf(s); broken = !rows; take([{ name, rows: rows || [] }], free); };
-    const file = h('input', { type: 'file', accept: '.xlsx,.xlsm,.csv,.txt', hidden: true, onchange: async () => {
+    const file = h('input', { type: 'file', accept: '.xlsx,.csv,.txt', hidden: true, onchange: async () => {
       const f = file.files[0]; file.value = ''; if (!f) return; const my = ++asked; fname.textContent = t('loading'); paste.value = ''; take([], true); broken = false;
       try {
         if (/\.(csv|txt)$/i.test(f.name)) { const s = A.vars.decode(await f.arrayBuffer()).text; if (my === asked) text(s, f.name); }
@@ -63,25 +64,25 @@ Object.assign(TXT, {
         if (my === asked) fname.textContent = f.name;
       } catch (e) { if (my === asked) { fname.textContent = ''; A.fail(e); } }
     } });
-    const paste = h('textarea', { rows: 2, class: 'pcPaste', placeholder: t('pcPaste'), 'aria-label': t('pcPaste'), oninput: () => { asked++; fname.textContent = ''; text(paste.value, ''); } });
+    const paste = h('textarea', { rows: 2, class: 'plcPaste', placeholder: t('plcTPaste'), 'aria-label': t('plcTPaste'), oninput: () => { asked++; fname.textContent = ''; text(paste.value, ''); } });
     const body = h('tbody'), sum = h('span', { role: 'status' }), more = h('button', { onclick: () => { limit += STEP; draw(); } }, t('loadMore'));
-    const box = h('div', {}, h('p', { class: 'muted' }, t('pcIntro')), h('div', { class: 'row gap', style: 'margin-top:10px' }, file, h('button', { class: 'primary', onclick: () => file.click() }, t('pcChoose')), sheet, A.meta.sources.length > 1 && h('select', { 'aria-label': t('vSrc'), onchange: e => { src = e.target.value; draw(); } }, [['', t('vSrc')], ...A.meta.sources.map(s => [s.code, `${s.code} · ${s.name}`])].map(([k, l]) => h('option', { value: k, selected: k === src }, l))), fname), paste,
+    const box = h('div', {}, h('p', { class: 'muted' }, t('plcTIntro')), h('div', { class: 'row gap', style: 'margin-top:10px' }, file, h('button', { class: 'primary', onclick: () => file.click() }, t('plcTChoose')), sheet, A.meta.sources.length > 1 && h('select', { 'aria-label': t('vSrc'), onchange: e => { src = e.target.value; draw(); } }, [['', t('vSrc')], ...A.meta.sources.map(s => [s.code, `${s.code} · ${s.name}`])].map(([k, l]) => h('option', { value: k, selected: k === src }, l))), fname), paste,
       h('div', { class: 'scroll imTable varTable' }, h('table', {}, h('thead', {}, h('tr', {}, [t('tag'), t('comment'), ...KEYS.map(k => t(k)), t('state')].map(x => h('th', {}, x)))), body)), h('div', { class: 'imSum row' }, sum, more));
-    const d = A.dialog(t('pcImport'), box, [[t('cancel'), '', null], [t('vGo'), 'primary', async () => {
+    const d = A.dialog(t('plcTImport'), box, [[t('cancel'), '', null], [t('vGo'), 'primary', async () => {
       const items = res.filter(r => r.state === 'change').map(r => ({ id: r.p.id, ...r.patch, base_plc: P.of(r.p.id) })); if (!items.length) return false;
       if (items.length > MAX) { A.toast(t('vMax')); return false; }
-      let r; try { r = await A.call('/points/import', { method: 'POST', slow: true, body: { items } }); } catch (e) { if (e.status !== 409) throw e; await Promise.all([A.loadPoints(), P.load()]); draw(); A.toast(t('pcStale'), 6000); return false; }
-      await P.load(); const seen = KEYS.every(k => A.disp.get('columns').includes(k)); A.toast(t(seen ? 'pcDone' : 'pcCols', { x: r.updated }), seen ? 4000 : 10000); done();
+      let r; try { r = await A.call('/points/import', { method: 'POST', slow: true, body: { items } }); } catch (e) { if (e.status !== 409) throw e; await Promise.all([A.loadPoints(), P.load()]); draw(); A.toast(t('plcTStale'), 6000); return false; }
+      await P.load(); const seen = KEYS.every(k => A.disp.get('columns').includes(k)); A.toast(t(seen ? 'plcTDone' : 'plcTCols', { x: r.updated }), seen ? 4000 : 10000); done();
     }]]); d.classList.add('wide');
     const go = d.querySelector('.foot .primary');
     function draw() {
       const rows = sheets[at]?.rows || [], need = rows.length > 0 && !src;
-      sheet.disabled = sheets.length < 2; sheet.replaceChildren(...(sheets.length ? sheets : [{ name: '' }]).map((s, i) => h('option', { value: String(i), selected: i === at }, s.name || t('pcSheet'))));
+      sheet.disabled = sheets.length < 2; sheet.replaceChildren(...(sheets.length ? sheets : [{ name: '' }]).map((s, i) => h('option', { value: String(i), selected: i === at }, s.name || t('plcTSheet'))));
       res = need ? [] : P.match(rows, src, loose).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
       const n = Object.fromEntries(ORDER.map(k => [k, 0])); for (const r of res) n[r.state]++;
       body.replaceChildren(...res.slice(0, limit).map(r => { const now = r.p ? P.of(r.p.id) : []; return h('tr', { class: ['change', 'bad', 'dup'].includes(r.state) ? '' : 'off' }, h('td', { class: 'tagcode' }, `${r.from}:${r.tag}`), h('td', {}, r.p ? A.name(r.p) : '—'), KEYS.map((k, i) => h('td', { class: 'tagcode' }, r.val[i] || '—', r.patch[k] && now[i] && h('small', { class: 'muted' }, t('vWas', { x: now[i] })))), h('td', {}, h('span', { class: 'pill ' + CLS[r.state] }, t('v_' + r.state)), r.bad && h('small', {}, r.bad))); }));
-      if (!res.length) body.append(h('tr', {}, h('td', { colSpan: 6, class: 'muted' }, t(broken ? 'vQuote' : need ? 'vNeedSrc' : sheets.length && (fname.textContent || paste.value.trim()) ? 'vEmpty' : 'pcNone'))));
-      more.hidden = res.length <= limit; sum.textContent = res.length ? t('pcSum', { a: n.change, c: n.none, d: n.bad + n.dup, e: n.same }) + (res.length > limit ? ' ' + t('vMore', { x: limit }) : '') : '';
+      if (!res.length) body.append(h('tr', {}, h('td', { colSpan: 6, class: 'muted' }, t(broken ? 'vQuote' : need ? 'vNeedSrc' : sheets.length && (fname.textContent || paste.value.trim()) ? 'vEmpty' : 'plcTNone'))));
+      more.hidden = res.length <= limit; sum.textContent = res.length ? t('plcTSum', { a: n.change, c: n.none, d: n.bad + n.dup, e: n.same }) + (res.length > limit ? ' ' + t('vMore', { x: limit }) : '') : '';
       go.textContent = n.change ? t('vGoN', { x: n.change }) : t('vGo'); go.disabled = !n.change;
     }
     draw();

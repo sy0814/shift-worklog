@@ -27,7 +27,8 @@ class Settings(TypedDict, total=False):
     show_labels: bool
     show_values: bool
     tabs: Annotated[list[Literal["flow", "list", "trend", "events", "reports"]], Field(min_length=1)]
-    columns: list[Literal["name", "tag", "source", "value", "unit", "limits", "quality", "time"]]
+    columns: list[Literal["name", "tag", "source", "value", "unit", "limits", "quality", "time",
+                          "plc_conn", "plc_group", "plc_address"]]
     span: Annotated[StrictInt, Field(gt=0)]
 
 

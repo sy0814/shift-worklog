@@ -255,4 +255,6 @@ dialog.chBox { width:min(640px,96vw); height:min(640px,92vh); } dialog.chBox[ope
 
 /* 从「用在哪」返回列表；导入连接和地址 */
 .backBtn { font-weight:600; white-space:nowrap; } tr[data-back] > td { animation:rowBack 3s ease-out; } @keyframes rowBack { 0%,40% { background:var(--warn-soft); } }
-.pcPaste { width:100%; display:block; margin-top:10px; white-space:pre; overflow:auto; resize:none; }
+.plcCell { font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+.plcPaste { width:100%; display:block; margin-top:10px; white-space:pre; overflow:auto; resize:none; }
+.plcPaste:placeholder-shown { white-space:pre-wrap; }
