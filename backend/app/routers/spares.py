@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import audit, change_undo, equipment_access, part_match, permissions, spare_service as svc
 from .. import task_service, translation_service
 from ..config import get_settings
-from ..db import begin_sqlite_write, get_db
+from ..db import get_db
 from ..departments import get_dept
 from ..images import InvalidImage, process_spare_photo
 from ..models import SparePart, SpareBalance, SpareUsage, SpareMovement, SpareIssue, Task, User, utcnow
@@ -162,6 +162,7 @@ def confirm(usage_id: int, db: Session = Depends(get_db), user: User = Depends(g
             dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.issue", dept)
+    svc.lock_stock(db, dept)
     usage = svc.get_usage(db, usage_id, dept, lock=True)
     svc.confirm_usage(db, user, usage)
     commit(db)
@@ -173,6 +174,7 @@ def cancel(usage_id: int, db: Session = Depends(get_db), user: User = Depends(ge
            dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.view", dept)
+    svc.lock_stock(db, dept)
     usage = svc.get_usage(db, usage_id, dept, lock=True)
     permissions.require(usage.requested_by == user.id or who.dept_ok("spare.issue", dept))
     svc.cancel_usage(db, user, usage)
@@ -185,6 +187,7 @@ def return_stock(usage_id: int, body: ReturnIn, db: Session = Depends(get_db), u
                  dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.issue", dept)
+    svc.lock_stock(db, dept)
     usage = svc.get_usage(db, usage_id, dept, lock=True)
     svc.return_usage(db, user, usage, **body.model_dump())
     commit(db)
@@ -220,10 +223,14 @@ def reverse(movement_id: int, body: ReverseIn, db: Session = Depends(get_db), us
             dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.adjust", dept)
+    svc.lock_stock(db, dept)
     movement = db.scalar(select(SpareMovement).where(SpareMovement.id == movement_id,
-                          SpareMovement.department_id == dept).with_for_update())
+                          SpareMovement.department_id == dept))
     if movement is None:
         raise HTTPException(404)
+    # 移库一次两笔：整组按编号锁，两个人各冲正一头也不会互相等
+    db.scalars(select(SpareMovement.id).where(SpareMovement.group_id == movement.group_id)
+               .order_by(SpareMovement.id).with_for_update()).all()
     result = svc.reverse_movement(db, user, movement, **body.model_dump())
     commit(db)
     return svc.movement_out(db, result, who)
@@ -242,9 +249,9 @@ def edit(spare_id: int, body: SpareUpdate, response: Response, db: Session = Dep
          user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.manage", dept)
-    begin_sqlite_write(db)  # 先拿写锁再看有没有被合并
-    if body.code is not None or body.equipment_ids is not None:  # 改设备关联要等设备：先锁车间，和撤销部件修改同序
-        svc.lock_catalog(db, dept)
+    # 先锁车间再锁备件，和自检、合并、撤销同序。只改别的栏位也要：下面同一行写两次，
+    # PostgreSQL 第二次会重新核对车间外键，那时才等车间就会和自检互相等。
+    svc.lock_catalog(db, dept)
     part = svc.get_part(db, spare_id, dept, lock=True)
     data = body.model_dump(exclude_unset=True)
     expected, change = data.pop("expected", None), uuid4().hex
@@ -300,7 +307,7 @@ def receive(spare_id: int, body: ReceiveIn, db: Session = Depends(get_db), user:
             dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.receive", dept)
-    begin_sqlite_write(db)  # 先拿写锁再读单位
+    svc.lock_stock(db, dept)  # 先拿写锁再读单位
     part = svc.get_part(db, spare_id, dept, lock=True)
     if not part.is_active:
         raise HTTPException(400, "spare inactive")
@@ -314,6 +321,7 @@ def count(spare_id: int, body: CountIn, db: Session = Depends(get_db), user: Use
           dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.adjust", dept)
+    svc.lock_stock(db, dept)
     part = svc.get_part(db, spare_id, dept, lock=True)
     result = svc.count_stock(db, user, part, **body.model_dump())
     commit(db)
@@ -325,7 +333,7 @@ def transfer(spare_id: int, body: TransferIn, db: Session = Depends(get_db), use
              dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.receive", dept)
-    begin_sqlite_write(db)  # 先拿写锁再读单位
+    svc.lock_stock(db, dept)  # 先拿写锁再读单位
     part = svc.get_part(db, spare_id, dept, lock=True)
     result = svc.transfer(db, user, part, **body.model_dump())
     commit(db)

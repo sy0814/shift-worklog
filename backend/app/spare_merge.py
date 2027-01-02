@@ -76,8 +76,9 @@ def _locations(keep, source):
 def reconcile(db, user, dept, issue_id, keep_id, *, who, token=None):
     """Calculate the same plan for both endpoints. Only a matching confirmation can write."""
     applying = token is not None
+    # 预览也锁：分几次读申请和库存，中间有人取消申请会误报账不平
+    db.scalar(select(Department.id).where(Department.id == dept).with_for_update())
     if applying:
-        db.scalar(select(Department.id).where(Department.id == dept).with_for_update())
         # SQLite ignores FOR UPDATE. Acquire the write lock before reading the pair.
         if db.get_bind().dialect.name == "sqlite":
             db.execute(update(SpareIssue).where(SpareIssue.id == issue_id,

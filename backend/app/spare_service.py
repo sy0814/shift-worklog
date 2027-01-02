@@ -32,6 +32,14 @@ def lock_catalog(db, dept):
     return db.scalar(select(Department.plant_id).where(Department.id == dept).with_for_update(key_share=True))
 
 
+def lock_stock(db, dept):
+    """库存操作（入库、盘点、移库、申请、确认、取消、退回、冲正）锁备件、申请、流水之前先调用。
+    只和自检、合并的 FOR UPDATE 互斥：它们占着车间时先等，不能先占住备件（会互相等），也不能在它们读到一半时提交。
+    库存操作之间、和 lock_catalog 之间不互相挡。"""
+    begin_sqlite_write(db)
+    db.scalar(select(Department.id).where(Department.id == dept).with_for_update(read=True, key_share=True))
+
+
 def alias_matches(pattern, *, literal=False):
     def matches(column):
         return column.icontains(pattern, autoescape=True) if literal else column.ilike(pattern)
@@ -395,6 +403,7 @@ def check_equipment(db, equipment_id, dept, who):
 def request_usage(db, user, dept, body):
     who = permissions.who(db, user)
     permissions.require(who.has("spare.request"))
+    lock_stock(db, dept)
     part = get_part(db, body.spare_id, dept, lock=True)
     if not part.is_active:
         raise HTTPException(400, "spare inactive")

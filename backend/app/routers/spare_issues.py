@@ -186,6 +186,7 @@ def issues(status: Literal["open", "resolved", "all"] = "open", q: str = "", kin
 def create_issue(body: IssueIn, db: Session = Depends(get_db), user: User = Depends(get_current_user),
                  dept: int | None = Depends(get_dept)):
     who = _who(db, user, dept, "spare.manage")
+    spare_service.lock_catalog(db, dept)  # 先锁车间再核对：核对完才被合并，就会挂到归档的备件上
     service.validate_links(db, who, dept, body.spare_id, body.equipment_id)
     values = body.model_dump(exclude={"client_id", "source_key"})
     # A caller cannot masquerade as a system check or replace a check's note.
@@ -199,6 +200,7 @@ def create_issue(body: IssueIn, db: Session = Depends(get_db), user: User = Depe
 def update_issue(issue_id: int, body: IssueUpdate, db: Session = Depends(get_db),
                  user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     who = _who(db, user, dept, "spare.manage")
+    spare_service.lock_catalog(db, dept)  # 先车间、再异常和备件，和批量处理、自检、合并、撤销同序
     row = db.scalar(service.visible_query(who, dept).where(SpareIssue.id == issue_id).with_for_update())
     if row is None:
         raise HTTPException(404)
