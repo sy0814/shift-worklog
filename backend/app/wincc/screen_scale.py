@@ -49,6 +49,11 @@ def shown(db, plant_id):
     return out
 
 
+def fitting(displays, pid, own, spec_unit):
+    """这个点在单位对得上的画面里用过的倍率。"""
+    return {mul for mul, label in displays.get(pid, ()) if (label or unit(own)) in ("", unit(spec_unit)) or not spec_unit}
+
+
 def choose(displays, points, spec_unit):
     """(倍率, 问题)。points = {点号: 测点自己的单位}。没有画面显示过 = (None, None)。
 
@@ -56,8 +61,7 @@ def choose(displays, points, spec_unit):
     """
     found, wrong, missing = set(), False, False
     for pid, own in points.items():
-        every = displays.get(pid, ())
-        fits = {mul for mul, label in every if (label or unit(own)) in ("", unit(spec_unit)) or not spec_unit}
+        every, fits = displays.get(pid, ()), fitting(displays, pid, own, spec_unit)
         found |= fits
         wrong = wrong or bool(every) and not fits
         missing = missing or not every
@@ -91,10 +95,40 @@ def resolve(db, setup, slots, specs):
                 issues[key] = issue
         elif mul is not None and abs(mul - slot.get("scale", 1)) > 1e-9 * mul:
             issues[key] = "screen"  # 人填的优先，但和画面不一样要提示
-        elif issue == "scale" and slot.get("scale", 1) not in {m for i in points for m, _ in displays.get(i, ())}:
+        elif issue == "scale" and slot.get("scale", 1) not in {
+                m for i, own in points.items() for m in fitting(displays, i, own, specs[key]["unit"])}:
             issues[key] = "screen"  # 几张画面不一样，填的和哪张都对不上
         elif issue == "unit" and slot.get("scale", 1) == 1:
             issues[key] = issue
+    return out, issues
+
+
+def each(db, plant_id, slots, units):
+    """工艺分析用：一项里的几个点是相加的，各用各的倍率。返回 ({项: {点号: 倍率}}, {项: 问题})。
+
+    有点说不准时整项是 None：少算一路，总量就是错的。
+    """
+    picked = {k: v for k, v in slots.items() if k in units and v.get("points")}
+    ids = {i for v in picked.values() for i in v["points"]}
+    own = dict(db.execute(select(WinccPoint.id, WinccPoint.unit)
+                          .where(WinccPoint.id.in_(ids), scope.source_in(db, plant_id))).all())
+    displays = shown(db, plant_id) if own else {}
+    out, issues = {}, {}
+    for key, slot in picked.items():
+        got = {i: choose(displays, {i: own[i]}, units[key]) for i in slot["points"] if i in own}
+        known, kinds = {mul for mul, _ in got.values() if mul is not None}, {issue for _, issue in got.values()}
+        if follows(slot):
+            unclear = "scale" in kinds or (known - {1} and len([1 for mul, _ in got.values() if mul is None]))
+            out[key] = None if unclear else {i: got[i][0] or 1 if i in got else 1 for i in slot["points"]}
+            if unclear or "unit" in kinds:
+                issues[key] = "scale" if unclear else "unit"
+            continue
+        scale = slot.get("scale", 1)
+        out[key] = dict.fromkeys(slot["points"], scale)
+        odd = any(abs(mul - scale) > 1e-9 * mul for mul in known) or any(
+            issue == "scale" and scale not in fitting(displays, i, own[i], units[key]) for i, (_, issue) in got.items())
+        if odd or ("unit" in kinds and scale == 1):
+            issues[key] = "screen" if odd else "unit"
     return out, issues
 
 

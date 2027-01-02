@@ -735,7 +735,7 @@ Thresholds are pilot values to be confirmed on site; they do not replace manufac
 
 **Analysis: process (grinding)**: “Analysis → Process analysis”.
 
-1. “New circuit”: choose the mill (its running signal), the feed belt (by default the hourly MES weights on the belt 7 panel), the process points you have (power, speed, water, density, cyclone pressure, sump level), the goal and the P80 limit.
+1. “New circuit”: choose the mill (its running signal), the feed belt (by default the hourly MES weights on the belt 7 panel), the process points you have (power, speed, water, density, cyclone pressure, sump level; an empty scale = as on the screen), the goal and the P80 limit.
 2. “Add record” or “Import CSV” for lab results (sample and result time, P80, F80, solids, ore type) and ball additions.
 3. Shows run hours, tonnes, t/h, kWh/t, water ratio and P80 per shift with trends, compared with the better shifts at similar conditions.
 4. **Without enough P80 data there is no advice**, only the comparison. Advice is for process engineers to review; nothing on site is changed. Tonnage counts about two hours after MES writes it.
