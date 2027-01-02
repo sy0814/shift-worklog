@@ -18,7 +18,7 @@ from itertools import chain, groupby
 from pathlib import Path
 from typing import BinaryIO
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -529,7 +529,18 @@ def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int 
         name = f"{doc.title} {doc.title_zh or ''} {doc.title_en or ''} {doc.title_sr or ''} {doc.filename}".lower()
         matches.append((sum(len(t) for t in terms if t.lower() in name), doc))
     matches.sort(key=lambda pair: -pair[0])
-    extra = [{"doc_id": d.id, "doc": getattr(d, f"title_{lang}", None) or d.title,
-              "filename": d.filename, "equipment_id": d.equipment_id, "page": None,
-              "text": "Filename/title match only. No matching passage."} for _, d in matches[:limit]]
-    return out + extra
+    return out + [_file_row(d, lang, "Filename/title match only. No matching passage.") for _, d in matches[:limit]]
+
+
+def _file_row(d: EquipmentDoc, lang: str, text: str) -> dict:
+    """没有正文段落的一条结果，字段和正文命中的一样。"""
+    return {"doc_id": d.id, "doc": getattr(d, f"title_{lang}", None) or d.title,
+            "filename": d.filename, "equipment_id": d.equipment_id, "page": None, "text": text}
+
+
+def list_docs(db: Session, equipment_ids: list[int], limit: int = 20, lang: str = "zh") -> tuple[list[dict], int]:
+    """这些设备的有效资料，新的在前，不看关键词。返回（最多 limit 条，总数）。"""
+    where = (EquipmentDoc.is_active.is_(True), EquipmentDoc.equipment_id.in_(equipment_ids or [-1]))
+    total = db.scalar(select(func.count()).select_from(EquipmentDoc).where(*where))
+    docs = db.scalars(select(EquipmentDoc).where(*where).order_by(EquipmentDoc.id.desc()).limit(limit))
+    return [_file_row(d, lang, "Listed only, not a keyword match.") for d in docs], total

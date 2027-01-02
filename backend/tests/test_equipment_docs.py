@@ -225,3 +225,46 @@ def test_cad_migration(engine):
         assert c.execute(text("SELECT text_status, text_chars FROM equipment_docs ORDER BY id")).all() == [
             ("none", 0), ("none", 0), ("ok", 3)]
         assert c.execute(text("SELECT doc_id FROM equipment_doc_chunks")).scalars().all() == [3, 3]
+
+
+@pytest.mark.parametrize("lang, query, title", [
+    ("zh", "图纸", "液压原理图"), ("sr", "crteži", "Hidraulična šema"), ("en", "drawings", "Hydraulic diagram")])
+def test_assistant_lists_docs_of_equipment(client, admin_h, equip, lang, query, title, monkeypatch):
+    from app import assistant, permissions
+    from app.models import User
+    code = equip["code"]
+    root = f"/api/equipment/{equip['id']}/docs"
+    keep, gone = (client.post(root, headers=admin_h, files={"file": (n, n.encode())}).json()["id"] for n in ("a.png", "b.png"))
+    client.delete(f"/api/equipment/docs/{gone}", headers=admin_h)
+    # 编号只是多一位的另一台设备，不能混进来
+    near = client.post("/api/equipment", headers=admin_h, json={"code": code + "0", "name": {"en": "Near"}, "lang": "en"}).json()
+    client.post(f"/api/equipment/{near['id']}/docs", headers=admin_h, files={"file": ("near.png", b"near")})
+    with SessionLocal() as db:
+        d = db.get(EquipmentDoc, keep)
+        d.title_zh, d.title_sr, d.title_en = "液压原理图", "Hidraulična šema", "Hydraulic diagram"
+        db.commit()
+        admin = db.get(User, 1)
+
+        def ask(*args):
+            ctx = assistant.Ctx(db, admin, permissions.who(db, admin), equip["department_id"], lang)
+            return assistant.tool_search_documents(ctx, *args), ctx.sources
+
+        hit, hit_sources = ask(title, code)  # 关键词命中的照旧，不是列表
+        assert "listing" not in hit and "note" not in hit
+        for args in (("", code), (code.lower(), code), (query, code), (code, "Slurry pump " + code)):
+            r, sources = ask(*args)
+            row, = r["results"]
+            assert row["doc_id"] == keep and row["doc"] == title and row["equipment"].startswith(code + " ")
+            assert r["listing"] and r["total"] == 1 and not r["truncated"] and "not keyword matches" in r["note"]
+            assert ("No document matches" in r["note"]) == (args[0] == query)
+            assert row.keys() == hit["results"][0].keys() and sources == hit_sources
+        # 没给设备时不列
+        assert ask("")[0]["results"] == [] and ask("nothing-like-this")[0]["results"] == []
+
+        # 超过上限：新的在前，标明截断
+        new = client.post(root, headers=admin_h, files={"file": ("c.png", b"c")}).json()["id"]
+        db.rollback()
+        monkeypatch.setattr(assistant, "DOC_LIST", 1)
+        r, sources = ask("", code)
+        assert [x["doc_id"] for x in r["results"]] == [new] and list(sources) == [("doc", new, None)]
+        assert r["truncated"] and r["total"] == 2 and "Showing 1 of 2" in r["note"]
