@@ -130,7 +130,7 @@
     /** 选着自己能改的推送组 = 改名称和给谁看；其他 = 把现在这几条曲线推送成新的一组 */
     const share = (g, was = T.group) => A.lib.share('trend', g?.item?.can_edit ? g.item : null, { names: g ? g.item?.names || { [A.code()]: g.name } : {}, data: lastBody() }, r => reShared(r, was)).catch(A.fail);
     const putShared = async x => { const was = T.group; await reShared(await A.call('/library/' + x.id, { method: 'PUT', body: { rev: x.rev, data: lastBody() } }), was); };
-    const delShared = async x => { if (!await A.ask(t('lbDel', { x: A.lib.say(x.names) }), t('del'), true)) return; await A.call(`/library/${x.id}?rev=${x.rev}`, { method: 'DELETE' }); shared = shared.filter(y => y.id !== x.id); if (here()) drawGroups(); };
+    const delShared = async x => { if (!await A.ask(t('lbDel', { x: A.lib.say(x.names) }), t('del'), true)) return; await A.call(`/library/${x.id}?rev=${x.rev}`, { method: 'DELETE' }); sharedTurn++; /* 路上的旧名单作废 */ shared = shared.filter(y => y.id !== x.id); if (here()) drawGroups(); };
     const sortGroups = () => { groups.sort((a, b) => a.name.localeCompare(b.name, A.locale())); if (here()) drawGroups(); };
     async function putGroup(g, name, body = lastBody()) { const was = T.group, r = await A.call('/trend-groups' + (g ? '/' + g.id : ''), { method: g ? 'PUT' : 'POST', body: { ...body, name } }); groups = [...groups.filter(x => x.id !== r.id), r]; if (T.group === was) T.group = 'p:' + r.id; sortGroups(); }
     async function delGroup(g) { if (!await A.ask(t('delGroup', { x: g.name }), t('del'), true)) return; await A.call('/trend-groups/' + g.id, { method: 'DELETE' }); groups = groups.filter(x => x.id !== g.id); sortGroups(); }

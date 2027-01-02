@@ -116,7 +116,7 @@
     const title = x => say(x.names) || t('tpNoName');
     /** 随机编号：删掉的编号不能再给别的量用，设备上还绑着它的点 */
     const fresh = () => 'x' + Array.from(crypto.getRandomValues(new Uint8Array(9)), b => (b % 36).toString(36)).join('');
-    const sources = () => data.diffs.forEach(x => made.get(x)?.draw()); // 测量项变了，差值能选的也跟着变
+    const sources = () => data.diffs.forEach(x => x.refill?.()); // 测量项变了，差值能选的也跟着变
     const field = (text, ...kids) => h('div', { class: 'tpField' }, h('span', {}, t(text)), h('div', { class: 'row' }, kids.flat(2)));
     const num = (o, k, more) => A.number(o[k], v => { o[k] = v; o.touch?.(); }, { class: 'hlNum', disabled: off, ...more });
     const judge = (o, redraw) => [field('tpJudge', h('select', { 'aria-label': t('tpJudge'), onchange: e => { o.judge = e.target.value || null; if (!o.judge) o.limit = o.min_delta = null; else if (!pct(o.judge)) o.min_delta = null; redraw(true); } }, opts(JUDGES.map(j => [j, t('j_' + j)]), o.judge))),
@@ -138,7 +138,8 @@
       field('tpWords', h('textarea', { rows: 2, 'aria-label': t('tpWords'), value: o.words.join('\n'), onchange: e => { o.words = e.target.value.split('\n').map(x => x.trim().slice(0, 40)).filter(Boolean).slice(0, 8); e.target.value = o.words.join('\n'); } }), h('small', { class: 'muted' }, t('tpWordsNote'))),
     ], () => { const d = data.diffs.find(x => x.of.includes(o.key)); return d && t('tpUsed', { x: title(d) }); });
     const diffCard = o => card(o, data.diffs, redraw => {
-      const list = data.items.filter(x => x.kind !== 'bool' && (o.op === 'diff' || x.multi)), pick = i => h('select', { 'aria-label': t('tpOf'), onchange: e => { o.of[i] = e.target.value; const src = data.items.find(x => x.key === e.target.value); if (src) { o.unit = src.unit; o.group = src.group === 'work' ? o.group : src.group; } redraw(true); } }, h('option', { value: '' }, '—'), opts(list.map(x => [x.key, title(x)]), o.of[i]));
+      const choices = i => [h('option', { value: '' }, '—'), ...opts(data.items.filter(x => x.kind !== 'bool' && (o.op === 'diff' || x.multi)).map(x => [x.key, title(x)]), o.of[i])], picks = [], pick = i => picks[i] = h('select', { 'aria-label': t('tpOf'), onchange: e => { o.of[i] = e.target.value; const src = data.items.find(x => x.key === e.target.value); if (src) { o.unit = src.unit; o.group = src.group === 'work' ? o.group : src.group; } redraw(true); } }, choices(i));
+      Object.defineProperty(o, 'refill', { value: () => picks.forEach((s, i) => s.replaceChildren(...choices(i))), configurable: true }); // 只换下拉里的选项，别的框正填着的不动
       return [field('tpOp', h('select', { 'aria-label': t('tpOp'), onchange: e => { o.op = e.target.value; o.of = o.op === 'diff' ? ['', ''] : ['']; redraw(true); } }, opts(['diff', 'spread'].map(x => [x, t('op_' + x)]), o.op))),
         field('tpOf', pick(0), o.op === 'diff' && ['−', pick(1)]), ...judge(o, redraw)];
     });
@@ -172,7 +173,7 @@
   // ---- 模板列表（智能分析 → 分析模板） ----
   L.page = async (box, here) => {
     const list = h('div', { class: 'tpList' }), top = h('div', { class: 'row gap' });
-    const load = async () => { const r = await L.list('template'); if (here()) draw(r); };
+    let turn = 0; const load = async () => { const mine = ++turn, r = await L.list('template'); if (here() && mine === turn) draw(r); };
     const again = () => load().catch(A.fail);
     function draw({ items, can_create }) {
       top.replaceChildren(h('p', { class: 'muted grow' }, t('tpNote')), can_create && h('button', { class: 'primary', onclick: () => L.edit(null, { names: {}, data: { items: [], diffs: [] } }, again) }, t('tpNew')) || '');
