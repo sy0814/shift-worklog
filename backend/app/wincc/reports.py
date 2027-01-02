@@ -163,7 +163,11 @@ def screen_names(db, pid, lang, screens=None):
             own = "" if o.get("type") == "text" else text(o)
             for var in variables:
                 point = var.get("point")
-                if isinstance(point, int) and text(var):
+                if isinstance(point, int) and isinstance(var.get("bit"), int):  # 状态环按位看的状态字，不算均值
+                    entry = (var["bit"], False, " ".join(filter(None, (own, text(var)))) or f"bit {var['bit']}")
+                    if entry not in bits.setdefault(point, []):
+                        bits[point].append(entry)
+                elif isinstance(point, int) and text(var):
                     by_var.setdefault(point, " ".join(filter(None, (own, text(var)))))
                     valued.add(point)
             bind = o.get("bind") or {}

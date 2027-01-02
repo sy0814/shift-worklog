@@ -1,6 +1,7 @@
 """问答语言、图纸引用和查看历史时的权限。只用虚构资料和模拟回答。"""
 
 import json
+import re
 
 import httpx
 import pytest
@@ -199,15 +200,35 @@ def test_titles_with_names_are_masked_every_round(client, leader_h, equip, monke
     url = "/api/assistant/ask"
     got = ok(client.post(url, headers=leader_h, json={"question": "Which manuals?", "lang": "en"}))
     assert got["answer"] == f"See [{title}](#doc-{did})"  # 用户看到的仍是原标题
-    long = "x" * 1970 + got["answer"]  # 截断处正好落在链接里
+    long = "x" * 1993 + " Demo Probni " + got["answer"]  # 截断处正好落在姓名里
     for text in (got["answer"], long):
         replies[:] = [{"content": "ok"}]
-        ok(client.post(url, headers=leader_h, json={"question": "And then?", "lang": "en", "history": [
+        ok(client.post(url, headers=leader_h, json={"question": f"And {title}?", "lang": "en", "history": [
             {"role": "user", "content": "Which manuals?"}, {"role": "assistant", "content": text}]}))
     assert len(sent) == 4 and f"#doc-{did}" in sent[1] and f"#doc-{did}" in sent[2]
-    assert not [s for s in sent if "probni" in s.lower()]
+    assert not [s for s in sent if "demo p" in s.lower() or "probni" in s.lower()]
 
-    sent.clear()
-    replies[:] = [{"content": json.dumps({"zh": "手册", "sr": "Uputstvo", "en": "Manual"})}] * 3
+    # 模型照抄带代号的完整链接时，用户看到的也是原标题
+    def copy(request):
+        body = request.content.decode()
+        sent.append(body)
+        code = re.search(r"manual_NAME_X\d+\.pdf", body)
+        return httpx.Response(200, json={"choices": [{"message": {"content": f"[{code[0]}](#doc-{did})"}}]})
+
+    monkeypatch.setattr(translation_service, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(copy)))
+    assert ok(client.post(url, headers=leader_h, json={"question": title, "lang": "en"}))["answer"] == f"[{title}](#doc-{did})"
+
+    # 翻译：发出去的没有真名，入库的译文换回原样
+    def translate(request):
+        body = json.loads(request.content)["messages"][-1]["content"]
+        sent.append(body)
+        code = re.search(r"NAME_X\d+", body)[0]
+        out = {"source_lang": "en", "zh": f"手册_{code}", "sr": f"Uputstvo_{code}", "en": title}
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(out)}}]})
+
+    monkeypatch.setattr(translation_service, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(translate)))
     translation_service.translate_doc(did)
-    assert sent and not [s for s in sent if "probni" in s.lower()]
+    with SessionLocal() as db:
+        doc = db.get(EquipmentDoc, did)
+        assert (doc.title_zh, doc.title_sr) == ("手册_Demo_Probni", "Uputstvo_Demo_Probni")
+    assert not [s for s in sent if "probni" in s.lower()]

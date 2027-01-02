@@ -89,8 +89,18 @@ class Ctx:
     def worker_name(self, worker):
         return self.mask.worker(worker.id) if self.mask else worker.name
 
+    def cut(self, text, start, end):
+        """截一段，但不切在姓名、编号中间：切成半个，出口就认不出来了。名单一次提问只读一遍。"""
+        if start <= 0 and end >= len(text):
+            return text
+        if self._cutter is None:
+            self._cutter = outbound.content_redactor()
+        return self._cutter.window(text, start, end)
+
+    _cutter = None
+
     def excerpt(self, text, start, size):
-        return self.mask.excerpt(text, start, size) if self.mask else text[start:start + size]
+        return self.mask.excerpt(text, start, size) if self.mask else self.cut(text, start, start + size)
 
     def history_equipment(self, name):
         return _equipment_ids(self, name, 3)
@@ -315,26 +325,12 @@ def tool_search_tasks(ctx: Ctx, keyword: str = "", equipment: str = "", worker: 
     return {"total": total, "items": _rows(ctx, tasks), **({"note": "; ".join(notes)} if notes else {})}
 
 
-def _plain_titles(ctx: Ctx):
-    """给模型看的资料标题：下划线连着的姓名、编号拆开，出口才认得出来脱敏。有下划线时才读名单，一次查询只读一遍。"""
-    clean = None
-
-    def plain(title: str) -> str:
-        nonlocal clean
-        if ctx.mask or "_" not in title:  # 外部接口有自己的遮盖
-            return title
-        clean = clean or outbound.file_names()
-        return clean(title)
-
-    return plain
-
-
 def tool_equipment_history(ctx: Ctx, equipment: str, days: int = 180) -> dict:
     es = ctx.history_equipment(equipment)
     if not es:
         return {"note": f"no equipment matches '{equipment}'"}
     since = ctx.now.date() - timedelta(days=max(7, min(int(days or 180), 1095)))
-    out, plain = [], _plain_titles(ctx)
+    out = []
     for e in es:
         base = _visible(ctx, select(Task).options(selectinload(Task.workers))).where(
             task_equipment.matches([e.id]), Task.shift_date >= since, Task.status != "handed_over")
@@ -357,7 +353,7 @@ def tool_equipment_history(ctx: Ctx, equipment: str, days: int = 180) -> dict:
         for doc in ctx.db.scalars(select(EquipmentDoc).where(
                 EquipmentDoc.equipment_id == e.id, EquipmentDoc.is_active.is_(True))):
             source = doc_source(doc, e.code, ctx.lang)
-            docs.append({"title": plain(source["title"]), "link": f"#doc-{doc.id}"})
+            docs.append({"title": source["title"], "link": f"#doc-{doc.id}"})
             ctx.sources[("doc", doc.id, None)] = source
         out.append({
             "code": e.code, "plant_id": e.plant_id, "name": _l(e, "name", ctx.lang), "area": _l(e, "area", ctx.lang), "model": e.model,
@@ -549,17 +545,6 @@ def plain_doc_links(answer: str) -> str:
     return _REFERENCE.sub(lambda m: re.sub(r"\\([\\\[\]])", r"\1", m["label"]) if m["doc"] else m[0], answer)
 
 
-def _plain_links(answer: str, plain) -> str:
-    """历史回答里资料链接的标题是原文，再发出去前和工具结果一样处理。"""
-    def replace(m):
-        if not m["doc"]:
-            return m[0]
-        a, b = m.start("label") - m.start(), m.end("label") - m.start()
-        return m[0][:a] + plain(m["label"]) + m[0][b:]
-
-    return _REFERENCE.sub(replace, answer)
-
-
 def _hide_points(ctx: Ctx, text: str) -> str:
     """历史回答里换回过的点名，再发出去前去掉。"""
     known = set()
@@ -650,7 +635,7 @@ def tool_search_documents(ctx: Ctx, query: str = "", equipment: str = "") -> dic
     # 看过的设备：没命中时两组都搜过，任何一组没查全都要说明
     hits, total, used = [], 0, max(groups[:1] if coded or not query else groups, key=len, default=[])
     for n, ids in enumerate([] if coded else scopes):
-        hits = knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang, mask=ctx.mask)
+        hits = knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang, mask=ctx.mask, cut=ctx.cut)
         if hits:
             used = groups[n] if groups else []
             break
@@ -671,9 +656,6 @@ def tool_search_documents(ctx: Ctx, query: str = "", equipment: str = "") -> dic
         ctx.sources[("doc", h["doc_id"], h["page"])] = {
             "type": "doc", "id": h["doc_id"], "title": h["doc"], "filename": h["filename"],
             "equipment": h["equipment"], "page": h["page"]}
-    plain = _plain_titles(ctx)
-    for h in hits:
-        h["doc"], h["filename"] = plain(h["doc"]), plain(h["filename"])
     more = len(used) > DOC_EQUIPMENT
     notes = []
     if total:
@@ -1085,7 +1067,7 @@ def run_tool(ctx: Ctx, name: str, raw_args: str) -> str:
         ctx.db.rollback()
         return json.dumps({"error": "query failed"})
     text = json.dumps(result, ensure_ascii=False, default=str)
-    return text if len(text) <= RESULT_CHARS else text[:RESULT_CHARS] + '…"(truncated)'
+    return text if len(text) <= RESULT_CHARS else ctx.cut(text, 0, RESULT_CHARS) + '…"(truncated)'
 
 
 def _remaining(deadline: float) -> float:
@@ -1138,13 +1120,9 @@ def ask(ctx: Ctx, question: str, history: list[dict]) -> tuple[str, int]:
         raise AssistantError("closed for external AI services")
     model, extra = cfg.use("assistant")
     messages = [{"role": "system", "content": _system(ctx)}]
-    plain = _plain_titles(ctx)
     for m in history[-HISTORY_TURNS * 2:]:
         if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str):
-            content = m["content"]
-            if m["role"] == "assistant":  # 先处理再截断，链接截成半条就认不出了
-                content = _plain_links(content, plain)
-            content = content[:2000]
+            content = ctx.cut(m["content"], 0, 2000)
             messages.append({"role": m["role"], "content": _hide_points(ctx, content) if m["role"] == "assistant" else content})
     messages.append({"role": "user", "content": question})
     tokens = 0

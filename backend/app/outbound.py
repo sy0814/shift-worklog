@@ -96,10 +96,23 @@ def _people() -> tuple[list[str], list[str]]:
             [n.strip() for n in numbers if n and n.strip()])
 
 
+# 下划线当空格再认一遍时不动的：已经换好的代号、JSON 里的字段名
+_KEEP = re.compile(r'(?:NAME|NO|TAG|MAIL|TEL|ID|IP|MAC)_X\d{2,}|PERSON_\d{2,}|"[a-z][a-z0-9_]*"(?=\s*:)|_')
+
+
+def _spaced(text: str) -> str:
+    """下划线换成空格，一个字换一个字，位置不变。"""
+    return _KEEP.sub(lambda m: " " if m[0] == "_" else m[0], text)
+
+
 class Redactor:
     """一次请求用一个：同样的内容按同样的顺序得到同样的代号。"""
 
-    def __init__(self, names: list[str], numbers: list[str], things: list[str] = ()):
+    def __init__(self, names: list[str], numbers: list[str], things: list[str] = (), *, loose: bool = False):
+        self._known = names, numbers, things
+        self._loose: list[re.Pattern] | None = None
+        # loose：给 _spaced 之后的文字用，名字中间几个空格都算
+        esc = (lambda t: re.escape(t).replace("\\ ", " +")) if loose else re.escape
         self.real: dict[str, str] = {}  # 代号 → 原文
         self._code: dict[str, str] = {}
         self._alias: dict[str, str] = {}  # 名字的拼音写法 → 原名
@@ -117,24 +130,32 @@ class Redactor:
         groups = list(_PATTERNS)
         if written:
             # 很短的名字按原样大小写认（不然会换掉正文里的普通单词）；其余不分大小写
-            alts = [re.escape(n) if pseudonym._CJK.search(n)
-                    else f"(?<![{_W}])" + (f"(?i:{re.escape(n)})" if len(n) >= 4 else re.escape(n)) + f"(?![{_W}])"
+            alts = [esc(n) if pseudonym._CJK.search(n)
+                    else f"(?<![{_W}])" + (f"(?i:{esc(n)})" if len(n) >= 4 else esc(n)) + f"(?![{_W}])"
                     for n in sorted(written, key=len, reverse=True)]
             groups.append(("NAME", "|".join(alts)))
         if numbers:
             numbers = sorted(numbers, key=len, reverse=True)
             end = r"(?![A-Za-z0-9_-]|\.\d)"
-            alts = [r"(?<![A-Za-z0-9_.-])" + re.escape(n) + end for n in numbers if len(n) >= 3]
-            alts += [f"(?<={re.escape(label)})" + re.escape(n) + end for n in numbers if len(n) < 3 for label in _LABELS]
+            alts = [r"(?<![A-Za-z0-9_.-])" + esc(n) + end for n in numbers if len(n) >= 3]
+            alts += [f"(?<={re.escape(label)})" + esc(n) + end for n in numbers if len(n) < 3 for label in _LABELS]
             groups.append(("NO", "|".join(alts)))
         if things:  # 中文开头 / 结尾的设备名紧挨着中文也要认；编号不能只认出半截
             things = sorted(things, key=len, reverse=True)
-            alts = [(f"(?<![{_W}])" if re.match(f"[{_W}]", t) else "") + f"(?i:{re.escape(t)})"
+            alts = [(f"(?<![{_W}])" if re.match(f"[{_W}]", t) else "") + f"(?i:{esc(t)})"
                     + (f"(?![{_W}]|-[0-9A-Za-z])" if re.search(f"[{_W}]$", t) else "") for t in things if not _short(t)]
-            alts += [f"(?<={re.escape(label)})(?i:{re.escape(t)})(?![A-Za-z0-9_-]|\\.\\d)"
+            alts += [f"(?<={re.escape(label)})(?i:{esc(t)})(?![A-Za-z0-9_-]|\\.\\d)"
                      for t in things if _short(t) for label in _THING_LABELS]
             groups.append(("TAG", "|".join(alts)))
         self._re = re.compile("|".join(f"(?P<{k}>{p})" for k, p in groups))
+
+    def _joined(self) -> list[re.Pattern]:
+        """认 manual_姓名.pdf、BM-901_wiring.dwg 这种下划线连着的。编号在前：PUMP_01 不当成账号 pump。"""
+        if self._loose is None:
+            names, numbers, things = ([" ".join(t.replace("_", " ").split()) for t in known] for known in self._known)
+            self._loose = [Redactor([], [], [t for t in things if t], loose=True)._re,
+                           Redactor([n for n in names if n], [n for n in numbers if n], loose=True)._re]
+        return self._loose
 
     def _replace(self, m: re.Match) -> str:
         kind, value = m.lastgroup, m.group(0)
@@ -144,25 +165,55 @@ class Redactor:
             if len(value.rstrip(":")) < 3 or not _ip(value):
                 return value
             kind = "IP"
+        return self._coded(kind, value)
+
+    def _coded(self, kind: str, value: str) -> str:
         code = self._code.get(value)
         if code is None:
             code = self._code[value] = f"{kind}_X{sum(c.startswith(kind + '_') for c in self.real) + 1:02d}"
             self.real[code] = value
         return code
 
-    def mask(self, text: str) -> str:
-        return self._re.sub(self._replace, text)
+    def mask(self, text: str, *, joined: bool = True) -> str:
+        text = self._re.sub(self._replace, text)
+        if not joined or "_" not in text:
+            return text
+        for known in self._joined():
+            out, at = [], 0
+            for m in known.finditer(_spaced(text)):
+                a, b = m.span()
+                if a == b or (m.lastgroup == "IPSIX" and not _ip(m[0])):
+                    continue
+                # 代号对应原样的写法（带下划线），换回来和原文件名一字不差
+                out += [text[at:a], self._coded("IP" if m.lastgroup == "IPSIX" else m.lastgroup, text[a:b])]
+                at = b
+            text = "".join(out) + text[at:]
+        return text
+
+    def window(self, text: str, start: int, end: int) -> str:
+        """text[start:end]，但不切在姓名、编号中间：切成半个就认不出、会原样发出去。"""
+        if start <= 0 and end >= len(text):
+            return text
+        lo, hi = start, end
+        for known, s in ((self._re, text), *((k, _spaced(text)) for k in (self._joined() if "_" in text else ()))):
+            for m in known.finditer(s):
+                if m.start() < start < m.end():
+                    lo = max(lo, m.end())
+                if m.start() < end < m.end():
+                    hi = min(hi, m.start())
+        return text[lo:max(lo, hi)]
 
     def body(self, body: dict) -> dict:
         """请求内容脱敏后的副本。"""
         messages = []
         for message in body.get("messages", []):
             m = dict(message)
+            joined = m.get("role") != "system"  # 自己写的提示词里的工具名、字段名不拆
             for key in ("content", "reasoning_content"):
                 if isinstance(m.get(key), str):
-                    m[key] = self.mask(m[key])
+                    m[key] = self.mask(m[key], joined=joined)
                 elif isinstance(m.get(key), list):
-                    m[key] = [item | {"text": self.mask(item["text"])}
+                    m[key] = [item | {"text": self.mask(item["text"], joined=joined)}
                               if isinstance(item, dict) and isinstance(item.get("text"), str) else item
                               for item in m[key]]
             if m.get("tool_calls"):
@@ -218,49 +269,6 @@ class Redactor:
                 if isinstance(f, dict) and isinstance(f.get("arguments"), str):
                     f["arguments"] = self.restore(f["arguments"])
         return reply
-
-
-def file_names():
-    """返回一个函数，处理给模型看的资料标题和文件名：manual_姓名.pdf、BM-901_wiring.dwg 里的下划线
-    挡住了上面的规则，把紧挨着姓名、工号、电话、地址、编号的下划线换成空格，出口和飞书就都认得出。
-    只用在标题和文件名上；正文、提示词和字段名里的下划线不动。"""
-    def plain(t: str) -> str:
-        return " ".join(t.replace("_", " ").split())
-
-    names, numbers = _people()
-    things = _things(False)
-    def forms(known) -> list[str]:
-        return sorted({plain(t) for t in known} | {t.replace("_", " ") for t in known})
-
-    people = Redactor(forms(names), forms(numbers), [])
-    tags = Redactor([], [], forms(things))
-    # 库里登记的写法：本来就带下划线的账号、编号照登记的写，出口才认得出
-    steps = [(r, {plain(t).casefold(): t for t in known}, {t.casefold() for t in known})
-             for r, known in ((tags, things), (people, [*names, *numbers]))]  # 完整的编号优先，PUMP_01 不当成账号 pump
-    # 连着几个下划线的并成一个；登记的写法本来就这样的保留
-    runs = re.compile("|".join([*(f"(?i:{re.escape(t)})" for t in sorted(
-        {t for t in (*names, *numbers, *things) if "__" in t}, key=len, reverse=True)), "_{2,}"]))
-
-    def clean(text: str) -> str:
-        if "_" not in text:
-            return text
-        text = runs.sub(lambda m: m.group() if m.group().strip("_") else "_", text)
-        spaced, out = text.replace("_", " "), list(text)  # 一个字换一个字，位置不变
-        used = [False] * len(text)
-        for r, written, known in steps:
-            for m in r._re.finditer(spaced):
-                a, b = m.span()
-                if a == b or any(used[a:b]) or (m.lastgroup == "IPSIX" and not _ip(m.group())):
-                    continue
-                used[a:b] = [True] * (b - a)
-                if text[a:b].casefold() not in known:
-                    out[a] = written.get(plain(m.group()).casefold(), spaced[a:b])
-                    out[a + 1:b] = [""] * (b - a - 1)
-                for i in (a - 1, b):
-                    if 0 <= i < len(text) and text[i] == "_" and not used[i]:
-                        out[i] = " "
-        return "".join(out)
-    return clean
 
 
 _PLACEHOLDER = {"NAME": "［人名］", "NO": "［工号］", "MAIL": "［邮箱］", "TEL": "［电话］", "ID": "［证件号］",
