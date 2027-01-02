@@ -96,7 +96,15 @@ class _Context(assistant.Ctx):
         if any(self.mask.forbidden(params[k]) for k in ("keyword", "team", "query", "equipment") if params.get(k)):
             raise HTTPException(422, "names are hidden in this api")
         self.lang = args.lang
-        return {"data": self.mask.clean(fn(self, **params))}
+        data = fn(self, **params)
+        # 资料链接只在 AI 问答网页里能点，对外保持原来的格式：documents 是名称列表，段落没有 link
+        if fn is assistant.tool_search_documents:
+            for hit in data.get("results", []):
+                hit.pop("link", None)
+        elif fn is assistant.tool_equipment_history:
+            for e in data.get("equipment", []):
+                e["documents"] = [d["title"] for d in e["documents"]]
+        return {"data": self.mask.clean(data)}
 
 
 def _access(tool: api_keys.Tool | None = None):

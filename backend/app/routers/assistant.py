@@ -51,6 +51,7 @@ class QuestionOut(BaseModel):
     status: str
     error: str | None
     tools: list[str]
+    docs: list[dict] = Field(default_factory=list)
     rating: int | None
     proposal: dict | None
     created_at: UTCDateTime
@@ -90,9 +91,10 @@ def ask(body: AskIn, db: Session = Depends(get_db), user: User = Depends(get_cur
         AiQuestion.user_id == user.id, AiQuestion.created_at >= utcnow() - timedelta(hours=1)))
     if recent >= PER_HOUR:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too many questions, try again later")
-    ctx = assistant.Ctx(db=db, user=user, who=w, dept=dept, lang=body.lang, company=body.company, plant_id=pid)
     q = body.question.strip()
-    row = AiQuestion(user_id=user.id, department_id=dept, question=q, lang=body.lang, plant_id=None if body.company else pid)
+    lang = assistant.question_lang(q, body.lang)
+    ctx = assistant.Ctx(db=db, user=user, who=w, dept=dept, lang=lang, company=body.company, plant_id=pid)
+    row = AiQuestion(user_id=user.id, department_id=dept, question=q, lang=lang, plant_id=None if body.company else pid)
     # 追问可能直接复述上一轮的设备信息而不再调用工具。每一轮都要核对来源，也沿用台账的可见范围。
     ids = {t.id for t in body.history if t.role == "assistant" and t.id is not None}
     if ids:
@@ -116,7 +118,11 @@ def ask(body: AskIn, db: Session = Depends(get_db), user: User = Depends(get_cur
     db.commit()
     if row.status != "ok":
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"assistant: {row.error}")
-    return AskOut(id=row.id, answer=row.answer, sources=list(ctx.sources.values())[:60], tools=[t["name"] for t in row.tools],
+    sources = list(ctx.sources.values())
+    if len(sources) > 60:  # 前面查了很多任务时，仍要让正文引用的资料能打开
+        cited = assistant.linked_docs(row.answer)
+        sources.sort(key=lambda s: not (s["type"] == "doc" and s["id"] in cited))
+    return AskOut(id=row.id, answer=row.answer, sources=sources[:60], tools=[t["name"] for t in row.tools],
                   proposal=_public(row.proposal))
 
 
@@ -152,10 +158,13 @@ def history(all_users: bool = False, only_bad: bool = False, limit: int = Query(
     if only_bad:
         q = q.where((AiQuestion.rating == -1) | (AiQuestion.status == "failed"))
     rows = db.execute(q.order_by(AiQuestion.created_at.desc()).limit(limit)).all()
+    links = {a.id: assistant.linked_docs(a.answer) for a, _ in rows}
+    docs = assistant.visible_docs(db, {did for ids in links.values() for did in ids}, [equipment_access.visible(w)])
     names = {w.id: w.name for w in db.scalars(select(Worker).where(
         Worker.id.in_({u.worker_id for _, u in rows if u.worker_id} or {-1})))}
     return [QuestionOut(id=a.id, plant_id=a.topology_plant_id or a.plant_id, user=names.get(u.worker_id) or u.username, question=a.question,
                         answer=ai_terms.answer(a.answer, a.lang, a.tools),
+                        docs=[assistant.doc_source(*docs[did], a.lang) for did in links[a.id] if did in docs],
                         status=a.status, error=a.error, tools=[t.get("name", "") for t in (a.tools or [])],
                         rating=a.rating, proposal=_public(a.proposal) if a.user_id == user.id else None,
                         created_at=a.created_at) for a, u in rows]
