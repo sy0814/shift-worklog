@@ -430,8 +430,9 @@ def commit(db: Session, user: User, dept: int, token: str):
     if batch.mode == "catalog":
         from . import equipment_codes
         equipment_codes.lock(db)
-        # Serialize catalog imports per workshop before validating the candidate set.
-        spare_service.lock_catalog(db, dept)
+    # 同车间的导入一个一个来：资料要核对整批，库存要逐个锁备件，两批次序不同会互相等。也挡住自检、合并。
+    spare_service.lock_catalog(db, dept)
+    if batch.mode == "catalog":
         scope = batch.payload.get("scope")
         if scope is None:
             raise HTTPException(409, "spare import changed; preview again")
