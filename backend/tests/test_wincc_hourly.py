@@ -155,11 +155,12 @@ def test_names_come_from_the_screens():
         dict(id="h", type="text", g="g", row=1, col=0, label_zh="轴承温度", bind={}),
         dict(id="v", type="value", g="g", row=1, col=1, bind={"value": 3}),
         dict(id="n", type="value", bind={"value": 4}),
+        dict(id="r", type="cyclonering", label_zh="旋流器", bind={}, vars=[dict(point=5, bit=1, label_zh="1号"), dict(point=6, label_zh="2号")]),
     ]
     db = SimpleNamespace(scalars=lambda query: [SimpleNamespace(data={"items": items})])
     names, words = reports.screen_names(db, None, "zh")
-    assert names == {1: "状态字", 2: "磨机 电流", 3: "轴承温度"}
-    assert words == {1: [(0, False, "磨机"), (3, False, "低压油泵 故障")]}
+    assert names == {1: "状态字", 2: "磨机 电流", 3: "轴承温度", 5: "状态字", 6: "旋流器 2号"}
+    assert words == {1: [(0, False, "磨机"), (3, False, "低压油泵 故障")], 5: [(1, False, "旋流器 1号")]}
     assert reports._word_text(dict(last=9, bits=words[1]), "zh") == "当前动作：磨机、低压油泵 故障"
     assert reports._word_text(dict(last=0, bits=words[1]), "en") == "No signal active now"
 

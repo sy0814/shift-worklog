@@ -163,7 +163,11 @@ def screen_names(db, pid, lang, screens=None):
             own = "" if o.get("type") == "text" else text(o)
             for var in variables:
                 point = var.get("point")
-                if isinstance(point, int) and text(var):
+                if isinstance(point, int) and isinstance(var.get("bit"), int):  # 状态环按位看的状态字，不算均值
+                    entry = (var["bit"], False, " ".join(filter(None, (own, text(var)))) or f"bit {var['bit']}")
+                    if entry not in bits.setdefault(point, []):
+                        bits[point].append(entry)
+                elif isinstance(point, int) and text(var):
                     by_var.setdefault(point, " ".join(filter(None, (own, text(var)))))
                     valued.add(point)
             bind = o.get("bind") or {}
@@ -425,9 +429,9 @@ def _stats(db, report, window, screens=None):
                 point_id=pid,
                 kind=p.kind,
                 unit=p.unit,
-                name=(getattr(p, "name_" + report.lang) or p.alias or found.get(pid)
+                name=(getattr(p, "name_" + report.lang) or p.alias or (words[pid][0][2] if switch and pid in words else found.get(pid))
                       or next(filter(None, (getattr(p, "name_" + x, "") for x in LANGS)), "") or p.item_id),
-                **({"bits": words[pid]} if pid in words else {}),
+                **({"bits": words[pid]} if pid in words and not switch else {}),  # 开关量没有位，和画面一样
                 avg=avg,
                 min=stats.low,
                 max=stats.high,

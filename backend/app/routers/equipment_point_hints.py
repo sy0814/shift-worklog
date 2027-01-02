@@ -86,7 +86,10 @@ def screen_hints(db, who, plant_id):
                         names[pid].update(labels)
             # 变量的标签只属于它自己，不能带到图形的其他绑定上。
             for var in variables:
-                pid = var.get("point")
+                pid, bit = var.get("point"), var.get("bit")
+                if type(pid) is int and type(bit) is int and 0 <= bit <= 31:  # 旋流器组状态环
+                    bits[pid]["run"].add(bit)
+                    bits[pid]["word"].add(("run", bit))
                 if type(pid) is int:
                     names[pid].update(labels | _labels(var))
     return names, bits
