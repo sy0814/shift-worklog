@@ -10,6 +10,7 @@ import spareRecodeMessages from './spareRecodeMessages'
 import roleMessages from './roleMessages'
 import examMessages from './examMessages'
 import feedbackMessages from './feedbackMessages'
+import apiKeyMessages from './apiKeyMessages'
 import feishuMessages from './feishuMessages'
 import feishuChatMessages from './feishuChatMessages'
 import { auditMessages } from './auditMessages'
@@ -28,6 +29,7 @@ const messages = {
     fb: feedbackMessages.zh,
     fsb: feishuMessages.zh,
     fsc: feishuChatMessages.zh,
+    ak: apiKeyMessages.zh,
     activation: { preparing: '准备中', enabled: '已启用', enable: '启用', enableTitle: '启用「{name}」',
       roles: '还没确认的「全公司」角色', checked: '都已确认', times: '班次时间', seen: '已看过', unseen: '还没看过',
       counts: '在用单位 {units} 个，班组 {teams} 个', notice: '清单只作提醒。启用后可以录入业务数据，不能改回准备中。' },
@@ -463,6 +465,7 @@ const messages = {
     fb: feedbackMessages.sr,
     fsb: feishuMessages.sr,
     fsc: feishuChatMessages.sr,
+    ak: apiKeyMessages.sr,
     activation: { preparing: 'U pripremi', enabled: 'Aktivno', enable: 'Aktiviraj', enableTitle: 'Aktivirati „{name}“?',
       roles: 'Nepotvrđene uloge sa pravima za celo preduzeće', checked: 'Sve su potvrđene', times: 'Početak smena', seen: 'Pregledano', unseen: 'Nije pregledano',
       counts: 'Aktivne jedinice ({units}), ekipe ({teams})', notice: 'Spisak služi kao podsetnik. Aktiviranje omogućava unos poslovnih podataka. Povratak u pripremu nije moguć.' },
@@ -898,6 +901,7 @@ const messages = {
     fb: feedbackMessages.en,
     fsb: feishuMessages.en,
     fsc: feishuChatMessages.en,
+    ak: apiKeyMessages.en,
     activation: { preparing: 'In preparation', enabled: 'Active', enable: 'Activate', enableTitle: 'Activate “{name}”?',
       roles: 'Unconfirmed roles with company-wide access', checked: 'All confirmed', times: 'Shift start times', seen: 'Reviewed', unseen: 'Not reviewed',
       counts: 'Active units ({units}), teams ({teams})', notice: 'These checks are reminders. Activation allows business entries and cannot be reversed.' },
@@ -1353,6 +1357,7 @@ for (const lang of ['zh', 'sr', 'en']) {
   messages[lang].log.examImport = examImport
   Object.assign(messages[lang].log.ent, { exam_question: examMessages[lang].entQuestion, exam_import: examMessages[lang].entImport, exam_paper: examMessages[lang].entPaper, exam_settings: examMessages[lang].entSettings })
   Object.assign(messages[lang].log.ent, { spare: spareMessages[lang].title, spare_part: spareMessages[lang].title, spare_issue: spareMessages[lang].issues, spare_usage: spareMessages[lang].usageTitle, spare_movement: spareMessages[lang].records, spare_import: spareMessages[lang].excel })
+  Object.assign(messages[lang].log.ent, { api_key: apiKeyMessages[lang].ent })
   Object.assign(messages[lang].log.ent, { feedback: feedbackMessages[lang].title })
   Object.assign(messages[lang].log.field, { reply: feedbackMessages[lang].reply })
   Object.assign(messages[lang].log.verb, { self_check: { zh: '检查了', sr: 'proverio', en: 'checked' }[lang] })

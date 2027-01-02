@@ -86,6 +86,7 @@ GROUPS = {
     "ai": {
         "ai.ask": ("none", "dept", "plant", "all"),  # AI 问答（查到的数据仍按「看任务」等权限过滤）
         "analysis": ("none", "dept", "plant", "all"),  # AI 工作量分析
+        "api.use": ("none", "dept", "plant", "all"),  # 外部只读接口，仍须核对各项业务权限
     },
     "topology": {
         "topology.view": ("none", "plant", "all"),  # 网络拓扑图：看
@@ -108,8 +109,8 @@ GROUPS = {
 }
 PERMS = {key: scopes for group in GROUPS.values() for key, scopes in group.items()}
 
-# 运营总览、拓扑图和 WinCC 与车间无关：有它不算「全厂范围的角色」，否则车间管理员管不了本车间的人
-NO_DEPT = {*GROUPS["wincc"], *GROUPS["topology"], "overview.view"}
+# 不扩大单位切换范围，也不因代管别的单位而获得这些权限。
+NO_DEPT = {*GROUPS["wincc"], *GROUPS["topology"], "overview.view", "api.use"}
 
 TRANSFER_PERMS = {"equipment.export", "equipment.docs_download", "topology.export", "topology.import",
                   "wincc.export", "wincc.import"}
@@ -146,7 +147,7 @@ def wide_rank(perms: dict | None, ignore: set[str] = NO_DEPT) -> int:
     """跨单位权限的上限。"""
     plant = elevated_plant(perms)
     return max((RANK[v] for k, v in (perms or {}).items()
-                if (v == "all" or k in plant) and k not in ignore), default=0)
+                if (v == "all" or k in plant) and k != "api.use" and k not in ignore), default=0)
 
 
 def factory_wide(perms: dict | None, ignore: set[str] = NO_DEPT) -> bool:
@@ -169,7 +170,7 @@ LEADER_PERMS = {
     "project.manage": "team", "equipment.manage": "dept", "equipment.docs_upload": "dept",
     "equipment.docs_delete": "dept", "equipment.import": "dept", "equipment.retire": "dept",
     "planning.manage": "none", "worker.assign_role": "none", "worker.account": "none", "worker.schedule": "none", "worker.manage": "none", "team.manage": "none", "menu.manage": "none", "role.manage": "none",
-    "analysis": "none", "ai.ask": "dept", "ai.import": "none",
+    "analysis": "none", "ai.ask": "dept", "ai.import": "none", "api.use": "none",
     "topology.view": "all", "topology.edit": "none", "camera.view": "all", "camera.edit": "none",
     "overview.view": "none",
 }
@@ -185,6 +186,7 @@ DEPT_ADMIN_PERMS["equipment.view"] = "plant"
 DEPT_ADMIN_PERMS.update(dict.fromkeys(TRANSFER_PERMS, "none"))  # 导入导出、资料下载须单独授权
 DEPT_ADMIN_PERMS["overview.view"] = "none"  # 看运营总览须单独授权
 DEPT_ADMIN_PERMS["ai.import"] = "none"  # 允许外部识别须单独授权
+DEPT_ADMIN_PERMS["api.use"] = "none"  # 外部接口须单独授权
 DEPT_ADMIN_PERMS["topology.view"] = DEPT_ADMIN_PERMS["camera.view"] = "all"  # 修改拓扑图须单独授权
 
 # 内置角色：班长、副班长、成员、车间管理员（「其他电工」0062 起是普通自定义角色，不再自动补）

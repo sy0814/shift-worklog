@@ -32,6 +32,23 @@ label.check { display:inline-flex; gap:6px; align-items:center; cursor:pointer; 
 .empty { padding:48px 12px; text-align:center; color:var(--ink2); } .empty .row { justify-content:center; margin-top:12px; }
 .scroll { overflow-x:auto; }
 table { border-collapse:collapse; width:100%; background:var(--card); } th,td { padding:6px 10px; border-bottom:1px solid var(--line); text-align:left; } th { position:sticky; top:0; background:var(--soft); font-weight:600; font-size:13px; z-index:1; } td.num,th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; } td.nw { white-space:nowrap; }
+/* 表头跟着内容对齐：这一列有数字格（td.num）就右对齐。写表格时只管给 td 加 num，不用再给 th 加 */
+table:has(> tbody > tr > td.num:nth-child(1)) > thead th:nth-child(1),
+table:has(> tbody > tr > td.num:nth-child(2)) > thead th:nth-child(2),
+table:has(> tbody > tr > td.num:nth-child(3)) > thead th:nth-child(3),
+table:has(> tbody > tr > td.num:nth-child(4)) > thead th:nth-child(4),
+table:has(> tbody > tr > td.num:nth-child(5)) > thead th:nth-child(5),
+table:has(> tbody > tr > td.num:nth-child(6)) > thead th:nth-child(6),
+table:has(> tbody > tr > td.num:nth-child(7)) > thead th:nth-child(7),
+table:has(> tbody > tr > td.num:nth-child(8)) > thead th:nth-child(8),
+table:has(> tbody > tr > td.num:nth-child(9)) > thead th:nth-child(9),
+table:has(> tbody > tr > td.num:nth-child(10)) > thead th:nth-child(10),
+table:has(> tbody > tr > td.num:nth-child(11)) > thead th:nth-child(11),
+table:has(> tbody > tr > td.num:nth-child(12)) > thead th:nth-child(12),
+table:has(> tbody > tr > td.num:nth-child(13)) > thead th:nth-child(13),
+table:has(> tbody > tr > td.num:nth-child(14)) > thead th:nth-child(14),
+table:has(> tbody > tr > td.num:nth-child(15)) > thead th:nth-child(15),
+table:has(> tbody > tr > td.num:nth-child(16)) > thead th:nth-child(16) { text-align:right; }
 tr.bad td.num { color:var(--ink2); } td.tagcode { min-width:130px; } .tagcode { font-family:ui-monospace,Consolas,monospace; font-size:12.5px; overflow-wrap:anywhere; }
 .pill { display:inline-block; min-width:44px; text-align:center; padding:0 8px; border-radius:10px; font-size:12px; background:var(--soft); color:var(--ink-mid); } .pill.good { background:var(--good-soft); color:var(--good-ink); } .pill.bad { background:var(--bad-soft); color:var(--bad-ink); } .pill.warn { background:var(--warn-soft); color:var(--warn-ink); }
 dialog { color:var(--ink); background:var(--card); border:0; border-radius:12px; padding:18px; width:min(560px,94vw); max-height:92vh; overflow:auto; box-shadow:0 16px 50px #0004; } dialog::backdrop { background:#0005; } dialog h2 { margin:0 0 12px; font-size:16px; } dialog .foot { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; } dialog p { white-space:pre-line; margin:0; }
@@ -217,8 +234,8 @@ dialog.chBox { width:min(640px,96vw); height:min(640px,92vh); } dialog.chBox[ope
 .hlTrend:not(:empty) { margin-top:12px; } .hlCase details { margin:6px 0; } .hlCase h3 { font-size:14px; margin:14px 0 6px; }
 .hlField { display:flex; flex-direction:column; gap:2px; margin-bottom:8px; }
 .hlGroup { border:1px solid var(--line); border-radius:8px; padding:6px 10px; margin-bottom:8px; } .hlGroup summary { font-weight:600; cursor:pointer; }
-.hlSlot { display:grid; grid-template-columns:200px 1fr 210px; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--line); margin-top:6px; }
-.hlSlot select { max-width:100%; } .hlSlotOpts { display:flex; gap:12px; justify-content:flex-end; } .hlNum { width:76px; }
+.hlSlot { display:grid; grid-template-columns:200px 1fr 260px; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--line); margin-top:6px; }
+.hlSlot select { max-width:100%; } .hlSlotOpts { display:flex; gap:12px; justify-content:flex-end; } .hlNum { width:76px; } .hlNum.hlScale { width:124px; }
 .hlParams { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; padding-top:8px; } .hlParams label { display:flex; flex-direction:column; justify-content:space-between; }
 .hlBase { padding:4px 0; border-top:1px solid var(--line); }
 @media (max-width:700px) { .hlSlot { grid-template-columns:1fr; } .hlSlotOpts { justify-content:flex-start; } }

@@ -66,7 +66,7 @@ const ENTITIES = [
   'exam_paper', 'exam_question', 'exam_import', 'exam_settings', 'feedback', 'ai_report', 'report_schedule',
   'glossary', 'translation', 'topology', 'camera_topology', 'camera_photo',
   'wincc', 'wincc_screen', 'wincc_screen_check', 'wincc_part', 'wincc_point', 'wincc_point_table', 'wincc_trend_group', 'wincc_library', 'wincc_report', 'wincc_source', 'wincc_view',
-  'wincc_settings', 'wincc_history', 'wincc_out_client', 'wincc_out_push', 'wincc_bot', 'feishu_webhook',
+  'wincc_settings', 'wincc_history', 'wincc_out_client', 'wincc_out_push', 'wincc_bot', 'feishu_webhook', 'api_key',
   'setting', 'app_setting', 'menu', 'export', 'system', ...(auth.multiEnabledPlant ? ['collaboration'] : []),
 ]
 

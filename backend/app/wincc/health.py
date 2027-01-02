@@ -12,11 +12,11 @@ import time
 from datetime import timezone
 from types import SimpleNamespace
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from ..db import SessionLocal, begin_sqlite_write
 from ..models import (EquipmentPoint, FaultSnapshot, HealthBaseline, HealthCase, HealthSetup, Plant, WinccPoint)
-from . import anomalies, scope
+from . import anomalies, scope, screen_scale
 from .store import expected, history
 
 log = logging.getLogger("wincc.health")
@@ -200,6 +200,9 @@ class Data:
         for key, (slot_ids, scale) in self.slots.items():
             spec, values = self.items[key], {}
             if spec["kind"] == "bool":
+                continue
+            if scale is None:  # 倍率说不准：当没有数据。是工况量的话，要比工况的规则也不判断
+                self.series[key] = {}
                 continue
             for i in slot_ids:
                 for t, (avg, _) in raw.get(i, {}).items():
@@ -413,12 +416,41 @@ def load(db, setup, start, end):
     usable = {p.id for p in points}
     slots = {k: v | dict(points=[i for i in v.get("points") or [] if i in usable])
              for k, v in (setup.config.get("slots") or {}).items()}
+    slots, _ = screen_scale.resolve(db, setup, slots, measurements(setup.config))
     data = Data(setup.config | dict(slots=slots), points, start, end)
     run_data = anomalies.Hours(runs, start - HOUR, end) if runs else None
 
     def state(t):
         return run_data.state(runs, t) if run_data else None
     return data, stable_hours(state, start, end), state
+
+
+def follow_screen(db, setup):
+    """画面上的倍率改了：用到它的未复核卡作废，返回 True = 要往回重算。复核过的不动。"""
+    saved = setup.config.get("slots") or {}
+    slots, _ = screen_scale.resolve(db, setup, saved, measurements(setup.config))
+    now = {k: v["scale"] for k, v in slots.items()
+           if v.get("points") and screen_scale.follows(saved[k]) and v.get("scale", 1) != 1}
+    old = setup.config.get("screen_scale") or {}
+    if now == old:
+        return False
+    changed = {k for k in now.keys() | old.keys() if now.get(k, 1) != old.get(k, 1)}
+    changed |= {k for k, parts in derived(setup.config).items() if changed & set(parts)}
+    # 每条规则用到的量：被判断的和比工况的。按规则算，不看卡里的证据（并过的卡证据不全）
+    if template_ref(setup.config):
+        items, parts = measurements(setup.config), derived(setup.config)
+        uses = {"i:" + k: {k} | {c for c, x in items.items() if x.get("tol") and c not in parts.get(k, (k,))}
+                for k in judged_metrics(setup.config)}
+    else:
+        uses = {rule: {series for series, _, _ in signals} | set(keys) for rule, _, signals, keys in RULES}
+    for case in db.scalars(select(HealthCase).where(HealthCase.equipment_id == setup.equipment_id,
+                                                    HealthCase.plant_id == setup.plant_id, HealthCase.verdict == "",
+                                                    HealthCase.template == template_ref(setup.config))):
+        if changed & uses.get(case.rule, set()):
+            # 带着条件删：刚刚被人复核的不能删
+            db.execute(delete(HealthCase).where(HealthCase.id == case.id, HealthCase.verdict == ""))
+    setup.config = setup.config | {"screen_scale": now}
+    return True
 
 
 def evaluate(db, setup, hour, count):
@@ -523,7 +555,8 @@ def run_due(now=None):
                     setup = db.get(HealthSetup, eid, with_for_update=True)
                     if not setup.enabled or setup.paused or (setup.mark or 0) >= hour:
                         continue
-                    evaluate(db, setup, hour, BACKFILL if setup.mark is None else RECHECK)
+                    again = follow_screen(db, setup)
+                    evaluate(db, setup, hour, BACKFILL if again or setup.mark is None else RECHECK)
                     day = (hour + HOUR) // DAY * DAY
                     if not db.scalar(select(HealthBaseline.id).where(*baseline_filter(setup), HealthBaseline.until == day)):
                         snapshot(db, setup, day)

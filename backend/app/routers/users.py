@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import app_settings, audit
 from ..db import begin_sqlite_write, get_db
-from ..models import AppSetting, User, Worker, utcnow
+from ..models import ApiKey, AppSetting, User, Worker, utcnow
 from ..schemas import PasswordReset, UserCreate, UserOut, UserUpdate
 from ..security import get_session_user, hash_password, require_company_admin, require_ops
 
@@ -192,13 +192,14 @@ def relink(user_id: int, body: Relink, db: Session = Depends(get_db), admin: Use
     """把账号改关联到名册里的另一个人（例如原来的班长账号关联到名册里真正的那个人，账号用过的记录都跟着走；
     原来那条名册记录请自行停用或删除）。那个人在名册里设成班长时自动开了账号、还没用过的话，那个空账号自动删掉；
     用过的不能顶掉（409）。"""
-    from .. import usage
+    from .. import api_keys, usage
 
-    u = db.get(User, user_id)
+    begin_sqlite_write(db)
+    u = db.get(User, user_id, with_for_update=True)
     w = db.get(Worker, body.worker_id)
     if u is None or w is None or u.role == "admin":
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    other = db.scalar(select(User).where(User.worker_id == w.id))
+    other = db.scalar(select(User).where(User.worker_id == w.id).with_for_update())
     if other is not None and other.id != u.id:
         if other.role == "admin" or other.last_login_at is not None or usage.user_refs(db, other.id):
             raise HTTPException(status.HTTP_409_CONFLICT, "worker already has an account")
@@ -207,6 +208,8 @@ def relink(user_id: int, body: Relink, db: Session = Depends(get_db), admin: Use
         db.delete(other)
         db.flush()
     old = u.worker_id
+    if old != w.id:
+        api_keys.revoke(db, ApiKey.user_id == u.id, admin.id, "relink")
     u.worker_id, u.full_name, u.team_id = w.id, w.name, w.team_id
     audit.log(db, user_id=admin.id, action="update", entity="user", entity_id=u.id, field="worker_id",
               old=old, new=w.id)

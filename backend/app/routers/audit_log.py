@@ -60,7 +60,7 @@ def _visible(db, rows, admin):
         if (r.entity in ("wincc_settings", "wincc_source", "wincc_point_table", "wincc_out_client",
                          "wincc_out_push", "wincc_bot", "feishu_webhook")
                 or (r.entity == "wincc_history" and r.action == "cleanup")
-                or (r.entity == "setting" and r.entity_id in ("storage", "backup", "server_address", "update", "llm", "ai_external_qa"))
+                or (r.entity == "setting" and r.entity_id in ("storage", "backup", "server_address", "update", "llm", "ai_external_qa", "api_access"))
                 or (r.entity == "spare_issue" and audit_read.ident(r.entity_id) in hidden)):
             items.append(AuditLog(id=r.id, at=r.at, user_id=r.user_id, entity=r.entity, entity_id=r.entity_id,
                                   action=r.action, field=r.field))

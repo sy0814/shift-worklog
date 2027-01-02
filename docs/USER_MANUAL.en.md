@@ -715,7 +715,7 @@ If you chose the wrong file (password book, raw WinCC export, a file that still 
 **Analysis: equipment health (pilot)**: “MPP MES → Analysis”. There are templates for ball mill, belt conveyor, diaphragm pump, thickener, slurry pump, cone crusher and flotation cell / agitator, and you can make your own (see “Templates” below). When adding equipment, choose a template first. Equipment is switched on one by one and none is on by default. It only watches: no control and no notifications.
 
 1. In the equipment register link WinCC points to the equipment and mark the running signal.
-2. In “Analysis” choose it under “Add a pilot device”, click “Match by comments”, **check every item** (point, unit, and the scale that multiplies the raw reading), tick “Verified”, then “Enabled”, and save. Leave items you do not have empty. Only people with MPP MES edit rights can set this up.
+2. In “Analysis” choose it under “Add a pilot device”, click “Match by comments”, **check every item** (point, unit, and the scale that multiplies the raw reading; an empty scale = as on the screen), tick “Verified”, then “Enabled”, and save. Leave items you do not have empty. Only people with MPP MES edit rights can set this up.
 3. Four status cards (motor, main bearings, lubrication, cooling): Normal, To review, Anomaly (confirmed), Not enough data. Below are live values and the normal range from history; click an item for 24 h / 7 day / 30 day trends.
 4. Only steady running hours at similar power and speed are compared (the last 30 days, excluding the latest 3). A deviation lasting 6 hours creates a card with its size and what to check. **A card is a suspicion, not a diagnosis.**
 5. “Review” shows trends, WinCC alarms, tasks and experience cards; choose a conclusion (real anomaly, false alarm, normal change, not enough evidence, instrument problem), record cause, action and effect, and optionally link a work order. Periods marked false alarm or normal change later count as normal data.
@@ -855,6 +855,15 @@ The page shows only settings you can manage. Company administration covers the s
   - Leaving WinCC alarm sources blank selects all sources in the allowed divisions. A report and its points must belong to the same division. Check the recipient group because messages retain equipment tags, names and intranet links.
   - "Last sent" under each bot shows the time and result. To stop messages for a while, click "Disable"; the settings are kept.
   - "Sending is not on yet" means the report itself is not turned on; WinCC reports are turned on under "Reports".
+- **"External access"** (off by default): lets the command line or an AI tool on your computer query this system. Read only, no changes.
+  1. System operations turns on "Turn on external access".
+  2. Company administration gives the "External access keys" permission to the roles that need it, under "Roles & permissions → AI".
+  3. Anyone with the permission clicks their name at the top right → "My access keys", enters the purpose, chooses what the key can query and how long it is valid, and clicks "Create". The key is shown only once, so copy and save it straight away. Company administrators can also create keys on this page.
+  - A key shows no more than your account allows. Names and employee numbers are replaced with codes, and you cannot search by name.
+  - Nicknames, misspelt names and one- or two-digit employee numbers without a label cannot be recognised and stay visible.
+  - **The results go to the AI tool you connect.** Connect only a local model or a service the company has approved.
+  - Click "Revoke" on keys you no longer use; they stop working at once. Turning external access off stops all keys at once.
+  - Installing and using the program: `client/README.md` (in Chinese).
 - **"Storage & backup".**
   - "Backup folder" (another disk is recommended).
   - **"Second copy (optional)".** Use a USB drive, a local network share or the sync folder of a cloud drive such as OneDrive, Nutstore or Baidu Netdisk. The cloud client uploads it automatically.

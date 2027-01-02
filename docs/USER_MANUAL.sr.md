@@ -717,7 +717,7 @@ Ako je izabrana pogrešna datoteka (knjiga šifara, izvoz iz WinCC-a, datoteka s
 **Analiza: stanje opreme (probno)**: „MPP MES → Analiza”. Postoje šabloni za kuglični mlin, trakasti transporter, membransku pumpu, zgušnjivač, muljnu pumpu, konusnu drobilicu i flotacionu ćeliju / mešalicu, a mogu se praviti i sopstveni (vidi „Šabloni”). Pri dodavanju opreme prvo izaberite šablon. Oprema se uključuje pojedinačno, a podrazumevano nijedna. Samo prati, ništa ne upravlja i ne šalje obaveštenja.
 
 1. U evidenciji opreme povežite WinCC tačke sa opremom i označite signal rada.
-2. U „Analiza” izaberite opremu u „Dodaj probnu opremu”, kliknite „Poveži po komentarima”, **proverite svaku stavku** (tačku, jedinicu i faktor kojim se množi očitana vrednost), označite „Provereno”, zatim „Uključeno” i sačuvajte. Ono čega nema ostavite prazno. Podešava samo onaj ko ima pravo izmene MPP MES.
+2. U „Analiza” izaberite opremu u „Dodaj probnu opremu”, kliknite „Poveži po komentarima”, **proverite svaku stavku** (tačku, jedinicu i faktor kojim se množi očitana vrednost; prazan faktor = kao na šemi), označite „Provereno”, zatim „Uključeno” i sačuvajte. Ono čega nema ostavite prazno. Podešava samo onaj ko ima pravo izmene MPP MES.
 3. Četiri kartice stanja (motor, glavni ležajevi, podmazivanje, hlađenje): normalno, za proveru, odstupanje (potvrđeno), nema dovoljno podataka. Ispod su trenutne vrednosti i normalni opseg iz istorije; klik na naziv prikazuje trend za 24 h / 7 / 30 dana.
 4. Poredi se samo sa satima stabilnog rada pri sličnoj snazi i brzini (poslednjih 30 dana, bez poslednja 3). Ako odstupanje traje 6 sati, pravi se kartica sa veličinom odstupanja i preporukom šta proveriti. **To je samo sumnja, ne i utvrđen kvar.**
 5. „Pregledaj”: trendovi, WinCC alarmi, nalozi i kartice iskustva; izaberite zaključak (stvarno odstupanje, lažna uzbuna, normalna promena rada, nedovoljno dokaza, problem instrumenta), upišite uzrok, mere i efekat, po želji povežite nalog. Periodi sa „Lažna uzbuna” i „Normalna promena rada” kasnije ulaze u normalne podatke.
@@ -857,6 +857,15 @@ Vidite samo podešavanja koja možete da menjate. Poslovna administracija preduz
   - Ako ne označite nijedan izvor WinCC alarma, bot prima alarme iz svih izvora dozvoljenih celina. Izveštaj i njegove tačke moraju biti iz iste celine. Proverite grupu kojoj šaljete poruke jer one sadrže originalne oznake opreme, imena i veze ka internoj mreži.
   - Ispod svakog bota piše „Poslednje slanje", sa vremenom i rezultatom. Ako privremeno ne želite poruke, kliknite „Isključi"; podešavanja ostaju.
   - „Slanje još nije uključeno" znači da sam izveštaj nije uključen; WinCC izveštaji se uključuju u odeljku „Izveštaji".
+- **„Spoljni pristup”** (podrazumevano isključeno): upiti iz komandne linije ili iz AI alata na računaru. Samo čitanje, bez izmena.
+  1. Održavanje sistema uključuje „Uključi spoljni pristup”.
+  2. Poslovni administrator u „Uloge i prava → AI” daje ulogama pravo „Ključevi za spoljni pristup”.
+  3. Ko ima pravo, klikne na svoje ime gore desno → „Moji ključevi za pristup”, unese namenu, izabere šta sme da se pretražuje i koliko ključ važi, pa klikne „Napravi”. Ključ se prikazuje samo jednom, zato ga odmah kopirajte i sačuvajte. Poslovni administrator ključ može da napravi i na ovoj strani.
+  - Vidi se najviše ono što vaš nalog sme da vidi. Umesto imena i matičnih brojeva stoje šifre, a pretraga po imenu nije moguća.
+  - Nadimci, pogrešno napisana imena i matični brojevi od jedne ili dve cifre bez oznake ne mogu da se prepoznaju, pa ostaju vidljivi.
+  - **Rezultati se predaju AI alatu koji povežete.** Povezujte samo lokalni model ili servis koji je firma odobrila.
+  - Ključ koji više ne koristite opozovite dugmetom „Opozovi”; odmah prestaje da radi. Isključivanjem spoljnog pristupa odmah prestaju da rade svi ključevi.
+  - Instalacija i upotreba programa: `client/README.md` (na kineskom).
 - **„Skladište i rezervne kopije".**
   - „Lokacija kopije" (preporučuje se drugi disk).
   - **„Druga kopija (nije obavezno)".** Koristite USB memoriju, deljenu lokaciju u lokalnoj mreži ili folder za sinhronizaciju servisa u oblaku kao što su OneDrive, Nutstore ili Baidu Netdisk. Program za sinhronizaciju automatski šalje kopiju u oblak.
