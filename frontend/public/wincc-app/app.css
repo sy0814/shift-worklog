@@ -143,6 +143,7 @@ html.full.hasFaults:has(#view.flush) #bar { display:block; padding:4px 12px; } h
 .stage .found { fill:none; stroke:#e0831a; stroke-width:4; pointer-events:none; animation:found .5s steps(2,jump-none) 6; } @keyframes found { from { opacity:0; } }
 .marks { pointer-events:none; filter:drop-shadow(0 0 1px #0008); } .marks rect { fill:none; stroke:#ffd600; stroke-width:5; vector-effect:non-scaling-stroke; animation:found 1s steps(2,jump-none) infinite; }
 .pn [data-mark] { border-radius:4px; outline:4px solid #ffd600; outline-offset:1px; animation:pnMark 1s steps(2,jump-none) infinite; } @keyframes pnMark { from { outline-color:transparent; } } @media (prefers-reduced-motion:reduce) { .pn [data-mark] { animation:none; } }
+.wideNote { min-height:3em; }
 .badge { pointer-events:none; } .badge circle { fill:#8b97a3; stroke:#fff; stroke-width:2; } .badge text { fill:#fff; font-size:14px; font-weight:700; } .badge.ok circle { fill:var(--good); } .badge.bad circle { fill:var(--bad); } .badge.stale circle { fill:#b77a00; }
 .checkBar { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; padding:6px 12px; background:var(--blue-soft); border-bottom:1px solid var(--line); } .checkBar progress { width:160px; }
 .checkBox { border-top:1px solid var(--line); padding:8px 0; display:grid; gap:8px; } .checkBox p { margin:0; } .checkBox small { min-height:20px; }

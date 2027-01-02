@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from ..config import get_settings
 from ..models import ProcessSample, WinccPoint
-from . import anomalies, reports, scope
+from . import anomalies, reports, scope, screen_scale
 from .store import expected, history
 
 HOUR, DAY = 3600, 86400
@@ -83,12 +83,18 @@ def tonnage(data, slots, t):
     return row[0]
 
 
+def scales(db, setup):
+    """每项每个点乘多少：倍率空着就跟画面。返回 ({项: {点号: 倍率} 或 None}, {项: 问题})。"""
+    return screen_scale.each(db, setup.plant_id, setup.config.get("vars") or {}, dict(VARS))
+
+
 def hours(db, setup, start, end):
     """逐小时记录：t、run（整小时运行）、ton、各工艺量。"""
     config = setup.config
     belt = belt_of(db, setup.plant_id, config)
     slots = belt["slots"] if belt else {}
     bound = {k: v for k, v in (config.get("vars") or {}).items() if v.get("points")}
+    factors, _ = scales(db, setup)
     ids = {i for v in bound.values() for i in v["points"]} | {p for pair in slots.values() for p in pair if p}
     points = db.scalars(select(WinccPoint).where(WinccPoint.id.in_(ids), scope.source_in(db, setup.plant_id))).all()
     data = Hourly(points, start - HOUR, end + 3 * HOUR)
@@ -99,7 +105,9 @@ def hours(db, setup, start, end):
         row = dict(t=t, run=states.state(runs, t) == "run" if states else None, ton=tonnage(data, slots, t))
         for key, v in bound.items():
             got = [data.avg(i, t) for i in v["points"]]  # 多个点 = 相加（几路给水、几台泵），缺一路就不算总量
-            row[key] = None if not got or None in got else sum(got) * v.get("scale", 1)
+            factor = factors.get(key)
+            row[key] = None if not got or None in got or not factor else \
+                sum(x * factor[i] for x, i in zip(got, v["points"]))
         out.append(row)
     return out
 

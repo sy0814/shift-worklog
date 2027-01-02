@@ -19,6 +19,7 @@
   /** 译文比原文长：名称的字缩小到几成（最小七成），少压到旁边的东西。读数的字不变 */
   const wide = s => [...s].reduce((n, c) => n + (c > '\u2e80' ? 1 : .56), 0);
   function shrink(it, s) {
+    if (it.fit && it.type !== 'value' /* 数值框的 fit 是读数的，名称在框外 */) return it.fit; // 框已经照字的长短加宽了（grown）
     if (it.type === 'button') return Math.min(1, Math.max(.5, (it.w - 12) / (wide(s) * (it.size || 13)))); // 字不能伸到按钮外面
     const own = A.texts.source(it, 'label_', A.code()); if (own == null || own === s) return 1;
     const longest = x => Math.max(...x.split('\n').map(wide));
@@ -239,7 +240,20 @@
       const place = () => { const rs = get().filter(r => r.x < data.w && r.y < data.h && r.x + r.w > 0 && r.y + r.h > 0); while (g.children.length > rs.length) g.lastChild.remove(); rs.forEach((r, i) => { const w = Math.max(r.w + 12 / k, 24 / k), hh = Math.max(r.h + 12 / k, 24 / k), e = g.children[i] || g.appendChild(document.createElementNS(NS, 'rect')); for (const [a, b] of [['x', r.x + r.w / 2 - w / 2], ['y', r.y + r.h / 2 - hh / 2], ['width', w], ['height', hh], ['rx', 6 / k]]) e.setAttribute(a, b); }); };
       place(); c.remark = place; /* 读数变长，小面板会变宽 */ svg.append(g); return g.children.length;
     };
-    c.rect = it => { if (!it.pts) { if (!it.rot) return it; const [a, b] = turn(it.rot, it.w / 2, 0), [e, f] = turn(it.rot, 0, it.h / 2), w = 2 * (Math.abs(a) + Math.abs(e)), hh = 2 * (Math.abs(b) + Math.abs(f)); return { x: it.x + (it.w - w) / 2, y: it.y + (it.h - hh) / 2, w, h: hh }; } const x = it.pts.map(p => p[0]), y = it.pts.map(p => p[1]), a = Math.min(...x), b = Math.min(...y); return { x: a, y: b, w: Math.max(...x) - a, h: Math.max(...y) - b }; };
+    /** 方框里的字比框长：显示时照现在这种语言的字加宽，不改存的宽度，所以换成短的语言就自己变回去。
+        方框从标题那头往后伸，数值框、按钮往两边伸；看画面时，原来在画面里的不伸到画面外面，整个在外面的不伸（编辑时照直伸，对齐才准）。fit = 字缩到几成（加宽到画面那么宽还放不下才缩） */
+    c.grown = it => {
+      if (c.plain || !DRAW.boxy(it.type) || (it.rot && !it.neat)) return it; // 旧画面里斜着、字没跟着转的照原样
+      const size = it.size || 13, [s, px, pad] = it.type === 'frame' ? [label(it), size + 1, 24] : it.type === 'button' ? [label(it), size, 12] : [stateOf(it).text, Math.min(18, it.h * .55), 12];
+      const need = s ? textWidth(s, `600 ${px}px`, FONTS[it.font]) * (it.type === 'value' ? 1.08 : 1) /* 读数用等宽数字，比量出来的宽一点 */ + pad : 0; if (need <= it.w) return { ...it, fit: 1 };
+      const was = outer(it); if (bound && (was.x >= data.w || was.y >= data.h || was.x + was.w <= 0 || was.y + was.h <= 0)) return it;
+      const [co, si] = turn(it.rot, 1, 0).map(Math.abs), room = Math.min(co > .01 ? (data.w - it.h * si) / co : Infinity, si > .01 ? (data.h - it.h * co) / si : Infinity); // 转过以后整个框还放得进画面的最大宽度
+      const w = Math.max(it.w, Math.min(Math.ceil(need / 8) * 8 /* 读数小幅变化时框不抖 */, MAX_SIZE, Math.floor(room))), [px_, py] = it.type === 'frame' ? turn(it.rot, (w - it.w) / 2, 0) : [0, 0];
+      const b = { ...it, w, x: it.x + (it.w - w) / 2 + px_, y: it.y + py, fit: Math.min(1, (w - pad) / (need - pad)) }; if (!bound) return b; const now = outer(b);
+      const back = (k, n, all) => was[k] < -.5 || was[k] + was[n] > all + .5 /* 转过的有小数误差 */ ? 0 : Math.max(Math.min(0, all - now[k] - now[n]), -now[k]); b.x += back('x', 'w', data.w); b.y += back('y', 'h', data.h); return b;
+    };
+    c.rect = it => it.pts ? outer(it) : outer(c.grown(it));
+    const outer = it => { if (!it.pts) { if (!it.rot) return it; const [a, b] = turn(it.rot, it.w / 2, 0), [e, f] = turn(it.rot, 0, it.h / 2), w = 2 * (Math.abs(a) + Math.abs(e)), hh = 2 * (Math.abs(b) + Math.abs(f)); return { x: it.x + (it.w - w) / 2, y: it.y + (it.h - hh) / 2, w, h: hh }; } const x = it.pts.map(p => p[0]), y = it.pts.map(p => p[1]), a = Math.min(...x), b = Math.min(...y); return { x: a, y: b, w: Math.max(...x) - a, h: Math.max(...y) - b }; };
     /** 键盘走到的设备不在视野里：平移过去，不改大小 */
     c.reveal = it => { const r = c.rect(it), [x, y, w, hh] = c.box; if (r.x >= x && r.y >= y && r.x + r.w <= x + w && r.y + r.h <= y + hh) return; c.box = [r.x + r.w / 2 - w / 2, r.y + r.h / 2 - hh / 2, w, hh]; c.room = null; set(); };
     c.step = f => c.zoom(f, c.box[0] + c.box[2] / 2, c.box[1] + c.box[3] / 2);
@@ -253,6 +267,8 @@
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) c.zoom(pinch / d, ...c.at({ clientX: (a[0] + b[0]) / 2, clientY: (a[1] + b[1]) / 2 })); pinch = d; } else { c.box[0] -= dx * k; c.box[1] -= dy * k; set(); }
     };
     c.up = e => { pts.delete(e.pointerId); pinch = 0; };
+    const spanOf = b => b.w + '/' + (b.fit ?? 1);
+    const body = (g, o) => { const it = c.grown(o); g.dataset.span = spanOf(it); g.innerHTML = `<rect class="hit" width="${it.w}" height="${it.h}" ${spun(it, it.w / 2, it.h / 2)} ${it.type === 'frame' ? 'style="pointer-events:none"' : ''}/>` + DRAW.item(it, label(it), shrink(it, label(it))); g.setAttribute('transform', `translate(${it.x} ${it.y})`); };
     c.draw = () => {
       c.els.clear(); c.cards = []; root.replaceChildren(); c.back?.reset(); c.back?.resize(data.w, data.h); clip?.setAttribute('width', data.w); clip?.setAttribute('height', data.h);
       const add = (o, cls, html) => { const g = document.createElementNS(NS, 'g'); g.dataset.id = o.id; g.setAttribute('class', cls); g.innerHTML = html; root.append(g); c.els.set(o.id, g); return g; };
@@ -260,10 +276,11 @@
       for (const p of data.pipes) { const g = add(p, `pipeG ${MEDIA.includes(p.medium) ? p.medium : 'slurry'}`, DRAW.pipe(p) + `<path class="pipeHit" d="${DRAW.pipePath(p.pts)}"/>`); g.style.setProperty('--t', p.thick || 8); if (bound && opens(p)) { g.classList.add('dev'); for (const [k, x] of [['tabindex', -1], ['role', 'button'], ['aria-label', kindOf(p)]]) g.setAttribute(k, x); } }
       for (const it of data.items.filter(i => i.type !== 'frame')) one(it);
       for (const it of data.items.filter(i => onCard(i).length)) { const g = document.createElementNS(NS, 'g'), at = cardAt(it); g.dataset.id = it.id; g.setAttribute('class', 'vcard'); dress(g, it); g.setAttribute('transform', `translate(${it.x + at.dx} ${it.y + at.dy})`); root.append(g); c.cards.push([it, g]); }
-      function one(it) { const g = add(it, 'it', `<rect class="hit" width="${it.w}" height="${it.h}" ${spun(it, it.w / 2, it.h / 2)} ${it.type === 'frame' ? 'style="pointer-events:none"' : ''}/>` + DRAW.item(it, label(it), shrink(it, label(it)))); g.setAttribute('transform', `translate(${it.x} ${it.y})`); g.classList.add('t-' + it.type); dress(g, it); if (bound && (it.type === 'button' || opens(it))) for (const [k, x] of [['tabindex', 0], ['role', 'button'], ['aria-label', label(it) || kindOf(it)]]) g.setAttribute(k, x); if (bound && it.type !== 'button' && opens(it)) g.classList.add('dev'); }
+      function one(it) { const g = add(it, 'it', ''); body(g, it); g.classList.add('t-' + it.type); dress(g, it); if (bound && (it.type === 'button' || opens(it))) for (const [k, x] of [['tabindex', 0], ['role', 'button'], ['aria-label', label(it) || kindOf(it)]]) g.setAttribute(k, x); if (bound && it.type !== 'button' && opens(it)) g.classList.add('dev'); }
       c.refresh();
     };
-    c.refresh = () => { for (const [it, g] of c.cards) { const svg_ = cardSvg(it)[0]; if (g.dataset.svg !== svg_) g.innerHTML = g.dataset.svg = svg_; } c.remark?.(); for (const it of data.items) { const st = stateOf(it); if (it.type === 'button' && it.open && A.panel.bad(it.open)) st.flag = '!'; if (it.type === 'html' && c.back?.apply(it, st)) st.text = ''; DRAW.apply(c.els.get(it.id), st); } for (const p of data.pipes) { const s = stateOf(p).state, g = c.els.get(p.id); for (const k of ['run', 'stop', 'na', 'free']) g.classList.toggle(k, s === k); } };
+    /** 返回 true = 有数值框变宽变窄了 */
+    c.refresh = () => { let resized = false; for (const [it, g] of c.cards) { const svg_ = cardSvg(it)[0]; if (g.dataset.svg !== svg_) g.innerHTML = g.dataset.svg = svg_; } for (const it of data.items) { const st = stateOf(it); if (it.type === 'value' && c.els.get(it.id).dataset.span !== spanOf(c.grown(it))) { body(c.els.get(it.id), it); resized = true; } /* 读数变长变短 */ if (it.type === 'button' && it.open && A.panel.bad(it.open)) st.flag = '!'; if (it.type === 'html' && c.back?.apply(it, st)) st.text = ''; DRAW.apply(c.els.get(it.id), st); } for (const p of data.pipes) { const s = stateOf(p).state, g = c.els.get(p.id); for (const k of ['run', 'stop', 'na', 'free']) g.classList.toggle(k, s === k); } c.remark?.(); return resized; };
     c.fit(); return c;
   }
 
@@ -559,9 +576,10 @@
       const list = chosen(), texts = list.filter(o => o.type === 'text' && !o.lock), shape = i => !i.pts && !['text', 'html'].includes(i.type);
       let targets = list.filter(shape); if (!targets.length) targets = data.items.filter(i => shape(i) && i.type !== 'frame');
       const was = new Map(texts.map(o => [o, { x: o.x, y: o.y, w: o.w, h: o.h }])), pairs = [];
-      for (const o of texts) { hug(o, true); for (const q of targets) { const d = Math.hypot(o.x + o.w / 2 - q.x - q.w / 2, o.y + o.h / 2 - q.y - q.h / 2); if (d <= 1.5 * Math.max(q.w, q.h)) pairs.push({ d, o, q }); } }
+      const mid = q => { const b = c.grown(q); return [b.x + b.w / 2, b.y + b.h / 2]; }; // 加宽过的按看到的中心
+      for (const o of texts) { hug(o, true); for (const q of targets) { const m = mid(q), d = Math.hypot(o.x + o.w / 2 - m[0], o.y + o.h / 2 - m[1]); if (d <= 1.5 * Math.max(c.grown(q).w, q.h)) pairs.push({ d, o, q }); } }
       const done = new Set(), used = new Set();
-      for (const { o, q } of pairs.sort((a, b) => a.d - b.d)) { if (done.has(o) || used.has(q)) continue; done.add(o); used.add(q); o.x = q.x + q.w / 2 - o.w / 2; o.y = q.y + q.h / 2 - o.h / 2; o.align = 'middle'; }
+      for (const { o, q } of pairs.sort((a, b) => a.d - b.d)) { if (done.has(o) || used.has(q)) continue; done.add(o); used.add(q); const m = mid(q); o.x = m[0] - o.w / 2; o.y = m[1] - o.h / 2; o.align = 'middle'; }
       for (const o of texts) if (!done.has(o)) Object.assign(o, was.get(o)); // 附近没有图形的不动
       changed(); props(); A.toast(t('centered', { x: done.size }) + (texts.length > done.size ? t('centerSkip', { x: texts.length - done.size }) : ''), 4000);
     }
@@ -616,24 +634,28 @@
     function resize(k, x) {
       data[k] = x;
       // 只按看得见的东西居中：点选用的透明框不算，否则一个空白文字之类看不见的元素会把整张图顶偏
+      c.plain = true; c.draw(); // 按存的宽度量：自动加宽的部分随语言变，不能影响位置
       const unseen = [...c.root.querySelectorAll('.hit, .htmlLiq')]; unseen.forEach(e => e.setAttribute('display', 'none'));
-      const seen = c.root.getBBox(); unseen.forEach(e => e.removeAttribute('display'));
+      const seen = c.root.getBBox(); unseen.forEach(e => e.removeAttribute('display')); c.plain = false;
       const b = html || !(seen.width || seen.height) ? null : seen, dx = b ? Math.round(data.w / 2 - b.x - b.width / 2) : 0, dy = b ? Math.round(data.h / 2 - b.y - b.height / 2) : 0;
       for (const i of data.items) { i.x += dx; i.y += dy; }
       for (const p of data.pipes) p.pts = p.pts.map(q => [q[0] + dx, q[1] + dy]);
-      shift(dx, dy);
+      shift(dx, dy); paint();
       changed(); c.fit();
     }
     const shift = (dx, dy) => { off = [off[0] + dx, off[1] + dy]; if (pipe) for (const q of pipe) { q[0] += dx; q[1] += dy; } }; // 正在画、还没画完的管线一起挪
     function changed(redraw = true) { sync(); const n = snap(); if (n === last) return; past.push(last); if (past.length > 100) past.shift(); future = []; last = n; dirty = true; if (redraw) paint(); buttons(); }
     function jump(from, to) { if (!from.length) return; to.push(last); last = from.pop(); const o = JSON.parse(last), resized = o.data.w !== data.w || o.data.h !== data.h; shift(o.off[0] - off[0], o.off[1] - off[1]); for (const k of Object.keys(data)) delete data[k]; Object.assign(data, o.data); Object.assign(names, o.names); dirty = true; cand = null; if (!get()) sel = null; impSeq++; if (backs[o.bg] !== html) { html = backs[o.bg]; showBack(); } paint(); props(); buttons(); if (resized) c.fit(); }
     const showBack = () => c.setBack(stage, html).then(() => { paint(); props(); });
-    function paint() { spots = null; c.draw(); marks(); }
-    const frameOf = o => { if (DRAW.sloped(o)) o = c.rect(o); /* 连支腿一起框住 */ return `<g ${spun(o, o.x + o.w / 2, o.y + o.h / 2)}><rect class="sel" x="${o.x - 4}" y="${o.y - 4}" width="${o.w + 8}" height="${o.h + 8}"/></g>`; };
+    function paint() { spots = null; c.draw(); marks(); rewide(); }
+    /** 右边的「自动加宽到多少」跟着名称、读数变 */
+    let wideP = null; const rewide = () => { const o = get(), w = o && !o.pts ? c.grown(o).w : 0; if (wideP?.isConnected) wideP.textContent = o && w > o.w ? t('autoWide', { x: w }) : ''; };
+    const frameOf = o => { o = DRAW.sloped(o) ? c.rect(o) /* 连支腿一起框住 */ : c.grown(o); return `<g ${spun(o, o.x + o.w / 2, o.y + o.h / 2)}><rect class="sel" x="${o.x - 4}" y="${o.y - 4}" width="${o.w + 8}" height="${o.h + 8}"/></g>`; };
     function marks() {
       if (!pipe && many.length) { const list = objs(), us = units(list), base = new Set(us.length > 1 ? us[0].list : []); over.innerHTML = list.map(o => { const s = o.pts ? `<path class="sel" d="${DRAW.pipePath(o.pts)}"/>` : frameOf(o); return base.has(o) ? s.replace('class="sel"', 'class="sel anchor"') : s; }).join(''); return; }
-      const o = get(); if (pipe) { over.innerHTML = `<path class="sel" d="${DRAW.pipePath(pipe)}"/>` + pipe.map(p => `<circle class="handle pt" cx="${p[0]}" cy="${p[1]}" r="5"/>`).join(''); return; }
+      let o = get(); if (pipe) { over.innerHTML = `<path class="sel" d="${DRAW.pipePath(pipe)}"/>` + pipe.map(p => `<circle class="handle pt" cx="${p[0]}" cy="${p[1]}" r="5"/>`).join(''); return; }
       if (cardSel && o && !o.pts && onCard(o).length) { const at = cardAt(o), [, w, hh] = cardSvg(o); over.innerHTML = `<rect class="sel card" x="${o.x + at.dx - 3}" y="${o.y + at.dy - 3}" width="${w + 6}" height="${hh + 6}"/>`; return; }
+      if (o && !o.pts) o = c.grown(o);
       over.innerHTML = !o ? '' : o.pts ? o.pts.map((p, i) => `<circle class="handle pt" data-pt="${i}" cx="${p[0]}" cy="${p[1]}" r="7"/>`).join('') : frameOf(o) + `<g ${spun(o, o.x + o.w / 2, o.y + o.h / 2)}>` + (o.type === 'html' ? '' : `<rect class="handle" data-size="1" x="${o.x + o.w - 2}" y="${o.y + o.h - 2}" width="13" height="13" rx="2"/>`) + '</g>';
     }
     let cardSel = false; // 选中的是设备的数值小面板（不是设备本身）：方向键只挪面板
@@ -655,7 +677,7 @@
       const [x, y] = c.at(e);
       if (pipe) { const fast = e.timeStamp - tap < 400; tap = e.timeStamp; addPt(x, y, e); if (fast && pipe.length > 1) endPipe(true); return; } // 每点一下都重画，浏览器的 dblclick 不一定来，自己算
       const o = get(), d = e.target.dataset, adding = e.ctrlKey || e.metaKey || e.shiftKey;
-      const hitId = () => e.target.closest('[data-id]')?.dataset.id || data.items.filter(i => i.type === 'frame' && x > i.x && x < i.x + i.w && y > i.y && y < i.y + 34).at(-1)?.id;
+      const hitId = () => e.target.closest('[data-id]')?.dataset.id || data.items.filter(i => { if (i.type !== 'frame') return false; const b = c.grown(i), [dx, dy] = turn(i.neat ? i.rot : 0, x - b.x - b.w / 2, y - b.y - b.h / 2, -1); return Math.abs(dx) < b.w / 2 && dy > -b.h / 2 && dy < 34 - b.h / 2; }).at(-1)?.id;
       if (adding && !d.size && !d.pt) {
         const id = hitId(); if (id) { toggle(id); return; }
         drag = { box: true, x, y, x2: x, y2: y, id: e.pointerId }; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ } return;
@@ -665,8 +687,8 @@
       const holdGroup = () => locked(objs()) ? { stuck: true, x, y } : { group: objs().map(q => ({ q, from: structuredClone(q) })), hit: hitId(), x, y };
       if (many.length && many.includes(hitId()) && !e.altKey) drag = holdGroup();
       else if ((d.size || d.pt) && o.lock) drag = { stuck: true, x, y };
-      else if (d.size) drag = { o, size: true, x, y, w: o.w, h: o.h, cx: o.x + o.w / 2, cy: o.y + o.h / 2 };
-      else if (d.pt) { spots = null; drag = { o, pt: +d.pt, pts: structuredClone(o.pts) }; }
+      else if (d.size) drag = { o, size: true, x, y, from: { x: o.x, y: o.y, w: o.w, h: o.h }, big: { ...c.grown(o) } /* 要复制：不是方框的返回原对象，会跟着拖动变 */ };
+      else if (d.pt) drag = { o, pt: +d.pt, pts: structuredClone(o.pts) };
       else { if (e.altKey) pick(hitId() || null); /* Alt：只选组里这一个 */ else pickG(hitId() || null); const n = get(); if (n?.type === 'html') return; if (many.length) drag = holdGroup(); else if (n?.lock) drag = { stuck: true, x, y }; else if (n) drag = n.pts ? { o: n, x, y, all: structuredClone(n.pts) } : { o: n, x, y, ox: n.x, oy: n.y }; else if (e.pointerType === 'touch') { c.down(e); return; } else drag = { box: true, plain: true, x, y, x2: x, y2: y, sx: e.clientX, sy: e.clientY }; }
       drag.id = e.pointerId; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ }
     };
@@ -683,8 +705,8 @@
       if (drag.group) { const dx = round(x - drag.x), dy = round(y - drag.y); if (!drag.moved && !dx && !dy) return; drag.moved = true; for (const { q, from } of drag.group) { if (q.pts) q.pts = from.pts; else { q.x = from.x; q.y = from.y; } moveBy(q, dx, dy); } const lines = e.altKey ? '' : snapTo(drag.group.map(g => g.q), [x - drag.x - dx, y - drag.y - dy]); paint(); over.insertAdjacentHTML('beforeend', lines); return; }
       const o = drag.o;
       if (drag.size) { // 按图形自己的方向算宽高；转过的图形改大小时，它的左上角留在原地
-        const dx = x - drag.x, dy = y - drag.y, [ux, uy] = turn(o.rot, dx, dy, -1), [ax, ay] = turn(o.rot, -drag.w / 2, -drag.h / 2), px = drag.cx + ax, py = drag.cy + ay, side = n => Math.min(MAX_SIZE, Math.max(20, round(n)));
-        o.w = side(drag.w + ux); o.h = side(drag.h + uy);
+        const dx = x - drag.x, dy = y - drag.y, [ux, uy] = turn(o.rot, dx, dy, -1), q = round(ux) ? drag.big : drag.from /* 字把框撑宽了：拖了宽度就从看到的宽度算起，只拖高度不动存的宽度 */, [ax, ay] = turn(o.rot, -q.w / 2, -q.h / 2), px = q.x + q.w / 2 + ax, py = q.y + q.h / 2 + ay, side = n => Math.min(MAX_SIZE, Math.max(20, round(n)));
+        o.w = round(ux) ? side(q.w + ux) : drag.from.w; o.h = round(uy) ? side(q.h + uy) : drag.from.h; o.x = q.x; o.y = q.y;
         if (o.rot) { const [bx, by] = turn(o.rot, -o.w / 2, -o.h / 2); o.x = Math.round(px - bx - o.w / 2); o.y = Math.round(py - by - o.h / 2); }
       }
       else if (drag.pt != null) { drag.moved = true; pullTo(drag, x, y, e); return; }
@@ -720,7 +742,7 @@
       }
       if (part) probed.set(part, { ...probed.get(part), [key]: out }); return out;
     }
-    const portsOf = o => PORTS.place(o, PORTS.has(o.type) ? PORTS.of(o) : probe(o));
+    const portsOf = o => { if (DRAW.boxy(o.type)) o = c.grown(o); /* 方框按看得见的宽度 */ return PORTS.place(o, PORTS.has(o.type) ? PORTS.of(o) : probe(o)); };
     let spots = null; // 同一次鼠标事件里只算一次
     const allSpots = () => spots ||= data.items.map(o => ({ o, r: c.rect(o), at: portsOf(o) })).filter(s => s.at.length);
     /** 鼠标附近最近的触点；按屏幕上 8 像素算，缩得很小时有上限 */
@@ -784,7 +806,7 @@
     /** 没自己写译文的语言，写明现在自动显示成什么。译文来了只换这一段，不动正在填的框 */
     let note = null; const renote = () => { const o = get(); if (o && note?.isConnected) note.replaceWith(autoNote(o)); };
     /** 角度只有固定几档（DRAW.angles），画面才整齐。旧画面里别的角度多列一格，点了档位才换掉。一批里各自绕自己的中心转 */
-    const canTurn = o => !o.pts && DRAW.angles(o.type).length > 1;
+    const canTurn = o => !o.pts && DRAW.angles(o.type).length > 1 && !(data.panel && DRAW.boxy(o.type) && !o.rot) /* 数据面板是表格，方框不用转 */;
     function angles(list) {
       const all = list.map(o => DRAW.angles(o.type)), now = list.map(o => o.rot || 0), same_ = now.every(a => a === now[0]) ? now[0] : null, fix = all[0].filter(a => all.every(x => x.includes(a))), belt = list.every(o => o.type === 'conveyor');
       const icon = a => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '-15 -13 30 26'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = `<g transform="rotate(${a})" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${belt ? '<rect x="-12" y="-2" width="24" height="6" rx="3"/><path d="M-7 -6H7" stroke-dasharray="3 2.5"/>' : '<path d="M-8 -5H8V5H-8Z"/><path d="M0 -5V-11M-3 -8L0 -11L3 -8"/>'}</g>`; return s; };
@@ -839,7 +861,7 @@
         isPile(o) && h('div', { class: 'two' }, field('pileHigh', num(o, 'high', 9, { min: .1, max: 10000 })), field('pileDrop', num(o, 'drop', DROP, { min: 5, max: 95 })), field('pileSpan', num(o, 'span', 24, { min: .5, max: 1000 })), field('pileAngle', num(o, 'angle', 37, { min: 10, max: 60 }))),
         DRAW.tint(o.type) && colors(o),
         (DRAW.isPart(o.type) ? DRAW.can(o.type, 'value') || has('value') : !['text', 'frame', 'lamp', 'button', 'orebin', 'cyclonering'].includes(o.type) || has('value')) && valueBox, o.type === 'button' && field('pnOpen', sel_([['', '—'], ...A.panel.all().map(x => [x.data.panel, A.name(x)]), ...(o.open && !A.panel.of(o.open) ? [[o.open, `${o.open} (${t('pnGone')})`]] : [])], o.open || '', x => { if (x) o.open = x; else delete o.open; changed(); props(); })), data.panel && place(o),
-        h('div', { class: 'two' }, field('width', num(o, 'w', 0, { min: 20, max: MAX_SIZE, ...(o.lock ? { disabled: true } : {}) })), field('height', num(o, 'h', 0, { min: 20, max: MAX_SIZE, ...(o.lock ? { disabled: true } : {}) })), field('fontSize', num(o, 'size', o.type === 'text' ? 18 : 13, { min: 8, max: 80 }))), !['text', 'frame', 'value', 'button', 'orebin', 'cyclonering'].includes(o.type) && [h('label', {}, t('rot')), angles([o]), check(o, 'flip', 'flip'), DRAW.turns(o.type) && check(o, 'rev', 'rev')], o.type === 'text' && [h('label', {}, t('rot')), angles([o])], ['frame', 'value', 'button'].includes(o.type) && o.rot && [h('label', {}, t('rot')), angles([o])]), tools);
+        h('div', { class: 'two' }, field('width', num(o, 'w', 0, { min: 20, max: MAX_SIZE, ...(o.lock ? { disabled: true } : {}) })), field('height', num(o, 'h', 0, { min: 20, max: MAX_SIZE, ...(o.lock ? { disabled: true } : {}) })), field('fontSize', num(o, 'size', o.type === 'text' ? 18 : 13, { min: 8, max: 80 }))), !['text', 'frame', 'value', 'button', 'orebin', 'cyclonering'].includes(o.type) && [h('label', {}, t('rot')), angles([o]), check(o, 'flip', 'flip'), DRAW.turns(o.type) && check(o, 'rev', 'rev')], DRAW.boxy(o.type) && !data.panel && (wideP = h('p', { class: 'muted wideNote' }, c.grown(o).w > o.w ? t('autoWide', { x: c.grown(o).w }) : '')), (o.type === 'text' || (DRAW.boxy(o.type) && (!data.panel || o.rot))) && [h('label', {}, t('rot')), angles([o])]), tools);
     }
     /** 设备弹窗的变量表：起名、接点、单位、小数位、是否显示在画面上。确定后才写进画面 */
     function editVars(o) {
@@ -979,7 +1001,7 @@
     addEventListener('keydown', keys); addEventListener('beforeunload', unload);
     A.cleanup = () => { pickDlg?.remove(); picking = null; v.onpointerdown = null; removeEventListener('keydown', keys); removeEventListener('beforeunload', unload); A.isDirty = A.relang = A.onTexts = null; };
     const leave = async () => { if (dirty && !await A.ask(t('leaveEdit'), t('discard'), true)) return false; dirty = false; return true; };
-    A.leave = leave; A.isDirty = () => dirty; A.onLive = () => { if (!drag) c.refresh(); }; A.onTexts = () => { if (!drag) paint(); renote(); }; A.relang = () => { words(); fillPalette(); paint(); props(); }; // 换语言不能丢掉没保存的修改
+    A.leave = leave; A.isDirty = () => dirty; A.onLive = () => { if (!drag && c.refresh()) { marks(); rewide(); } }; A.onTexts = () => { if (!drag) paint(); renote(); }; A.relang = () => { words(); fillPalette(); paint(); props(); }; // 换语言不能丢掉没保存的修改
     paint(); props(); buttons(); if (html) await showBack();
     const want = varsOf && data.items.find(i => i.id === varsOf); if (want) { pick(want.id); editVars(want); }
   }
