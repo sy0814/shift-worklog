@@ -737,7 +737,7 @@ Pragovi su probni i mora ih potvrditi pogon; ne zamenjuju zaštitne granice proi
 
 **Analiza procesa (mlevenje)**: „Analiza → Analiza procesa”.
 
-1. „Novi krug”: izaberite mlin (njegov signal rada), traku za dovod (podrazumevano MES težine po satima sa panela trake 7), procesne tačke koje postoje (snaga, brzina, voda, gustina, pritisak ciklona, nivo koša), cilj i granicu P80.
+1. „Novi krug”: izaberite mlin (njegov signal rada), traku za dovod (podrazumevano MES težine po satima sa panela trake 7), procesne tačke koje postoje (snaga, brzina, voda, gustina, pritisak ciklona, nivo koša; prazan faktor = kao na šemi), cilj i granicu P80.
 2. „Dodaj zapis” ili „Uvezi CSV”: analize (vreme uzorka i rezultata, P80, F80, gustina, ruda) i dodavanje kugli.
 3. Po smenama: sati rada, količina, t/h, kWh/t, odnos voda/ruda, P80 i trendovi, uz poređenje sa boljim sličnim smenama.
 4. **Bez dovoljno P80 podataka nema predloga**, samo poređenje. Predlozi su za tehnologa; sistem ne menja ništa na pogonu. Količina se računa oko dva sata pošto je MES upiše.

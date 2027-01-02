@@ -111,3 +111,99 @@ def test_tonnage_needs_proof_that_mes_wrote_this_hour():
     assert process.tonnage(data((None, None), (600, 8600)), slots, t) is None  # 之前缺数据，比不出来
     one = {k: (1, None) for k in slots}
     assert process.tonnage(data((600, 0), (600, 0)), one, t) is None
+
+
+# ---- 倍率跟画面 ----
+
+@pytest.fixture
+def water(client, rollback_case, admin_h):
+    """两路给水的回路。返回 (回路号, 点号, 加画面, 各项倍率)。"""
+    from app.db import SessionLocal
+    from app.models import WinccPoint, WinccScreen, WinccSource
+    plant = client.get("/api/wincc/meta", headers=admin_h).json()["plant_id"]
+    with SessionLocal() as db:
+        db.add(WinccSource(code="Q", name="演示", allowed_ip="127.0.0.1", plant_id=plant))
+        rows = [WinccPoint(source="Q", item_id=f"W{n}", kind="number", name_zh="演示给水") for n in (1, 2)]
+        db.add_all(rows)
+        db.commit()
+        ids = [p.id for p in rows]
+
+    def screen(*items):
+        with SessionLocal() as db:
+            db.add(WinccScreen(plant_id=plant, name_zh="演示", data={"items": [
+                dict(id=f"i{n}", type="value", unit=u, bind=dict(value=i, mul=m)) for n, (i, m, u) in enumerate(items)]}))
+            db.commit()
+
+    def save(**var):
+        old = client.get("/api/wincc/process", headers=admin_h).json()["circuits"]
+        body = dict(name="演示", vars=dict(water=dict(points=ids, **var)))
+        if old:
+            body |= dict(id=old[0]["id"], rev=old[0]["rev"])
+        r = client.put("/api/wincc/process", json=body, headers=admin_h)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def now():
+        c, = client.get("/api/wincc/process", headers=admin_h).json()["circuits"]
+        used = c["scales"]["water"]
+        return used and [used[str(i)] for i in ids], c["scale_issues"].get("water")
+    return SimpleNamespace(ids=ids, screen=screen, save=save, now=now)
+
+
+def test_summed_points_each_follow_the_screen(water):
+    water.save()  # 旧网页：不带 auto，倍率默认 1
+    assert water.now() == ([1, 1], None)
+    water.screen((water.ids[0], .1, "m3/h"))
+    assert water.now() == (None, "scale")  # 另一路画面上没有，不猜
+    water.screen((water.ids[1], .01, "m³/h"))
+    assert water.now() == ([.1, .01], None)
+    water.screen((water.ids[1], .5, ""))
+    assert water.now() == (None, "scale")
+
+
+def test_entered_process_scale_wins(water):
+    water.screen((water.ids[0], .1, ""), (water.ids[1], .1, ""))
+    assert water.save(scale=.1, auto=False)["scale_issues"] == {}
+    assert water.save(scale=1, auto=False)["scale_issues"] == {"water": "screen"}
+    got = water.save(scale=1)  # 旧网页再保存一次，不改变选择
+    assert got["config"]["vars"]["water"]["auto"] is False and water.now() == ([1, 1], "screen")
+    assert water.save(scale=5, auto=True)["config"]["vars"]["water"]["scale"] == 1
+    assert water.now() == ([.1, .1], None)
+
+
+def test_other_unit_is_reported_not_converted(water):
+    water.save()
+    water.screen((water.ids[0], .001, "L/s"), (water.ids[1], .001, "L/s"))
+    assert water.now() == ([1, 1], "unit")
+
+
+def test_unchanged_old_circuit_is_not_logged_again(water):
+    from app.db import SessionLocal
+    from app.models import ProcessCircuit
+    first = water.save()
+    with SessionLocal() as db:
+        row = db.get(ProcessCircuit, first["id"])
+        row.config = row.config | {"vars": {"water": {"points": water.ids, "scale": 1}}}
+        db.commit()
+    assert water.save()["rev"] == first["rev"]
+
+
+def test_hours_sum_uses_each_scale(water, monkeypatch):
+    from app.db import SessionLocal
+    from app.models import ProcessCircuit
+    cid = water.save()["id"]
+    water.screen((water.ids[0], .1, ""), (water.ids[1], .01, ""))
+    t = at(3, 9)
+    values = {water.ids[0]: 1000, water.ids[1]: 5000}
+    monkeypatch.setattr(process, "Hourly", lambda *a: SimpleNamespace(rows={}, avg=lambda p, x: values.get(p)))
+    with SessionLocal() as db:
+        row, = process.hours(db, db.get(ProcessCircuit, cid), t, t + HOUR)
+        assert row["water"] == pytest.approx(150)
+
+
+def test_mixed_units_are_not_summed_and_do_not_hide_a_conflict(water):
+    water.save()
+    water.screen((water.ids[0], .1, ""), (water.ids[1], 1, "L/s"))
+    assert water.now() == (None, "scale")  # 一路换算了、一路单位不对，加起来没有意义
+    water.screen((water.ids[0], .01, ""), (water.ids[0], 1, "L/s"))
+    assert water.save(scale=1, auto=False)["scale_issues"] == {"water": "screen"}
