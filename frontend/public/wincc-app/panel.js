@@ -126,7 +126,7 @@
       let n = l.cells.findIndex(i => !i || (point(i) == null && !waiting(i))); if (n < 0) n = 0;
       const i = l.cells[n] || newCell(l, n), lamp = i.type === 'lamp', k = bindKey(i);
       setPoint(i, got.point ?? null); if (got.point == null && got.wait) i.wait = { ...i.wait, [k]: got.wait };
-      if (lamp) { if (got.bit != null) i.bind[k + 'Bit'] = got.bit; }
+      if (lamp) { if (got.bit != null) i.bind[k + 'Bit'] = got.bit; if (got.inv != null) { const x = k === 'fault' ? 'invF' : 'inv'; if (got.inv) i.bind[x] = true; else delete i.bind[x]; } /* 状态环里 0 算到位的，灯也要反过来 */ }
       else { for (const [key, v] of [['unit', got.unit], ['dec', got.dec]]) if (v != null && v !== '') i[key] = v; else delete i[key]; if (got.mul != null) i.bind.mul = got.mul; }
       if (single && l.name) { for (const x of LANGS) delete l.name['label_' + x]; Object.assign(l.name, got.names); }
       redraw(l).querySelector('input').focus();

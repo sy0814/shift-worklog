@@ -160,7 +160,9 @@ def test_names_come_from_the_screens():
     db = SimpleNamespace(scalars=lambda query: [SimpleNamespace(data={"items": items})])
     names, words = reports.screen_names(db, None, "zh")
     assert names == {1: "状态字", 2: "磨机 电流", 3: "轴承温度", 5: "状态字", 6: "旋流器 2号"}
-    assert words == {1: [(0, False, "磨机"), (3, False, "低压油泵 故障")], 5: [(1, False, "旋流器 1号"), (4, True, "旋流器 3号")]}
+    assert words == {1: [(0, False, "磨机"), (3, False, "低压油泵 故障")], 5: [(1, False, "旋流器 1号"), (4, True, "旋流器 3号", 2, False)]}
+    assert reports._word_text(dict(last=16 + 2, bits=words[5]), "zh") == "当前动作：旋流器 1号"
+    assert reports._word_text(dict(last=4, bits=words[5]), "zh") == "当前动作：旋流器 3号（开、关同时到位，信号不对）"
     assert reports._word_text(dict(last=9, bits=words[1]), "zh") == "当前动作：磨机、低压油泵 故障"
     assert reports._word_text(dict(last=0, bits=words[1]), "en") == "No signal active now"
 
