@@ -252,6 +252,8 @@ def belts(screens, points=None):
         if not (screen.data or {}).get("panel"):
             continue
         slots, rows = {}, []
+        # 旧画面里坐标可能是数组或对象，这种格子当作不在表里
+        items = [i for i in items if not any(isinstance(i.get(k), (list, dict)) for k in ("g", "row", "col"))]
         for head in items:
             if head.get("type") != "text" or head.get("col") != 0:
                 continue

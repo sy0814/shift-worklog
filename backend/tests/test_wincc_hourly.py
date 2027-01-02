@@ -106,6 +106,8 @@ def test_waiting_or_calculated_weight_is_not_replaced_by_total():
     assert set(reports.belts([p])[0][1]) == set(before) - {7}
     p.data["items"].append(first | dict(bind={}, wait={"value": ["A", "W"]}))
     assert reports.belts([p], {("A", "W"): 70})[0][1] == before
+    p.data["items"] += [dict(type=kind, g=["old"], row={}, col=0, label_zh="7-8时") for kind in ("text", "value")]
+    assert reports.belts([p], {("A", "W"): 70})[0][1] == before
 
 
 def test_old_shift_is_not_read_from_current_values():

@@ -157,8 +157,8 @@
     const body = h('div', {}, names, look, h('p', { class: 'muted' }, t('clOneSrc')), c && h('p', { class: 'muted' }, t('clEditWarn')), box, h('div', { class: 'clResult' }, h('span', {}, t('clResult')), result, why), err);
     const dirty = () => typing || JSON.stringify(o) !== start;
     // 数字框离开时才认数：还在打的时候也算改过，旧数先清掉
-    box.addEventListener('input', e => { if (e.target.inputMode !== 'decimal') return; typing = true; seq++; clearTimeout(soon); soon = 0; show(null); why.textContent = t('clUnfinished'); });
-    box.addEventListener('change', e => { if (e.target.inputMode === 'decimal') { typing = false; changed(); } });
+    body.addEventListener('input', e => { if (e.target.inputMode !== 'decimal') return; typing = true; seq++; clearTimeout(soon); soon = 0; show(null); why.textContent = t('clUnfinished'); });
+    body.addEventListener('focusout', e => { if (typing && e.target.inputMode === 'decimal' && e.target.validity.valid) { typing = false; changed(); } }); // 写得不对就还算没填完
     d = A.dialog(c ? A.name(c) : t(bool ? 'clNewBool' : 'clNewNum'), body, [[t('cancel'), '', () => !dirty() || A.ask(t('tpLeave'), t('ok'), true)], [t('save'), 'primary kb-ctrl', async () => {
       err.textContent = ''; if (!A.valid(body)) return false; const NM = LANGS.map(([k]) => 'name_' + k); for (const k of [...NM, 'unit']) o[k] = o[k].trim();
       if (!NM.some(k => o[k])) { err.textContent = t('clNeedName'); return false; } if (!full(def)) { err.textContent = t('clUnfinished'); return false; } if (pointsOf(def).length > MAX_POINTS) { err.textContent = t('clTooMany'); return false; }
