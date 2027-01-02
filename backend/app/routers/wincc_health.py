@@ -13,7 +13,7 @@ from ..config import get_settings
 from ..db import begin_sqlite_write
 from ..models import (Equipment, EquipmentPoint, ExperienceCard, HealthBaseline, HealthCase, HealthSetup, Task,
                       TaskEquipment, User, WinccEvent, WinccPoint)
-from ..wincc import anomalies, health, scope
+from ..wincc import anomalies, health, scope, screen_scale
 from ..wincc.signals import is_signal
 from ..wincc.store import history
 from .experience import _visible as readable
@@ -126,8 +126,10 @@ def detail(eid: int, db: DB, w: View, pid: Target):
     e = _device(db, w, pid, eid)
     setup = _setup(db, eid, pid)
     linked = _linked(db, eid, pid)
+    displays = screen_scale.shown(db, pid)
     points = [dict(id=p.id, source=p.source, item_id=p.item_id, names=_names(p), unit=p.unit, kind=p.kind,
-                   checked=p.name_checked) for _, p in linked]
+                   checked=p.name_checked, screen=sorted({(mul, label or screen_scale.unit(p.unit))
+                                                          for mul, label in displays.get(p.id, ())})) for _, p in linked]
     signals = {name: [dict(id=p.id, bit=getattr(link, name + "_bit")) for link, p in linked if is_signal(link, name)]
                for name in ("run", "fault")}
     out = dict(equipment_id=eid, code=e.code, names=_names(e), points=points, signals=signals,
@@ -148,7 +150,9 @@ def detail(eid: int, db: DB, w: View, pid: Target):
     by_id = {p.id: p for _, p in linked}
     quality = []
     # 按原始配置查：取消关联 / 停用的点不参与计算，但要提示
-    for key, (ids, scale) in health.bound(setup.config).items():
+    slots = setup.config.get("slots") or {}
+    used, scale_issues = screen_scale.resolve(db, setup, slots, health.SLOT)
+    for key, (ids, scale) in health.bound(setup.config | {"slots": used}).items():  # scale 空 = 画面说法不一
         spec = health.SLOT[key]
         for i in ids:
             p, issues = by_id.get(i), []
@@ -164,21 +168,26 @@ def detail(eid: int, db: DB, w: View, pid: Target):
                     issues.append("stuck")
                 if i in data.bad:
                     issues.append("range")
-                if p.unit and spec["unit"] and p.unit.replace("°C", "℃").lower() != spec["unit"].lower() and scale == 1:
-                    issues.append("unit")
+                if key in scale_issues:
+                    issues.append(scale_issues[key])
+                elif (p.unit and spec["unit"] and screen_scale.unit(p.unit) != screen_scale.unit(spec["unit"])
+                      and scale == 1
+                      and screen_scale.unit(spec["unit"]) not in {label for _, label in displays.get(i, ())}):
+                    issues.append("unit")  # 画面上按模板的单位显示过的不算
             if p is not None and not p.name_checked:
                 issues.append("name")
             good = sum(hour - k * HOUR in data.raw.get(i, {}) for k in range(24))
             quality.append(dict(slot=key, point_id=i, issues=issues,
                                 coverage=None if spec["kind"] == "bool" else round(good / 24 * 100)))
     config = setup.config
+    scales = {k: v.get("scale", 1) for k, v in used.items()}
     history_list = config.get("history") or []
     names = dict(db.execute(select(User.id, User.full_name)
                             .where(User.id.in_({v["by"] for v in history_list if v["by"]}))).all())
     versions = [dict(at=v["at"] and v["at"] * 1000, by=names.get(v["by"]), params=health.params(v))
                 for v in reversed(history_list)]
     out.update(
-        setup=dict(enabled=setup.enabled, paused=setup.paused, rev=setup.rev, slots=config.get("slots") or {},
+        setup=dict(enabled=setup.enabled, paused=setup.paused, rev=setup.rev, slots={k: v | {"auto": screen_scale.follows(v)} for k, v in slots.items()}, scales=scales,
                    params=health.params(config), baseline_until=config.get("baseline_until"), versions=versions),
         state=state(hour), hour=hour * 1000, stable_day=len(recent),
         groups=_status(db, setup, data, stable, base, hour), now=now, quality=quality,
@@ -191,6 +200,7 @@ def detail(eid: int, db: DB, w: View, pid: Target):
 class SlotIn(BaseModel):
     points: list[int] = Field(max_length=24)
     scale: float = Field(1, ge=1e-6, le=1e6, allow_inf_nan=False)
+    auto: bool | None = None  # 倍率跟着画面走。旧网页不带这个，按 screen_scale.follows 判断
     checked: bool = False
     bit: int | None = Field(None, ge=0, le=31)
 
@@ -246,7 +256,7 @@ def _config(db, body, eid, pid):
             if (i, slot.bit) in used:
                 raise HTTPException(422, "health point used twice")
             used.add((i, slot.bit))
-        slots[key] = slot.model_dump(exclude_none=True)
+        slots[key] = slot.model_dump(exclude_none=True) | ({"scale": 1} if slot.auto else {})
     config = dict(slots=slots, params=_params(body.params))
     if body.baseline_until is not None:
         if not db.scalar(select(HealthBaseline.id).where(HealthBaseline.equipment_id == eid,
@@ -254,6 +264,12 @@ def _config(db, body, eid, pid):
             raise HTTPException(422, "invalid health setup")
         config["baseline_until"] = body.baseline_until
     return config
+
+
+def _meaning(config, key):
+    """比较设置有没有真的改：早先存的没写倍率跟不跟画面，补上再比。"""
+    value = config.get(key)
+    return {k: v | {"auto": screen_scale.follows(v)} for k, v in (value or {}).items()} if key == "slots" else value
 
 
 def _drop_unreviewed(db, eid, pid, since=0):
@@ -270,19 +286,23 @@ def save(eid: int, body: SetupIn, db: DB, w: View, uid: Edit, pid: Target):
     if (row.rev if row else 0) != body.rev or (row and row.plant_id != pid):
         raise HTTPException(409, "record changed by others")
     config = _config(db, body, eid, pid)
+    if row is not None:
+        for key, slot in config["slots"].items():
+            screen_scale.keep_choice(slot, (row.config.get("slots") or {}).get(key))
     old = None
     if row is None:
         row = HealthSetup(equipment_id=eid, plant_id=pid, enabled=False, paused=False, config={}, rev=0)
         db.add(row)
     else:
         old = dict(enabled=row.enabled, paused=row.paused,
-                   **{k: v for k, v in row.config.items() if k != "history"})
-    changed = any(row.config.get(k) != config.get(k) for k in ("slots", "params"))
+                   **{k: v for k, v in row.config.items() if k not in ("history", "screen_scale")})
+    changed = any(_meaning(row.config, k) != _meaning(config, k) for k in ("slots", "params"))
     new = dict(enabled=body.enabled, paused=body.paused, **config)
     if old != new:
         audit.log(db, user_id=uid, entity="equipment", entity_id=eid, action="update", field="health_monitor",
                   old=old, new=new, extra={"plant_id": pid})
-        row.config = config | {"history": _versions(row, config, uid)}
+        row.config = config | {"history": _versions(row, config, uid),
+                               "screen_scale": row.config.get("screen_scale") or {}}
         row.enabled, row.paused, row.rev = body.enabled, body.paused, row.rev + 1
         if changed:
             # 点位、倍率、参数改了，没复核过的卡按新口径重算
@@ -324,6 +344,7 @@ def recompute(eid: int, db: DB, w: View, uid: Edit, pid: Target):
     # 开始时间早于窗口的卡保留：窗口里重算不出它前面那段
     db.execute(delete(HealthCase).where(HealthCase.equipment_id == eid, HealthCase.plant_id == pid,
                                         HealthCase.verdict == "", HealthCase.start > hour - health.BACKFILL * HOUR))
+    health.follow_screen(db, setup)  # 先记下画面现在的倍率，免得下一次定时又重算一遍
     health.evaluate(db, setup, hour, health.BACKFILL)
     health.snapshot(db, setup, (hour + HOUR) // DAY * DAY)
     setup.mark = hour
@@ -335,8 +356,8 @@ def recompute(eid: int, db: DB, w: View, uid: Edit, pid: Target):
 
 def _series(db, setup, key, start, end, step):
     """画曲线用：一项按小时或分钟取值，多点项取最大；没有数据的时刻留空。"""
-    config = setup.config
-    slots = health.bound(config)
+    used, _ = screen_scale.resolve(db, setup, setup.config.get("slots") or {}, health.SLOT)
+    slots = health.bound({"slots": used})
     parts = health.DERIVED.get(key, (key,))
     if any(x not in slots for x in parts):
         raise HTTPException(404)
@@ -352,7 +373,7 @@ def _series(db, setup, key, start, end, step):
         got = rows.get(t, {})
 
         def values(x):
-            return [got[i] * slots[x][1] for i in slots[x][0] if i in got]
+            return [got[i] * slots[x][1] for i in slots[x][0] if i in got] if slots[x][1] else []  # 倍率说不准就不画
         if key == "stator_spread":
             v = values("stator")
             value = max(v) - min(v) if len(v) > 1 else None

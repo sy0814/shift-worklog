@@ -232,8 +232,8 @@ dialog.chBox { width:min(640px,96vw); height:min(640px,92vh); } dialog.chBox[ope
 .hlTrend:not(:empty) { margin-top:12px; } .hlCase details { margin:6px 0; } .hlCase h3 { font-size:14px; margin:14px 0 6px; }
 .hlField { display:flex; flex-direction:column; gap:2px; margin-bottom:8px; }
 .hlGroup { border:1px solid var(--line); border-radius:8px; padding:6px 10px; margin-bottom:8px; } .hlGroup summary { font-weight:600; cursor:pointer; }
-.hlSlot { display:grid; grid-template-columns:200px 1fr 210px; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--line); margin-top:6px; }
-.hlSlot select { max-width:100%; } .hlSlotOpts { display:flex; gap:12px; justify-content:flex-end; } .hlNum { width:76px; }
+.hlSlot { display:grid; grid-template-columns:200px 1fr 260px; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--line); margin-top:6px; }
+.hlSlot select { max-width:100%; } .hlSlotOpts { display:flex; gap:12px; justify-content:flex-end; } .hlNum { width:76px; } .hlNum.hlScale { width:124px; }
 .hlParams { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; padding-top:8px; } .hlParams label { display:flex; flex-direction:column; justify-content:space-between; }
 .hlBase { padding:4px 0; border-top:1px solid var(--line); }
 @media (max-width:700px) { .hlSlot { grid-template-columns:1fr; } .hlSlotOpts { justify-content:flex-start; } }
