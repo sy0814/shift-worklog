@@ -1,0 +1,176 @@
+"""问答语言、图纸引用和查看历史时的权限。只用虚构资料和模拟回答。"""
+
+import json
+
+import pytest
+from sqlalchemy import event, select
+
+from app import assistant, feishu_chat
+from app.config import get_settings
+from app.db import SessionLocal
+from app.models import AiQuestion, AppSetting, EquipmentDoc, EquipmentDocChunk, User
+from .test_account_limits import ok
+from .test_assistant import equip  # noqa: F401
+from .test_company_2b import equipment
+from .test_feishu_chat import ON, bound, say
+from .test_plant_scope import factory  # noqa: F401
+
+
+@pytest.mark.parametrize("question,ui,expected", [
+    ("PLC 图纸在哪", "sr", "zh"), ("show 一下 MCC 图", "en", "zh"),
+    ("QF-123 的接线图", "en", "zh"), ("Where is the 半自磨机 drawing?", "zh", "en"),
+    ("Where is the 半自磨机2号 drawing?", "sr", "en"), ("MCC wiring 图纸", "en", "zh"),
+    ("Show me the PLC diagram", "sr", "en"), ("Gde je crtez za 半自磨机?", "en", "sr"),
+    ("Где је цртеж?", "zh", "sr"), ("Pronađi šemu", "en", "sr"),
+    *[(word, "en", "sr") for word in "gde koji sta crtez kvar pokazi uputstvo".split()],
+    ("motor", "sr", "sr"), ("motor", "zh", "en"), ("motor", "en", "en"),
+    ("QF-123", "zh", "zh"), ("PLC", "sr", "sr"), ("PLC", "zh", "zh"), ("123", "en", "en"),
+])
+def test_question_lang(question, ui, expected):
+    assert assistant.question_lang(question, ui) == expected
+
+
+def drawing(eq, active=True):
+    with SessionLocal.begin() as db:
+        doc = EquipmentDoc(equipment_id=eq["id"], title="示例图", title_en="Wiring [A]", title_sr="Šema",
+                           filename="demo.pdf", path="demo.pdf", content_type="application/pdf",
+                           size=12, created_by=1, is_active=active)
+        db.add(doc)
+        db.flush()
+        db.add(EquipmentDocChunk(doc_id=doc.id, seq=0, page=12, text="demoCircuit"))
+        return doc.id
+
+
+@pytest.fixture
+def replies(monkeypatch):
+    messages, prompts = [], []
+
+    def post(client, cfg, body, **kwargs):
+        prompts.append(body["messages"].copy())
+        return {"choices": [{"message": messages.pop(0)}]}
+
+    monkeypatch.setattr(get_settings(), "deepseek_api_key", "test-key")
+    monkeypatch.setattr(assistant, "_post", post)
+    return messages, prompts
+
+
+def test_document_tools_and_answer(client, leader_h, equip, replies, monkeypatch):
+    did = drawing(equip)
+    url = f"#doc-{did}"
+    messages, prompts = replies
+
+    def history_with_tasks(ctx, equipment):
+        # 已有 60 条任务来源时，接口仍须带上正文链接对应的资料。
+        for i in range(60):
+            ctx.sources[("task", i)] = dict(type="task", id=i, title="Demo")
+        return assistant.tool_equipment_history(ctx, equipment)
+
+    monkeypatch.setitem(assistant.TOOLS, "equipment_history", history_with_tasks)
+    calls = [("equipment_history", {}), ("search_documents", {"query": "demoCircuit"}),
+             ("search_documents", {"query": "Wiring"})]
+    messages.append({"tool_calls": [
+        {"id": str(i), "function": {"name": name, "arguments": json.dumps(dict(args, equipment=equip["code"]))}}
+        for i, (name, args) in enumerate(calls)]})
+    keep = (f"[doc {did}]({url}-12) [doc {did}](https://example.invalid/doc {did}) "
+            f"`doc {did}`\n```text\ndoc {did}\n```\ndoc 999999 [#123]")
+    messages.append({"content": f"(doc {did} / doc_id {did}) Document {did} {keep}"})
+    got = ok(client.post("/api/assistant/ask", headers=leader_h,
+                         json={"question": "Where is the 半自磨机 drawing?", "lang": "zh"}))
+    prompt = prompts[0][0]["content"]
+    assert "Answer in English" in prompt and "explicitly requests another language" in prompt
+    assert "[Title](#doc-4-12)" in prompt and "Translate it into the answer language" in prompt
+    history, text, meta = [json.loads(m["content"]) for m in prompts[1] if m["role"] == "tool"]
+    assert history["equipment"][0]["documents"] == [{"title": "Wiring [A]", "link": url}]
+    assert text["results"][0]["link"] == url + "-12" and text["results"][0]["doc"] == "Wiring [A]"
+    assert meta["results"][0]["link"] == url
+    link = rf"[Wiring \[A\]]({url}-12)"  # 只命中第 12 页，裸编号也带页码
+    assert got["answer"] == f"({link} / {link}) {link} {keep}"
+    assert len(got["sources"]) == 60 and got["sources"][0]["type"] == "doc"
+    with SessionLocal() as db:
+        assert db.get(AiQuestion, got["id"]).lang == "en"
+
+
+def test_followup_and_history_check_current_visibility(client, admin_h, factory, replies):
+    a, _, c, viewer, _ = factory
+    local, foreign = equipment(client, a), equipment(client, c, company_shared=True)
+    did, shared, deleted = drawing(local), drawing(foreign), drawing(local, active=False)
+    messages, _ = replies
+    links = f"[A](#doc-{did}-12) [B](#doc-{shared}) [A](#doc-{did})"
+    messages.append({"content": links})
+    first = ok(client.post("/api/assistant/ask", headers=viewer.h, json={"question": "Show drawings"}))
+    assert first["answer"] == links and {s["id"] for s in first["sources"]} == {did, shared}
+    ok(client.patch(f"/api/equipment/{foreign['id']}", headers=c.h, json={"company_shared": False}))
+    messages.append({"content": links + f" [C](#doc-{deleted}) [D](#doc-999999) doc {shared}"})
+    second = ok(client.post("/api/assistant/ask", headers=viewer.h, json={
+        "question": "Gde je crtez?", "history": [dict(id=first["id"], role="assistant", content=links)]}))
+    assert second["answer"] == f"[A](#doc-{did}-12) B [A](#doc-{did}) C D doc {shared}"
+    source = dict(type="doc", id=did, title="Šema", filename="demo.pdf", equipment=local["code"], page=None)
+    assert second["sources"] == [dict(source, page=12)]
+
+    def history(headers):
+        rows = ok(client.get("/api/assistant/history?all_users=true", headers=headers))
+        return {row["id"]: row["docs"] for row in rows}
+
+    queries = []
+
+    def count(conn, cursor, statement, *args):
+        if "FROM equipment_docs" in statement:
+            queries.append(statement)
+
+    bind = SessionLocal.kw["bind"]
+    event.listen(bind, "before_cursor_execute", count)
+    try:
+        docs = history(viewer.h)
+    finally:
+        event.remove(bind, "before_cursor_execute", count)
+    assert len(queries) == 1
+    assert docs[first["id"]] == [dict(source, title="Wiring [A]")]
+    assert docs[second["id"]] == [source]
+    assert [d["id"] for d in history(admin_h)[first["id"]]] == [did, shared]
+    with SessionLocal.begin() as db:
+        db.get(EquipmentDoc, did).is_active = False
+    assert history(viewer.h)[first["id"]] == []
+
+
+def test_feishu_plain_titles_and_question_lang(client, rollback_case, equip, replies):
+    did = drawing(equip)
+    with SessionLocal.begin() as db:
+        user = db.scalar(select(User).where(User.username == "t1_leader1"))
+        user.must_change_password = False
+        user.lang = "zh"
+        db.merge(AppSetting(key=feishu_chat.BINDS, value={"ou_demo": bound(user)}))
+        db.merge(AppSetting(key=feishu_chat.KEY, value=ON))
+    messages, _ = replies
+    text = rf"[Wiring \[A\]](#doc-{did}-12) [Manual](#doc-{did})"
+    for question, lang in [("Where is the 半自磨机 drawing?", "en"), ("QF-123", "zh")]:
+        messages.append({"content": text})
+        assert say("ou_demo", "p2p", "text", question) == "Wiring [A] Manual"
+        with SessionLocal() as db:
+            row = db.scalars(select(AiQuestion).order_by(AiQuestion.id.desc())).first()
+            assert row.lang == lang and row.answer == text
+
+
+@pytest.mark.parametrize("question, ui, lang", [
+    ("What did Petrović do this month?", "zh", "en"),  # 人名里的音标不算塞语
+    ("Petrović 本月的工作", "zh", "zh"),
+    ("Šta je radio Petrović ovog meseca?", "zh", "sr"),
+    ("What is the OD of the shaft?", "sr", "en"),
+    ("PowerFlex 755", "zh", "zh"),
+    ("Čišćenje filtera", "zh", "sr"),
+    ("WHERE IS THE DRAWING", "zh", "en"),
+    ("Did Petrović finish his tasks?", "en", "en"),
+    ("Svi otvoreni zadaci", "zh", "sr"),
+    ("Kvarovi mlina ove nedelje", "zh", "sr"),
+])
+def test_question_lang_names_and_models(question, ui, lang):
+    assert assistant.question_lang(question, ui) == lang
+
+
+def test_bare_reference_keeps_single_page():
+    from types import SimpleNamespace
+
+    def ctx(*pages):
+        return SimpleNamespace(db=None, sources={("doc", 4, p): {"type": "doc", "id": 4, "title": "Demo", "page": p} for p in pages})
+
+    assert assistant._document_links(ctx(None, 12), "See doc 4, page 12.") == "See [Demo](#doc-4-12), page 12."
+    assert assistant._document_links(ctx(3, 12), "See doc 4.") == "See [Demo](#doc-4)."
