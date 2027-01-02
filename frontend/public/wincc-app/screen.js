@@ -777,7 +777,7 @@
     function portNow({ o, own, dir, raw, was }, from) {
       const q = shown_(o), one = p => PORTS.place(q, [p])[0]; if (q.type === was.type && q.w === was.w && q.h === was.h && q.drop === was.drop) return one(own);
       const now = rawPorts(q); if (q.type === was.type && PORTS.has(q.type) && now.length === raw.length) return one(now[raw.indexOf(own)]);
-      if (q.type !== was.type) { const d = p => Math.hypot(p[0] - from[0], p[1] - from[1]) + (p[2] === dir ? 0 : Math.min(q.w, q.h) / 2); return PORTS.place(q, now).sort((a, b) => d(a) - d(b))[0] || null; }
+      if (q.type !== was.type) { const d = p => Math.hypot(p[0] - from[0], p[1] - from[1]) + (p[2] === dir ? 0 : .01); /* 一样远才看朝向 */ return PORTS.place(q, now).sort((a, b) => d(a) - d(b))[0] || null; }
       const far = p => Math.hypot(p[0] / q.w - own[0] / was.w, p[1] / q.h - own[1] / was.h) + (p[2] === own[2] ? 0 : .5); return now.length ? one([...now].sort((a, b) => far(a) - far(b))[0]) : null;
     }
     /** 鼠标附近最近的触点；按屏幕上 8 像素算，缩得很小时有上限 */
@@ -834,6 +834,7 @@
     }
     /** 设备挪好以后调，总是从 tie 那一刻的样子算。off = 按着 Alt：管线留在原地 */
     function follow(links, off) {
+      kept.clear();
       const free = ({ lead }) => lead ? [lead.o.x - lead.x, lead.o.y - lead.y] : [0, 0], turned = [];
       const by = (end, l, k) => { const to = off || !end ? [] : end.hosts ? end.hosts.map(h => PORTS.ride(end.was.get(h.id), h.pts, end.from) || [NaN]) : end.on.map(w => portNow(w, end.from) || [NaN]); if (!to.length || !to.every(q => touch(q, to[0]))) return free(l); if (end.on && to[0][2] !== end.on[0].dir) turned.push([k, to[0]]); /* 触点换了朝向：最后一段重新拐 */ return [to[0][0] - end.from[0], to[0][1] - end.from[1]]; };
       const whole = end => !off && end?.hosts?.length === 1 && PORTS.slid(end.was.get(end.hosts[0].id), end.hosts[0].pts), eq = (p, q) => p && q && touch(p, q);
@@ -842,8 +843,9 @@
         let pts = PORTS.trail(l.pts, turned.some(([k]) => k === 'a') ? [0, 0] : a, turned.some(([k]) => k === 'b') ? [0, 0] : b);
         for (const [k, to] of turned) { if (pts.length < 2) break; if (k === 'a') pts.reverse(); pts = PORTS.pull(pts.slice(0, -1), pts.at(-1), to); if (k === 'a') pts.reverse(); }
         if (pts.length < 2 && turned.length > 1) pts = PORTS.join([turned[0][1].slice(0, 2)], turned[1][1], true); // 同一台设备翻过来，两头对调：中间会缩成一点，从两个新触点重新连
+        if (pts.length < 2 && turned.length) pts = PORTS.join([[...l.pts[0]]], turned.at(-1)[1], true); // 新图形只有一个触点：一头接上，另一头留在原处，不缩成看不见的一点
         if (pts.length > 1) l.p.pts = pts;
-        if (!off) for (const k of ['a', 'b']) if (l[k]?.hosts?.every(h => PORTS.on(h.pts, k === 'a' ? l.p.pts[0] : l.p.pts.at(-1)))) fresh.add(l.p.id + k); // 确实还在原来的主管上：途中和别的管线压在一起也不算断开
+        if (!off) for (const k of ['a', 'b']) if (l[k]?.hosts?.every(h => PORTS.on(h.pts, k === 'a' ? l.p.pts[0] : l.p.pts.at(-1)))) kept.add(l.p.id + k); // 确实还在原来的主管上：途中和别的管线压在一起也不算断开
       }
     }
     /** 改设备的大小、角度、图形等（不是挪）：接着的管线跟着触点走 */
@@ -860,12 +862,13 @@
     /** 只留下真的还接着的那几头。先全部算好再改：几条支管汇在一点时，先改掉的不能被后面的当成主管。ok(管线, 头, 接着的几条) 另外把关 */
     const keepTee = (pipes, ok = () => true) => { for (const [p, tee] of pipes.filter(p => p.tee).map(p => [p, [...p.tee].filter(k => { const on = hostsOf(pipes, p, k); return on.length && ok(p, k, on); }).join('')])) setTee(p, tee); };
     const fresh = new Set(); // 这次操作里刚吸上的头：管线 id + 哪一头
+    const kept = new Set(); // 最后一次 follow 以后确实还在原来主管上的头
     /** 每改一处以后：挪开了、主管删了的，马上当作断开，免得以后碰巧压上又算连着 */
     const unhook = () => {
       if (data.pipes.some(p => p.tee)) { // 原来接着的，改完还得接着同一条：挪过去碰巧压上另一条的不算
-        const was = JSON.parse(last).data.pipes; keepTee(data.pipes, (p, k, on) => { const q = was.find(o => o.id === p.id); if (!q?.tee?.includes(k) || fresh.has(p.id + k)) return true; const ids = new Set(hostsOf(was, q, k).map(h => h.id)); return on.some(h => ids.has(h.id)); });
+        const was = JSON.parse(last).data.pipes; keepTee(data.pipes, (p, k, on) => { const q = was.find(o => o.id === p.id); if (!q?.tee?.includes(k) || fresh.has(p.id + k) || kept.has(p.id + k)) return true; const ids = new Set(hostsOf(was, q, k).map(h => h.id)); return on.some(h => ids.has(h.id)); });
       }
-      fresh.clear();
+      fresh.clear(); kept.clear();
     };
     let nudge = null; // 连着按方向键算一次挪动：途中碰到别的管线端点不带走。选的东西变了、画面另外改过就重新认
     function push_(list, dx, dy) {
