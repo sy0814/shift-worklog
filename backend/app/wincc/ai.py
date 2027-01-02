@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from .. import ai_terms, analysis, llm_config
 from ..models import WinccEvent, WinccPoint, WinccScreen
 from ..translator import to_latin
-from . import scope
+from . import scope, screens
 
 log = logging.getLogger("wincc")
 
@@ -54,6 +54,7 @@ QUANTITIES = {
 OTHER = ("设备", "uređaj", "device")
 VALUE = ("数值", "vrednost", "value")
 RUNNING = ("运行信号", "signal rada", "running signal")
+REVERSE = ("反转信号", "signal obrnutog smera", "reverse signal")
 UNITS = {
     u.lower(): u
     for u in "A mA kA V kV W kW MW kWh MWh % m mm cm m³ m3 L t kg g m³/h m3/h L/min L/s t/h kg/h °C ℃ bar mbar "
@@ -89,15 +90,23 @@ def describe(point, shape=None):
     return tuple(device), tuple(quantity), UNITS.get((point.unit or "").strip().lower(), "")
 
 
-def _shapes(db, plant_id=None):
-    """画面上绑了这个点的图形：名称里认不出类型时用它"""
+def _shapes(db, plant_id=None, *, reverse=None):
+    """按点找图形类型，同时记下反转点，避免把反转开关量默认叫作运行信号。"""
     found = {}
     query = select(WinccScreen.data)
     if plant_id is not None:
         query = query.where(WinccScreen.plant_id == plant_id)
     for data in db.scalars(query):
-        for item in data.get("items") or []:
-            for pid in [*(item.get("bind") or {}).values(), *(v.get("point") for v in item.get("vars") or [])]:
+        for item in screens.shapes(data):
+            bind = item.get("bind") or {}
+            for key, pid in bind.items():
+                if key not in screens.PARAMS or type(pid) is not int:
+                    continue
+                found.setdefault(pid, item.get("type"))
+                if key == "back" and reverse is not None:
+                    reverse.add(pid)
+            for var in item.get("vars") or []:
+                pid = var.get("point")
                 if type(pid) is int:
                     found.setdefault(pid, item.get("type"))
     return found
@@ -116,7 +125,8 @@ def payload(db, report, body, before):
     if pid is not None:
         query = query.where(scope.source_in(db, pid))
     points = {p.id: p for p in db.scalars(query)}
-    shapes = _shapes(db, pid) if pid is not None else _shapes(db)
+    reverse = set()
+    shapes = _shapes(db, pid, reverse=reverse)
     over = dict(
         db.execute(
             select(WinccEvent.point_id, func.count())
@@ -139,6 +149,8 @@ def payload(db, report, body, before):
         n = len(items) + 1
         p = points[row["point_id"]]
         device, quantity, unit = describe(p, shapes.get(p.id))
+        if p.kind == "bool" and p.id in reverse:
+            quantity = REVERSE
         names[f"P{n}"] = row["name"]
         item = dict(code=f"P{n}", device=device[i], quantity=quantity[i], unit=unit, now=_stats(row))
         if p.id in old:

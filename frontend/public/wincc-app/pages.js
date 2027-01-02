@@ -222,7 +222,7 @@
       A.dialog(d.title, box, [[t('close'), '', null]]).style.width = 'min(900px,96vw)';
     }
     /** 一张数据面板或流程画面上连着的全部点 */
-    const screenPoints = s => [...new Set((s.data?.items || []).flatMap(i => [...['value', 'run', 'fault', 'level'].map(k => i.bind?.[k]), ...(i.vars || []).map(x => x.point)]).filter(id => A.byId.has(id)))];
+    const screenPoints = s => [...new Set((s.data?.items || []).flatMap(i => [...['value', 'run', 'fault', 'level', 'back'].map(k => i.bind?.[k]), ...(i.vars || []).map(x => x.point)]).filter(id => A.byId.has(id)))];
     const MAX_REPORT_NAME = 80;
     async function form(r, copy) {
       const [belts, screens, hints] = await Promise.all([A.call('/reports/belts'), A.call('/screens'), A.call('/reports/names?lang=' + A.code())]), beltName = b => b.names[A.code()] || b.names.zh || '#' + b.id;

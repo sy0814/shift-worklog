@@ -35,6 +35,31 @@ def test_only_vocabulary(p, shape, want):
     assert (device[0], quantity[0], unit) == want
 
 
+def test_shapes_use_only_point_ids():
+    bind = dict(run=101, fault=102, value=103, level=104, back=105, runBit=1, faultBit=2, backBit=3,
+                backOn=4, on=5, mul=6, min=7, max=8, inv=True, invF=False, invB=False, backRun=True)
+    data = dict(items=[dict(type="pump", bind=bind, vars=[dict(point=106), dict(wait=["Y", "DEMO"])]),
+                       dict(type="fan", bind=dict(back=3))])
+    db = SimpleNamespace(scalars=lambda query: [data])
+    assert ai._shapes(db) == {**dict.fromkeys(range(101, 107), "pump"), 3: "fan"}
+
+
+def test_reverse_switch_is_not_a_run_signal(rollback_case):
+    with SessionLocal.begin() as db:
+        p = WinccPoint(source="Q", item_id="DEMO_BACK", kind="bool")
+        db.add(p)
+        db.flush()
+        db.add(WinccScreen(name_zh="DEMO", data=dict(items=[dict(type="motor", bind=dict(back=p.id, backRun=True))])))
+        db.flush()
+        rep = SimpleNamespace(point_ids=[p.id], lang="en", kind="daily")
+        row = dict(point_id=p.id, analysis_allowed=True, name="DEMO_NAME", kind="bool",
+                   last=1, run_hours=1, starts=0, arrival_rate=1, valid_rate=1)
+        content, names = ai.payload(db, rep, dict(start=0, end=3600000, rows=[row]), dict(rows=[]))
+        assert names == {"P1": "DEMO_NAME"} and "DEMO" not in json.dumps(content)
+        assert content["points"][0]["quantity"] == "reverse signal"
+        assert content["points"][0]["device"] == "motor"
+
+
 @pytest.fixture
 def report(client, monkeypatch):
     with SessionLocal() as db:

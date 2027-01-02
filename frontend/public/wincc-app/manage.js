@@ -2,7 +2,7 @@
 /* ===== 画面管理：批量导入、排序、改名、备份、找设备、核对记录 =====
    画面本身在 screen.js（A.flow）。文件只在浏览器里读，确认导入时才发给服务器。 */
 (() => {
-  const A = APP, { h, t } = A, M = A.manage = {}, SIG = ['run', 'fault', 'value', 'level'], MAX = 30;
+  const A = APP, { h, t } = A, M = A.manage = {}, SIG = ['run', 'fault', 'value', 'level', 'back'], MAX = 30;
   const names = s => ({ name_zh: s.name_zh || '', name_sr: s.name_sr || '', name_en: s.name_en || '' });
   const wide = d => { d.classList.add('wide'); return d; };
 

@@ -162,3 +162,16 @@ def test_names_come_from_the_screens():
     assert words == {1: [(0, False, "磨机"), (3, False, "低压油泵 故障")]}
     assert reports._word_text(dict(last=9, bits=words[1]), "zh") == "当前动作：磨机、低压油泵 故障"
     assert reports._word_text(dict(last=0, bits=words[1]), "en") == "No signal active now"
+
+
+def test_back_names_and_bits():
+    data = dict(items=[dict(label_en="DEMO", bind=dict(back=7, backRun=True))],
+                pipes=[dict(label_en="DEMO", bind=dict(back=8, backBit=31, invB=True, run=8, runBit=0))])
+    db = SimpleNamespace(scalars=lambda query: [SimpleNamespace(data=data)])
+    for lang, suffix in [("zh", "反转"), ("sr", "obrnut smer"), ("en", "reverse")]:
+        names, words = reports.screen_names(db, None, lang)
+        name = "DEMO " + suffix
+        assert names[7] == name
+        assert words == {8: [(0, False, "DEMO"), (31, True, name)]}
+        assert name in reports._word_text(dict(last=0, bits=words[8]), lang)
+        assert name not in reports._word_text(dict(last=-1, bits=words[8]), lang)

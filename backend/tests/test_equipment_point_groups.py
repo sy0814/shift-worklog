@@ -363,6 +363,31 @@ def test_status_hints_and_visibility(client, admin_h, leader_h, demo, monkeypatc
     check(leader_h, dict(run=0, fault=2, source="screen"), None)
 
 
+def test_reverse_is_not_suggested_for_run_or_fault(client, admin_h, demo):
+    eid, switch, word = demo["pump"], demo["run"], demo["amps"]
+    with SessionLocal.begin() as db:
+        db.get(WinccPoint, switch).name_zh = "示范泵反向运行"
+        screen = WinccScreen(name_zh="DEMO", data={})
+        db.add(screen)
+    for bit, run, fault in [(1, None, 2), (2, 1, None), (31, 1, 2)]:
+        with SessionLocal.begin() as db:
+            db.get(WinccScreen, screen.id).data = dict(items=[
+                dict(bind=dict(back=switch, backRun=True)),
+                dict(bind=dict(back=word, backBit=bit, invB=True))])
+        single = client.get(f"/api/equipment/{eid}/wincc-points", headers=admin_h).json()["items"]
+        groups = client.get(URL + "/groups", headers=admin_h).json()["groups"]
+        for points in (single, [p for g in groups for p in g["points"]]):
+            by_id = {p["id"]: p for p in points}
+            assert by_id[switch]["role"] == by_id[switch]["quantity"] == "other"
+            assert by_id[word]["quantity"] == "status"
+            assert by_id[word]["bits"] == dict(run=run, fault=fault, source="screen")
+    # 画面只影响建议，不改原来手工确认过的关联。
+    with SessionLocal.begin() as db:
+        db.add(EquipmentPoint(equipment_id=eid, point_id=switch, role="run"))
+    single = client.get(f"/api/equipment/{eid}/wincc-points", headers=admin_h).json()["items"]
+    assert next(p["role"] for p in single if p["id"] == switch) == "run"
+
+
 def test_bulk_rejects_and_rolls_back(client, admin_h, demo):
     d = demo
     item = (d["pump"], (d["run"], "run"))
