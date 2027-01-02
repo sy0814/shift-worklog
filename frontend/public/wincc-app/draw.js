@@ -222,7 +222,8 @@ const DRAW = (() => {
   /* ===== 角度 =====
      全厂只用这几档，画面才整齐：皮带只有一种坡度 ±15°，其他设备横平竖直（给料机本身就带坡度）。旧画面里别的角度照原样画，改了才换成档位。
      neat = 按新排法画：皮带的支腿保持竖直、落在同一条地面线上，名称和读数让到转过以后的图形下面。只有点了角度按钮才有，旧画面不变样。 */
-  const TILT = 15, angles = type => type === 'conveyor' || type === 'text' /* 文字跟着皮带、设备的方向摆 */ ? [0, -TILT, TILT, -90, 90] : ['frame', 'value', 'button', 'html', 'orebin'].includes(type) ? [0] /* 不用转；旧画面里转过的还能转回来 */ : [0, 90, 180, -90];
+  const boxy = type => ['frame', 'value', 'button'].includes(type); // 方框：字在框里，跟着框一起转，字长了框自动加宽（screen.js 的 grown）
+  const TILT = 15, angles = type => type === 'conveyor' || type === 'text' || boxy(type) /* 文字、方框跟着皮带、设备的方向摆 */ ? [0, -TILT, TILT, -90, 90] : ['html', 'orebin'].includes(type) ? [0] : [0, 90, 180, -90];
   const lean = it => { const a = (it.rot || 0) * Math.PI / 180; return [Math.sin(a), Math.cos(a)]; };
   const foot = it => { if (!it.neat || !it.rot) return it.h; const [s, c] = lean(it); return it.h / 2 + (Math.abs(it.w * s) + Math.abs(it.h * c)) / 2; };
   const sloped = it => !!it.neat && it.type === 'conveyor' && !!it.rot && Math.abs(lean(it)[0]) < .8; // 有竖直支腿的斜皮带
@@ -247,21 +248,22 @@ const DRAW = (() => {
 
   /** 一台设备的静态部分。label = 当前语言的名称，k = 名称的字缩到几成（译文太长时） */
   function item(it, label, k = 1) {
-    const { w } = it, h = foot(it) /* 名称、读数从这里往下排 */, m = it.flip && it.type !== 'orebin' ? ` translate(${w} 0) scale(-1 1)` : '', spin_ = `rotate(${it.rot || 0} ${w / 2} ${it.h / 2})${m}`, slope = it.neat && it.rot && it.type === 'conveyor';
-    const size = it.size || (it.type === 'text' ? 18 : 13);
+    const { w } = it, box = boxy(it.type), h = box ? it.h : foot(it) /* 名称、读数从这里往下排 */, m = it.flip && it.type !== 'orebin' ? ` translate(${w} 0) scale(-1 1)` : '', spin_ = `rotate(${it.rot || 0} ${w / 2} ${it.h / 2})${m}`, slope = it.neat && it.rot && it.type === 'conveyor';
+    const size = it.size || (it.type === 'text' ? 18 : 13), tilt = box && it.neat && it.rot ? ` transform="rotate(${it.rot} ${w / 2} ${h / 2})"` : ''; // 只有点过角度按钮的才转字，旧画面不变
+    const [fx_, fy_] = tilt ? (([s, c]) => [w / 2 + w / 2 * c - (2 - h / 2) * s, h / 2 + w / 2 * s + (2 - h / 2) * c])(lean(it)) : [w, 2]; // 感叹号跟着右上角走，自己不转；往框里收一点，贴着画面边也看得见
     // 说明文字可以分几行：整块上下居中，靠左 / 居中 / 靠右
     const free = () => { const lines = String(label).split('\n'), px = size * k, lh = px * 1.3, x = it.align === 'middle' ? w / 2 : it.align === 'end' ? w : 0, top = it.h / 2 /* 不用上面的 h：那是设备名称往下排的位置 */ - (lines.length - 1) * lh / 2;
       return `<text class="cap free${it.bold ? ' bold' : ''}" x="${x}" y="${top}"${it.align ? ` text-anchor="${it.align}"` : ''}${it.neat && it.rot ? ` transform="rotate(${it.rot} ${w / 2} ${it.h / 2})"` : '' /* 只有点过角度按钮的才转字，旧画面不变 */} dominant-baseline="central" style="font-size:${px}px">${lines.length < 2 ? esc(label) : lines.map((s, i) => `<tspan x="${x}" y="${top + i * lh}">${esc(s) || ' '}</tspan>`).join('')}</text>`; };
     const cap = it.type === 'text' ? free()
-      : it.type === 'frame' ? `<text class="cap frameCap" x="12" y="22" style="font-size:${(size + 1) * k}px">${esc(label)}</text>`
+      : it.type === 'frame' ? `<text class="cap frameCap" x="12" y="22"${tilt} style="font-size:${(size + 1) * k}px">${esc(label)}</text>`
       : it.type === 'html' ? `<text class="num" x="${w / 2}" y="${h / 2}" text-anchor="middle" dominant-baseline="central" style="font-size:${Math.max(10, Math.min(18, h * .6))}px"></text>`
-      : it.type === 'button' ? `<text class="cap btnCap" x="${w / 2}" y="${h / 2}" text-anchor="middle" dominant-baseline="central" style="font-size:${size * k}px">${esc(label)}</text>`
-      : it.type === 'value' ? `<text class="cap" x="${w / 2}" y="-5" text-anchor="middle" style="font-size:${(size - 1) * k}px">${esc(label)}</text><text class="num" x="${w / 2}" y="${h / 2}" text-anchor="middle" dominant-baseline="central" style="font-size:${Math.min(18, h * .55)}px"></text>`
+      : it.type === 'button' ? `<text class="cap btnCap" x="${w / 2}" y="${h / 2}"${tilt} text-anchor="middle" dominant-baseline="central" style="font-size:${size * k}px">${esc(label)}</text>`
+      : it.type === 'value' ? `<text class="cap" x="${w / 2}" y="-5"${tilt} text-anchor="middle" style="font-size:${(size - 1) * k}px">${esc(label)}</text><text class="num" x="${w / 2}" y="${h / 2}"${tilt} text-anchor="middle" dominant-baseline="central" style="font-size:${Math.min(18, h * .55) * (it.fit || 1)}px"></text>`
       // 仪表装在管道上，文字让开管道：变送器写在上面，竖管上的流量计写在右边
       : it.type === 'transmitter' ? `<text class="cap" x="${w / 2}" y="${it.h - h - size - 7}" text-anchor="middle" style="font-size:${(size) * k}px">${esc(label)}</text><text class="num small" x="${w / 2}" y="${it.h - h - 5}" text-anchor="middle" style="font-size:${size}px"></text>`
       : it.type === 'flowmeter' && Math.abs(it.rot || 0) % 180 === 90 ? `<text class="cap" x="${w / 2 + it.h / 2 + 6}" y="${it.h / 2 - 4}" style="font-size:${(size) * k}px">${esc(label)}</text><text class="num small" x="${w / 2 + it.h / 2 + 6}" y="${it.h / 2 + size + 1}" style="font-size:${size}px"></text>`
       : `<text class="cap" x="${w / 2}" y="${h + size + 3}" text-anchor="middle" style="font-size:${(size) * k}px">${esc(label)}</text><text class="num small" x="${w / 2}" y="${h + 2 * size + 6}" text-anchor="middle" style="font-size:${size}px"></text>`;
-    return `<g class="shape${it.rev ? ' rev' : ''}" ${COLOR.test(it.liquid || '') ? `style="--liq:${it.liquid}"` : ''} ${slope ? `>${sloped(it) ? trestle(it) : ''}<g transform="${spin_}">${conveyor(w, it.h, false)}</g>` : `transform="${spin_}">${it.type === 'orebin' ? pile(w, it.h, it.drop ?? 25) : shape(it.type, w, it.h)}`}</g>${it.type === 'orebin' ? '<g class="heap"></g>' : ''}${cap}<text class="flag" x="${w}" y="2" text-anchor="middle"></text>`;
+    return `<g class="shape${it.rev ? ' rev' : ''}" ${COLOR.test(it.liquid || '') ? `style="--liq:${it.liquid}"` : ''} ${slope ? `>${sloped(it) ? trestle(it) : ''}<g transform="${spin_}">${conveyor(w, it.h, false)}</g>` : `transform="${spin_}">${it.type === 'orebin' ? pile(w, it.h, it.drop ?? 25) : shape(it.type, w, it.h)}`}</g>${it.type === 'orebin' ? '<g class="heap"></g>' : ''}${cap}<text class="flag" x="${tilt ? fx(fx_ + (fx_ > w / 2 ? -8 : 8)) : fx_}" y="${tilt ? fx(fy_ + (fy_ < h / 2 ? 18 : -2)) : fy_}" text-anchor="middle"></text>`;
   }
   /** 刷新动态部分。st = {state, level:0~1|null, text, flag} */
   function apply(g, st) {
@@ -281,5 +283,5 @@ const DRAW = (() => {
   const flagOf = (g, st) => { const flag = g.querySelector(':scope>.flag'); if (flag && flag.textContent !== (st.flag || '')) flag.textContent = st.flag || ''; };
   const pipePath = pts => pts.map((p, i) => (i ? 'L' : 'M') + p[0] + ' ' + p[1]).join('');
   const pipe = p => `<path class="pipeBody" d="${pipePath(p.pts)}"/><path class="pipeFlow" d="${pipePath(p.pts)}"/>`;
-  return { esc, get TYPES() { return [...OWN, ...[...added].filter(([, p]) => p.active).map(([k]) => k)]; }, isPart: type => /^part_/.test(type), opens, addPart, clearParts, liquid: partLiquid, LIQUID, COLOR, tint, can, size: t => [of(t)[0], of(t)[1]], shape, item, foot, sloped, angles, turns, apply, pipe, pipePath, surface };
+  return { esc, get TYPES() { return [...OWN, ...[...added].filter(([, p]) => p.active).map(([k]) => k)]; }, isPart: type => /^part_/.test(type), opens, addPart, clearParts, liquid: partLiquid, LIQUID, COLOR, tint, can, size: t => [of(t)[0], of(t)[1]], shape, item, foot, sloped, boxy, angles, turns, apply, pipe, pipePath, surface };
 })();
