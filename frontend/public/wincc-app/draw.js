@@ -47,6 +47,13 @@ const DRAW = (() => {
         + P(`M0 0H${w * .1}L${w * .2} ${h * .14}H${w * .08}Z`, 'steel') + legs(w, h * .56, h * .44, [.24]) + legs(w, h * .74, h * .26, [.72]); }, 'run'],
     conveyor: [220, 60, conveyor, 'run'],
     cyclone: [70, 130, (w, h) => R(w * .12, h * .14, w * .76, h * .26, 'body', 4) + P(`M${w * .12} ${h * .4}h${w * .76}L${w * .58} ${h * .94}h${-w * .16}z`, 'body') + R(w * .4, 0, w * .2, h * .14, 'steel') + R(0, h * .18, w * .16, h * .1, 'steel') + P(`M${w * .24} ${h * .3}c${w * .5} ${h * .04} ${w * .5} ${h * .1} ${w * .04} ${h * .12}c${w * .42} ${h * .02} ${w * .4} ${h * .1} ${w * .06} ${h * .12}c${w * .3} ${h * .03} ${w * .26} ${h * .08} ${w * .1} ${h * .12}`, 'swirl flow') + R(w * .43, h * .94, w * .14, h * .06, 'dark'), 'run'],
+    // 旋流器组：一圈旋流器坐在集矿槽上，中间是分配器。槽侧面出溢流，槽底出底流（照现场的样子，用户 2027-01-02）
+    cyclonepack: [200, 210, (w, h) => { const one = (x, k) => { const q = w * .072 * k, top = h * (.24 - .03 * k), mid = top + h * .15, d = x < .5 ? 1 : x > .5 ? -1 : 0, X = w * x, bend = `M${X} ${top}V${h * .1}` + (d ? `Q${X} ${h * .045} ${X + d * w * .05} ${h * .045}H${X + d * w * .09}` : `V${h * .03}`);
+        return P(bend, 'riser') + P(bend, 'riserIn') + P(`M${X - q} ${mid}H${X + q}L${X + q * .4} ${h * .68}H${X - q * .4}Z`, 'body') + R(X - q, top, q * 2, mid - top, 'body', 3) + R(X - q * 1.15, mid - h * .01, q * 2.3, h * .02, 'steel', 1); };
+      return R(w * .36, h * .2, w * .28, h * .48, 'dark', 3) + R(w * .1, h * .27, w * .8, h * .05, 'steel', 2) + [.25, .78].map(x => R(w * (x - .03), h * .9, w * .06, h * .075, 'steel', 1)).join('') + R(w * .47, h * .93, w * .06, h * .07, 'steel', 1) + R(0, h * .75, w * .06, h * .07, 'steel', 1) + R(w * .94, h * .75, w * .06, h * .07, 'steel', 1)
+        + P(`M${w * .04} ${h * .66}V${h * .86}Q${w / 2} ${h * 1.06} ${w * .96} ${h * .86}V${h * .66}Z`, 'dark') + [[.1, .85], [.9, .85], [.3, 1], [.7, 1], [.5, 1.06]].map(([x, k]) => one(x, k)).join('') + R(w * .03, h * .655, w * .94, h * .025, 'steel', 1); }, 'run'],
+    // 旋流器组状态环：从上往下看，每台一个编号圆点（每个变量一台），由 dots 画
+    cyclonering: [170, 170, (w, h) => ring(w, h) + dots(w, h, []), ''],
     flotation: [150, 120, (w, h) => { const t = h * .3, b = h * .94, d = `M0 ${t}H${w}V${h * .72}L${w * .86} ${b}H${w * .14}L0 ${h * .72}Z`; return P(d, 'inside') + liquid(d, w, h, t + 4, b, bubbles(w, t, b, 11) + P(`M0 ${t + 8}q${w * .05} -9 ${w * .1} 0` + `t${w * .1} 0`.repeat(9) + `V${t}H0Z`, 'froth')) + P(d, 'shell') + R(w * .48, h * .18, w * .04, h * .56, 'steel') + spin(w * .5, h * .76, R(-w * .15, -h * .035, w * .3, h * .07, 'hub', 3), 'flip') + motor(w * .4, h * .02, w * .2, h * .17); }, 'run level'],
     // 方形浮选槽：两边是直的，几台挨着放就连成一排
     flotbox: [100, 130, (w, h) => { const t = h * .34, b = h * .97, d = `M0 ${t}H${w}V${b}H0Z`; return P(d, 'inside') + liquid(d, w, h, t + 4, b, bubbles(w, t, b, 8) + P(`M0 ${t + 8}q${w * .05} -9 ${w * .1} 0` + `t${w * .1} 0`.repeat(9) + `V${t}H0Z`, 'froth')) + P(d, 'shell') + [.44, .53].map(y => R(0, h * y, w, h * .035, 'steel')).join('')
@@ -89,6 +96,12 @@ const DRAW = (() => {
     return P(`M${x} ${y}L${w * .08} ${y + bh * .3}v${bh * .4}L${x} ${y + bh}z`, 'body') + P(`M${x + bw} ${y}L${w * .92} ${y + bh * .3}v${bh * .4}L${x + bw} ${y + bh}z`, 'body') + R(0, y + bh * .38, w * .09, bh * .24, 'steel') + R(w * .91, y + bh * .38, w * .09, bh * .24, 'steel')
       + `<clipPath id="${id}"><rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="4"/></clipPath>` + R(x, y, bw, bh, 'body', 4) + `<g clip-path="url(#${id})"><g class="roll" style="--roll:${bh / 5}px">` + Array.from({ length: 7 }, (_, i) => `<line x1="${x}" x2="${x + bw}" y1="${y + (i - 1) * bh / 5}" y2="${y + (i - 1) * bh / 5}" class="liner"/>` + Array.from({ length: n }, (_, k) => C(x + bw * (k + .5) / n, y + (i - .5) * bh / 5, 1.8, 'bolt')).join('')).join('') + `</g></g>`
       + R(x + bw * .84, y - h * .05, bw * .1, bh + h * .1, 'gear', 2) + legs(w, h * .74, h * .26, [.05, .95]) + motor(w * .62, h * .8, w * .2, h * .18);
+  }
+  const ring = (w, h) => C(w / 2, h / 2, Math.min(w, h) * .39, 'steel') + C(w / 2, h / 2, Math.min(w, h) * .24, 'dial');
+  /** 状态环会变的部分。list = [{on: true / false / null（没有数）, alarm}]，第 1 台在右上，顺时针；空的 = 还没接，画 10 个不带状态的。中间写开了几台 */
+  function dots(w, h, list) {
+    const r = Math.min(w, h), n = list.length || 10, q = r * Math.min(.095, 1.05 / n), all = Array.from({ length: n }, (_, i) => { const a = (i + .5) / n * 2 * Math.PI, x = w / 2 + Math.sin(a) * r * .39, y = h / 2 - Math.cos(a) * r * .39, d = list[i]; return `<g class="dot${!d ? '' : d.on == null ? ' na' : (d.on ? ' on' : ' off') + (d.alarm ? ' alarm' : '')}"><circle cx="${fx(x)}" cy="${fx(y)}" r="${fx(q)}"/><text x="${fx(x)}" y="${fx(y)}" text-anchor="middle" dominant-baseline="central" style="font-size:${fx(q * 1.05)}px">${i + 1}</text></g>`; }).join('');
+    return all + (list.length ? `<text class="dotSum" x="${w / 2}" y="${h / 2}" text-anchor="middle" dominant-baseline="central" style="font-size:${fx(r * .12)}px">${list.some(d => d.on == null) ? '?' : list.filter(d => d.on).length}/${n}</text>` : '');
   }
   const bow = (w, h) => P(`M0 ${h * .5}L${w} ${h * .95}V${h * .5}L0 ${h * .95}Z`, 'body indicator');
   function gear(r) { return Array.from({ length: 8 }, (_, i) => `<rect transform="rotate(${i * 45})" x="${-r * .18}" y="${-r * 1.15}" width="${r * .36}" height="${r * .4}" class="blade"/>`).join('') + C(0, 0, r * .85, 'blade') + C(0, 0, r * .3, 'hub'); }
@@ -223,7 +236,7 @@ const DRAW = (() => {
      全厂只用这几档，画面才整齐：皮带只有一种坡度 ±15°，其他设备横平竖直（给料机本身就带坡度）。旧画面里别的角度照原样画，改了才换成档位。
      neat = 按新排法画：皮带的支腿保持竖直、落在同一条地面线上，名称和读数让到转过以后的图形下面。只有点了角度按钮才有，旧画面不变样。 */
   const boxy = type => ['frame', 'value', 'button'].includes(type); // 方框：字在框里，跟着框一起转，字长了框自动加宽（screen.js 的 grown）
-  const TILT = 15, angles = type => type === 'conveyor' || type === 'text' || boxy(type) /* 文字、方框跟着皮带、设备的方向摆 */ ? [0, -TILT, TILT, -90, 90] : ['html', 'orebin'].includes(type) ? [0] : [0, 90, 180, -90];
+  const TILT = 15, angles = type => type === 'conveyor' || type === 'text' || boxy(type) /* 文字、方框跟着皮带、设备的方向摆 */ ? [0, -TILT, TILT, -90, 90] : ['html', 'orebin', 'cyclonering'].includes(type) ? [0] : [0, 90, 180, -90];
   const lean = it => { const a = (it.rot || 0) * Math.PI / 180; return [Math.sin(a), Math.cos(a)]; };
   const foot = it => { if (!it.neat || !it.rot) return it.h; const [s, c] = lean(it); return it.h / 2 + (Math.abs(it.w * s) + Math.abs(it.h * c)) / 2; };
   const sloped = it => !!it.neat && it.type === 'conveyor' && !!it.rot && Math.abs(lean(it)[0]) < .8; // 有竖直支腿的斜皮带
@@ -248,7 +261,7 @@ const DRAW = (() => {
 
   /** 一台设备的静态部分。label = 当前语言的名称，k = 名称的字缩到几成（译文太长时） */
   function item(it, label, k = 1) {
-    const { w } = it, box = boxy(it.type), h = box ? it.h : foot(it) /* 名称、读数从这里往下排 */, m = it.flip && it.type !== 'orebin' ? ` translate(${w} 0) scale(-1 1)` : '', spin_ = `rotate(${it.rot || 0} ${w / 2} ${it.h / 2})${m}`, slope = it.neat && it.rot && it.type === 'conveyor';
+    const { w } = it, box = boxy(it.type), h = box ? it.h : foot(it) /* 名称、读数从这里往下排 */, m = it.flip && !['orebin', 'cyclonering'].includes(it.type) ? ` translate(${w} 0) scale(-1 1)` : '', spin_ = `rotate(${it.rot || 0} ${w / 2} ${it.h / 2})${m}`, slope = it.neat && it.rot && it.type === 'conveyor';
     const size = it.size || (it.type === 'text' ? 18 : 13), tilt = box && it.neat && it.rot ? ` transform="rotate(${it.rot} ${w / 2} ${h / 2})"` : ''; // 只有点过角度按钮的才转字，旧画面不变
     const [fx_, fy_] = tilt ? (([s, c]) => [w / 2 + w / 2 * c - (2 - h / 2) * s, h / 2 + w / 2 * s + (2 - h / 2) * c])(lean(it)) : [w, 2]; // 感叹号跟着右上角走，自己不转；往框里收一点，贴着画面边也看得见
     // 说明文字可以分几行：整块上下居中，靠左 / 居中 / 靠右
@@ -263,7 +276,7 @@ const DRAW = (() => {
       : it.type === 'transmitter' ? `<text class="cap" x="${w / 2}" y="${it.h - h - size - 7}" text-anchor="middle" style="font-size:${(size) * k}px">${esc(label)}</text><text class="num small" x="${w / 2}" y="${it.h - h - 5}" text-anchor="middle" style="font-size:${size}px"></text>`
       : it.type === 'flowmeter' && Math.abs(it.rot || 0) % 180 === 90 ? `<text class="cap" x="${w / 2 + it.h / 2 + 6}" y="${it.h / 2 - 4}" style="font-size:${(size) * k}px">${esc(label)}</text><text class="num small" x="${w / 2 + it.h / 2 + 6}" y="${it.h / 2 + size + 1}" style="font-size:${size}px"></text>`
       : `<text class="cap" x="${w / 2}" y="${h + size + 3}" text-anchor="middle" style="font-size:${(size) * k}px">${esc(label)}</text><text class="num small" x="${w / 2}" y="${h + 2 * size + 6}" text-anchor="middle" style="font-size:${size}px"></text>`;
-    return `<g class="shape${it.rev ? ' rev' : ''}" ${COLOR.test(it.liquid || '') ? `style="--liq:${it.liquid}"` : ''} ${slope ? `>${sloped(it) ? trestle(it) : ''}<g transform="${spin_}">${conveyor(w, it.h, false)}</g>` : `transform="${spin_}">${it.type === 'orebin' ? pile(w, it.h, it.drop ?? 25) : shape(it.type, w, it.h)}`}</g>${it.type === 'orebin' ? '<g class="heap"></g>' : ''}${cap}<text class="flag" x="${tilt ? fx(fx_ + (fx_ > w / 2 ? -8 : 8)) : fx_}" y="${tilt ? fx(fy_ + (fy_ < h / 2 ? 18 : -2)) : fy_}" text-anchor="middle"></text>`;
+    return `<g class="shape${it.rev ? ' rev' : ''}" ${COLOR.test(it.liquid || '') ? `style="--liq:${it.liquid}"` : ''} ${slope ? `>${sloped(it) ? trestle(it) : ''}<g transform="${spin_}">${conveyor(w, it.h, false)}</g>` : `transform="${spin_}">${it.type === 'orebin' ? pile(w, it.h, it.drop ?? 25) : it.type === 'cyclonering' ? ring(w, it.h) : shape(it.type, w, it.h)}`}</g>${it.type === 'cyclonering' ? '<g class="dots"></g>' : ''}${it.type === 'orebin' ? '<g class="heap"></g>' : ''}${cap}<text class="flag" x="${tilt ? fx(fx_ + (fx_ > w / 2 ? -8 : 8)) : fx_}" y="${tilt ? fx(fy_ + (fy_ < h / 2 ? 18 : -2)) : fy_}" text-anchor="middle"></text>`;
   }
   /** 刷新动态部分。st = {state, level:0~1|null, text, flag} */
   function apply(g, st) {
@@ -277,6 +290,7 @@ const DRAW = (() => {
     }
     const top_ = st.heap && g.querySelector('.heap'); // 矿仓：读数变了才重画料堆
     if (top_) { const where = chuteAt(st.heap.w, st.heap.h, st.heap.drop), chute = g.querySelector('.chute'); if (chute.getAttribute('transform') !== where) chute.setAttribute('transform', where); const key = JSON.stringify(st.heap); if (top_.dataset.key !== key) { top_.innerHTML = heap(st.heap.w, st.heap.h, st.heap); top_.dataset.key = key; } return flagOf(g, st); }
+    const ring_ = st.dots && g.querySelector('.dots'); if (ring_) { const key = JSON.stringify(st.dots); if (ring_.dataset.key !== key) { ring_.innerHTML = dots(st.dots.w, st.dots.h, st.dots.list); ring_.dataset.key = key; } return flagOf(g, st); } // 状态环
     const num = g.querySelector('.num'); if (num && num.textContent !== st.text) num.textContent = st.text;
     flagOf(g, st);
   }

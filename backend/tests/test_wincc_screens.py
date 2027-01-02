@@ -326,6 +326,18 @@ def test_other_shape_keeps_original_signature():
     assert signature(shape, {1: PAIR}) == "71d617dbf14ca9e0693926e2fe392896d29b1a3ba1138f449a0f31442a6e0e91"
 
 
+def test_cyclonering_signature():
+    signals = [dict(id=f"v{i}", point=i, show=True) for i in range(1, 14)]
+    points = {i: ["Z", f"demo{i}"] for i in range(1, 14)}
+    sig = signature(dict(type="cyclonering", vars=signals), points)
+    hidden = dict(id="x", point=99)
+    assert signature(dict(type="cyclonering", vars=[hidden, *signals[:12]]), points) == sig
+    assert signature(dict(type="cyclonering", vars=[dict(signals[0], label_zh="改名"), *signals[1:]]), points) == sig
+    assert signature(dict(type="cyclonering", vars=signals[:11]), points) != sig
+    assert signature(dict(type="cyclonering", vars=[signals[1], signals[0], *signals[2:]]), points) != sig
+    assert signature(dict(type="cyclonering", vars=[dict(signals[0], mul=-1), *signals[1:]]), points) != sig
+
+
 def test_orebin_check(api, hidden_points):
     pid, other = hidden_points
     var = dict(id="meter", show=True, point=pid)

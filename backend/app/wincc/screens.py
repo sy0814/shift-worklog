@@ -158,7 +158,8 @@ def resolve(data, points, tags=None):
 
 
 def orebin_meters(shape):
-    if shape.get("type") != "orebin":
+    """画在图形里的变量：矿仓的物料计、旋流器组状态环的各台，最多 12 个"""
+    if shape.get("type") not in ("orebin", "cyclonering"):
         return ()
     return islice((v for v in shape.get("vars") or [] if v.get("show") is True), 12)
 
@@ -195,4 +196,10 @@ def signature(shape, by_id):
             if var.get("pos") is not None:  # 未设置位置时保留旧摘要
                 meter.append(_number(var["pos"]))
             values["vars"].append(meter)
+    elif shape.get("type") == "cyclonering":  # 换了信号、顺序、倍率要重新核对
+        values["vars"] = []
+        for var in orebin_meters(shape):
+            point, mul = var.get("point"), var.get("mul")
+            tag = by_id.get(point, point) if point is not None else var.get("wait")
+            values["vars"].append([tag, 1 if mul is None else _number(mul)])
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()

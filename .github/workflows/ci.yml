@@ -131,6 +131,9 @@ jobs:
       - name: 断网重发不串车间
         run: node scripts/test-draft-scope.cjs
         working-directory: frontend
+      - name: 设备触点和管线拐法
+        run: node scripts/test-wincc-ports.cjs
+        working-directory: frontend
       - name: WinCC JSON 体检、脱敏工具（不能带出现场名称）
         run: node scripts/test_wincc_json_check.mjs && node scripts/test_wincc_mask.mjs
 
