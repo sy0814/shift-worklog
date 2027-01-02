@@ -596,17 +596,17 @@
     const selectAll = () => select([...data.items, ...data.pipes].filter(o => o.type !== 'html').map(o => o.id));
     /** 向基准对齐：先点的那个（组）不动，其他的靠到它的边或中线（按看到的外框，转过的图形和管线也算） */
     function align(how) {
-      const [base, ...list] = units(objs()), { x: x1, y: y1 } = base.r, x2 = x1 + base.r.w, y2 = y1 + base.r.h;
+      const [base, ...list] = units(objs()), { x: x1, y: y1 } = base.r, x2 = x1 + base.r.w, y2 = y1 + base.r.h, links = tie(objs());
       if (list.some(u => u.lock)) sayLocked();
       for (const u of list) { if (u.lock) continue; const r = u.r, dx = { left: x1 - r.x, center: (x1 + x2 - r.w) / 2 - r.x, right: x2 - r.w - r.x }[how] ?? 0, dy = { top: y1 - r.y, middle: (y1 + y2 - r.h) / 2 - r.y, bottom: y2 - r.h - r.y }[how] ?? 0; for (const o of u.list) moveBy(o, Math.round(dx * 10) / 10, Math.round(dy * 10) / 10); }
-      changed();
+      follow(links); changed();
     }
     /** 均匀分布：两头的不动，中间的挪到间隙相等 */
     function spread(axis) {
       const size = axis === 'x' ? 'w' : 'h', list = units(objs()).sort((a, b) => a.r[axis] + a.r[size] / 2 - b.r[axis] - b.r[size] / 2); if (list.length < 3) return;
-      const first = list[0].r, last_ = list.at(-1).r, gap = (last_[axis] + last_[size] - first[axis] - list.reduce((n, q) => n + q.r[size], 0)) / (list.length - 1); let at = first[axis] + first[size] + gap;
+      const first = list[0].r, last_ = list.at(-1).r, gap = (last_[axis] + last_[size] - first[axis] - list.reduce((n, q) => n + q.r[size], 0)) / (list.length - 1); let at = first[axis] + first[size] + gap; const links = tie(objs());
       for (const { list: l, lock, r } of list.slice(1, -1)) { const d = Math.round(at - r[axis]); if (!lock) for (const o of l) moveBy(o, axis === 'x' ? d : 0, axis === 'y' ? d : 0); at += r[size] + gap; }
-      changed();
+      follow(links); changed();
     }
     /** 和第一个选中的图形一样宽 / 高（中心不动） */
     function same(k) { const [ref, ...rest] = objs().filter(o => !o.pts); /* 基准排在最前 */ for (const o of rest.filter(o => !o.lock)) { const d = ref[k] - o[k]; o[k] = ref[k]; o[k === 'w' ? 'x' : 'y'] -= Math.round(d / 2); } changed(); props(); }
@@ -666,6 +666,7 @@
     const second = e => e.pointerType === 'touch' && !e.isPrimary; // 第二根手指只用来缩放，不选、不拖、不加拐点
     c.svg.onmousedown = e => { if (e.button === 1) e.preventDefault(); }; // 不让浏览器进入中键自动滚屏
     c.svg.onpointerdown = e => {
+      nudge = null;
       if (e.button === 1) { if (!drag) c.down(e); return; }
       if (e.button) return;
       if (second(e)) { if (!drag && !pipe) c.down(e); return; }
@@ -684,12 +685,12 @@
       }
       const chute = !adding && !many.length && e.target.closest('.chute'); if (chute) { pick(hitId()); const n = get(); drag = { chute: n, x, old: n.drop, from: across(n, n.drop ?? DROP), id: e.pointerId }; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ } return; }
       const card = !adding && e.target.closest('.vcard'); if (card) { pick(card.dataset.id); cardSel = true; marks(); props(); const n = get(); drag = { card: n, x, y, from: { ...cardAt(n) }, id: e.pointerId }; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ } return; }
-      const holdGroup = () => locked(objs()) ? { stuck: true, x, y } : { group: objs().map(q => ({ q, from: structuredClone(q) })), hit: hitId(), x, y };
+      const holdGroup = () => locked(objs()) ? { stuck: true, x, y } : { group: objs().map(q => ({ q, from: structuredClone(q) })), links: tie(objs()), hit: hitId(), x, y };
       if (many.length && many.includes(hitId()) && !e.altKey) drag = holdGroup();
       else if ((d.size || d.pt) && o.lock) drag = { stuck: true, x, y };
       else if (d.size) drag = { o, size: true, x, y, from: { x: o.x, y: o.y, w: o.w, h: o.h }, big: { ...c.grown(o) } /* 要复制：不是方框的返回原对象，会跟着拖动变 */ };
       else if (d.pt) drag = { o, pt: +d.pt, pts: structuredClone(o.pts) };
-      else { if (e.altKey) pick(hitId() || null); /* Alt：只选组里这一个 */ else pickG(hitId() || null); const n = get(); if (n?.type === 'html') return; if (many.length) drag = holdGroup(); else if (n?.lock) drag = { stuck: true, x, y }; else if (n) drag = n.pts ? { o: n, x, y, all: structuredClone(n.pts) } : { o: n, x, y, ox: n.x, oy: n.y }; else if (e.pointerType === 'touch') { c.down(e); return; } else drag = { box: true, plain: true, x, y, x2: x, y2: y, sx: e.clientX, sy: e.clientY }; }
+      else { if (e.altKey) pick(hitId() || null); /* Alt：只选组里这一个 */ else pickG(hitId() || null); const n = get(); if (n?.type === 'html') return; if (many.length) drag = holdGroup(); else if (n?.lock) drag = { stuck: true, x, y }; else if (n) drag = n.pts ? { o: n, x, y, all: structuredClone(n.pts) } : { o: n, x, y, ox: n.x, oy: n.y, links: tie([n]) }; else if (e.pointerType === 'touch') { c.down(e); return; } else drag = { box: true, plain: true, x, y, x2: x, y2: y, sx: e.clientX, sy: e.clientY }; }
       drag.id = e.pointerId; try { c.svg.setPointerCapture(e.pointerId); } catch { /* 模拟事件没有指针 */ }
     };
     c.svg.onpointermove = e => {
@@ -702,7 +703,7 @@
       if (drag.stuck) { if (!drag.told && Math.hypot(x - drag.x, y - drag.y) > 4) { drag.told = true; sayLocked(); } return; }
       if (drag.chute) { const n = drag.chute, to = across(n, dropTo(drag.from + (x - drag.x) / n.w * 100)); if (!drag.moved && Math.abs(x - drag.x) < 3) return; drag.moved = true; n.drop = to; c.refresh(); return; }
       if (drag.card) { const dx = round(x - drag.x), dy = round(y - drag.y); if (!drag.moved && !dx && !dy) return; drag.moved = true; drag.card.card = { dx: drag.from.dx + dx, dy: drag.from.dy + dy }; paint(); return; }
-      if (drag.group) { const dx = round(x - drag.x), dy = round(y - drag.y); if (!drag.moved && !dx && !dy) return; drag.moved = true; for (const { q, from } of drag.group) { if (q.pts) q.pts = from.pts; else { q.x = from.x; q.y = from.y; } moveBy(q, dx, dy); } const lines = e.altKey ? '' : snapTo(drag.group.map(g => g.q), [x - drag.x - dx, y - drag.y - dy]); paint(); over.insertAdjacentHTML('beforeend', lines); return; }
+      if (drag.group) { shiftTo(drag, x, y, e); return; }
       const o = drag.o;
       if (drag.size) { // 按图形自己的方向算宽高；转过的图形改大小时，它的左上角留在原地
         const dx = x - drag.x, dy = y - drag.y, [ux, uy] = turn(o.rot, dx, dy, -1), q = round(ux) ? drag.big : drag.from /* 字把框撑宽了：拖了宽度就从看到的宽度算起，只拖高度不动存的宽度 */, [ax, ay] = turn(o.rot, -q.w / 2, -q.h / 2), px = q.x + q.w / 2 + ax, py = q.y + q.h / 2 + ay, side = n => Math.min(MAX_SIZE, Math.max(20, round(n)));
@@ -711,7 +712,7 @@
       }
       else if (drag.pt != null) { drag.moved = true; pullTo(drag, x, y, e); return; }
       else if (drag.all) { const dx = round(x - drag.x), dy = round(y - drag.y); o.pts = drag.all.map(p => [p[0] + dx, p[1] + dy]); }
-      else { o.x = drag.ox + round(x - drag.x); o.y = drag.oy + round(y - drag.y); if (!e.altKey && (o.x !== drag.ox || o.y !== drag.oy)) { const lines = snapTo([o], [x - drag.x - (o.x - drag.ox), y - drag.y - (o.y - drag.oy)]); paint(); over.insertAdjacentHTML('beforeend', lines); return; } }
+      else { shiftTo(drag, x, y, e); return; }
       paint();
     };
     c.svg.onpointerup = c.svg.onpointercancel = e => { if (second(e)) { c.up(e); return; } if (drag) { if (e.pointerId !== drag.id) return; const done = drag; drag = null;
@@ -724,6 +725,7 @@
       if (done.chute && e.type === 'pointercancel') { if (done.old == null) delete done.chute.drop; else done.chute.drop = done.old; c.refresh(); return; } // 系统打断的（来电、切走）不算数
       if (done.pt != null && e.type === 'pointercancel') { done.o.pts = done.pts; paint(); return; }
       if (done.pt != null && done.moved) pullTo(done, ...c.at(e), e); // 按松开时的位置和 Alt 为准
+      if (done.links && done.moved) { if (e.type === 'pointercancel') { back(done); paint(); return; } shiftTo(done, ...c.at(e), e); } // 按松开时的位置和 Alt 为准
       if (done.chute && !done.moved) return;
       if (done.stuck) return;
       if (done.group && !done.moved) { pickG(done.hit); return; } // 只点一下其中一个：改成单选
@@ -750,7 +752,7 @@
       if (e?.altKey) return null; const px = c.svg.getScreenCTM()?.a || 1, far = Math.min(16, 8 / px); let best = null, least = Infinity;
       for (const s of allSpots()) for (const q of s.at) { const at = Math.hypot(q[0] - x, q[1] - y), d = at + (s.o.type === 'frame' ? .5 / px : 0) /* 一样近时先接设备，再接框 */; if (at <= far && d < least) { least = d; best = q; } } return best;
     }
-    const onPort = p => allSpots().some(s => s.at.some(q => Math.abs(q[0] - p[0]) < .02 && Math.abs(q[1] - p[1]) < .02));
+    const onPort = p => allSpots().some(s => s.at.some(q => touch(q, p)));
     const portMarks = (x, y, hot, e) => e?.altKey ? '' : allSpots().filter(s => { const r = s.r, m = 24; return x > r.x - m && y > r.y - m && x < r.x + r.w + m && y < r.y + r.h + m; }).flatMap(s => s.at).map(q => `<circle class="port" cx="${q[0]}" cy="${q[1]}" r="4"/>`).join('') + (hot ? `<circle class="port hot" cx="${hot[0]}" cy="${hot[1]}" r="7"/>` : '');
     /** 拖管线的一个点到 (x, y)：中间的拐点随便拖；两头的会吸到触点，并保持横平竖直 */
     function pullTo(d, x, y, e) {
@@ -761,6 +763,33 @@
     }
     /** 正在画的管线接上 (x, y) 以后的全部点 */
     function routed(x, y, e) { spots = null; const hot = portAt(x, y, e), pts = !pipe.length ? [hot ? [hot[0], hot[1]] : [round(x), round(y)]] : hot ? PORTS.join(pipe, hot, pipe.length === 1 && onPort(pipe[0])) : [...pipe, ortho(pipe.at(-1), x, y)]; return { hot, pts }; }
+    // ---- 挪设备时，端点正好接在它触点上的管线跟着走。关系在动手挪的那一刻按坐标认一次，不存进画面；宁可漏跟也不误动 ----
+    /** moving = 要挪的图形和管线。自己也在挪的、锁定的管线不算；一个位置有几台设备的触点，要全都在挪才跟 */
+    const touch = (p, q) => Math.abs(p[0] - q[0]) < .006 && Math.abs(p[1] - q[1]) < .006; // 触点和管线都存两位小数，差 0.01 就不是同一点
+    function tie(moving) {
+      const ids = new Set(moving.map(o => o.id)), list = moving.filter(o => !o.pts); if (!list.length) return []; spots = null;
+      const held = new Set(everything().filter(o => o.lock && o.grp).map(o => o.grp)), mine = new Set(list), all = allSpots(), at = q => { const on = all.map(s => ({ o: s.o, own: s.at.find(p => touch(p, q))?.[3] })).filter(w => w.own); return on.length && on.every(w => mine.has(w.o)) ? { on, from: [...q] } : null; };
+      return data.pipes.filter(p => !ids.has(p.id) && !p.lock && !held.has(p.grp)).map(p => ({ p, pts: structuredClone(p.pts), a: at(p.pts[0]), b: at(p.pts.at(-1)) })).filter(l => l.a || l.b);
+    }
+    /** 设备挪好以后调，总是从 tie 那一刻的样子算。off = 按着 Alt：管线留在原地 */
+    function follow(links, off) {
+      const port = ({ o, own }) => PORTS.place(DRAW.boxy(o.type) ? c.grown(o) : o, [own])[0]; // 用动手时记下的触点重算：不重新找（自制部件的外形会随运行状态变）
+      const by = end => { const to = !off && end ? end.on.map(port) : []; return to.length && to.every(q => touch(q, to[0])) ? [to[0][0] - end.from[0], to[0][1] - end.from[1]] : [0, 0]; };
+      for (const l of links) l.p.pts = PORTS.trail(l.pts, by(l.a), by(l.b));
+    }
+    /** 拖动设备（单台或一组）到 (x, y)：中心吸附，管线跟着走 */
+    function shiftTo(d, x, y, e) {
+      const dx = round(x - d.x), dy = round(y - d.y); if (!d.moved && !dx && !dy) return; d.moved = true; back(d);
+      const list = d.group ? d.group.map(g => g.q) : [d.o]; for (const q of list) moveBy(q, dx, dy);
+      const lines = e.altKey || (!d.group && !dx && !dy) ? '' : snapTo(list, [x - d.x - dx, y - d.y - dy]); follow(d.links, e.altKey); paint(); over.insertAdjacentHTML('beforeend', lines);
+    }
+    /** 回到拖动之前的位置 */
+    function back(d) { for (const { q, from } of d.group || [{ q: d.o, from: { x: d.ox, y: d.oy } }]) if (q.pts) q.pts = structuredClone(from.pts); else { q.x = from.x; q.y = from.y; } for (const l of d.links) l.p.pts = structuredClone(l.pts); }
+    let nudge = null; // 连着按方向键算一次挪动：途中碰到别的管线端点不带走。选的东西变了、画面另外改过就重新认
+    function push_(list, dx, dy) {
+      const key = list.map(o => o.id).join(); if (nudge?.key !== key || nudge.snap !== last) nudge = { key, links: tie(list) };
+      for (const o of list) moveBy(o, dx, dy); follow(nudge.links); changed(); nudge.snap = last;
+    }
     const ortho = (a, x, y) => Math.abs(x - a[0]) > Math.abs(y - a[1]) ? [round(x), a[1]] : [a[0], round(y)]; // 管线横平竖直
     function addPt(x, y, e) { const { hot, pts } = routed(x, y, e); pipe = pts.filter((p, i) => !i || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]); marks(); over.insertAdjacentHTML('beforeend', portMarks(x, y, hot, e)); }
     function endPipe(keep) { const p = pipe; pipe = null; pipeBtn.classList.remove('on'); hint.textContent = t('addHint'); if (keep && p.length > 1) { const n = { id: newId(), pts: p, medium: 'slurry', thick: 8, bind: {} }; data.pipes.push(n); sel = n.id; changed(); props(); } else marks(); }
@@ -829,6 +858,7 @@
         h('p', { class: 'muted' }, t('multiKeys')));
     }
     function props() {
+      nudge = null; // 换了选择、撤回、改了属性：方向键重新认接着的管线
       if (sel) many = []; else if (many.length) { const ids = objs().map(o => o.id); if (ids.length > 1) { many = ids; multiProps(); return; } many = []; sel = ids[0] || null; marks(); }
       const o = get(); if (o) o.bind ||= {};
       const cardNote = cardSel && o && onCard(o).length ? [h('p', { class: 'cardNote' }, t('cardPicked'))] : [];
@@ -995,7 +1025,7 @@
       }
       else if (ctrl && k === 'g' && !pipe) { if (e.shiftKey) ungroup(); else group(); }
       else if (ctrl && k === 'a' && !pipe) selectAll(); else if (ctrl && k === 'c' && !pipe && list.length && !String(getSelection())) copy(); else if (ctrl && k === 'v' && !pipe) paste(); else if (ctrl && k === 'd' && !pipe && list.length) { if (many.length) paste(structuredClone(list)); else dup(); }
-      else if (!off && (get() || many.length) && (e.key === 'Delete' || e.key === 'Backspace')) remove(); else if (!off && list.length && a && locked(list)) sayLocked(); else if (!off && list.length && a) { const m = e.shiftKey ? 1 : SNAP; for (const o of list) moveBy(o, a[0] * m, a[1] * m); changed(); } else return; e.preventDefault();
+      else if (!off && (get() || many.length) && (e.key === 'Delete' || e.key === 'Backspace')) remove(); else if (!off && list.length && a && locked(list)) sayLocked(); else if (!off && list.length && a) { const m = e.shiftKey ? 1 : SNAP; push_(list, a[0] * m, a[1] * m); } else return; e.preventDefault();
     };
     const unload = e => { if (dirty) e.preventDefault(); };
     addEventListener('keydown', keys); addEventListener('beforeunload', unload);

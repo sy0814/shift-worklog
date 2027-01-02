@@ -54,21 +54,22 @@ const PORTS = (() => {
   };
   const lib = o => { const [w, h, ...at] = LIB[o.type.slice(5)]; return at.map(([x, y, d]) => [x * o.w / w, y * o.h / h, d]); }, inLib = type => /^part_/.test(type) && !!LIB[type.slice(5)];
   const NONE = ['motor', 'cyclonering', 'lamp', 'value', 'text', 'button', 'html']; // 不接管线的
-  const SIDE = ['t', 'r', 'b', 'l'], same = (a, b) => Math.abs(a - b) < .01, fx = n => Math.round(n * 100) / 100, flat = d => d === 'l' || d === 'r';
-  /** 设备自己坐标里的点 → 画面坐标：先左右翻转，再转角度，和 DRAW.item 的画法一样。重合的只留一个 */
+  const SIDE = ['t', 'r', 'b', 'l'], same = (a, b) => Math.abs(a - b) < .02 /* 两位小数取整会差 0.01 */, fx = n => Math.round(n * 100) / 100, flat = d => d === 'l' || d === 'r';
+  /** 设备自己坐标里的点 → 画面坐标：先左右翻转，再转角度，和 DRAW.item 的画法一样。重合的只留一个。每个点第四项 = 它在设备里的坐标，设备挪了用它重算 */
   function place(o, list) {
     const a = (o.rot || 0) * Math.PI / 180, s = Math.sin(a), c = Math.cos(a), out = [], turn = Math.round((o.rot || 0) / 90);
-    for (let [x, y, d] of list) {
+    for (const own of list) {
+      let [x, y, d] = own;
       if (o.flip && o.type !== 'orebin') { x = o.w - x; d = { l: 'r', r: 'l' }[d] || d; }
-      x -= o.w / 2; y -= o.h / 2; const p = [fx(o.x + o.w / 2 + x * c - y * s), fx(o.y + o.h / 2 + x * s + y * c), SIDE[(((SIDE.indexOf(d) + turn) % 4) + 4) % 4]];
-      if (!out.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < .01)) out.push(p);
+      x -= o.w / 2; y -= o.h / 2; const p = [fx(o.x + o.w / 2 + x * c - y * s), fx(o.y + o.h / 2 + x * s + y * c), SIDE[(((SIDE.indexOf(d) + turn) % 4) + 4) % 4], own];
+      if (!out.some(q => q[0] === p[0] && q[1] === p[1])) out.push(p);
     }
     return out;
   }
   /** 去掉重复的点和原路折返的拐点 */
   function tidy(pts) {
     const out = [], fold = (a, b, c) => [0, 1].some(k => same(a[k], b[k]) && same(b[k], c[k]) && (b[1 - k] - a[1 - k]) * (c[1 - k] - b[1 - k]) < 0);
-    for (const p of pts) { while (out.length > 1 && fold(out.at(-2), out.at(-1), p)) out.pop(); if (!out.length || !same(p[0], out.at(-1)[0]) || !same(p[1], out.at(-1)[1])) out.push(p); }
+    for (const p of pts) { while (out.length > 1 && fold(out.at(-2), out.at(-1), p)) out.pop(); if (!out.length || !same(p[0], out.at(-1)[0]) || !same(p[1], out.at(-1)[1])) out.push(p); else if (out.length > 1) out[out.length - 1] = p; }
     return out;
   }
   /** 从外侧接到触点：t 的从上面来，l 的从左边来…… */
@@ -99,5 +100,22 @@ const PORTS = (() => {
     if (to[2]) return join(rest, to, true);
     return tidy([...rest, Math.abs(to[0] - n[0]) > Math.abs(to[1] - n[1]) ? [to[0], n[1]] : [n[0], to[1]]]); // 前面没有能挪的拐点：只沿直线伸缩
   }
-  return { has: type => !!T[type] || inLib(type) || NONE.includes(type), of: o => inLib(o.type) ? lib(o) : T[o.type]?.(o.w, o.h, o) || [], place, join, pull };
+  /** 管线最后一个点挪 [dx, dy]：最后一段保持原来的方向，拐点跟着挪；没有能挪的拐点就在中间走一个台阶。斜线照旧是斜的 */
+  function shift(pts, [dx, dy]) {
+    if (!dx && !dy) return [...pts];
+    const e = pts.at(-1), n = pts.at(-2), p = pts.at(-3), end = [fx(e[0] + dx), fx(e[1] + dy)], h = same(n[1], e[1]), v = same(n[0], e[0]), rest = pts.slice(0, -1); if (!h && !v) return [...rest, end];
+    const k = h ? 1 : 0; if (same(end[k], n[k])) return [...rest, end];
+    const m = [...n]; if (p && same(p[1 - k], n[1 - k]) && !same(p[k], n[k])) { m[k] = end[k]; return [...rest.slice(0, -1), m, end]; }
+    const m2 = [...end]; m[1 - k] = m2[1 - k] = Math.round((n[1 - k] + end[1 - k]) / 20) * 10; return [...rest, m, m2, end];
+  }
+  /** 两头接的设备挪了：a、b = 起点、终点各挪多少。两头一样就整条平移 */
+  function trail(pts, a, b) {
+    if (![...a, ...b].some(Boolean)) return pts.map(p => [...p]);
+    const ends = [[pts[0], a], [pts.at(-1), b]].map(([p, d]) => [fx(p[0] + d[0]), fx(p[1] + d[1])]); if (pts.length === 2 && !same(pts[0][0], pts[1][0]) && !same(pts[0][1], pts[1][1])) return ends; // 一条斜线
+    if (same(a[0], b[0]) && same(a[1], b[1])) return [ends[0], ...pts.slice(1, -1).map(p => [fx(p[0] + a[0]), fx(p[1] + a[1])]), ends[1]];
+    const out = tidy(shift(shift(pts, b).reverse(), a).reverse()), line = (p, q, r) => [0, 1].some(k => same(p[k], q[k]) && same(q[k], r[k])), keep = out.slice(0, 1);
+    for (let i = 1; i < out.length; i++) { if (i < out.length - 1 && line(keep.at(-1), out[i], out[i + 1])) continue; keep.push(out[i]); } // 台阶挪平了就去掉多余的点，来回挪不会越积越多
+    return [ends[0], ...keep.slice(1, -1), ends[1]]; // 两头准准地落在触点上，差 0.01 下次就认不出来了
+  }
+  return { has: type => !!T[type] || inLib(type) || NONE.includes(type), of: o => inLib(o.type) ? lib(o) : T[o.type]?.(o.w, o.h, o) || [], place, join, pull, trail };
 })();
