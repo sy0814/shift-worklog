@@ -184,11 +184,21 @@ def test_longest_name_wins_and_json_line_breaks():
     assert "robni" not in masked and json.loads(r.restore(masked)) == content
 
 
+def test_overlaps_escapes_and_keys():
+    r = outbound.Redactor(["Test User", "pump"], [], ["VALVE_TEST"])
+    for text in (r"C:\test_user.pdf", "VALVE_TEST_User.pdf", "VALVE_TEST User", "PUMP_a.pdf"):
+        masked = r.mask(text)
+        assert "user" not in masked.lower() and "pump" not in masked.lower(), masked
+        assert r.restore(masked) == text
+    args = '{"PUMP_ID": "Test User"}'
+    assert json.loads(r.restore(r.mask(args))) == json.loads(args)
+
+
 def test_feishu_keeps_tags_but_not_names(monkeypatch):
     monkeypatch.setattr(outbound, "_people", lambda: (["Demo Probni", "pump"], []))
-    monkeypatch.setattr(outbound, "_things", lambda translating: ["PUMP_01", "sw_Demo Probni"])
+    monkeypatch.setattr(outbound, "_things", lambda translating: ["PUMP_01", "sw_Demo Probni", "VALVE_DEMO"])
     assert outbound.scrub("PUMP_01 running") == ("PUMP_01 running", False)
-    for text in ("manual_Demo_Probni.pdf", "sw_Demo Probni"):
+    for text in ("manual_Demo_Probni.pdf", "sw_Demo Probni", "VALVE_DEMO_Probni"):
         clean, changed = outbound.scrub(text)
         assert changed and "robni" not in clean, clean
 

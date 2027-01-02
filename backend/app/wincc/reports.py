@@ -429,9 +429,9 @@ def _stats(db, report, window, screens=None):
                 point_id=pid,
                 kind=p.kind,
                 unit=p.unit,
-                name=(getattr(p, "name_" + report.lang) or p.alias or found.get(pid)
+                name=(getattr(p, "name_" + report.lang) or p.alias or (words[pid][0][2] if switch and pid in words else found.get(pid))
                       or next(filter(None, (getattr(p, "name_" + x, "") for x in LANGS)), "") or p.item_id),
-                **({"bits": words[pid]} if pid in words else {}),
+                **({"bits": words[pid]} if pid in words and not switch else {}),  # 开关量没有位，和画面一样
                 avg=avg,
                 min=stats.low,
                 max=stats.high,

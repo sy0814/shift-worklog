@@ -122,3 +122,15 @@ def test_live_period_change():
                                counts={"A": {0: mask.bit_count()}}, owners={1: "A"}, seen={0: {1: mask}})
     assert Receiver.completeness(receiver, "A", 40, 1) == 4 / 5
     assert Receiver.completeness(receiver, "A", 59, 1) == 4 / 6
+
+
+def test_ring_bit_is_ignored_for_switches(monkeypatch):
+    # 状态环待接点后来接上开关量：画面不看位，报表也不看
+    names = dict(name_zh="", name_sr="", name_en="", alias="", item_id="x", lo=None, hi=None, unit="", source="A")
+    points = [SimpleNamespace(id=1, kind="bool", **names), SimpleNamespace(id=2, kind="num", **names)]
+    db = SimpleNamespace(scalars=lambda query: points, execute=lambda query: SimpleNamespace(all=lambda: []))
+    monkeypatch.setattr(reports, "screen_names", lambda *a: ({1: "状态字", 2: "状态字"}, {1: [(1, False, "1号")], 2: [(1, False, "2号")]}))
+    monkeypatch.setattr(reports, "history", lambda: SimpleNamespace(rows=lambda *a: [], period_history=lambda: {"A": []}))
+    report = SimpleNamespace(point_ids=[1, 2], lang="zh", name="test", kind="daily")
+    a, b = reports.preview(db, report, (0, 60, ""))["rows"]
+    assert a["name"] == "1号" and "bits" not in a and b["bits"] == [(1, False, "2号")]

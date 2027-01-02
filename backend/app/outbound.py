@@ -6,7 +6,6 @@
 发给本地模型（内网地址）时不处理。
 """
 
-import bisect
 import ipaddress
 import json
 import re
@@ -169,27 +168,32 @@ class Redactor:
         plain = _ESCAPE.sub(lambda m: " " * len(m[0]), text) if "\\" in text else text
         if plain != text:
             found += filter(None, (self._re.match(plain, m.end()) for m in _ESCAPE.finditer(text)))
-        if joined and (spaced := _spaced(plain)) != plain:
+        # 换过转义的和原文都看：C:\\test_user.pdf 里的 \\t 不是转义
+        for src in ({plain, text} if joined and "_" in text else ()):
+            spaced = _spaced(src)
             # 只看含下划线的那一行 / 那一个字符串：大段内容里的下划线多半是字段名，整段再扫一遍太慢
-            parts = [m.span() for m in re.finditer(r'[^"\n]+', spaced) if m[0] != plain[m.start():m.end()]]
-            for known in self._joined():
+            parts = [m.span() for m in re.finditer(r'[^"\n]+', spaced) if m[0] != src[m.start():m.end()]]
+            for known in self._joined() if parts else ():
                 for a, b in parts:
                     found += known.finditer(spaced, a, b)
-        spans, taken = [], []
+        spans: list[tuple[int, int, str]] = []
         for m in sorted(found, key=lambda m: m.start() - m.end()):  # 一样长的保持先后：照原样认出的优先
-            a, b = m.span()
-            if a == b or (m.lastgroup == "IPSIX" and (b - a < 3 or not _ip(m[0]))):
+            (a, b), kind = m.span(), m.lastgroup
+            if a == b or (kind == "IPSIX" and (b - a < 3 or not _ip(m[0]))):
                 continue
-            i = bisect.bisect(taken, a)
-            if (i and spans[i - 1][1] > a) or (i < len(spans) and spans[i][0] < b):
+            kind = "IP" if kind == "IPSIX" else kind
+            near = [x for x in spans if x[0] < b and a < x[1]]
+            if any(x[0] <= a and b <= x[1] for x in near):
                 continue
-            taken.insert(i, a)
-            spans.insert(i, (a, b, "IP" if m.lastgroup == "IPSIX" else m.lastgroup))
+            if near:  # 只交叠一部分（位号 VALVE_TEST 和 TEST_User）：并成一段，按个人信息算
+                kind = next((k for k in (kind, *(x[2] for x in near)) if k != "TAG"), "TAG")
+                a, b = min(a, *(x[0] for x in near)), max(b, *(x[1] for x in near))
+                spans = [x for x in spans if x not in near]
+            spans.append((a, b, kind))
+        spans.sort()
         return spans
 
     def _coded(self, kind: str, value: str) -> str:
-        if kind == "NAME":
-            value = self._alias.get(value.casefold(), value)  # 带下划线的写法不在里面，照原样换回
         code = self._code.get(value)
         if code is None:
             code = self._code[value] = f"{kind}_X{sum(c.startswith(kind + '_') for c in self.real) + 1:02d}"
@@ -199,7 +203,10 @@ class Redactor:
     def mask(self, text: str, *, joined: bool = True) -> str:
         out, at = [], 0
         for a, b, kind in self._spans(text, joined):
-            out += [text[at:a], self._coded(kind, text[a:b])]
+            value = text[a:b]
+            if kind == "NAME" and "_" not in text[max(a - 1, 0):b + 1]:  # 文件名里的照原样换回
+                value = self._alias.get(value.casefold(), value)
+            out += [text[at:a], self._coded(kind, value)]
             at = b
         return "".join(out) + text[at:]
 
@@ -255,7 +262,7 @@ class Redactor:
         if isinstance(value, list):
             return [self._walk(v, latin) for v in value]
         if isinstance(value, dict):  # 塞语 / 英语栏里的中文名写拼音
-            return {k: self._walk(v, latin or k in ("sr", "en")) for k, v in value.items()}
+            return {self._text(k, False): self._walk(v, latin or k in ("sr", "en")) for k, v in value.items()}
         return value
 
     def restore(self, s: str) -> str:
