@@ -11,7 +11,7 @@ Object.assign(TXT, {
   plcTSum: ['要改 {a} 个，系统里没有 {c} 个，有问题 {d} 个，不用改 {e} 个。', 'Za izmenu: {a}, nema u sistemu: {c}, neispravno: {d}, bez izmene: {e}.', 'To change: {a}, not in the system: {c}, with problems: {d}, unchanged: {e}.'],
   plcTWidth: ['列数不对（CSV 里带逗号的地址要加引号）', 'Pogrešan broj kolona (adresu sa zarezom u CSV-u stavite pod navodnike)', 'Wrong number of columns (quote addresses that contain a comma in CSV)'], plcTLong: ['超过 1024 个字', 'Duže od 1024 znaka', 'Longer than 1024 characters'],
   plcTChars: ['里面有换行或乱码', 'Sadrži prelom reda ili nečitljive znakove', 'Contains a line break or unreadable characters'],
-  plcTOther: ['这张表里没有连接、组、地址这三列', 'U ovoj tabeli nema kolona veza, grupa i adresa', 'This table has no connection, group or address columns'],
+  plcTOther: ['认不出连接、组、地址这三列，请检查表头', 'Kolone veza, grupa i adresa nisu prepoznate, proverite zaglavlje', 'The connection, group and address columns were not recognised, check the header row'],
   plcTDone: ['已导入 {x} 个', 'Uvezeno: {x}', 'Imported {x}'], plcTCols: ['已导入 {x} 个。要在列表里看到，请在「显示设置 → 列表显示哪些列」勾上连接、组、地址。', 'Uvezeno: {x}. Da se vide u listi, u „Podešavanje prikaza → Kolone u listi” označite vezu, grupu i adresu.', 'Imported {x}. To see them in the list, tick Connection, Group and Address in “Display settings → List columns”.'],
   plcTStale: ['有人刚改过，已按最新的重新核对，请再看一遍', 'Neko je upravo izmenio podatke. Poređenje je osveženo, pregledajte ponovo.', 'Someone just changed the data. The comparison was refreshed, please check it again.'],
   plcTBadFile: ['这个文件读不了。请用 .xlsx（旧的 .xls 先另存为 .xlsx），不能有打开密码。', 'Fajl ne može da se pročita. Koristite .xlsx (stari .xls sačuvajte kao .xlsx), bez lozinke.', 'This file cannot be read. Use .xlsx (save an old .xls as .xlsx first) without a password.'], plcTBig: ['文件太大（最多 10 MB、解压后 50 MB、20 张工作表）', 'Fajl je prevelik (najviše 10 MB, raspakovano 50 MB i 20 listova)', 'The file is too large (at most 10 MB, 50 MB unpacked and 20 sheets)'], plcTRows: ['行数太多（最多 10000 行）', 'Previše redova (najviše 10000)', 'Too many rows (10,000 at most)'], plcTBadField: ['连接、组、地址填得不对', 'Veza, grupa ili adresa nisu ispravni', 'The connection, group or address is not valid'],
@@ -30,13 +30,14 @@ Object.assign(TXT, {
   const HEAD = { plc_conn: ['连接', 'connection', 'veza', 'verbindung'], plc_group: ['组', '变量组', 'group', 'taggroup', 'grupa', 'gruppe'], plc_address: ['地址', 'address', 'adresa', 'adresse'] };
   const bare = x => x.trim().replace(/^ns=\d+;s=(?:[a-z]\|)?/i, '').replace(/^.*::/, '').toLowerCase();
   let tags = new Set(); const known = r => tags.has(bare(r[0] || ''));
-  /** 有表头的照表头找列，没有的按 F、G、H。表头在前 20 行里，A 列要是「名称」这类字；先碰到数据行就是没有表头。认出是别的表（没有这三列）返回 other，不能按 F、G、H 硬套 */
+  /** 有表头的照表头找列，没有的按 F、G、H。表头 = 前 20 行里 A 列是「名称」这类字，三列都有；先碰到数据行就是没有表头。
+      像表头又认不全的（别的表，或者变量就叫 Tag）返回 other：不导入，不猜 */
   P.headOf = rows => {
     for (let i = 0; i < Math.min(rows.length, 20); i++) {
-      if (known(rows[i])) break;
-      if (!A.vars.isName(rows[i][0] || '')) { if (rows[i].filter(x => x.trim()).length > 5) break; continue; }
-      const cells = rows[i].map(fold), cols = {}; for (const k of KEYS) { const n = cells.findIndex((c, j) => j && HEAD[k].includes(c)); if (n > 0) cols[k] = n; }
-      if (cells.filter(Boolean).length > 1) return { at: i, cols, width: cells.length, other: !Object.keys(cols).length };
+      if (A.vars.isName(rows[i][0] || '')) {
+        const cells = rows[i].map(fold), cols = {}; let clear = true; for (const k of KEYS) { const hit = cells.flatMap((c, j) => j && HEAD[k].includes(c) ? [j] : []); if (hit.length === 1) cols[k] = hit[0]; else clear = false; }
+        if (clear || cells.filter(Boolean).length > 1) return { at: i, cols, width: cells.length, other: !clear };
+      } else if (known(rows[i]) || rows[i].filter(x => x.trim()).length > 5) break;
     }
     return { at: -1, cols: { plc_conn: 5, plc_group: 6, plc_address: 7 }, width: 8 };
   };
@@ -53,7 +54,7 @@ Object.assign(TXT, {
       const val = KEYS.map(k => (cols[k] ? r[cols[k]] || '' : '').trim()), out = { tag: r[0], from, p, val, patch: {} };
       if (!p) return { ...out, state: 'none' };
       if (dup) return { ...out, state: 'dup' };
-      if ((!loose && r.length > width) || (at < 0 && r.length < 6)) /* CSV 多出一列就是错位了，空的也算 */ return { ...out, state: 'bad', bad: t('plcTWidth') };
+      if ((!loose && r.length !== width) || (at < 0 && r.length < 6)) /* CSV 多一列、少一列都是错位了，空的也算 */ return { ...out, state: 'bad', bad: t('plcTWidth') };
       if (val.some(v => /[\x00-\x1f\x7f-\x9f\ud800-\udfff\ufffd]/u.test(v))) return { ...out, state: 'bad', bad: t('plcTChars') }; // 一格不对，服务器整批都不收
       if (val.some(v => v.length > 1024)) return { ...out, state: 'bad', bad: t('plcTLong') };
       const now = out.base = P.of(p.id); /* 预览时的旧值，提交时核对 */ KEYS.forEach((k, i) => { if (val[i] && val[i] !== now[i]) out.patch[k] = val[i]; });

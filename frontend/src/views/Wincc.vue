@@ -84,8 +84,9 @@ function onPop() {
 
 watch(locale, (l) => app()?.setLang(l))
 
+let asked = false
 async function mayLeave() {
-  if (!auth.user || !app()?.dirty()) return true
+  if (asked || !auth.user || !app()?.dirty()) return true
   try {
     await confirmBox(t('wincc.leave'), menuName('wincc'), {
       type: 'warning', confirmButtonText: t('topo.leaveOk'), cancelButtonText: t('topo.stay'), lockScroll: false,
@@ -104,15 +105,19 @@ async function switchPlant(id) {
 }
 onBeforeRouteUpdate((to) => switchPlant(Number(to.query.plant_id) || selected.value))
 async function selectPlant(id) {
-  // 换厂会改当前这条历史的网址：先把「返回列表」压的那条退掉，不然按返回会回到原来的厂
-  const had = back
-  if (had) {
-    setBack(false)
-    await popping?.done
+  if (id === selected.value || !await mayLeave()) return
+  // 换厂会改当前这条历史的网址：先把「返回列表」压的那条退掉，不然按返回会回到原来的厂。
+  // 确认框自己也压了一条，等它退完再动（backClose.js）
+  for (let i = 0; i < 40 && back && history.state?.overlay; i++) await new Promise((ok) => setTimeout(ok, 50))
+  if (back) setBack(false)
+  while (popping) await popping.done
+  asked = true // 上面问过了，路由守卫不再问
+  try {
+    if (route.name === 'wincc') await router.replace({ query: { plant_id: id } })
+    else await switchPlant(id)
+  } finally {
+    asked = false
   }
-  if (route.name === 'wincc') await router.replace({ query: { plant_id: id } })
-  else await switchPlant(id)
-  if (had && selected.value !== id && app()?.spot) setBack(true) // 有没保存的改动，选了留下
 }
 // 在里面点、按键也算有人在用：共用手机的「30 分钟没操作自动退出」听的是外层窗口
 function onLoad() {
