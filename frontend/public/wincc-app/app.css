@@ -222,3 +222,11 @@ dialog.chBox { width:min(640px,96vw); height:min(640px,92vh); } dialog.chBox[ope
 @media (max-width:700px) { .hlSlot { grid-template-columns:1fr; } .hlSlotOpts { justify-content:flex-start; } }
 .hlVersion { display: flex; gap: .6rem; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); }
 .hlVersion small { display: block; opacity: .75; }
+.lbNames { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:6px; flex:1; } .lbNames label { display:flex; flex-direction:column; } .lbNames input { width:100%; }
+.lbShare h3,.tpEdit h3 { font-size:14px; margin:12px 0 6px; } .lbCount { min-height:36px; } fieldset.lbWho { border:0; padding:0; margin:0; min-width:0; } fieldset.lbWho:disabled .lbCols { opacity:.5; }
+.lbCols { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:10px; align-items:start; } .lbPart { border:1px solid var(--line); border-radius:8px; padding:8px 10px; min-width:0; } .lbPart h3 { margin:0 0 6px; } .lbPart select,.lbPart input[type=search] { max-width:100%; }
+.lbList { display:flex; flex-direction:column; gap:4px; height:240px; overflow:auto; } .lbList .check { min-height:26px; } .lbList .sub { padding-left:22px; } .lbList small { margin-left:6px; }
+.tpList { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:10px; } .tpCard { margin:0; } .tpCard p { margin:4px 0 8px; }
+.tpItem { border:1px solid var(--line); border-radius:8px; padding:6px 10px; margin-bottom:6px; } .tpItem summary { cursor:pointer; } .tpSum { display:inline-flex; flex-wrap:wrap; gap:2px 12px; width:calc(100% - 20px); vertical-align:top; } .tpForm { display:flex; flex-direction:column; gap:8px; padding-top:8px; }
+.tpField { display:grid; grid-template-columns:190px 1fr; gap:8px; align-items:start; } .tpField > span { padding-top:5px; } .tpField textarea { width:100%; } .tpField select { max-width:100%; } .tplNote { min-height:21px; margin:0 0 8px; }
+@media (max-width:700px) { .tpField { grid-template-columns:1fr; gap:2px; } .lbList { height:180px; } }
