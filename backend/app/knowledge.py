@@ -502,7 +502,7 @@ def search(db: Session, query: str, equipment_ids: list[int] | None, limit: int 
     for chunk, doc in db.execute(q.limit(400)).all():
         low = chunk.text.lower()
         hits = [t for t in terms if t.lower() in low]
-        if mask and not hits:
+        if not hits:  # ILIKE 把 _、% 当通配符，选中的不一定真有
             continue
         scored.append((len(hits) + sum(low.count(t.lower()) for t in hits) * 0.1, chunk, doc, hits))
     scored.sort(key=lambda x: -x[0])

@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app import knowledge
 from app.db import SessionLocal
-from app.models import EquipmentDoc
+from app.models import EquipmentDoc, EquipmentDocChunk
 
 from .test_assistant import equip, _member_h
 from .test_migrations import engine
@@ -313,13 +313,30 @@ def test_assistant_docs_picks_the_right_equipment(client, admin_h):
         add(p + "-PUMP", "乙", "乙图")
         assert ask("", p + "-Pump")[1] == ["甲图"]
         assert set(ask("", p + "-pump")[1]) == {"甲图", "乙图"}
+        add(p + "-x1", "同号", "同号小写")
+        add(p + "-X1", "同号", "同号大写")
+        assert ask(p + "-x1", "同号")[1] == ["同号小写"]
+        # 名称完全一致的先搜，11 台相近的也挤不掉它；它没有才看相近的
+        assert ask("目标图", p + "压滤机")[1] == ["目标图"]
+        assert ask("别的图11", p + "压滤机")[1] == ["别的图11"]
+        # 匹配的设备太多、都没查到时，也说明没查全
+        for n in range(11):
+            add(f"{p}-E{n:02d}", p + "空设备")
+        r, docs, _ = ask("", p + "空设备")
+        assert not docs and r["truncated"] and "More than 10" in r["note"] and "nothing found" in r["note"]
+        # 关键词里的下划线不是通配符
+        e = add(p + "-9", p + "Pump_1", "说明")
+        db.add(EquipmentDocChunk(doc_id=db.scalar(select(EquipmentDoc.id).where(EquipmentDoc.equipment_id == e.id)),
+                                 seq=0, page=1, text=p + "Pump 1"))
+        db.flush()
+        assert ask(p + "Pump_1", p + "Pump_1")[1] == ["说明"]
         # 关键词和设备名相同时照旧搜索，不变成列表
         add(p + "-7", p + "电机", p + "电机安装", "无关")
         r, docs, _ = ask(p + "电机", p + "电机")
         assert docs == [p + "电机安装"] and "listing" not in r
 
         # 名称很长：整条整条地少列，标记和来源跟实际一致
-        add(p + "-8", "长" * 200, *(f"{n:02d}" + "图" * 198 + "x" * 200 for n in range(20)))
+        add(p + "-8", "\\" * 200, *(f"{n:02d}" + "图" * 198 + "x" * 200 for n in range(20)))
         r, docs, ctx = ask("", p + "-8")
         assert 0 < len(docs) < 20 and r["truncated"] and r["total"] == 20 and len(ctx.sources) == len(docs)
         text = assistant.run_tool(ctx, "search_documents", json.dumps({"equipment": p + "-8"}))

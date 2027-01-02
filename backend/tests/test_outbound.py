@@ -140,15 +140,21 @@ def test_multimodal_text_is_masked_without_touching_images():
     assert body["messages"][1]["content"][1]["text"].startswith("王测试")
 
 
-def test_names_and_codes_joined_by_underscores():
-    """文件名里常用下划线连着写（虚构数据）。"""
-    r = outbound.Redactor(["Demo Probni", "date", "王测试"], ["EMP7788"], ["BM-901", "SW_01", "SW", "ID"])
-    for s in ("manual_Demo Probni.pdf", "manual_demo_probni_v2.pdf", "BM-901_wiring.dwg", "x_BM-901.dwg", "Wang_Ceshi_1.pdf",
-              "cert_EMP7788.pdf", "SW_01_plan.pdf", "tel_13800000000.txt"):
-        masked = r.mask(s)
-        assert "_X" in masked and not any(w in masked.lower() for w in (
-            "probni", "bm-901", "ceshi", "7788", "sw", "1380")), masked
-    assert r.restore(r.mask("BM-901_wiring.dwg")) == "BM-901_wiring.dwg"
-    assert r.mask("BM-9010_a BM-901-2_a") == "BM-9010_a BM-901-2_a"
-    row = '{"doc_id": 1, "shift_date": "2027", "id_x": 2}'  # 字段名不动
-    assert r.mask(row) == row
+def test_document_file_names(monkeypatch):
+    """资料文件名里用下划线连着的姓名、工号、编号也要脱敏（虚构数据）。"""
+    people = ["Demo Probni", "Dupli  Razmak", "pump", "王测试"], ["1234", "A321"]
+    things = ["BM-901", "PUMP_01", "BM 77"]
+    monkeypatch.setattr(outbound, "_people", lambda: people)
+    monkeypatch.setattr(outbound, "_things", lambda translating: things)
+    clean = outbound.file_names()
+    for name, hidden in {"manual_Demo Probni.pdf": "probni", "manual_demo_probni_v2.pdf": "probni", "Wang_Ceshi_1.pdf": "ceshi",
+                         "x_Dupli_Razmak_y.pdf": "razmak", "cert_1234.pdf": "1234", "cert_A321_b.pdf": "a321",
+                         "BM-901_wiring.dwg": "bm-901", "plan_PUMP_01_a.pdf": "pump", "plan_BM_77.pdf": "77",
+                         "tel_13800000000.txt": "1380", "sw_aabb.ccdd.eeff.pdf": "aabb", "log_fe80::1.txt": "fe80"}.items():
+        r = outbound.Redactor(*people, things)
+        masked = r.mask(clean(name))
+        assert hidden not in masked.lower(), (name, masked)
+    assert r.restore(r.mask(clean("BM-901_wiring.dwg"))) == "BM-901 wiring.dwg"
+    assert clean("plan_PUMP_01_a.pdf") == "plan PUMP_01 a.pdf"  # 编号本身不改
+    for same in ("hydraulic_plan_v2.pdf", "BM-9010_a.pdf", "plain.pdf"):  # 没有敏感内容的不动
+        assert clean(same) == same

@@ -17,7 +17,7 @@ from . import pseudonym
 
 NOTE = "\n\nCodes such as NAME_X01 or IP_X01 are privacy placeholders. Copy each one exactly; never translate or alter it."
 # 前后界限只看拉丁字母和数字：紧挨着中文（“电话138…”“Petar在修”）也要认出来
-_W = "A-Za-z0-9À-ž"  # 下划线算分隔：文件名 manual_姓名.pdf、BM-901_wiring.dwg 里的也要认出来
+_W = "A-Za-z0-9_À-ž"
 _PATTERNS = (
     ("MAIL", r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
     # 两种写法：AA:BB:CC:DD:EE:FF 和交换机上的 aabb.ccdd.eeff
@@ -27,7 +27,7 @@ _PATTERNS = (
     ("IPSIX", r"(?<![A-Za-z0-9_.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:\.\d{1,3}){0,3}(?![A-Za-z0-9_])"),
     ("IP", r"(?<![\d.])(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){2,3}(?![\d]|\.\d)"),
     ("ID", r"(?<!\d)(?:\d{17}[\dXx]|\d{13})(?!\d)"),
-    ("TEL", r"(?<![A-Za-z0-9+])(?:\+\d{1,3}[ /-]?(?:\d[ /-]?){6,11}\d|1[3-9]\d{9}|06\d[ /-]?\d{3}[ -]?\d{3,4})(?!\d)"),
+    ("TEL", r"(?<![A-Za-z0-9_+])(?:\+\d{1,3}[ /-]?(?:\d[ /-]?){6,11}\d|1[3-9]\d{9}|06\d[ /-]?\d{3}[ -]?\d{3,4})(?!\d)"),
 )
 # 通用的账号 / 名称，不是个人信息
 _GENERIC = {"admin", "administrator", "管理员", "系统管理员"}
@@ -96,19 +96,6 @@ def _people() -> tuple[list[str], list[str]]:
             [n.strip() for n in numbers if n and n.strip()])
 
 
-def _spaced(name: str) -> str:
-    """姓名里的空格在文件名中常写成下划线。"""
-    return re.escape(name).replace(r"\ ", "[ _]+")
-
-
-def _in_key(m: re.Match) -> bool:
-    """只是 JSON 字段名的一段（"doc_id": 里的 id）：换掉模型就认不出字段了。"""
-    s, a, b = m.string, m.start(), m.end()
-    if s[a - 1:a] != "_" and s[b:b + 1] != "_":
-        return False
-    return bool(re.match(r'[a-z0-9_]*"\s*:', s[b:b + 80]) and re.search(r'"[a-z0-9_]*$', s[max(0, a - 80):a]))
-
-
 class Redactor:
     """一次请求用一个：同样的内容按同样的顺序得到同样的代号。"""
 
@@ -131,7 +118,7 @@ class Redactor:
         if written:
             # 很短的名字按原样大小写认（不然会换掉正文里的普通单词）；其余不分大小写
             alts = [re.escape(n) if pseudonym._CJK.search(n)
-                    else f"(?<![{_W}])" + (f"(?i:{_spaced(n)})" if len(n) >= 4 else re.escape(n)) + f"(?![{_W}])"
+                    else f"(?<![{_W}])" + (f"(?i:{re.escape(n)})" if len(n) >= 4 else re.escape(n)) + f"(?![{_W}])"
                     for n in sorted(written, key=len, reverse=True)]
             groups.append(("NAME", "|".join(alts)))
         if numbers:
@@ -139,8 +126,6 @@ class Redactor:
             end = r"(?![A-Za-z0-9_-]|\.\d)"
             alts = [r"(?<![A-Za-z0-9_.-])" + re.escape(n) + end for n in numbers if len(n) >= 3]
             alts += [f"(?<={re.escape(label)})" + re.escape(n) + end for n in numbers if len(n) < 3 for label in _LABELS]
-            # 文件名里用下划线连着的；短的容易和年份、图号混，不换
-            alts += ["(?<![A-Za-z0-9.-])" + re.escape(n) + r"(?![A-Za-z0-9-]|\.\d)" for n in numbers if len(n) >= 5]
             groups.append(("NO", "|".join(alts)))
         if things:  # 中文开头 / 结尾的设备名紧挨着中文也要认；编号不能只认出半截
             things = sorted(things, key=len, reverse=True)
@@ -153,10 +138,8 @@ class Redactor:
 
     def _replace(self, m: re.Match) -> str:
         kind, value = m.lastgroup, m.group(0)
-        if kind in ("NAME", "TAG") and _in_key(m):
-            return value
         if kind == "NAME":
-            value = self._alias.get(value.casefold()) or self._alias.get(re.sub(r"[ _]+", " ", value).casefold(), value)
+            value = self._alias.get(value.casefold(), value)
         elif kind == "IPSIX":
             if len(value.rstrip(":")) < 3 or not _ip(value):
                 return value
@@ -235,6 +218,42 @@ class Redactor:
                 if isinstance(f, dict) and isinstance(f.get("arguments"), str):
                     f["arguments"] = self.restore(f["arguments"])
         return reply
+
+
+def file_names():
+    """返回一个函数，处理给模型看的资料标题和文件名：manual_姓名.pdf、BM-901_wiring.dwg 里的下划线
+    挡住了上面的规则，把紧挨着姓名、工号、电话、地址、编号的下划线换成空格，出口和飞书就都认得出。
+    只用在标题和文件名上；正文、提示词和字段名里的下划线不动。"""
+    names, numbers = _people()
+    things = _things(False)
+    plain = {" ".join(n.replace("_", " ").split()).casefold(): n for n in names}
+    people = Redactor(list(plain.values()) + [k for k in plain if k not in {n.casefold() for n in names}],
+                      [n.replace("_", " ") for n in numbers], [])
+    codes = {t.casefold() for t in things}
+    tags = Redactor([], [], [t.replace("_", " ") for t in things])
+
+    def clean(text: str) -> str:
+        if "_" not in text:
+            return text
+        spaced, out = text.replace("_", " "), list(text)  # 一个字换一个字，位置不变
+        used = [False] * len(text)
+        for r in (tags, people):  # 完整的编号优先，PUMP_01 不当成账号 pump
+            for m in r._re.finditer(spaced):
+                a, b = m.span()
+                if a == b or any(used[a:b]) or (m.lastgroup == "IPSIX" and not _ip(m.group())):
+                    continue
+                used[a:b] = [True] * (b - a)
+                if text[a:b].casefold() not in codes:
+                    out[a:b] = spaced[a:b]
+                    full = plain.get(m.group().casefold())
+                    if full and len(full) != b - a and " " in full:  # 名册里姓名中间多打了空格
+                        out[a] = full
+                        out[a + 1:b] = [""] * (b - a - 1)
+                for i in (a - 1, b):
+                    if 0 <= i < len(text) and text[i] == "_" and not used[i]:
+                        out[i] = " "
+        return "".join(out)
+    return clean
 
 
 _PLACEHOLDER = {"NAME": "［人名］", "NO": "［工号］", "MAIL": "［邮箱］", "TEL": "［电话］", "ID": "［证件号］",
