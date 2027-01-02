@@ -1,5 +1,6 @@
 """设备资料抽屉的关键词搜索。"""
 import pytest
+from sqlalchemy import select
 
 from app import knowledge
 from app.db import SessionLocal
@@ -261,6 +262,11 @@ def test_assistant_lists_docs_of_equipment(client, admin_h, equip, lang, query, 
         # 没给设备时不列
         assert ask("")[0]["results"] == [] and ask("nothing-like-this")[0]["results"] == []
 
+        # 关键词只在编号相近的设备里有：不拿别的设备的资料顶替
+        for q in ("near", near["code"]):
+            r, sources = ask(q, code)
+            assert r["listing"] and [x["doc_id"] for x in r["results"]] == [keep] and len(sources) == 1
+
         # 超过上限：新的在前，标明截断
         new = client.post(root, headers=admin_h, files={"file": ("c.png", b"c")}).json()["id"]
         db.rollback()
@@ -268,3 +274,54 @@ def test_assistant_lists_docs_of_equipment(client, admin_h, equip, lang, query, 
         r, sources = ask("", code)
         assert [x["doc_id"] for x in r["results"]] == [new] and list(sources) == [("doc", new, None)]
         assert r["truncated"] and r["total"] == 2 and "Showing 1 of 2" in r["note"]
+
+
+def test_assistant_docs_picks_the_right_equipment(client, admin_h):
+    import json
+    import uuid
+    from app import assistant, permissions
+    from app.models import Equipment, User
+    p = "MX" + uuid.uuid4().hex[:6]
+    with SessionLocal() as db:
+        admin = db.get(User, 1)
+        dept = db.scalar(select(Equipment.department_id).where(Equipment.department_id.is_not(None)).limit(1)) or 1
+
+        def add(code, name, *titles, **kw):
+            e = Equipment(code=code, name_zh=name, department_id=dept, source_lang="zh", created_by=1, updated_by=1, **kw)
+            db.add(e)
+            db.flush()
+            for t in titles:
+                db.add(EquipmentDoc(equipment_id=e.id, title=t[:200], filename=t[-250:] + ".png", path="x", size=1, kind="drawing", content_type="image/png", created_by=1))
+            db.flush()
+            return e
+
+        def ask(*args):
+            ctx = assistant.Ctx(db, admin, permissions.who(db, admin), dept, "zh")
+            r = assistant.tool_search_documents(ctx, *args)
+            return r, [x["doc"] for x in r["results"]], ctx
+
+        # 停用的设备排在后面，也不能被编号相近的 10 台挤掉
+        add(p + "-100", p + "压滤机", "目标图", is_active=False)
+        for n in range(11, 22):
+            add(f"{p}-100{n}", p + "压滤机进料泵", f"别的图{n}")
+        assert ask("", p + "-100")[1] == ["目标图"]
+        assert ask("", p + "压滤机")[1] == ["目标图"]  # 名称完全一致的优先
+        r, docs, _ = ask("", p + "压滤机进料")
+        assert len(docs) == 10 and r["truncated"] and "More than 10" in r["note"]
+        # 只有大小写不同的两个编号
+        add(p + "-Pump", "甲", "甲图")
+        add(p + "-PUMP", "乙", "乙图")
+        assert ask("", p + "-Pump")[1] == ["甲图"]
+        assert set(ask("", p + "-pump")[1]) == {"甲图", "乙图"}
+        # 关键词和设备名相同时照旧搜索，不变成列表
+        add(p + "-7", p + "电机", p + "电机安装", "无关")
+        r, docs, _ = ask(p + "电机", p + "电机")
+        assert docs == [p + "电机安装"] and "listing" not in r
+
+        # 名称很长：整条整条地少列，标记和来源跟实际一致
+        add(p + "-8", "长" * 200, *(f"{n:02d}" + "图" * 198 + "x" * 200 for n in range(20)))
+        r, docs, ctx = ask("", p + "-8")
+        assert 0 < len(docs) < 20 and r["truncated"] and r["total"] == 20 and len(ctx.sources) == len(docs)
+        text = assistant.run_tool(ctx, "search_documents", json.dumps({"equipment": p + "-8"}))
+        assert len(json.loads(text)["results"]) == len(docs) and f"Showing {len(docs)} of 20" in text
+        db.rollback()

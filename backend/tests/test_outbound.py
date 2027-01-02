@@ -138,3 +138,17 @@ def test_multimodal_text_is_masked_without_touching_images():
     assert "王测试" not in str(masked) and masked[1]["content"][0] == image
     assert len(body["messages"][0]["content"]) == 1
     assert body["messages"][1]["content"][1]["text"].startswith("王测试")
+
+
+def test_names_and_codes_joined_by_underscores():
+    """文件名里常用下划线连着写（虚构数据）。"""
+    r = outbound.Redactor(["Demo Probni", "date", "王测试"], ["EMP7788"], ["BM-901", "SW_01", "SW", "ID"])
+    for s in ("manual_Demo Probni.pdf", "manual_demo_probni_v2.pdf", "BM-901_wiring.dwg", "x_BM-901.dwg", "Wang_Ceshi_1.pdf",
+              "cert_EMP7788.pdf", "SW_01_plan.pdf", "tel_13800000000.txt"):
+        masked = r.mask(s)
+        assert "_X" in masked and not any(w in masked.lower() for w in (
+            "probni", "bm-901", "ceshi", "7788", "sw", "1380")), masked
+    assert r.restore(r.mask("BM-901_wiring.dwg")) == "BM-901_wiring.dwg"
+    assert r.mask("BM-9010_a BM-901-2_a") == "BM-9010_a BM-901-2_a"
+    row = '{"doc_id": 1, "shift_date": "2027", "id_x": 2}'  # 字段名不动
+    assert r.mask(row) == row

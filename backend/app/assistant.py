@@ -39,6 +39,7 @@ MAX_ROUNDS = 8
 CALL_TIMEOUT = 60.0
 ASK_TIMEOUT = 280
 DOC_LIST = 20  # 列一台设备的资料最多几条
+DOC_EQUIPMENT = 10  # 按名称找资料最多几台设备
 RESULT_CHARS = 14000  # 一个工具结果最多给 AI 这么多字
 HISTORY_TURNS = 6
 KIND_NAMES = {"fault": "故障维修 / fault repair", "maintenance": "计划检修 / planned maintenance",
@@ -488,36 +489,70 @@ def tool_on_duty(ctx: Ctx, which: str = "current") -> dict:
             "busy": sum(r["status"] == "busy" for r in people), "people": people}
 
 
+def _doc_targets(ctx: Ctx, name: str) -> tuple[list[Equipment], list[Equipment], bool]:
+    """查资料的设备：（搜关键词的范围，列资料的范围，匹配的设备是否太多没列全）。
+
+    编号完全对上的只认那一台（先按原样大小写），要在限制台数之前判断，不然会被编号相近的挤掉。
+    """
+    from . import equipment_access
+    scope = _equipment_scope(ctx)
+    if not ctx.company:
+        scope.append(equipment_access.code_scope(ctx.dept or ctx.who.dept_id))
+    q = select(Equipment).where(*scope).order_by(Equipment.is_active.desc(), Equipment.code, Equipment.id)
+    same = list(ctx.db.scalars(q.where(func.lower(Equipment.code) == name.lower()).limit(DOC_EQUIPMENT + 1)))
+    same = [e for e in same if e.code == name] or same
+    if same:
+        return same[:DOC_EQUIPMENT], same[:DOC_EQUIPMENT], len(same) > DOC_EQUIPMENT
+    names = (Equipment.name_zh, Equipment.name_sr, Equipment.name_en)
+    found = list(ctx.db.scalars(q.where(ctx.matches(name, Equipment.code, *names)).limit(DOC_EQUIPMENT + 1)))
+    named = list(ctx.db.scalars(q.where(or_(*(func.lower(n) == name.lower() for n in names))).limit(DOC_EQUIPMENT + 1)))
+    listed = named or found
+    return found[:DOC_EQUIPMENT], listed[:DOC_EQUIPMENT], len(listed) > DOC_EQUIPMENT
+
+
 def tool_search_documents(ctx: Ctx, query: str = "", equipment: str = "") -> dict:
     query, equipment = (query or "").strip(), (equipment or "").strip()
-    found = []
+    targets, more = [], False
     if equipment:
-        found = _equipment_ids(ctx, equipment, 10)
+        found, targets, more = _doc_targets(ctx, equipment)
         if not found:
             return {"note": f"no equipment matches '{equipment}'"}
         ids = [e.id for e in found]
+        coded = [e for e in found if e.code.lower() == query.lower()]  # 关键词只是设备编号，等于没给关键词
+        if coded:
+            targets, more = coded, False
     else:
-        ids = list(ctx.db.scalars(select(Equipment.id).where(*_equipment_scope(ctx))))
-    # 关键词只是设备编号（或原样重复设备名）等于没给关键词
-    only_code = query.lower() in {equipment.lower(), *(e.code.lower() for e in found)}
-    hits = [] if found and only_code else knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang, mask=ctx.mask)
-    listing = {}
-    if found and not hits:  # 资料标题里常常没有设备编号：改为列出这台设备的全部资料
-        exact = [e.id for e in found if e.code.lower() in (equipment.lower(), query.lower())]  # BM-901 不带出 BM-9010
-        hits, total = knowledge.list_docs(ctx.db, exact or ids, DOC_LIST, ctx.lang)
-        if hits:
-            why = "" if not query or only_code else "No document matches the keywords. "
-            listing = {"note": f"{why}This is a list of the equipment's uploaded documents, newest first, not keyword matches. "
-                               f"Showing {len(hits)} of {total}.",
-                       "listing": True, "total": total, "truncated": total > len(hits)}
+        ids, coded = list(ctx.db.scalars(select(Equipment.id).where(*_equipment_scope(ctx)))), []
+    hits = [] if coded else knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang, mask=ctx.mask)
+    total = None
+    if targets and not hits:  # 资料标题里常常没有设备编号：改为列出这台设备的全部资料
+        hits, total = knowledge.list_docs(ctx.db, [e.id for e in targets], DOC_LIST, ctx.lang)
     names = {e.id: _equipment_label(ctx, e) for e in ctx.db.scalars(
         select(Equipment).where(Equipment.id.in_({h["equipment_id"] for h in hits} or {-1})))}
+    if total:  # 名称很长时少列几条，不让结果在半条中间被截断（见 run_tool）
+        size = 0
+        for n, h in enumerate(hits):
+            size += len(json.dumps(h, ensure_ascii=False)) + len(names.get(h["equipment_id"]) or "") + 60
+            if n and size > RESULT_CHARS - 2000:
+                hits = hits[:n]
+                break
     for h in hits:
         h["equipment"] = names.get(h.pop("equipment_id"))
         ctx.sources[("doc", h["doc_id"], h["page"])] = {
             "type": "doc", "id": h["doc_id"], "title": h["doc"], "filename": h["filename"],
             "equipment": h["equipment"], "page": h["page"]}
-    return {**listing, "results": hits} if hits else {"results": [], "note": "nothing found in the uploaded documents"}
+    if not hits:
+        return {"results": [], "note": "nothing found in the uploaded documents"}
+    if not total:
+        return {"results": hits}
+    note = ("" if not query or coded else "No document matches the keywords. ") + (
+        "This is a list of the equipment's uploaded documents, newest first, not keyword matches. "
+        f"Showing {len(hits)} of {total}.")
+    if len(targets) > 1:
+        note += (f" {'More than ' if more else ''}{len(targets)} pieces of equipment match '{equipment}'"
+                 f"{', only these were listed' if more else ''}; tell the user and ask for the exact code"
+                 f"{' and plant' if ctx.company else ''} if one was meant.")
+    return {"note": note, "listing": True, "total": total, "truncated": more or total > len(hits), "results": hits}
 
 
 def tool_recommend_workers(ctx: Ctx, equipment: str = "", kind: str = "", description: str = "") -> dict:
