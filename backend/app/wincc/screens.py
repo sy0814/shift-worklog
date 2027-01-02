@@ -13,6 +13,7 @@ from . import scope
 PARAMS = {
     "run": ("runBit", "on", "inv"),
     "fault": ("faultBit", "invF"),
+    "back": ("backBit", "backOn", "invB", "backRun"),
     "value": ("mul",),
     "level": ("min", "max"),
 }
@@ -176,6 +177,9 @@ def signature(shape, by_id):
             values[key] = by_id.get(bind[key], bind[key])
         elif key in wait:
             values[key] = wait[key]
+        elif key == "back":
+            # 旧图允许任意数值和布尔扩展字段。未绑反转也未待接时，忽略同名参数。
+            continue
         for param in params:
             if param in bind:
                 values[param] = _number(bind[param])

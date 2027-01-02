@@ -196,7 +196,7 @@ const DRAW = (() => {
     const toWall = (k, near, u) => { const p = a[k], q = a[near]; return !p || p.f == null ? null : !q || q.f == null ? p.f : Math.max(0, p.f - Math.min(d.slope, Math.abs(p.f - q.f) / Math.abs(p.u - q.u)) * Math.abs(p.u - u)); }, wall = [toWall(0, 1, 0), toWall(n - 1, n - 2, 1)];
     let area = '', line = '', none = '', out = ''; const loose = ['', '', ''], z = Math.min(w / 360, h / 260);
     a.forEach((p, i) => { if (p.f == null) none += `<rect x="${X(edge(i))}" y="${full}" width="${fx(W * (edge(i + 1) - edge(i)))}" height="${fx(bottom - full)}" fill="url(#${id}n)"/>`; });
-    for (const run of n ? surface(a, wall, d.drop / 100, d.slope) : []) {
+    for (const run of n ? surface(a, wall, d.unsure ? -1 : d.drop / 100 /* 方向不知道：不画落料口下面的峰 */, d.slope) : []) {
       const steps = Math.max(2, Math.ceil((run.to - run.from) * W / 3)), at = [...new Set([...Array.from({ length: steps + 1 }, (_, i) => run.from + (run.to - run.from) * i / steps), ...run.marks])].sort((p, q) => p - q), top_ = at.map(u => `${X(u)} ${Y(run.at(u))}`).join('L');
       area += `M${X(run.from)} ${bottom}L${top_}L${X(run.to)} ${bottom}Z`; line += 'M' + top_;
       // 表面散落的石块；料很薄的地方不放，空仓要看着是空的
@@ -266,7 +266,8 @@ const DRAW = (() => {
   /** 刷新动态部分。st = {state, level:0~1|null, text, flag} */
   function apply(g, st) {
     for (const s of ['run', 'stop', 'fault', 'na', 'free']) g.classList.toggle(s, st.state === s);
-    g.classList.toggle('alarm', !!st.alarm); g.classList.toggle('noValue', !!st.noValue); g.classList.toggle('noLevel', !!st.noLevel);
+    if (st.rev != null) g.querySelector(':scope>.shape')?.classList.toggle('rev', st.rev); // 接了反转信号的，方向跟着信号变
+    g.classList.toggle('noDir', !!st.noDir); g.classList.toggle('alarm', !!st.alarm); g.classList.toggle('noValue', !!st.noValue); g.classList.toggle('noLevel', !!st.noLevel);
     for (const liq of g.querySelectorAll('.liq')) { // 料仓有两层：石块和明暗
       const top = +liq.dataset.top, bottom = +liq.dataset.bottom, f = st.level == null ? 0 : Math.min(1, Math.max(0, st.level)), y = bottom - (bottom - top) * f;
       liq.setAttribute('y', y); liq.setAttribute('height', (bottom - top) * f);

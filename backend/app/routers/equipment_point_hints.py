@@ -61,6 +61,12 @@ def screen_hints(db, who, plant_id):
     for data in db.scalars(query):
         for shape, variables, row_head, _ in screens.labelled_shapes(data):
             bind = shape.get("bind") or {}
+            # 反转位也表明这是状态字，但不能拿它建议运行位或故障位。
+            if type(bind.get("back")) is int:
+                pid, bit = bind["back"], bind.get("backBit")
+                bits[pid]["back"].add(bit)
+                if bit is not None:
+                    bits[pid]["word"].add(("back", bit))
             # 没有文字的图形也可以设位。反相或无效的绑定不能当作「没设过」。
             for role, inv in (("run", "inv"), ("fault", "invF")):
                 pid, bit = bind.get(role), bind.get(role + "Bit")
@@ -92,7 +98,8 @@ def suggestion(hints):
         # 画面上另一个信号用过的位（含反相、几张画面不一致的）不能拿来当默认
         taken = (other, default) in hints.get("word", ())
         choices = hints.get(key, {None if taken else default})
-        return next(iter(choices)) if len(choices) == 1 else None
+        bit = next(iter(choices)) if len(choices) == 1 else None
+        return None if bit in hints.get("back", ()) else bit
 
     run, fault = resolve("run", 1), resolve("fault", 2)
     if run == fault:
@@ -110,6 +117,12 @@ def add_status(db, who, plant_id, points, hints):
     words = defaultdict(list)
     for code, p in points:
         hint = hints.get(p["id"], {})
+        if p["kind"] == "bool" and "back" in hint:
+            # 只修正名称猜出的用途，保留人工保存的关联（批量接口另存于 linked_roles）。
+            if "linked_roles" in p or not p["linked"]:
+                p["role"] = "other"
+            if p["quantity"] in ("run", "fault"):
+                p["quantity"] = "other"
         # 画面上设过位、或已经按位关联的就是状态字，不管名称像不像
         saved = [p, *p.get("linked_bits", {}).values()]
         known = "word" in hint or any(x.get(k) is not None for x in saved for k in ("run_bit", "fault_bit", "run", "fault"))

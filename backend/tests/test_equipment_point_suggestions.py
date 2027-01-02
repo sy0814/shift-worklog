@@ -348,12 +348,13 @@ def test_reports_keep_language_fallback_and_variable_precedence(lang, head, vari
     assert reports.screen_names(db, None, lang) == ({1: head, 2: variable, 3: "电流", 4: "电流"}, {})
 
 
-@pytest.mark.parametrize("origin", ["shape", "var", "panel"])
+@pytest.mark.parametrize("origin", ["shape", "back", "var", "panel"])
 def test_labels_are_point_specific_and_require_visible_screen(client, leader_h, admin_h, demo, origin):
     eid, pid, other = demo["pump"], demo["run"], demo["amps"]
     text = "０９ 号 渣浆泵 仅画面"
     items = {
         "shape": [dict(name_zh=text, bind=dict(run=pid, mul=other))],
+        "back": [dict(name_zh=text, bind=dict(back=pid, backOn=other, backRun=True))],
         "var": [dict(vars=[dict(point=pid, label_sr=text), dict(point=other, label_en="DEMO")],
                      bind=dict(level=other))],
         "panel": [

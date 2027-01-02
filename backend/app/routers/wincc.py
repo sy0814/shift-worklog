@@ -789,7 +789,7 @@ class Shape(BaseModel):
     angle: Num | None = Field(None, ge=10, le=60)
     pts: list[tuple[Num, Num]] = []
     bind: dict[str, StrictBool | Num] = {}
-    wait: dict[Literal["run", "fault", "value", "level"], Tag] = {}
+    wait: dict[Literal["run", "fault", "back", "value", "level"], Tag] = {}
     vars: list[Variable] = Field([], max_length=60)
     card: Card | None = None
 
@@ -802,11 +802,11 @@ class Shape(BaseModel):
                     raise HTTPException(422)
                 if key in drawings.PARAMS and type(v) is not int:
                     raise ValueError(key)
-                if key in ("runBit", "faultBit") and (type(v) is not int or not 0 <= v <= 31):
+                if key in ("runBit", "faultBit", "backBit") and (type(v) is not int or not 0 <= v <= 31):
                     raise ValueError(key)
-                if key in ("on", "min", "max", "mul") and type(v) not in (int, float):
+                if key in ("on", "backOn", "min", "max", "mul") and type(v) not in (int, float):
                     raise ValueError(key)
-                if key in ("inv", "invF") and type(v) is not bool:
+                if key in ("inv", "invF", "invB", "backRun") and type(v) is not bool:
                     raise ValueError(key)
         return value
 
