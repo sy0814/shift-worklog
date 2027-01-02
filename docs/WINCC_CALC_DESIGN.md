@@ -57,7 +57,7 @@ Calc 项：`{id(负数), uid, item_id, source, name_zh, name_sr, name_en, unit, 
 - 计算行：`v` = 这一行的数，`run` = 算到这一行的结果。条件行：`v` = 取反后的是 / 否 / null，比较行的 `l`、`r` = 两边的数。`calc`、`when`、`cond` 本身也各有一项。
 - `why`：null / `na`（没有数据）/ `div0` / `range`（超出范围）/ `bit`（不是整数，取不了位）。
 
-`GET /live` 的 `values` 多出负数编号：`[值或 null, 质量, 采样时间]`，是 / 否给 1 / 0；未知给 `[null, 0, 时间]`。采样时间取实际用到的测点里最早的。`alarms` 不含它们。没有计算测点时结果和现在一字不差。
+`GET /live` 的 `values` 多出负数编号：`[值或 null, 质量, 采样时间, content_rev]`，是 / 否给 1 / 0；未知给 `[null, 0, 时间, content_rev]`。网页手上的定义和 `content_rev` 对不上时不显示这个数，先重新取定义。采样时间取实际用到的测点里最早的。`alarms` 不含它们。没有计算测点时结果和现在一字不差。
 `GET /trend` 的 `points` 可混用正负编号，合计仍最多 8 个；时间格子和真实测点一致。同时算的历史最多 2 个，等不到 → 503 `wincc calc is busy`。
 `GET /export.csv` 不支持负数编号（422）。
 

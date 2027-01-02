@@ -61,7 +61,7 @@ const APP = (() => {
   const srcOf = c => A.live.sources.find(s => s.code === c);
   /** 一个点现在的值：断线、质量不好时 fresh = false，旧值不当真 */
   function now(id) {
-    const p = A.byId.get(id), v = p?.active === false ? null : A.live.values[id], s = p && srcOf(p.source);
+    const p = A.byId.get(id), got = A.live.values[id], v = p?.active === false || (p?.calc && got && got[3] !== p.content_rev) /* 数和定义不是同一版算法 */ ? null : got, s = p && srcOf(p.source);
     const q = v ? v[1] : null, good = q != null && (q & 192) === 192 && v[0] != null, on = !!s && s.state === 'online' && !A.lost && (A.newest[p.source] - (v?.[2] ?? 0)) <= Math.max(5000, 3 * (s.period_ms || 1000)); // 来源在线、这个点却不再更新（采集端删掉了）也不算新
     return { p, v: v ? v[0] : null, q, at: v ? v[2] : null, good, fresh: good && on, over: good && on && A.live.alarms?.[id] || null, // 已经报警：'hi' / 'lo'，持续够了时间由接收端判定
       out: !good || !on || p.kind === 'bool' ? null : p.hi != null && v[0] > p.hi ? 'hi' : p.lo != null && v[0] < p.lo ? 'lo' : null }; // 此刻越过界限（可能还没到报警时间）
@@ -241,7 +241,7 @@ const APP = (() => {
     try {
       const l = await call('/live'); if (A.denied) return; /* 等回答时权限被收回了 */ A.lost = false; A.okAt = Date.now(); A.live = l; refresh(); // 先把断线、坏质量画出来，别等下面取点表
       // 别人改了名称、单位、限值，或采集端加了点、改了类型：最多 1 分钟跟上
-      const age = Date.now() - (A.pointsAt || 0); if (age > 60000 || (age > 15000 && Object.keys(l.values).some(id => !A.byId.has(+id)))) { const old = JSON.stringify([A.points, A.calcs]); await loadPoints(); A.disp.renew().catch(e => { if (e.status === 403) deny(); }); /* 不等它，别耽误实时数据 */ if (JSON.stringify([A.points, A.calcs]) !== old) { again = true; A.onPoints?.(); A.twin?.redraw(); } }
+      const age = Date.now() - (A.pointsAt || 0); if (age > 60000 || A.calcs.some(c => c.active && l.values[c.id] && l.values[c.id][3] !== c.content_rev) || (age > 15000 && Object.keys(l.values).some(id => !A.byId.has(+id)))) { const old = JSON.stringify([A.points, A.calcs]); await loadPoints(); A.disp.renew().catch(e => { if (e.status === 403) deny(); }); /* 不等它，别耽误实时数据 */ if (JSON.stringify([A.points, A.calcs]) !== old) { again = true; A.onPoints?.(); A.twin?.redraw(); } }
     } catch (e) { if (e.status === 403) { deny(); return; } A.lost = true; again = true; } finally { busy = false; }
     if (again) refresh();
   }

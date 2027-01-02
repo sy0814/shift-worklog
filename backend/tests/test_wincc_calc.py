@@ -160,15 +160,15 @@ def test_live_quality_stale_disable_and_preview(site):
     preview = lambda: call("POST", "/calcs/preview", {"def": row["def"]})
     current = lambda: call("GET", "/live")["values"][cid]
     assert preview()["steps"]["calc.1"] == dict(v=2, run=4, why=None)
-    assert current() == [4, 192, s.now - 5000]
+    assert current() == [4, 192, s.now - 5000, 1]
     assert call("GET", "/live")["alarms"] == {str(s.a): "hi"}
     flag = call("POST", "/calcs", payload(condition(switch(s.a, 3), switch(s.flag), mode="any")))
     a = s.values[str(s.a)]
     a[2] -= 1
     assert current()[:2] == [None, 0] and preview()["why"] == "na"
-    assert call("GET", "/live")["values"][str(flag["id"])] == [1, 192, s.now]
+    assert call("GET", "/live")["values"][str(flag["id"])] == [1, 192, s.now, 1]
     s.raw["period_ms"] = 2000
-    assert current() == [4, 192, s.now - 5001]
+    assert current() == [4, 192, s.now - 5001, 1]
     a[1] = 64
     assert current()[:2] == [None, 0]
     a[1] = 192
@@ -206,7 +206,7 @@ def test_condition_and_changed_point_kind(site):
     assert first["avg"] == [None, -5, None, -5] and second["avg"] == [1, 1, 1, None]
     assert call("GET", "/live")["values"][str(n)][:2] == [None, 0]
     s.values[str(s.flag)][0] = 0
-    assert call("GET", "/live")["values"][str(n)] == [-5, 192, s.now]
+    assert call("GET", "/live")["values"][str(n)][:3] == [-5, 192, s.now]
 
 
 def trend(site, points, start, end, limit=1500, status=200, **other):

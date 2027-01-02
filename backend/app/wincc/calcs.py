@@ -109,12 +109,13 @@ def live_evaluator(sources, values, owners, kinds):
 
 def add_live(rows, values, evaluate):
     if evaluate is None:
-        values.update((str(-r.id), [None, 0, 0]) for r in rows)
+        values.update((str(-r.id), [None, 0, 0, r.content_rev]) for r in rows)
         return
     for row in rows:
         result = evaluate(row.source, calc.Program(row.definition), steps=False)
         v = result["value"]
-        values[str(-row.id)] = [int(v) if type(v) is bool else v, 192 if v is not None else 0, result["at"] or 0]
+        values[str(-row.id)] = [int(v) if type(v) is bool else v, 192 if v is not None else 0, result["at"] or 0,
+                                 row.content_rev]  # 网页据此知道这个数是哪一版算法算的
 
 
 @contextmanager

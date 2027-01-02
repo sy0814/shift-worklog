@@ -94,15 +94,18 @@ def test_waiting_or_calculated_weight_is_not_replaced_by_total():
     p = _panel()
     first = [i for i in p.data["items"] if i.get("type") == "value"][0]
     before = reports.belts([p])[0][1]
-    for change in (dict(bind={"value": -3}), dict(bind={}, wait={"value": ["A", "calc:abcdefghijkl"]})):
+    tag = ["A", "calc:abcdefghijkl"]
+    for change in (dict(bind={"value": -3}), dict(bind={}, wait={"value": tag}), dict(bind={})):
         old = dict(first)
-        first.pop("wait", None)
         first.update(change)
-        after = reports.belts([p])
-        assert not after or set(after[0][1]) < set(before)
+        assert set(reports.belts([p])[0][1]) == set(before) - {7}
         first.clear()
         first.update(old)
-    assert reports.belts([p])[0][1] == before
+    # 整格删掉也一样。等着的真实测点到了，和画面一样自动接上。
+    p.data["items"].remove(first)
+    assert set(reports.belts([p])[0][1]) == set(before) - {7}
+    p.data["items"].append(first | dict(bind={}, wait={"value": ["A", "W"]}))
+    assert reports.belts([p], {("A", "W"): 70})[0][1] == before
 
 
 def test_old_shift_is_not_read_from_current_values():

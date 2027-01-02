@@ -91,7 +91,7 @@
   function editor(c, done, kind = c.kind) {
     const o = c ? { ...Object.fromEntries(LANGS.map(([k]) => ['name_' + k, c['name_' + k]])), unit: c.unit, decimals: c.decimals, def: copy(c.def) } : { name_zh: '', name_sr: '', name_en: '', unit: '', decimals: 2, def: kind === 'bool' ? { kind, cond: newCond() } : { kind, calc: newCalc(), when: null, other: null } };
     const def = o.def, start = JSON.stringify(o), box = h('div', { class: 'clEdit' }), result = h('b'), why = h('span', { class: 'muted' }), err = h('div', { class: 'err' }), bool = kind === 'bool';
-    let cells = new Map(), seq = 0, soon = 0, busy = false, again = false, stop = false, d;
+    let cells = new Map(), seq = 0, soon = 0, busy = false, again = false, stop = false, typing = false, d;
     /** 每一行右边的「现在是多少」。宽度固定，数变了不跳 */
     const cell = (path, show) => { const e = h('span', { class: 'clNow' }, '—'); cells.set(path, s => { const [text, cls] = s ? show(s) : ['—', '']; e.textContent = text; e.className = 'clNow ' + (cls || ''); }); return e; };
     const verdict = s => s.v == null ? [t('clUnknown'), 'na'] : s.v ? ['✓ ' + t('clMet'), 'yes'] : ['✗ ' + t('clUnmet'), 'no'];
@@ -155,7 +155,10 @@
     const names = h('div', {}, h('div', { class: 'lbNames' }, order.map(([k, text]) => h('label', {}, h('small', {}, text), h('input', { value: o['name_' + k], maxLength: 80, lang: k, 'aria-label': `${t('name')} · ${text}`, oninput: e => { o['name_' + k] = e.target.value; } })))), h('p', { class: 'muted' }, t('clNameNote')));
     const look = !bool && h('div', { class: 'row clLook' }, h('label', { class: 'row' }, t('unit'), h('input', { class: 'clNum', value: o.unit, maxLength: 20, oninput: e => { o.unit = e.target.value; changed(); } })), h('label', { class: 'row' }, t('decimals'), A.number(o.decimals, v => { o.decimals = v; changed(); }, { min: 0, max: 6, int: true, required: true, class: 'clNum' })));
     const body = h('div', {}, names, look, h('p', { class: 'muted' }, t('clOneSrc')), c && h('p', { class: 'muted' }, t('clEditWarn')), box, h('div', { class: 'clResult' }, h('span', {}, t('clResult')), result, why), err);
-    const dirty = () => JSON.stringify(o) !== start;
+    const dirty = () => typing || JSON.stringify(o) !== start;
+    // 数字框离开时才认数：还在打的时候也算改过，旧数先清掉
+    box.addEventListener('input', e => { if (e.target.inputMode !== 'decimal') return; typing = true; seq++; clearTimeout(soon); soon = 0; show(null); why.textContent = t('clUnfinished'); });
+    box.addEventListener('change', e => { if (e.target.inputMode === 'decimal') { typing = false; changed(); } });
     d = A.dialog(c ? A.name(c) : t(bool ? 'clNewBool' : 'clNewNum'), body, [[t('cancel'), '', () => !dirty() || A.ask(t('tpLeave'), t('ok'), true)], [t('save'), 'primary kb-ctrl', async () => {
       err.textContent = ''; if (!A.valid(body)) return false; const NM = LANGS.map(([k]) => 'name_' + k); for (const k of [...NM, 'unit']) o[k] = o[k].trim();
       if (!NM.some(k => o[k])) { err.textContent = t('clNeedName'); return false; } if (!full(def)) { err.textContent = t('clUnfinished'); return false; } if (pointsOf(def).length > MAX_POINTS) { err.textContent = t('clTooMany'); return false; }
@@ -165,6 +168,6 @@
     }]]);
     d.classList.add('clBox'); d.addEventListener('cancel', e => { if (!dirty()) return; e.preventDefault(); A.ask(t('tpLeave'), t('ok'), true).then(x => { if (x) d.close(); }); });
     const was = A.isDirty, mine = A.isDirty = () => dirty() || !!was?.(); /* 切厂、关页面以前先问 */ const unload = e => { if (dirty()) e.preventDefault(); }; addEventListener('beforeunload', unload);
-    build(); preview(); const timer = setInterval(() => { if (!soon && !busy && !document.hidden && !document.activeElement?.closest?.('.unitPop')) preview(); }, 2000); d.addEventListener('close', () => { stop = true; seq++; clearInterval(timer); clearTimeout(soon); removeEventListener('beforeunload', unload); if (A.isDirty === mine) A.isDirty = was; });
+    build(); preview(); const timer = setInterval(() => { if (!soon && !busy && !typing && !document.hidden && !document.activeElement?.closest?.('.unitPop')) preview(); }, 2000); d.addEventListener('close', () => { stop = true; seq++; clearInterval(timer); clearTimeout(soon); removeEventListener('beforeunload', unload); if (A.isDirty === mine) A.isDirty = was; });
   }
 })();

@@ -519,7 +519,8 @@
     };
     addEventListener('keydown', keys); A.cleanup = () => { untap(); removeEventListener('keydown', keys); };
     let seen = A.pointsAt; // 点表重新取过，看看等着的信号有没有来
-    A.onLive = () => { if (seen !== A.pointsAt) { seen = A.pointsAt; const was = open && JSON.stringify(open); if (!A.offline && adopt(s)) { redraw(); if (open && JSON.stringify(open) !== was) show(open, true); /* 别的设备接上了，不动正在看的 */ } } c.refresh(); tally(); if (!open) return; sync?.(); /* 只更新读数：小窗重建会丢掉正在填的、滚到的和焦点 */ };
+    const revs = () => A.calcs.map(c => c.id + ':' + c.content_rev).join(); let algos = revs(); // 计算测点的算法变了：核对过的要重新核对
+    A.onLive = () => { if (checking && !A.offline && algos !== revs()) { algos = revs(); loadChecks().then(() => { if (!here()) return; badges(); v.querySelector('.checkBar')?.replaceWith(checkBar()); if (open) show(open, true); }).catch(() => { algos = ''; }); } if (seen !== A.pointsAt) { seen = A.pointsAt; const was = open && JSON.stringify(open); if (!A.offline && adopt(s)) { redraw(); if (open && JSON.stringify(open) !== was) show(open, true); /* 别的设备接上了，不动正在看的 */ } } c.refresh(); tally(); if (!open) return; sync?.(); /* 只更新读数：小窗重建会丢掉正在填的、滚到的和焦点 */ };
   }
   /** 下载单个 HTML：程序 + 画面 + 此刻的数值，不联网也能看 */
   async function saveHtml() {
