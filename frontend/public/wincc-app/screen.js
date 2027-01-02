@@ -447,7 +447,7 @@
       return [rows.length > 0 && h('div', { class: 'vlist' }, h('h4', {}, t('vars')), rows.map(r => r[0])), fill];
     }
     /** 键盘打开的（或焦点本来就在小窗里）：焦点进小窗，关了还给设备 */
-    A.closeInfo = () => !!open && (show(null), true);
+    A.closeInfo = () => !!open && !!info?.isConnected && (show(null), true);
     function show(it, quiet) { // quiet：只是重画，不去抢焦点
       const box = document.activeElement, pos = quiet && box?.tagName === 'INPUT' && info?.contains(box) ? [box.selectionStart, box.selectionEnd] : null, from = open, inside = !!info?.contains(document.activeElement); open = it; info?.remove(); info = sync = null; if (inside && !it && from) c.els.get(from.id)?.focus({ preventScroll: true }); if (!it) { if (c.room) { c.room = null; c.set(); } return; }
       const rows = sigs(it), st = shown(it), ids = [...new Set(rows.map(r => r[1]).filter(x => x != null))];

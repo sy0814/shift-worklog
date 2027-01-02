@@ -105,12 +105,14 @@ async function switchPlant(id) {
 onBeforeRouteUpdate((to) => switchPlant(Number(to.query.plant_id) || selected.value))
 async function selectPlant(id) {
   // 换厂会改当前这条历史的网址：先把「返回列表」压的那条退掉，不然按返回会回到原来的厂
-  if (back) {
+  const had = back
+  if (had) {
     setBack(false)
     await popping?.done
   }
-  if (route.name === 'wincc') router.replace({ query: { plant_id: id } })
-  else switchPlant(id)
+  if (route.name === 'wincc') await router.replace({ query: { plant_id: id } })
+  else await switchPlant(id)
+  if (had && selected.value !== id && app()?.spot) setBack(true) // 有没保存的改动，选了留下
 }
 // 在里面点、按键也算有人在用：共用手机的「30 分钟没操作自动退出」听的是外层窗口
 function onLoad() {

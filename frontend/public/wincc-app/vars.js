@@ -34,7 +34,7 @@
       else cell += c;
     }
     if (quoted) return null; if (cell || row.length) { end(); rows.push(row); }
-    return rows.map(r => r.map((x, i) => { x = x.replace(/^'(?=[=+\-@\t\r'])/, ''); return i && !raw ? x.replace(/\s+/g, ' ').trim() : x; })).filter(r => r.some(x => x.trim()));
+    return rows.map(r => r.map((x, i) => { if (raw) return x; x = x.replace(/^'(?=[=+\-@\t\r'])/, ''); return i ? x.replace(/\s+/g, ' ').trim() : x; })).filter(r => r.some(x => x.trim()));
   }
   const HEAD = { source: ['source'], text: ['comment', 'comments', '注释', '备注', '注解', 'kommentar', 'komentar', 'napomena'], name_zh: ['commentzh'], name_sr: ['commentsr'], name_en: ['commenten'], unit: ['unit', '单位', 'jedinica'], decimals: ['decimals'], lo: ['low'], hi: ['high'], lo_delay: ['lowdelay'], hi_delay: ['highdelay'], alarm: ['alarm'], active: ['active'] };
   const NAMES = ['itemid', 'name', 'tag', 'tagname', 'variable', 'variablename', 'varname', '名称', '变量', '变量名', '变量名称', '位号', 'naziv'];

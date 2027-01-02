@@ -35,6 +35,7 @@
       await A.call('/points', { method: 'PUT', slow: true, body: ids.map(id => ({ id, active: on })) }); ids.forEach(id => s.delete(id)); await A.loadPoints(); if (body.isConnected) build(); A.toast(t('saved'));
     }
     function build() {
+      const now = A.disp.columns(); if (now.join() !== cols.join()) { cols = now; top.replaceChildren(...heads()); } // 刚有了（或者清空了）连接、组、地址
       const m = match(); rows = new Map(); count.textContent = t('shown', { a: Math.min(limit, m.length), b: pool().length }); checked.textContent = t('chkCount', { a: pool().filter(p => p.name_checked).length, b: pool().length }); more.hidden = m.length <= limit;
       body.replaceChildren(...m.slice(0, limit).map(p => {
         const c = { val: h('td', { class: 'num' }), q: h('td'), at: h('td', { class: 'nw' }) };
@@ -59,7 +60,7 @@
     function fill() { for (const [id, c] of rows) { const n = A.now(id), k = n.q == null ? 'none' : !n.fresh && n.good ? 'none' : n.good ? 'good' : (n.q & 192) === 64 ? 'unc' : 'bad', lim = n.over || n.out, key = [n.v, n.q, n.at, k, n.over, n.out].join(); if (c.key === key) continue; c.key = key; c.val.textContent = n.fresh || n.v == null ? A.fmt(n.v, n.p) : `(${A.fmt(n.v, n.p)})`; c.tr.className = n.fresh ? '' : 'bad'; c.val.classList.toggle('over', !!n.over); c.val.classList.toggle('out', !n.over && !!n.out); /* 质量那一列可以不显示，报警要在数值上也看得出 */ c.q.replaceChildren(h('span', { class: 'pill ' + (n.over ? 'bad' : lim ? 'warn' : { good: 'good', bad: 'bad', unc: 'warn', none: '' }[k]) }, lim ? t('e_' + lim) : k === 'none' && n.q != null ? t('st_stale') : t('q_' + k))); c.at.textContent = A.time(n.at); } }
     A.kb.rove(body, 'input,button'); build(); if (spot) comeBack(spot);
     // 别人可能刚导入过：列可能变多，刚回来的那一行还要亮着
-    const since = Date.now(); if (again) A.plc.load().then(x => { if (!x || !here()) return; cols = A.disp.columns(); top.replaceChildren(...heads()); build(); if (spot && Date.now() - since < 3000) comeBack(spot); }).catch(() => {});
+    const since = Date.now(), rest = v.scrollTop; if (again) A.plc.load().then(x => { if (!x || !here()) return; const still = spot && Date.now() - since < 3000 && v.scrollTop === rest && (A.kb.idle() || rows.get(spot.id)?.tr.contains(document.activeElement)); build(); if (still) comeBack(spot); /* 人已经在滚、在搜了就不拉回去 */ }).catch(() => {});
     A.onPoints = build; A.onLive = () => { if (L.bad && !L.off) { const now = match().slice(0, limit).map(p => p.id).join(); if (now !== [...rows.keys()].join()) { build(); return; } } fill(); };
   };
   function editPoint(p, done) {
@@ -80,7 +81,7 @@
         const lims = 'lo' in ch || 'hi' in ch || 'alarm' in ch; // 以前存的界限不合规矩，也不挡着改名称
         if (lims && o.lo != null && o.hi != null && o.lo >= o.hi) { err.textContent = t('x_lohi'); return false; }
         if (lims && p.kind !== 'bool' && o.alarm && o.lo == null && o.hi == null) { err.textContent = t('x_nolimit'); return false; }
-        if (Object.keys(ch).length > 1) { await A.call('/points', { method: 'PUT', slow: true, body: [ch] }); await A.loadPoints(); if (moved.length) await A.plc.load(); done(); A.toast(t('saved')); }
+        if (Object.keys(ch).length > 1) { await A.call('/points', { method: 'PUT', slow: true, body: [ch] }).catch(async e => { if (e.status === 409) { await Promise.all([A.loadPoints(), A.plc.load()]); done(); } /* 重新打开就是最新的 */ throw e; }); await A.loadPoints(); if (moved.length) await A.plc.load(); done(); A.toast(t('saved')); }
       }]]);
   }
 

@@ -208,7 +208,7 @@ const APP = (() => {
   A.goBack = async key => {
     if (key) { const top = [...document.querySelectorAll('dialog[open]')].pop(); if (top) { top.close(); return; } if (A.twin?.isOpen()) { A.twin.close(); return; } if (A.closeInfo?.()) return; }
     const spot = A.spot, tabs = A.offline ? ['list'] : A.disp.tabs(); if (!spot) return;
-    if (tabs.includes('list')) await go('list', spot); else { A.leaveList(null); await go(tabs[0]); } // 管理员刚把列表那一页关了
+    if (tabs.includes('list')) await go('list', spot); else { const nav = A.nav; await go(tabs[0]); if (A.nav !== nav) { A.leaveList(null); document.querySelector('.backBtn')?.remove(); } } // 管理员刚把列表那一页关了
     if (!A.spot) A.twin?.close();
   };
   A.backBtn = () => A.spot && h('button', { class: 'backBtn', title: t('wuBackTip'), onclick: () => A.goBack() }, '← ' + t('wuBack'));

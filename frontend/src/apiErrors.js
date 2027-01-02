@@ -288,7 +288,7 @@ const T = {
   epts_part: ['部件关联了 WinCC 测点，请停用', 'Deo je povezan sa WinCC tačkama. Deaktivirajte ga', 'This part is linked to WinCC points. Deactivate it instead'],
   epts_eq: ['设备关联了 WinCC 测点，先在「WinCC 测点」里全部移除', 'Oprema je povezana sa WinCC tačkama. Prvo ih uklonite u „WinCC tačke”', 'This equipment is linked to WinCC points. Remove them under “WinCC points” first'],
   wincc_plc_file: ['这个文件读不了。请用 .xlsx，不能有打开密码', 'Fajl ne može da se pročita. Koristite .xlsx bez lozinke', 'This file cannot be read. Use .xlsx without a password'],
-  wincc_plc_big: ['文件太大（最多 10 MB、20 张工作表）', 'Fajl je prevelik (najviše 10 MB i 20 listova)', 'The file is too large (10 MB and 20 sheets at most)'],
+  wincc_plc_big: ['文件太大（最多 10 MB、解压后 50 MB、20 张工作表）', 'Fajl je prevelik (najviše 10 MB, raspakovano 50 MB i 20 listova)', 'The file is too large (at most 10 MB, 50 MB unpacked and 20 sheets)'],
   wincc_plc_rows: ['行数太多（最多 10000 行）', 'Previše redova (najviše 10000)', 'Too many rows (10,000 at most)'],
   wincc_plc_bad: ['连接、组、地址填得不对', 'Veza, grupa ili adresa nisu ispravni', 'The connection, group or address is not valid'],
   wincc_conflict: ['别人刚改过这张画面，请重新打开', 'Neko je upravo izmenio ovu šemu, otvorite je ponovo', 'Someone else just changed this diagram, open it again'],
