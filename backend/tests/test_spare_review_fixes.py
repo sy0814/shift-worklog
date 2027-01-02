@@ -6,7 +6,7 @@ import pytest
 
 from app import alerts
 from app.db import SessionLocal
-from app.models import AuditLog, Equipment, SpareIssue, utcnow
+from app.models import AuditLog, Equipment, EquipmentPart, SpareIssue, utcnow
 from .test_account_limits import custom, ok
 from .test_company_2b import equipment
 from .test_plant_scope import factory, person  # noqa: F401
@@ -166,11 +166,12 @@ def test_list_and_explain_show_the_same_spare(client, factory):  # noqa: F811
     self_check(client, a.h)
     row = find(client, a.h, check_code="equipment_mapping", object_id=one["id"])
     refused(client.patch(f"{BASE}/issues/{row['id']}", headers=a.h, json=dict(spare_id=two["id"])), 409, "self-check issue links are fixed")
-    with SessionLocal.begin() as db:  # 合并重复备件后 spare_id 会换成保留的那个
+    with SessionLocal.begin() as db:  # 以前人工改错过关联的
         db.get(SpareIssue, row["id"]).spare_id = two["id"]
     now = find(client, a.h, check_code="equipment_mapping", object_id=one["id"])
     shown = ok(client.get(f"{BASE}/issues/{row['id']}/explain", headers=a.h))
     assert [e["id"] for e in now["invalid_equipment"]] == [e["id"] for e in shown["equipment"]] == [machines[0]]
+    assert now["spare_id"] == now["spare"]["id"] == shown["spare"]["id"] == one["id"]  # 「修改备件」打开的也是它
     r = ok(client.post(BASE + "/issues/batch", headers=a.h, json=dict(ids=[row["id"]], action="unlink", note="核对")))
     assert (r["changed"], r["skipped"]) == (0, 1)
 
@@ -183,9 +184,13 @@ def test_deleted_records_are_found_and_cannot_be_undone(client, admin_h, factory
     p = add_part(client, a.h, machine["id"])
     assert client.delete(f"{BASE}/{s['id']}", headers=a.h).status_code == 204
     assert client.delete(f"/api/equipment/{machine['id']}/parts/{p['id']}", headers=a.h).status_code == 204
+    gone = equipment(client, a)  # 连设备一起删掉的，照样按设备编号找得到
+    add_part(client, a.h, gone["id"])
+    assert client.delete(f"/api/equipment/{gone['id']}", headers=a.h).status_code == 204
     search = lambda q: [(i["entity"], i["action"]) for i in ok(client.get("/api/audit", headers=admin_h, params=dict(q=q)))["items"]]  # noqa: E731
     assert ("spare_part", "delete") in search("独名备件")
     assert ("equipment_part", "delete") in search(machine["code"])
+    assert ("equipment_part", "delete") in search(gone["code"])
 
 
 def test_reused_ids_are_not_the_same_record(client, admin_h, factory):  # noqa: F811
@@ -193,16 +198,22 @@ def test_reused_ids_are_not_the_same_record(client, admin_h, factory):  # noqa: 
     a = factory[0]
     machine = equipment(client, a)["id"]
     s = spare(client, a, model="r", equipment_ids=[machine])
-    change = edit(client, a.h, s, equipment_ids=[], model="r2")
+    h = person(a.team, custom(client, admin_h, **{"equipment.view": "plant", "spare.view": "dept", "spare.manage": "dept"})).h
+    change = edit(client, h, s, equipment_ids=[], model="r2")
     def deleted(entity, ident):  # noqa: E306
         with SessionLocal.begin() as db:
             db.add(AuditLog(entity=entity, entity_id=str(ident), action="delete", user_id=1, old_value="{}"))
     url = f"/api/undo/spare/{s['id']}/{change}"
     deleted("equipment", machine)
-    plan = ok(client.get(url, headers=a.h))
+    plan = ok(client.get(url, headers=h))
     assert plan["missing"] == 1 and [x["field"] for x in plan["changes"]] == ["model"]
+    # 编号被别的厂的新设备用了：看不到它的人照样能撤销其他栏目
+    with SessionLocal.begin() as db:
+        db.get(Equipment, machine).plant_id = factory[2].plant
+        db.get(Equipment, machine).department_id = factory[2].dept
+    assert ok(client.get(url, headers=h))["missing"] == 1
     deleted("spare_part", s["id"])
-    refused(client.post(url, headers=a.h), 404, "change not found")
+    refused(client.post(url, headers=h), 404, "change not found")
 
 
 def test_people_who_moved_to_another_plant_are_not_named(client, admin_h, factory):  # noqa: F811
@@ -219,3 +230,22 @@ def test_people_who_moved_to_another_plant_are_not_named(client, admin_h, factor
             db.flush()
             ident = row.id
         assert bool(ok(client.get(f"{BASE}/issues/{ident}/explain", headers=h))["object"]) is shown
+
+
+def test_recheck_ignores_a_reused_part_number(client, factory):  # noqa: F811
+    a = factory[0]
+    first, second = equipment(client, a)["id"], equipment(client, a)["id"]
+    p = add_part(client, a.h, first, model="RU-1")
+    self_check(client, a.h)
+    row = find(client, a.h, object_id=p["id"], check_code="no_spare")
+    with SessionLocal.begin() as db:  # 相当于原来的删掉了，同一个编号给了另一台设备的新部件
+        db.get(EquipmentPart, p["id"]).equipment_id = second
+    r = ok(client.post(f"{BASE}/issues/{row['id']}/recheck", headers=a.h))
+    assert not r["present"] and r["issue"]["equipment_id"] == r["issue"]["raw"]["equipment_id"] == first
+
+
+def test_nul_in_manual_data_does_not_break_the_list(client, factory):  # noqa: F811
+    a = factory[0]
+    ok(client.post(BASE + "/issues", headers=a.h, json=dict(problem="人工记的", raw={"object_type": "x\u0000y"})))
+    assert ok(client.get(BASE + "/issues/kinds", headers=a.h))
+    assert rows(client, a.h)[0]["raw"]["object_type"] == "xy"

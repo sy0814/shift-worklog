@@ -119,6 +119,8 @@ def _spare_search(db, q):
     conditions = [logged(change_undo.SPARE, spares), logged(change_undo.PART, items)]
     key = q.casefold()
     machines = set(db.scalars(select(Equipment.id).where(like(Equipment.code))))  # 删掉的部件按所属设备的编号也能找
+    machines |= {int(ident) for ident, old in db.execute(select(AuditLog.entity_id, AuditLog.old_value).where(
+        AuditLog.entity == "equipment", AuditLog.action == "delete")) if key in (json.loads(old or "{}").get("code") or "").casefold()}
     for entity in (change_undo.SPARE, change_undo.PART):
         gone = [ident for ident, old in db.execute(select(AuditLog.entity_id, AuditLog.old_value).where(
             AuditLog.entity == entity, AuditLog.action == "delete"))

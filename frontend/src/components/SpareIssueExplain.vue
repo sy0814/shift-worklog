@@ -118,7 +118,7 @@ const originText = computed(() => {
       <template v-else-if="type === 'part.equipment_mapping'"><p v-if="!solved" class="sx-line">{{ x('mapping') }}</p></template>
       <template v-else-if="type === 'part.missing_fields'">
         <p class="sx-line"><b>{{ spare.code }}<template v-if="spareName(spare)"> · {{ spareName(spare) }}</template></b></p>
-        <p v-if="data.missing.length" class="sx-line">{{ x('missing', { fields: data.missing.map(f => t('spare.' + f)).join(' · ') }) }}</p>
+        <p v-if="!solved && data.missing.length" class="sx-line">{{ x('missing', { fields: data.missing.map(f => t('spare.' + f)).join(' · ') }) }}</p>
       </template>
       <template v-else-if="type.startsWith('equipment_part.')">
         <p v-if="!solved" class="sx-line">{{ x(type === 'equipment_part.no_model' ? 'noModel' : 'noSpare') }}</p>
@@ -174,8 +174,8 @@ const originText = computed(() => {
           <thead><tr><th></th><th v-for="s in data.spares" :key="s.id">{{ s.code }}</th><th></th></tr></thead>
           <tbody><tr v-for="row in data.rows" :key="row.field">
             <th>{{ t('spare.' + FIELD[row.field]) }}</th>
-            <td v-for="(s, i) in data.spares" :key="s.id" :class="{ 'sx-red': row.state === 'different' }">{{ cell(row, i) }}</td>
-            <td><el-tag size="small" :type="{ same: 'success', different: 'danger', missing: 'info' }[row.state]">{{ x('compare.' + row.state) }}</el-tag></td>
+            <td v-for="(s, i) in data.spares" :key="s.id" :class="{ 'sx-red': !solved && row.state === 'different' }">{{ cell(row, i) }}</td>
+            <td><el-tag v-if="!solved" size="small" :type="{ same: 'success', different: 'danger', missing: 'info' }[row.state]">{{ x('compare.' + row.state) }}</el-tag></td>
           </tr></tbody>
         </table></div>
       </template>

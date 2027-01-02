@@ -50,6 +50,7 @@ async function run() {
     undo.done++
     ElMessage.success(t('guard.undone'))
   } catch (err) {
+    if (undo.current !== item && !busy.value) return // 预览没回来就关掉了：失败也不提示
     const detail = err.response?.data?.detail
     if (err.response?.status === 401) return
     const text = typeof detail === 'string' ? translateError(detail, locale.value, t) : t('common.requestFailed')

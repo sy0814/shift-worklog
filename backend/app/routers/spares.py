@@ -268,6 +268,7 @@ def unlink(spare_id: int, body: UnlinkIn, db: Session = Depends(get_db), user: U
            dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.manage", dept)
+    svc.lock_catalog(db, dept)  # 和批量取消关联同序
     part = svc.get_part(db, spare_id, dept, lock=True)
     svc.unlink(db, user, part, body.note, who)
     commit(db)

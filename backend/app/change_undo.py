@@ -168,14 +168,15 @@ def spare_plan(db, user, part, change):
     old, saved = json.loads(rows[0].old_value), json.loads(rows[0].new_value)
     current = spare_service.snapshot(part)
     target = _target(db, SPARE, part.id, old, saved, current)
-    # 只核对本次增删。预览和执行都按当前权限重新查，不在冲突信息里带出设备。
-    changed = set(old["equipment_ids"]) ^ set(saved["equipment_ids"])
-    if changed and equipment_access.hidden_ids(db, permissions.who(db, user), changed):
-        raise conflict()
     # 适用设备：只放回这次修改确实去掉的（当时就关联着，停用、别的车间的也放回）；已经不存在的放不回
     removed = set(old["equipment_ids"]) - set(saved["equipment_ids"])
+    gone = _deleted(db, "equipment", removed, rows[0].id)
+    # 只核对本次增删。预览和执行都按当前权限重新查，不在冲突信息里带出设备。
+    changed = (set(old["equipment_ids"]) ^ set(saved["equipment_ids"])) - gone
+    if changed and equipment_access.hidden_ids(db, permissions.who(db, user), changed):
+        raise conflict()
     found = machines(db, [old, saved, current])
-    for i in _deleted(db, "equipment", removed, rows[0].id):
+    for i in gone:
         found.pop(i, None)
     missing = len(removed - found.keys()) + len((rows[0].extra or {}).get("dropped_missing") or [])
     target["equipment_ids"] = [i for i in target["equipment_ids"] if i in found]

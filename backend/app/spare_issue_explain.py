@@ -160,7 +160,7 @@ def _object(db, row, who):
 
 def _part_issue(db, row, who, code):
     part = _own_part(db, row, row.raw.get("object_id"))
-    if part is None:
+    if part is None or db.get(SpareMerge, part.id):
         return {"spare": None}
     data = {"spare": _spare(part)}
     if code == "missing_fields":

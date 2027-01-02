@@ -49,7 +49,10 @@ const linkText = e => linkedEquipmentName(e, t) + (linkedEquipmentState(e, t) ? 
 // 已选的不一定在下拉列表里（列表只有在用的设备）：名称先用备件自带的，查到关联情况后带上状态
 const known = computed(() => new Map([...((savedPart.value || props.part)?.equipment || []), ...equipment.value, ...links.value].map(e => [e.id, e])))
 // 下拉里只列保存时后端接受的：本车间的，和全公司共用的
-const selectable = computed(() => equipment.value.filter(e => e.department_id === auth.dept || e.company_shared))
+const selectable = computed(() => {
+  const dept = props.part?.department_id ?? auth.dept
+  return dept == null ? equipment.value : equipment.value.filter(e => e.department_id === dept || e.company_shared)
+})
 const removeEquipment = id => { form.equipment_ids = form.equipment_ids.filter(x => x !== id) }
 function dropInvalid() {
   const ids = new Set(invalidLinks.value.map(e => e.id))
@@ -84,6 +87,7 @@ async function loadLinks() {
     const [machines, linked] = await Promise.all([api.get('/equipment'), p ? api.get(`/spares/${p.id}/equipment-links`) : null])
     if (session_ !== opened) return false
     equipment.value = machines.data
+    if (linked?.headers['x-from-cache']) { linksFailed.value = true; return false } // 断网时的旧缓存，不算核对过
     links.value = linked?.data || []
     return linksLoaded.value = true
   } catch { // 接口错误已经提示
