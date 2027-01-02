@@ -293,3 +293,23 @@ def test_double_click_flow(tmp_path, monkeypatch):
     out = tmp_path / "out.xlsx"
     match.main(["--no-ai", "--out", str(out)])
     assert not left and load_workbook(out)["对照表"].max_row == len(A) + 1
+
+
+@pytest.mark.parametrize("name,want", [
+    ("等离子切割系统 / 海宝 Powermax105 SYNC", "Powermax105 SYNC"), ("轴承 / SKF 6308-2RS", "6308-2RS"),
+    ("切割机 / Powermax 105 SYNC", "Powermax 105 SYNC"), ("电机 YE3-132S-4 7.5kW", "YE3-132S-4 7.5kW"),
+    ("Kontaktor Schneider LC1D09M7 za motor", "LC1D09M7"), ("电磁阀 24V", ""), ("球阀 DN50 PN16", ""), ("螺栓 M8", ""), ("扳手", ""),
+])
+def test_model_in_name(name, want):
+    assert match.model_in(name) == want
+
+
+def test_name_maker_model_in_one_column(tmp_path, ollama):
+    name = "等离子切割系统 / 海宝 Powermax105 SYNC"
+    ollama["reply"] = lambda _: {"choice": 1, "sure": True, "reason": "相同"}
+    a = [ours("SP-1", name, ""), ours("SP-2", "轴承 / SKF 6308-2RS", "-")]
+    b = [stock("001", name), stock("002", "等离子切割系统 / 海宝 Powermax85 SYNC"), stock("004", "深沟球轴承 6308-2RS"), stock("005", "深沟球轴承 6308-2Z")]
+    got, _ = run(tmp_path, a, b, "--dept", "选矿")
+    assert (got["SP-1"]["新编码"], got["SP-1"]["判断"]) == ("001", match.SURE)
+    assert (got["SP-2"]["新编码"], got["SP-2"]["判断"]) == ("004", match.CHECK)
+    assert "从名称里取的是「6308-2RS」" in got["SP-2"]["依据"]
