@@ -588,7 +588,7 @@
     const anchorFirst = ids => { const rank = id => { const o = find(id); return o.lock ? Infinity : o.pts || ['text', 'value', 'frame', 'button'].includes(o.type) ? 0 : o.w * o.h; }; const best = ids.reduce((b, id) => b == null || rank(id) > rank(b) ? id : b, null); return best == null ? ids : [best, ...ids.filter(id => id !== best)]; };
     /** 换一个当基准：把现在的基准（整组）挪到最后 */
     /** 对齐、分布时各自挪的：和设备一起选中、又接着设备或别的管线的管线不算，它跟着设备走，单独挪就断开了（用户 2027-01-02） */
-    const freeUnits = list => units(list.some(o => !o.pts) ? list.filter(o => !(o.pts && !o.grp && attached(o))) : list);
+    const freeUnits = list => { const all = units(list); return list.some(o => !o.pts) ? all.filter(u => !(u.list.every(o => o.pts) && u.list.some(o => attached(o, u.list)))) : all; };
     function nextAnchor() { const head = freeUnits(objs())[0].list.map(o => o.id); many = [...many.filter(id => !head.includes(id)), ...head]; marks(); props(); }
     /** 文字放到图形正中：每段文字配最近的一个图形（一个图形只配一段）。选中里有图形就只配选中的 */
     function centerText() {
@@ -748,6 +748,7 @@
       if ((done.pt != null || done.all) && e.type === 'pointercancel') { done.o.pts = structuredClone(done.pts || done.all); if (done.pt != null) setTee(done.o, done.tee); fresh.clear(); for (const l of done.links) l.p.pts = structuredClone(l.pts); paint(); return; }
       if (done.pt != null && done.moved) pullTo(done, ...c.at(e), e); // 按松开时的位置和 Alt 为准
       if (done.links && done.moved && done.pt == null) { if (e.type === 'pointercancel') { back(done); paint(); return; } shiftTo(done, ...c.at(e), e); } // 按松开时的位置和 Alt 为准
+      if (done.hang?.length && done.moved) { c.draw(); follow(done.hang, e.altKey); } // 按松开时的 Alt 为准
       if (done.chute && !done.moved) return;
       if (done.stuck) return;
       if (done.group && !done.moved) { pickG(done.hit); return; } // 只点一下其中一个：改成单选
@@ -770,12 +771,13 @@
     const rawPorts = o => PORTS.has(o.type) ? PORTS.of(o) : probe(o), portsOf = (o, raw) => PORTS.place(shown_(o), raw || rawPorts(shown_(o)));
     let spots = null; // 同一次鼠标事件里只算一次
     const allSpots = () => spots ||= data.items.map(o => { const q = shown_(o), raw = rawPorts(q); return { o, r: c.rect(o), at: portsOf(o, raw), raw, was: { type: q.type, w: q.w, h: q.h, drop: q.drop } }; }).filter(s => s.at.length);
-    /** 管线有没有哪一头接着设备或别的管线 */
-    const attached = p => onPort(p.pts[0]) || onPort(p.pts.at(-1)) || [...p.tee || ''].some(k => hostsOf(data.pipes, p, k).length > 0);
-    /** 动手时记下的触点现在在哪：[x, y, 朝向]。设备只是挪、转、翻：还是那个点；大小、图形变了：同一种图形取同一个，换了图形取位置最近的；没有触点 = null */
-    function portNow({ o, own, raw, was }) {
+    /** 管线有没有哪一头接着设备或别的管线（同组的 own 不算） */
+    const attached = (p, own) => onPort(p.pts[0]) || onPort(p.pts.at(-1)) || [...p.tee || ''].some(k => hostsOf(data.pipes, p, k).some(h => !own.includes(h)));
+    /** 动手时记下的触点现在在哪：[x, y, 朝向]。设备只是挪、转、翻：还是那个点；大小、图形变了：同一种图形取同一个，换了图形取画面上离原来位置 from 最近的；没有触点 = null */
+    function portNow({ o, own, dir, raw, was }, from) {
       const q = shown_(o), one = p => PORTS.place(q, [p])[0]; if (q.type === was.type && q.w === was.w && q.h === was.h && q.drop === was.drop) return one(own);
       const now = rawPorts(q); if (q.type === was.type && PORTS.has(q.type) && now.length === raw.length) return one(now[raw.indexOf(own)]);
+      if (q.type !== was.type) { const d = p => Math.hypot(p[0] - from[0], p[1] - from[1]) + (p[2] === dir ? 0 : Math.min(q.w, q.h) / 2); return PORTS.place(q, now).sort((a, b) => d(a) - d(b))[0] || null; }
       const far = p => Math.hypot(p[0] / q.w - own[0] / was.w, p[1] / q.h - own[1] / was.h) + (p[2] === own[2] ? 0 : .5); return now.length ? one([...now].sort((a, b) => far(a) - far(b))[0]) : null;
     }
     /** 鼠标附近最近的触点；按屏幕上 8 像素算，缩得很小时有上限 */
@@ -783,7 +785,7 @@
       if (e?.altKey) return null; const px = c.svg.getScreenCTM()?.a || 1, far = Math.min(16, 8 / px); let best = null, least = Infinity;
       for (const s of allSpots()) for (const q of s.at) { const at = Math.hypot(q[0] - x, q[1] - y), d = at + (s.o.type === 'frame' ? .5 / px : 0) /* 一样近时先接设备，再接框 */; if (at <= far && d < least) { least = d; best = q; } } return best;
     }
-    const onPort = p => allSpots().some(s => s.at.some(q => touch(q, p)));
+    const cell = (x, y) => Math.round(x) + ',' + Math.round(y), onPort = p => { const all = allSpots(); if (!all.grid) { all.grid = new Map(); for (const s of all) for (const q of s.at) { const k = cell(q[0], q[1]); if (!all.grid.has(k)) all.grid.set(k, []); all.grid.get(k).push(q); } } /* 按格子找：大画面全选时不用逐个比 */ return [-1, 0, 1].some(i => [-1, 0, 1].some(j => all.grid.get(cell(p[0] + i, p[1] + j))?.some(q => touch(q, p)))); };
     /** 鼠标附近能接的管线：{ p, q: [x, y, 从哪侧接] }。已经吸上的那条要离远一点才松开，挨得近的管线之间不来回跳 */
     let lastLine = null;
     function lineAt(x, y, e, from, self, tail = []) {
@@ -833,13 +835,15 @@
     /** 设备挪好以后调，总是从 tie 那一刻的样子算。off = 按着 Alt：管线留在原地 */
     function follow(links, off) {
       const free = ({ lead }) => lead ? [lead.o.x - lead.x, lead.o.y - lead.y] : [0, 0], turned = [];
-      const by = (end, l, k) => { const to = off || !end ? [] : end.hosts ? end.hosts.map(h => PORTS.ride(end.was.get(h.id), h.pts, end.from) || [NaN]) : end.on.map(w => portNow(w) || [NaN]); if (!to.length || !to.every(q => touch(q, to[0]))) return free(l); if (end.on && to[0][2] !== end.on[0].dir) turned.push([k, to[0]]); /* 触点换了朝向：最后一段重新拐 */ return [to[0][0] - end.from[0], to[0][1] - end.from[1]]; };
+      const by = (end, l, k) => { const to = off || !end ? [] : end.hosts ? end.hosts.map(h => PORTS.ride(end.was.get(h.id), h.pts, end.from) || [NaN]) : end.on.map(w => portNow(w, end.from) || [NaN]); if (!to.length || !to.every(q => touch(q, to[0]))) return free(l); if (end.on && to[0][2] !== end.on[0].dir) turned.push([k, to[0]]); /* 触点换了朝向：最后一段重新拐 */ return [to[0][0] - end.from[0], to[0][1] - end.from[1]]; };
       const whole = end => !off && end?.hosts?.length === 1 && PORTS.slid(end.was.get(end.hosts[0].id), end.hosts[0].pts), eq = (p, q) => p && q && touch(p, q);
       for (const l of links) { // 主管顺着自己的方向挪，支管留在原地仍是直的；只有两头一起挪一样多，才整条平移
         turned.length = 0; let a = by(l.a, l, 'a'), b = by(l.b, l, 'b'); const wa = whole(l.a), wb = whole(l.b); if (eq(wa, wb)) a = b = wa; else if (eq(wa, b)) a = b; else if (eq(a, wb)) b = a;
         let pts = PORTS.trail(l.pts, turned.some(([k]) => k === 'a') ? [0, 0] : a, turned.some(([k]) => k === 'b') ? [0, 0] : b);
-        for (const [k, to] of turned) { if (k === 'a') pts.reverse(); pts = PORTS.pull(pts.slice(0, -1), pts.at(-1), to); if (k === 'a') pts.reverse(); }
+        for (const [k, to] of turned) { if (pts.length < 2) break; if (k === 'a') pts.reverse(); pts = PORTS.pull(pts.slice(0, -1), pts.at(-1), to); if (k === 'a') pts.reverse(); }
+        if (pts.length < 2 && turned.length > 1) pts = PORTS.join([turned[0][1].slice(0, 2)], turned[1][1], true); // 同一台设备翻过来，两头对调：中间会缩成一点，从两个新触点重新连
         if (pts.length > 1) l.p.pts = pts;
+        if (!off) for (const k of ['a', 'b']) if (l[k]?.hosts?.every(h => PORTS.on(h.pts, k === 'a' ? l.p.pts[0] : l.p.pts.at(-1)))) fresh.add(l.p.id + k); // 确实还在原来的主管上：途中和别的管线压在一起也不算断开
       }
     }
     /** 改设备的大小、角度、图形等（不是挪）：接着的管线跟着触点走 */
