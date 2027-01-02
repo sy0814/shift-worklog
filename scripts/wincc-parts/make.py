@@ -105,6 +105,41 @@ part("coolingtower", "冷却水塔（双格）", "Rashladni toranj (dve ćelije)
 part("coolingcell1", "冷却水塔（单格）", "Rashladni toranj (jedna ćelija)", "Cooling tower (single cell)", 96, 160, RUN, [
     *[R(x, 116, 6, 24, "steel") for x in (4, 86)], *cell(0), *[R(x, 149, 10, 10, "steel") for x in (8, 78)], R(1, 136, 94, 14, "body", 2)])
 
+
+def bolts(cx, cy, r, n, size):
+    """法兰上的一圈螺栓"""
+    return [C(round(cx + r * cos(radians(i * 360 / n)), 1), round(cy + r * sin(radians(i * 360 / n)), 1), size, "hub") for i in range(n)]
+
+
+def chamber(cx):
+    """隔膜泵的一个隔膜室：下面进料阀，上面出料阀，正面是带一圈螺栓的圆盖"""
+    return [R(cx - 11, 56, 22, 98, "body", 3), *[R(cx - 15, y, 30, 5, "steel", 1) for y in (60, 84, 150)],
+            C(cx, 120, 25, "body"), C(cx, 120, 21, "steel"), *bolts(cx, 120, 21, 16, 1.7), C(cx, 120, 15, "plate"), C(cx, 120, 6, "roller")]
+
+
+# 隔膜泵：左边进料缓冲罐，两个隔膜室，上面出料管和空气包，右边齿轮箱和主电机
+part("diaphragmpmp", "隔膜泵", "Membranska pumpa", "Diaphragm pump", 260, 180, RUN, [
+    R(30, 168, 222, 8, "steel", 1), R(6, 96, 20, 72, "body", 9), R(3, 160, 26, 8, "steel", 1), L([[22, 158], [122, 158]], "#66727d", 9), L([[22, 158], [122, 158]], "#c3ccd5", 5),
+    R(132, 88, 62, 80, "body", 3), R(140, 98, 26, 20, "plate", 2), L([[132, 126], [194, 126]], "#6c7883", 1.2),
+    *chamber(58), *chamber(110),
+    L([[50, 52], [150, 52], [150, 30], [260, 30]], "#66727d", 10), L([[50, 52], [150, 52], [150, 30], [260, 30]], "#c3ccd5", 6), *[R(x, 46, 5, 12, "steel", 1) for x in (44, 82, 128)],
+    R(79, 32, 10, 18, "steel"), P("M77 34C64 22 70 2 84 2S104 22 91 34Z", "body"),
+    C(190, 100, 37, "body"), C(190, 100, 29, "dark"), G([C(190, 100, 24, "blade"), R(188, 78, 4, 44, "steel"), R(168, 98, 44, 4, "steel"), C(190, 100, 6, "hub"), C(190, 84, 3.5, "hub")], anim="spin", cx=190, cy=100, dur=3),
+    R(196, 142, 16, 18, "steel", 2), R(210, 136, 46, 30, "motor", 5), *[L([[219 + i * 8, 140], [219 + i * 8, 162]], "#55687a", 1.5) for i in range(4)], R(222, 130, 16, 7, "motor", 2)])
+
+# 压滤机（带管路）：左端止推板接进料、洗水、吹风的阀组，中间一排滤板，右端油缸座，下面卸料斗。
+# 运行信号说明不了现在是进料、压紧还是卸饼，所以滤板、管路都不动，只变颜色
+part("filterpress2", "压滤机（带管路）", "Filter presa sa cevovodom", "Filter press with piping", 320, 180, RUN, [
+    P("M84 124H268L250 158H102Z", "inside", stroke="#66727d", sw=2), R(98, 156, 156, 6, "steel", 1), *[R(x, 122, 10, 54, "steel") for x in (64, 276)], *[R(x, 172, 26, 5, "steel", 1) for x in (56, 268)],
+    R(76, 28, 204, 7, "body", 2), *[R(x, 34, 5, 12, "steel") for x in (90, 176, 262)],
+    *[R(84 + i * 7.5, 44, 6, 78, "plate", 1, **({"fill": "#aebccb"} if i % 2 else {})) for i in range(21)], R(243, 42, 9, 82, "steel", 1),
+    *[R(76, y, 204, 7, "steel", 2) for y in (54, 104)], R(252, 78, 26, 10, "roller"),
+    R(62, 36, 18, 90, "body", 2), R(276, 36, 18, 90, "body", 2), R(294, 70, 24, 26, "motor", 3), C(285, 46, 4, "indicator"),
+    # 阀组：两根竖的总管，三路横管各带一个阀
+    *[L(pts, c, w) for c, w in (("#66727d", 8), ("#c3ccd5", 4)) for pts in ([[12, 2], [12, 112], [62, 112]], [[12, 48], [62, 48]], [[30, 178], [30, 80], [62, 80]])],
+    *[P(f"M{x - 7} {y - 6}L{x + 7} {y + 6}V{y - 6}L{x - 7} {y + 6}Z", "steel", fill="#3fa9b5", stroke="#23727c", sw=1.2) for x, y in ((46, 48), (46, 80), (46, 112))],
+    *[R(x - 4, y - 15, 8, 7, "steel", 1, fill="#3fa9b5", stroke="#23727c", sw=1.2) for x, y in ((46, 48), (46, 80), (46, 112))], *[L([[x, y - 8], [x, y]], "#23727c", 1.5) for x, y in ((46, 48), (46, 80), (46, 112))]])
+
 out = Path(__file__).with_name("selection.wincc-part.json")
 out.write_text(json.dumps(dict(wincc_parts=1, parts=parts), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 print(len(parts), [len(p["uid"]) for p in parts])

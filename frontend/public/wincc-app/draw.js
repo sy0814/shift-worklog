@@ -29,6 +29,10 @@ const DRAW = (() => {
     // 液下泵：电机在上面，长轴伸到池底的泵头；带着泵坑，能显示液位
     subpump: [100, 150, (w, h) => { const t = h * .42, b = h * .97, d = `M0 ${t}V${b}H${w}V${t}`; return P(d + 'Z', 'inside') + liquid(d + 'Z', w, h, t + 4, b) + P(d, 'shell') + P(`M${w * .5} ${h * .87}H${w * .2}V${h * .06}H0`, 'riser') + P(`M${w * .5} ${h * .87}H${w * .2}V${h * .06}H0`, 'riserIn')
       + R(w * .57, h * .26, w * .06, h * .54, 'steel') + R(w * .38, t - h * .03, w * .44, h * .035, 'steel', 2) + motor(w * .46, h * .04, w * .28, h * .22) + P(`M${w * .45} ${h * .92}V${h * .82}L${w * .53} ${h * .77}H${w * .67}L${w * .75} ${h * .82}V${h * .92}Z`, 'body') + spin(w * .6, h * .86, R(-w * .1, -h * .018, w * .2, h * .036, 'hub', 2), 'flip'); }, 'run level'],
+    // 泵坑和坑里的液下泵分开画：一个坑放几台泵，坑看液位，每台泵看自己的运行信号。泵高是坑深的 160 / 95，泵座正好架在坑口
+    pumppit: [220, 95, (w, h) => { const d = `M0 0V${h}H${w}V0`; return P(d + 'Z', 'inside') + liquid(d + 'Z', w, h, 6, h) + P(d, 'shell') + R(-5, -3, 12, 6, 'steel', 1) + R(w - 7, -3, 12, 6, 'steel', 1); }, 'level'],
+    pitpump: [70, 160, (w, h) => { const d = `M${w * .5} ${h * .93}H${w * .14}V0`; return P(d, 'riser') + P(d, 'riserIn') + R(w * .575, h * .25, w * .09, h * .62, 'steel') + R(w * .26, h * .405, w * .7, h * .025, 'steel', 2) + motor(w * .4, h * .035, w * .44, h * .22)
+      + P(`M${w * .4} ${h}V${h * .9}L${w * .52} ${h * .85}H${w * .72}L${w * .84} ${h * .9}V${h}Z`, 'body') + spin(w * .62, h * .945, R(-w * .14, -h * .015, w * .28, h * .03, 'hub', 2), 'flip'); }, 'run'],
     motor: [80, 50, (w, h) => motor(w * .18, h * .2, w * .76, h * .64) + R(0, h * .44, w * .2, h * .14, 'steel') + spin(w * .09, h * .51, R(-3, -h * .2, 6, h * .4, 'hub', 2)) + R(w * .22, h * .86, w * .68, h * .1, 'steel', 2), 'run'],
     ballmill: [200, 110, (w, h) => mill(w, h, 9), 'run'],
     sagmill: [170, 140, (w, h) => mill(w, h, 7), 'run'],
@@ -236,7 +240,7 @@ const DRAW = (() => {
      全厂只用这几档，画面才整齐：皮带只有一种坡度 ±15°，其他设备横平竖直（给料机本身就带坡度）。旧画面里别的角度照原样画，改了才换成档位。
      neat = 按新排法画：皮带的支腿保持竖直、落在同一条地面线上，名称和读数让到转过以后的图形下面。只有点了角度按钮才有，旧画面不变样。 */
   const boxy = type => ['frame', 'value', 'button'].includes(type); // 方框：字在框里，跟着框一起转，字长了框自动加宽（screen.js 的 grown）
-  const TILT = 15, angles = type => type === 'conveyor' || type === 'text' || boxy(type) /* 文字、方框跟着皮带、设备的方向摆 */ ? [0, -TILT, TILT, -90, 90] : ['html', 'orebin', 'cyclonering'].includes(type) ? [0] : [0, 90, 180, -90];
+  const TILT = 15, angles = type => type === 'conveyor' || type === 'text' || boxy(type) /* 文字、方框跟着皮带、设备的方向摆 */ ? [0, -TILT, TILT, -90, 90] : ['html', 'orebin', 'cyclonering', 'pumppit', 'pitpump'].includes(type) ? [0] : [0, 90, 180, -90];
   const lean = it => { const a = (it.rot || 0) * Math.PI / 180; return [Math.sin(a), Math.cos(a)]; };
   const foot = it => { if (!it.neat || !it.rot) return it.h; const [s, c] = lean(it); return it.h / 2 + (Math.abs(it.w * s) + Math.abs(it.h * c)) / 2; };
   const sloped = it => !!it.neat && it.type === 'conveyor' && !!it.rot && Math.abs(lean(it)[0]) < .8; // 有竖直支腿的斜皮带
@@ -274,6 +278,8 @@ const DRAW = (() => {
       : it.type === 'value' ? `<text class="cap" x="${w / 2}" y="-5"${tilt} text-anchor="middle" style="font-size:${(size - 1) * k}px">${esc(label)}</text><text class="num" x="${w / 2}" y="${h / 2}"${tilt} text-anchor="middle" dominant-baseline="central" style="font-size:${Math.min(18, h * .55) * (it.fit || 1)}px"></text>`
       // 仪表装在管道上，文字让开管道：变送器写在上面，竖管上的流量计写在右边
       : it.type === 'transmitter' ? `<text class="cap" x="${w / 2}" y="${it.h - h - size - 7}" text-anchor="middle" style="font-size:${(size) * k}px">${esc(label)}</text><text class="num small" x="${w / 2}" y="${it.h - h - 5}" text-anchor="middle" style="font-size:${size}px"></text>`
+      // 坑里的泵：名称写在电机上面，不和泵坑的名称叠在一起，也让开左边的出口管
+      : it.type === 'pitpump' ? `<text class="cap" x="${w * (it.flip ? .38 : .62)}" y="${-size - 5}" text-anchor="middle" style="font-size:${size * k}px">${esc(label)}</text><text class="num small" x="${w * (it.flip ? .38 : .62)}" y="-3" text-anchor="middle" style="font-size:${size}px"></text>`
       : it.type === 'flowmeter' && Math.abs(it.rot || 0) % 180 === 90 ? `<text class="cap" x="${w / 2 + it.h / 2 + 6}" y="${it.h / 2 - 4}" style="font-size:${(size) * k}px">${esc(label)}</text><text class="num small" x="${w / 2 + it.h / 2 + 6}" y="${it.h / 2 + size + 1}" style="font-size:${size}px"></text>`
       : `<text class="cap" x="${w / 2}" y="${h + size + 3}" text-anchor="middle" style="font-size:${(size) * k}px">${esc(label)}</text><text class="num small" x="${w / 2}" y="${h + 2 * size + 6}" text-anchor="middle" style="font-size:${size}px"></text>`;
     return `<g class="shape${it.rev ? ' rev' : ''}" ${COLOR.test(it.liquid || '') ? `style="--liq:${it.liquid}"` : ''} ${slope ? `>${sloped(it) ? trestle(it) : ''}<g transform="${spin_}">${conveyor(w, it.h, false)}</g>` : `transform="${spin_}">${it.type === 'orebin' ? pile(w, it.h, it.drop ?? 25) : it.type === 'cyclonering' ? ring(w, it.h) : shape(it.type, w, it.h)}`}</g>${it.type === 'cyclonering' ? '<g class="dots"></g>' : ''}${it.type === 'orebin' ? '<g class="heap"></g>' : ''}${cap}<text class="flag" x="${tilt ? fx(fx_ + (fx_ > w / 2 ? -8 : 8)) : fx_}" y="${tilt ? fx(fy_ + (fy_ < h / 2 ? 18 : -2)) : fy_}" text-anchor="middle"></text>`;
