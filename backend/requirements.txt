@@ -15,7 +15,8 @@ openpyxl==3.1.5
 pymupdf==2.3  # 读 PDF 文字（资料搜索）、图纸翻译在原位置换字（AGPL-3.0，见 THIRD_PARTY.md）
 python-docx==1.2.0
 pypinyin==0.55.0  # AI 报告假名化：塞语 / 英语报告里的中文名在本地写成拼音（pseudonym.py）
-websockets==17.4  # 飞书问答长连接（uvicorn[standard] 本来就带）
+lark-oapi==1.12.0  # 飞书官方开发包：问答长连接
+websockets==15.0.1  # lark-oapi 要求低于 16
 cryptography==50.0.2
 tzdata==2026.6  # Windows 没有内置时区库，必须装
 alembic==1.20.1

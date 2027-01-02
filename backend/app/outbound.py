@@ -20,7 +20,9 @@ NOTE = "\n\nCodes such as NAME_X01 or IP_X01 are privacy placeholders. Copy each
 _W = "A-Za-z0-9_À-ž"
 _PATTERNS = (
     ("MAIL", r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
-    ("MAC", r"(?<![A-Za-z0-9_-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![A-Za-z0-9_-])"),
+    # 两种写法：AA:BB:CC:DD:EE:FF 和交换机上的 aabb.ccdd.eeff
+    ("MAC", r"(?<![A-Za-z0-9_-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![A-Za-z0-9_-])"
+            r"|(?<![A-Za-z0-9_-])(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}(?![A-Za-z0-9_-])"),
     # IPv6 只挑出像的，_replace 里再用 ipaddress 核对（时间 10:30:00 不算）
     ("IPSIX", r"(?<![A-Za-z0-9_.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:\.\d{1,3}){0,3}(?![A-Za-z0-9_])"),
     ("IP", r"(?<![\d.])(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){2,3}(?![\d]|\.\d)"),

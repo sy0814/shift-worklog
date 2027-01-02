@@ -11,6 +11,7 @@
 | pdf.js | 显示 PDF | Apache-2.0 |
 | Vue、Element Plus、axios、FastAPI、SQLAlchemy 等 | 页面和后端框架 | MIT / BSD / Apache-2.0 |
 | psycopg | 连接 PostgreSQL | LGPL-3.0 |
+| lark-oapi（飞书官方开发包）及它用到的 requests、pycryptodome 等 | 飞书问答长连接 | MIT；Apache-2.0；BSD / 公有领域 |
 | SheetJS、JSZip（`frontend/public/topology-app/lib/`） | 拓扑图读写 Excel / ZIP | Apache-2.0；MIT 或 GPL-3.0 |
 | Droid Sans Fallback（`frontend/public/cad/fonts/`） | CAD 图里的中文 | Apache-2.0 |
 | Liberation Sans（`frontend/public/cad/fonts/`、`backend/app/fonts/`） | CAD 图里的拉丁字母、PDF 图纸的译文 | SIL OFL 1.1（见同目录 LICENSE_LIBERATION） |
