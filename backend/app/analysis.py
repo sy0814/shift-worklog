@@ -44,9 +44,9 @@ def _hours(t: Task) -> float | None:
     return None
 
 
-def _text(t: Task, lang: str) -> str:
+def _text(t: Task, lang: str, cut) -> str:
     src = getattr(t, f"content_{t.source_lang}") or ""
-    return (getattr(t, f"content_{lang}") or src).replace("\n", " ")[:80]
+    return cut((getattr(t, f"content_{lang}") or src).replace("\n", " "), 0, 80)
 
 
 def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: str,
@@ -54,6 +54,7 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
     """按人、按班组汇总。按班次日期筛选，每日任务工时按任务计一次。
     个人工时按单独设置的时段计算，未设置时按整段计算。同一人多项任务重叠的时间只计一次。
     没选班组时：dept_id 给了就只算这个车间。"""
+    cut = outbound.cutter()
     tq = select(Team)
     units = {}
     if company:
@@ -162,7 +163,7 @@ def build_stats(db: Session, start: date, end: date, team_id: int | None, lang: 
             "overtime_hours": round(ot_hours.get(w.id, 0), 2),  # 登记的加班时长（班次结束后）
             "hours_per_present_shift": round(hours / present, 2) if present else None,
             "open_overdue": sum(1 for t in mine if overdue(t)),
-            "sample_tasks": [_text(t, lang) for t in sorted(mine, key=lambda t: t.created_at)[:SAMPLES_PER_PERSON]],
+            "sample_tasks": [_text(t, lang, cut) for t in sorted(mine, key=lambda t: t.created_at)[:SAMPLES_PER_PERSON]],
         })
 
         members_by_team[w.team_id].append(people[-1])

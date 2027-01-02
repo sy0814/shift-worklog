@@ -6,6 +6,7 @@
 发给本地模型（内网地址）时不处理。
 """
 
+import bisect
 import ipaddress
 import json
 import re
@@ -100,6 +101,9 @@ def _people() -> tuple[list[str], list[str]]:
 _KEEP = re.compile(r'(?:NAME|NO|TAG|MAIL|TEL|ID|IP|MAC)_X\d{2,}|PERSON_\d{2,}|"[a-z][a-z0-9_]*"(?=\s*:)|_')
 
 
+_ESCAPE = re.compile(r"\\(?:u[0-9a-fA-F]{4}|[nrtbf])")
+
+
 def _spaced(text: str) -> str:
     """下划线换成空格，一个字换一个字，位置不变。"""
     return _KEEP.sub(lambda m: " " if m[0] == "_" else m[0], text)
@@ -157,26 +161,35 @@ class Redactor:
                            Redactor([n for n in names if n], [n for n in numbers if n], loose=True)._re]
         return self._loose
 
-    @staticmethod
-    def _hits(known: re.Pattern, text: str):
-        """只看含下划线的那一行 / 那一个字符串：大段内容里的下划线多半是字段名，整段再扫一遍太慢。"""
-        spaced = _spaced(text)
-        for part in re.finditer(r'[^"\n]+', spaced):
-            a, b = part.span()
-            if part[0] != text[a:b]:
-                yield from known.finditer(spaced, a, b)
-
-    def _replace(self, m: re.Match) -> str:
-        kind, value = m.lastgroup, m.group(0)
-        if kind == "NAME":
-            value = self._alias.get(value.casefold(), value)
-        elif kind == "IPSIX":
-            if len(value.rstrip(":")) < 3 or not _ip(value):
-                return value
-            kind = "IP"
-        return self._coded(kind, value)
+    def _spans(self, text: str, joined: bool = True) -> list[tuple[int, int, str]]:
+        """要换的片段（起、止、种类），按位置排。几种认法一起找，互相重叠的取最长的：
+        账号 demo 不能抢掉 Demo Probni_v2 里的整个姓名，账号 pump 不能抢掉位号 PUMP_01。"""
+        found = [m for m in self._re.finditer(text)]
+        # 工具结果是 JSON：换行写成 \\n，那个 n 会贴在行首的姓名上。位置不变，换成空格，只在这些地方再认一次
+        plain = _ESCAPE.sub(lambda m: " " * len(m[0]), text) if "\\" in text else text
+        if plain != text:
+            found += filter(None, (self._re.match(plain, m.end()) for m in _ESCAPE.finditer(text)))
+        if joined and (spaced := _spaced(plain)) != plain:
+            # 只看含下划线的那一行 / 那一个字符串：大段内容里的下划线多半是字段名，整段再扫一遍太慢
+            parts = [m.span() for m in re.finditer(r'[^"\n]+', spaced) if m[0] != plain[m.start():m.end()]]
+            for known in self._joined():
+                for a, b in parts:
+                    found += known.finditer(spaced, a, b)
+        spans, taken = [], []
+        for m in sorted(found, key=lambda m: m.start() - m.end()):  # 一样长的保持先后：照原样认出的优先
+            a, b = m.span()
+            if a == b or (m.lastgroup == "IPSIX" and (b - a < 3 or not _ip(m[0]))):
+                continue
+            i = bisect.bisect(taken, a)
+            if (i and spans[i - 1][1] > a) or (i < len(spans) and spans[i][0] < b):
+                continue
+            taken.insert(i, a)
+            spans.insert(i, (a, b, "IP" if m.lastgroup == "IPSIX" else m.lastgroup))
+        return spans
 
     def _coded(self, kind: str, value: str) -> str:
+        if kind == "NAME":
+            value = self._alias.get(value.casefold(), value)  # 带下划线的写法不在里面，照原样换回
         code = self._code.get(value)
         if code is None:
             code = self._code[value] = f"{kind}_X{sum(c.startswith(kind + '_') for c in self.real) + 1:02d}"
@@ -184,32 +197,22 @@ class Redactor:
         return code
 
     def mask(self, text: str, *, joined: bool = True) -> str:
-        text = self._re.sub(self._replace, text)
-        if not joined or _spaced(text) == text:
-            return text
-        for known in self._joined():
-            out, at = [], 0
-            for m in self._hits(known, text):
-                a, b = m.span()
-                if a == b or (m.lastgroup == "IPSIX" and not _ip(m[0])):
-                    continue
-                # 代号对应原样的写法（带下划线），换回来和原文件名一字不差
-                out += [text[at:a], self._coded("IP" if m.lastgroup == "IPSIX" else m.lastgroup, text[a:b])]
-                at = b
-            text = "".join(out) + text[at:]
-        return text
+        out, at = [], 0
+        for a, b, kind in self._spans(text, joined):
+            out += [text[at:a], self._coded(kind, text[a:b])]
+            at = b
+        return "".join(out) + text[at:]
 
     def window(self, text: str, start: int, end: int) -> str:
         """text[start:end]，但不切在姓名、编号中间：切成半个就认不出、会原样发出去。"""
         if start <= 0 and end >= len(text):
             return text
         lo, hi = start, end
-        for found in (self._re.finditer(text), *(self._hits(k, text) for k in (self._joined() if _spaced(text) != text else ()))):
-            for m in found:
-                if m.start() < start < m.end():
-                    lo = max(lo, m.end())
-                if m.start() < end < m.end():
-                    hi = min(hi, m.start())
+        for a, b, _ in self._spans(text):
+            if a < start < b:
+                lo = b
+            if a < end < b:
+                hi = a
         return text[lo:max(lo, hi)]
 
     def body(self, body: dict) -> dict:
@@ -287,12 +290,17 @@ _PLACEHOLDER = {"NAME": "［人名］", "NO": "［工号］", "MAIL": "［邮箱
 def scrubber():
     """返回一个脱敏函数：发到飞书前去掉个人信息和地址（不能换回），设备位号照常保留。"""
     people = _people()
+    things = [t for t in _things(False) if "_" in t]  # 账号 pump 不能把位号 PUMP_01 换掉一半
 
     def clean(text: str) -> tuple[str, bool]:
         """返回 (文字, 是否换过)。"""
-        r = Redactor(*people, [])
+        r = Redactor(*people, things)
         masked = r.mask(text)
-        return re.sub(r"(NAME|NO|MAIL|TEL|ID|IP|MAC)_X\d{2,}", lambda m: _PLACEHOLDER[m[1]], masked), bool(r.real)
+        own = Redactor([n for n in people[0] if " " in n or pseudonym._CJK.search(n)], [])
+        # 位号放回去；设备名里本身写着姓名的照旧去掉
+        masked = re.sub(r"TAG_X\d{2,}", lambda m: own.mask(r.real[m[0]]) if m[0] in r.real else m[0], masked)
+        changed = bool(own.real) or any(not c.startswith("TAG_") for c in r.real)
+        return re.sub(r"(NAME|NO|MAIL|TEL|ID|IP|MAC)_X\d{2,}", lambda m: _PLACEHOLDER[m[1]], masked), changed
     return clean
 
 
@@ -316,3 +324,16 @@ def content_redactor(*, translating: bool = False) -> Redactor:
 
 def redactor(base_url: str, *, translating: bool = False) -> Redactor | None:
     return None if is_local(base_url) else content_redactor(translating=translating)
+
+
+def cutter():
+    """返回一个截断函数 (文字, 起, 止)：不切在姓名、编号中间。名单真要截断时才读，只读一遍。"""
+    hide = None
+
+    def cut(text: str, start: int, end: int) -> str:
+        nonlocal hide
+        if start <= 0 and end >= len(text):
+            return text
+        hide = hide or content_redactor()
+        return hide.window(text, start, end)
+    return cut

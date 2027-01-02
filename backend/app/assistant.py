@@ -77,6 +77,7 @@ class Ctx:
         if not self.company and self.dept is None:
             self.dept = getattr(self.who, "dept_id", None)
         self.sched = sched.for_dept(None if self.company else self.dept)
+        self.cut = outbound.cutter()  # 给模型的文字都用它截断
 
     # 外部只读接口在取数时提供脱敏器，搜索按字面匹配。AI 问答仍在调用模型前处理。
     mask = None
@@ -88,16 +89,6 @@ class Ctx:
 
     def worker_name(self, worker):
         return self.mask.worker(worker.id) if self.mask else worker.name
-
-    def cut(self, text, start, end):
-        """截一段，但不切在姓名、编号中间：切成半个，出口就认不出来了。名单一次提问只读一遍。"""
-        if start <= 0 and end >= len(text):
-            return text
-        if self._cutter is None:
-            self._cutter = outbound.content_redactor()
-        return self._cutter.window(text, start, end)
-
-    _cutter = None
 
     def excerpt(self, text, start, size):
         return self.mask.excerpt(text, start, size) if self.mask else self.cut(text, start, start + size)
@@ -457,7 +448,7 @@ def tool_past_cases(ctx: Ctx, equipment: str = "", keyword: str = "", days: int 
             "last_seen": str(datetime.fromtimestamp(c.last_seen, tz))[:16], "review": VERDICTS.get(c.verdict, c.verdict),
             "evidence": [{"quantity": x["series"], "value": x["value"], "normal_median": x["median"],
                           "deviation": x["dev"]} for x in c.evidence.get("signals", [])[:4]],
-            "cause": c.cause[:500], "action": c.action[:500], "effect": c.effect[:500],
+            "cause": ctx.cut(c.cause, 0, 500), "action": ctx.cut(c.action, 0, 500), "effect": ctx.cut(c.effect, 0, 500),
             "task": f"#{c.task_id}" if c.task_id else None})
         if len(cases) >= 20:
             break
@@ -470,7 +461,7 @@ def tool_past_cases(ctx: Ctx, equipment: str = "", keyword: str = "", days: int 
         if not match(label(c.equipment_id), *c.fields.values()) or not readable(ctx.db, ctx.who, last):
             continue
         cards.append({"equipment": label(c.equipment_id), "date": day.isoformat(), "task": f"#{c.task_id}",
-                      **{k: str(v or "")[:500] for k, v in c.fields.items()}})
+                      **{k: ctx.cut(str(v or ""), 0, 500) for k, v in c.fields.items()}})
         if len(cards) >= 15:
             break
     if not cases and not cards:
@@ -766,9 +757,9 @@ def _net_route(r: dict) -> dict:
     return {k: v for k, v in row.items() if v}
 
 
-def _net_check(c: dict) -> dict:
+def _net_check(ctx: Ctx, c: dict) -> dict:
     row = {"id": c.get("_id"), "no": c.get("序号"), "place": c.get("位置"), "category": c.get("类别"),
-           "problem": topology.s(c.get("现在的记录 / 问题"))[:120], "result": c.get("现场核对结果")}
+           "problem": ctx.cut(topology.s(c.get("现在的记录 / 问题")), 0, 120), "result": c.get("现场核对结果")}
     return {k: v for k, v in row.items() if v}
 
 
@@ -791,7 +782,7 @@ def tool_search_network(ctx: Ctx, keyword: str) -> dict:
             "links_total": len(links), "links": [_net_link(net, x) for x in links[:25]],
             "fibre_routes_total": len(routes), "fibre_routes": [_net_route(r) for r in routes[:15]],
             "ip_addresses_total": len(ips), "ip_addresses": [_net_ip(r) for r in ips[:40]],
-            "site_checks": [_net_check(c) for c in checks[:10]]}
+            "site_checks": [_net_check(ctx, c) for c in checks[:10]]}
 
 
 def tool_network_device(ctx: Ctx, device: str, port: str = "") -> dict:
@@ -836,7 +827,7 @@ def tool_network_overview(ctx: Ctx) -> dict:
             "links_to_verify_total": len(pending), "links_to_verify": [_net_link(net, x) for x in pending[:20]],
             "links_with_problems_total": len(bad), "links_with_problems": [_net_link(net, x) for x, _ in bad[:20]],
             "open_site_checks_total": len(todo),
-            "open_site_checks": [_net_check(c) for c in todo[:20]]}
+            "open_site_checks": [_net_check(ctx, c) for c in todo[:20]]}
 
 
 def tool_propose_network_changes(ctx: Ctx, changes: list) -> dict:

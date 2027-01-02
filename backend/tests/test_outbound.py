@@ -169,3 +169,33 @@ def test_window_keeps_names_whole():
         assert r.window(text, 0, 15) == text[:15] and r.window(text, 8, 19) == text[15:]
         assert r.window(text, 6, 9) == "" and r.window(text, 0, 99) == text
 
+
+def test_longest_name_wins_and_json_line_breaks():
+    r = outbound.Redactor(["Demo Probni", "demo", "pump"], [], ["PUMP_01"])
+    for text in ("Demo Probni_v2.pdf", "a_Demo_Probni", "PUMP_01 / pump_a", "Demo Probni"):
+        masked = r.mask(text)
+        assert "robni" not in masked and "ump" not in masked.lower(), masked
+        assert r.restore(masked) == text
+    assert "TAG_X" in r.mask("PUMP_01")
+    # 工具结果是 JSON，任务内容里的换行写成 \\n，行首的姓名也要认出来
+    content = {"content": "first\nDemo Probni fixed\n\tDemo_Probni.pdf\u0001Demo Probni"}
+    text = json.dumps(content, ensure_ascii=False)
+    masked = r.mask(text)
+    assert "robni" not in masked and json.loads(r.restore(masked)) == content
+
+
+def test_feishu_keeps_tags_but_not_names(monkeypatch):
+    monkeypatch.setattr(outbound, "_people", lambda: (["Demo Probni", "pump"], []))
+    monkeypatch.setattr(outbound, "_things", lambda translating: ["PUMP_01", "sw_Demo Probni"])
+    assert outbound.scrub("PUMP_01 running") == ("PUMP_01 running", False)
+    for text in ("manual_Demo_Probni.pdf", "sw_Demo Probni"):
+        clean, changed = outbound.scrub(text)
+        assert changed and "robni" not in clean, clean
+
+
+def test_cutter_reads_people_only_when_needed(monkeypatch):
+    calls = []
+    monkeypatch.setattr(outbound, "_people", lambda: calls.append(1) or (["Demo Probni"], []))
+    cut = outbound.cutter()
+    assert cut("Demo", 0, 9) == "Demo" and not calls
+    assert cut("aa Demo Probni", 0, 7) == cut("aa Demo Probni", 0, 9) == "aa " and len(calls) == 1
