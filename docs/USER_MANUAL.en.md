@@ -855,6 +855,15 @@ The page shows only settings you can manage. Company administration covers the s
   - Leaving WinCC alarm sources blank selects all sources in the allowed divisions. A report and its points must belong to the same division. Check the recipient group because messages retain equipment tags, names and intranet links.
   - "Last sent" under each bot shows the time and result. To stop messages for a while, click "Disable"; the settings are kept.
   - "Sending is not on yet" means the report itself is not turned on; WinCC reports are turned on under "Reports".
+- **"External access"** (off by default): lets the command line or an AI tool on your computer query this system. Read only, no changes.
+  1. System operations turns on "Turn on external access".
+  2. Company administration gives the "External access keys" permission to the roles that need it, under "Roles & permissions → AI".
+  3. Anyone with the permission clicks their name at the top right → "My access keys", enters the purpose, chooses what the key can query and how long it is valid, and clicks "Create". The key is shown only once, so copy and save it straight away. Company administrators can also create keys on this page.
+  - A key shows no more than your account allows. Names and employee numbers are replaced with codes, and you cannot search by name.
+  - Nicknames, misspelt names and one- or two-digit employee numbers without a label cannot be recognised and stay visible.
+  - **The results go to the AI tool you connect.** Connect only a local model or a service the company has approved.
+  - Click "Revoke" on keys you no longer use; they stop working at once. Turning external access off stops all keys at once.
+  - Installing and using the program: `client/README.md` (in Chinese).
 - **"Storage & backup".**
   - "Backup folder" (another disk is recommended).
   - **"Second copy (optional)".** Use a USB drive, a local network share or the sync folder of a cloud drive such as OneDrive, Nutstore or Baidu Netdisk. The cloud client uploads it automatically.

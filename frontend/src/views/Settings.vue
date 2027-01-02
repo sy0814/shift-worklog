@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { ElAlert, ElButton, ElCard, ElCheckbox, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElSwitch } from 'element-plus'
 import api, { SLOW } from '../api'
 import { useSystemAlerts } from '../systemAlerts'
+import ApiAccessCard from '../components/ApiAccessCard.vue'
 import AiSettings from '../components/AiSettings.vue'
 import FeishuBotsCard from '../components/FeishuBotsCard.vue'
 import FeishuChatCard from '../components/FeishuChatCard.vue'
@@ -151,6 +152,7 @@ onMounted(async () => {
     <RepairCardSetting v-if="auth.isCompanyAdmin && (llm || !auth.isOps)" :ai="llm" />
     <FeishuBotsCard v-if="auth.isOps" />
     <FeishuChatCard v-if="auth.isOps" />
+    <ApiAccessCard v-if="auth.isOps || auth.isCompanyAdmin" />
 
     <el-card v-if="auth.isCompanyAdmin" shadow="never">
       <template #header><b>{{ t('overdue.settings') }}</b></template>

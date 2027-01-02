@@ -10,7 +10,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session
 
-from . import areas, audit, permissions
+from . import api_keys, areas, audit, permissions
 from .db import begin_sqlite_write, get_db
 from .models import AreaAdmin, Department, Plant, Role, Team, User, Worker, Workshop
 from .security import get_current_user
@@ -22,7 +22,11 @@ def _revoke_on_move(db: Session, w: Worker) -> None:
                      .where(Worker.id == w.id).with_for_update()).one()
     before = permissions.plant_of(db, *old)
     after = permissions.plant_of(db, w.department_id, w.workshop_id, w.plant_id)
-    if before is None or after is None or before == after:
+    if before == after:
+        return
+    # 令牌不能带到新厂，调入、调离公司直属以及停用期间调动也算。
+    api_keys.revoke_on_move(db, [w.id])
+    if not w.is_active or before is None or after is None:
         return
     shops = select(Workshop.id).join(Plant, Plant.code == Workshop.plant).where(Plant.id == before)
     rows = select(AreaAdmin).join(User).where(User.worker_id == w.id,
@@ -59,8 +63,7 @@ def _sync_worker_department(session: Session, _ctx, _instances) -> None:
                                            for k in ("department_id", "workshop_id", "plant_id")):
             continue
         begin_sqlite_write(session)
-        if obj.is_active:
-            _revoke_on_move(session, obj)
+        _revoke_on_move(session, obj)
         # 排班读取名册后可能有人分配了角色。只刷新未显式修改的角色，保留同次调入时指定的新角色。
         if not state.attrs.role_id.history.has_changes():
             session.refresh(obj, ["role_id"], with_for_update=True)

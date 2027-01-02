@@ -2,7 +2,6 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -273,8 +272,8 @@ def test_history_search_import_guards_and_undo(client, spare_workshop):
     assert found[0]["raw"] == {"code": old}
     assert client.get(BASE + "/issues", headers=w["h"], params={"q": "AST_%0"}).json()["total"] == 1
     with SessionLocal() as db:
-        ctx = SimpleNamespace(db=db, who=permissions.who(db, db.get(User, history(w)[0].user_id)),
-                              dept=w["id"], lang="zh")
+        user = db.get(User, history(w)[0].user_id)
+        ctx = assistant.Ctx(db=db, user=user, who=permissions.who(db, user), dept=w["id"], lang="zh")
         assert [p["code"] for p in assistant.tool_search_spares(ctx, old)["items"]] == ["COMPANY-1"]
     assert client.post(BASE, headers=w["h"], json={"code": old, "name": {"zh": "虚构重复"}}).status_code == 409
     assert client.patch(f"{BASE}/{b['id']}", headers=w["h"], json={"code": old}).status_code == 409

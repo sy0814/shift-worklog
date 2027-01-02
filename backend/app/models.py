@@ -187,6 +187,24 @@ class User(Base):
         return self.role == "admin" and self.company_admin
 
 
+class ApiKey(Base):
+    """个人外部接口令牌。只存摘要和末四位，撤销后编号不复用。"""
+
+    __tablename__ = "api_keys"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    hint: Mapped[str] = mapped_column(String(4))
+    tools: Mapped[list[str]] = mapped_column(JSON, server_default="[]")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_ip: Mapped[str | None] = mapped_column(String(45))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ShiftConfig(Base):
     """每厂一行，保留选矿厂的 id=1。"""
 

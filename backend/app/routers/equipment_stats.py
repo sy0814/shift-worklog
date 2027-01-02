@@ -96,20 +96,29 @@ class ChainOut(BaseModel):
     fault: bool = False
 
 
-def _check(db: Session, user: User, eid: int | None = None) -> permissions.Who:
-    w = permissions.who(db, user)
+def require_stats(w: permissions.Who) -> None:
     ok = w.is_company_admin or w.scope("task.view") in ("dept", "plant", "all") or w.has("equipment.manage")
     permissions.require(ok, "no permission to view equipment statistics")
+
+
+def require_timeline(w: permissions.Who, equipment: Equipment) -> None:
+    """已核对设备可见后，再核对能否看它的维修时间线。"""
+    if equipment.department_id is not None:
+        permissions.require(departments.sees(w, equipment.department_id), "not your department")
+    elif equipment.plant_id not in w.equipment_plants:
+        # 全公司共用只共享设备资料，时间线还会返回原厂的任务内容、日志和姓名。
+        permissions.require(w.scope("task.view") == "all", "not your department")
+
+
+def _check(db: Session, user: User, eid: int | None = None) -> permissions.Who:
+    w = permissions.who(db, user)
+    require_stats(w)
     if eid is not None:
         equipment = db.get(Equipment, eid)
         if equipment is None:
             raise HTTPException(404, "equipment not found")
         access.require_visible(db, w, eid)
-        if equipment.department_id is not None:
-            permissions.require(departments.sees(w, equipment.department_id), "not your department")
-        elif equipment.plant_id not in w.equipment_plants:
-            # 全公司共用只共享设备资料，时间线还会返回原厂的任务内容、日志和姓名。
-            permissions.require(w.scope("task.view") == "all", "not your department")
+        require_timeline(w, equipment)
     return w
 
 

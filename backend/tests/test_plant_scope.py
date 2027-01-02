@@ -32,7 +32,10 @@ def test_scopes_and_defaults():
     defaults = [dict(x) for x in (p.DEPT_ADMIN_PERMS, p.LEADER_PERMS, p.MEMBER_PERMS)]
     for x in defaults:
         assert x.pop("equipment.view") == "plant"
+        assert x.pop("api.use") == "none"
     options = presets()
+    for option in options["ai"]:
+        assert option["permissions"].pop("api.use", "none") == "none"
     for option in options["equipment"]:
         assert option["permissions"].pop("equipment.view") == ("none" if option["key"] == "off" else "plant")
     # 其余权限表和快捷档逐项不变。

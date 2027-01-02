@@ -124,9 +124,12 @@ def _sync_departments(session, shops, moved, deps, shared, devices):
                 devices.add(device)
     if changes or moved:
         # 整个单位或车间调厂时人员外键没有变化，直属人员、停用人员也要收回原厂角色。
+        from . import api_keys
         from .departments import reset_role
+        affected = Worker.department_id.in_(changes) | Worker.workshop_id.in_(moved)
+        api_keys.revoke_on_move(session, select(Worker.id).where(affected))
         q = select(Worker, Role.plant_id).join(Role, Role.id == Worker.role_id).where(
-            Role.plant_id.is_not(None), Worker.department_id.in_(changes) | Worker.workshop_id.in_(moved))
+            Role.plant_id.is_not(None), affected)
         for worker, plant in session.execute(q.with_for_update(of=Worker)):
             after = owners.get(worker.department_id) or plants.get(shops.get(worker.workshop_id))
             if plant != after and not _changed(worker, "role_id", "department_id", "workshop_id", "plant_id"):
