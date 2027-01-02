@@ -152,6 +152,8 @@ def get_points(eid: int, db: DB, who: Linker, pid: wincc.Target):
 def _lock_targets(db, eid, before, after, plant_id):
     """设备已锁定。只读写差异涉及的点和部件，旧值也要用于审计。"""
     added = after.keys() - before.keys()
+    if any(i < 1 or i > 2147483647 for i in added):
+        raise HTTPException(400, "unknown wincc point")
     if added and db.get_bind().dialect.name == "postgresql":
         # put_settings 先锁版本行，再以未指定顺序锁全部来源。先共用版本锁，
         # 避免两边以不同顺序持有多个来源锁。只取锁，不递增设置版本。

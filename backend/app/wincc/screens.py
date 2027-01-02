@@ -127,18 +127,14 @@ def uses_calc(db, row):
 def check_signals(db, pid, layouts, codes=()):
     # 导入时先把文件编号按 tags 换成本库编号。单厂旧图允许还没登记的信号。
     ids, sources = set(), set(codes)
-    waits_calc = False
     for data in layouts:
         for shape in shapes(data):
             for ident, tag in references(shape):
                 if tag:
                     sources.add(tag[0])
-                    waits_calc |= bool(CALC_TAG.fullmatch(tag[1]))
                 else:
                     ids.add(ident)
-    if waits_calc or any(i < 0 for i in ids):
-        calcs.lock(db, pid, shared=True)
-        calcs.require(db, pid, ids)
+    calcs.require(db, pid, ids)
     if departments.single_plant(db) != pid:
         scope.check_sources(db, pid, sources)
         scope.check_points(db, pid, (i for i in ids if i >= 0))

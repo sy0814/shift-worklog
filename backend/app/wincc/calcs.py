@@ -26,6 +26,7 @@ def prime(db):
 
 def commit_membership(db, pid, present):
     # 调用方已锁厂。发布顺序与提交顺序一致，回滚不影响轮询。
+    db.flush()
     with _membership:
         db.commit()
         if present:
@@ -85,34 +86,35 @@ def for_live(db, pid):
     return db.scalars(select(WinccCalc).where(WinccCalc.plant_id == pid).order_by(WinccCalc.id)).all()
 
 
-def realtime(programs, sources, values, owners):
+def live_evaluator(sources, values, owners, kinds):
     """只用已经过来源、点归属、启停校验的快照。新点表可改变点的类型，旧定义不能误读。"""
     newest = defaultdict(int)
     for key, (_, _, at) in values.items():
-        code, _ = owners[key]
+        code = owners[key]
         newest[code] = max(newest[code], at or 0)
     by_code = {s["code"]: s for s in sources}
-    for ident, (code, program) in programs.items():
+
+    def evaluate(code, program, *, steps=True):
         source = by_code.get(code)
         inputs = {i: values[str(i)] for i, kind in program.kinds.items()
-                  if str(i) in values and owners.get(str(i)) == (code, kind)}
+                  if str(i) in values and owners.get(str(i)) == code and kinds.get(i) == kind}
         good, times = calc.live_values(inputs, source, newest[code])
-        result = program.evaluate(good, times)
+        result = program.evaluate(good, times, steps=steps)
         if not source or source["state"] != "online":
             result.update(value=None, why="na")
-        elif result["at"] is None:
-            result["at"] = newest[code] or None
-        yield ident, result
+        return result
+
+    return evaluate
 
 
-def add_live(db, pid, rows, sources, values, owners):
-    if not enabled(db, pid):
+def add_live(rows, values, evaluate):
+    if evaluate is None:
         values.update((str(-r.id), [None, 0, 0]) for r in rows)
         return
-    programs = {-r.id: (r.source, calc.Program(r.definition)) for r in rows}
-    for ident, result in realtime(programs, sources, values, owners):
+    for row in rows:
+        result = evaluate(row.source, calc.Program(row.definition), steps=False)
         v = result["value"]
-        values[str(ident)] = [int(v) if type(v) is bool else v, 192 if v is not None else 0, result["at"] or 0]
+        values[str(-row.id)] = [int(v) if type(v) is bool else v, 192 if v is not None else 0, result["at"] or 0]
 
 
 @contextmanager
@@ -154,14 +156,11 @@ def add_trends(db, pid, definitions, ids, result, start, end, cutoff, changes):
     for code, point, kind in db.execute(query):
         available[code][point] = kind
     history = store.history()
-    if changes is None:
-        changes = history.period_history()
     minute = store.minute_of(first)
     for code, group in programs.items():
         # 不同定义对同一个点的类型要求可能不同（采集机更换过点表）。
-        for prog in group.values():
-            prog.unavailable = {i for i, kind in prog.kinds.items() if available[code].get(i) != kind}
-        selected = {i for prog in group.values() for i in prog.kinds if i not in prog.unavailable}
+        selected = {i for prog in group.values() for i, kind in prog.kinds.items() if available[code].get(i) == kind}
         if selected:
-            calc.history(group, _minutes(history, selected, minute, end),
-                         store.periods(changes[code], minute, end), start, end, step, cutoff, series)
+            cycles = changes[code] if changes is not None else history.snapshot_periods(code, minute, end, 1)
+            calc.history(group, available[code], _minutes(history, selected, minute, end),
+                         store.periods(cycles, minute, end), start, end, step, cutoff, series)

@@ -95,8 +95,8 @@ def preview(body: Preview, db: DB, uid: Edit, pid: Target):
     source, program = calcs.validate(db, pid, body.definition)
     if not calcs.enabled(db, pid):
         return dict(value=None, why="na", at=None, steps={})
-    _, sources, values, _, _, _, owners = _snapshot(db, pid, True)
-    return next(calcs.realtime({0: (source, program)}, sources, values, owners))[1]
+    _, _, _, evaluate = _snapshot(db, pid, True)
+    return evaluate(source, program)
 
 
 def _original(db, pid, ident, rev):

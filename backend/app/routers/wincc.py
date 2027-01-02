@@ -316,6 +316,8 @@ class ImportPoints(BaseModel, extra="forbid"):
 def _lock_points(db, pid, body):
     begin_sqlite_write(db)
     ids = {p.id for p in body}
+    if any(i < 1 or i > 2147483647 for i in ids):
+        raise HTTPException(404, "wincc point not found")
     query = select(WinccPoint).where(WinccPoint.id.in_(ids), scope.source_in(db, pid)).order_by(WinccPoint.id).with_for_update()
     if any(p.model_fields_set.intersection(_PLC_FIELDS) for p in body):
         query = query.options(*(undefer(getattr(WinccPoint, k)) for k in _PLC_FIELDS))
@@ -468,13 +470,20 @@ def _snapshot(db, pid, need_kinds):
     configured = _sources(db, pid)
     # 接收服务独立重载。多厂再按在用点表核对旧实时文件，不能只信快照的外层来源代号。
     owners = None
+    kinds = {}
     if need_kinds or departments.single_plant(db) is None:
         columns = [WinccPoint.id, WinccPoint.source]
         if need_kinds:
             columns.append(WinccPoint.kind)
         rows = select(*columns).where(
             WinccPoint.active, WinccPoint.source.in_([s.code for s in configured]))
-        owners = {str(r[0]): (r[1], r[2] if need_kinds else None) for r in db.execute(rows)}
+        if need_kinds:
+            owners = {}
+            for ident, code, kind in db.execute(rows):
+                owners[str(ident)] = code
+                kinds[ident] = kind
+        else:
+            owners = {str(i): code for i, code in db.execute(rows)}
     statuses = []
     for s in configured:
         item = data.get(s.code, {}) if s.enabled and s.key_enc else {}
@@ -499,26 +508,28 @@ def _snapshot(db, pid, need_kinds):
                 completeness=item.get("completeness", 0) if now - item.get("last_at", 0) < 3600000 else 0,
             )
         )
-        values.update((k, v) for k, v in item.get("values", {}).items() if owners is None or owners.get(k, (None,))[0] == s.code)
+        values.update((k, v) for k, v in item.get("values", {}).items() if owners is None or owners.get(k) == s.code)
         alarms.update((k, v) for k, v in item.get("alarms", {}).items()
-                      if v in ("lo", "hi") and (owners is None or owners.get(k, (None,))[0] == s.code))
+                      if v in ("lo", "hi") and (owners is None or owners.get(k) == s.code))
     # 接收进程尚未重载或已停止时，也不能展示停用点的旧值。
     if owners is None:
         for ident in db.scalars(select(WinccPoint.id).where(~WinccPoint.active)):
             values.pop(str(ident), None)
             alarms.pop(str(ident), None)
-    return now, sources, values, alarms, configured, statuses, owners
+    evaluate = calcs.live_evaluator(sources, values, owners, kinds) if need_kinds else None
+    return dict(now=now, sources=sources, values=values, alarms=alarms), configured, statuses, evaluate
 
 
 @router.get("/live")
 def live(db: DB, w: View, pid: Target):
     definitions = calcs.for_live(db, pid)
-    now, sources, values, alarms, configured, statuses, owners = _snapshot(db, pid, bool(definitions))
+    calculate = bool(definitions) and calcs.enabled(db, pid)
+    result, configured, statuses, evaluate = _snapshot(db, pid, calculate)
     if definitions:
-        calcs.add_live(db, pid, definitions, sources, values, owners)
+        calcs.add_live(definitions, result["values"], evaluate)
     total, latest = _current_faults(db, configured, 1)
-    faults = dict(total=total, latest=latest[0] if latest else None, sources=statuses)
-    return dict(now=now, sources=sources, values=values, alarms=alarms, faults=faults)
+    result["faults"] = dict(total=total, latest=latest[0] if latest else None, sources=statuses)
+    return result
 
 
 def _fault_item(row):
@@ -1221,6 +1232,7 @@ def _save_screens(db, rows):
 
 @router.post("/screens")
 def create_screen(body: Screen, db: DB, uid: Edit, pid: Target):
+    calcs.lock(db, pid, shared=True)
     data = body.model_dump()
     data["html"] = body.html or None
     drawings.check_signals(db, pid, [body.data])
@@ -1256,6 +1268,9 @@ class ImportScreen(Screen):
         names = (self.name_zh, self.name_sr, self.name_en)
         if not any(names):
             raise ValueError("name")
+        # 文件只用 tags 内的临时编号。不能将本库的负编号当成丢失的文件编号静默剥离。
+        if any(i is not None and i < 0 for shape in drawings.shapes(self.data) for i, _ in drawings.references(shape)):
+            raise ValueError("tags")
         return self
 
 
@@ -1285,6 +1300,8 @@ def _check_version(row, version):
 
 @router.post("/screens/import")
 def import_screens(body: ScreenImport, db: DB, uid: Import, pid: Target):
+    if not body.dry_run:
+        calcs.lock(db, pid, shared=True)
     points = drawings.point_ids(db, pid)
     results = []
     for item in body.items:
@@ -1411,6 +1428,7 @@ def set_screen_check(id: int, body: ScreenCheck, db: DB, uid: Edit, pid: Target)
 
 @router.put("/screens/{id}")
 def update_screen(id: int, body: Update, db: DB, uid: Edit, pid: Target):
+    calcs.lock(db, pid, shared=True)
     row = _get(db, WinccScreen, id, pid, True)
     _check_version(row, body.base_version)
     data = body.model_dump(exclude={"base_version"}, exclude_unset=True)

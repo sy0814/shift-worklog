@@ -84,6 +84,8 @@ def test_math_bits_paths_and_conditional():
     got = calc.Program(condition(comparison)).evaluate({1: 8})
     assert got["steps"]["cond.0.l.1"]["run"] == 8
     assert got["steps"]["cond.0"] == dict(l=8, r=7, v=True, why=None)
+    with pytest.raises(ValueError):  # 组里不能再嵌套计算组
+        calc.Program(condition({"group": condition(comparison)["cond"], "not": False}))
 
 
 @pytest.fixture
@@ -187,6 +189,24 @@ def test_live_quality_stale_disable_and_preview(site):
     assert not call("GET", "/calcs")["enabled"]
     call("PUT", "/calcs/enabled", dict(enabled=True))
     assert current()[0] == 4
+
+
+def test_condition_and_changed_point_kind(site):
+    s, call = site, site.api
+    definition = ratio(s.a, s.b) | dict(when=condition(switch(s.flag))["cond"], other=-5)
+    n = call("POST", "/calcs", payload(definition))["id"]
+    t = NOW - 60
+    store.history().merge({t: {s.a: {0: 4, 1: 3, 2: 3}, s.b: {0: 2, 1: 1, 2: 2}, s.flag: {0: 1, 1: 0, 3: 0}}})
+    assert trend(s, [n], t, t + 4)["series"][0]["avg"] == [2, -5, None, -5]
+    with SessionLocal.begin() as db:
+        db.get(WinccPoint, s.a).kind = "bool"
+    # 新定义接受新类型。即使两个定义在同一条查询里读同一个点，也不能给旧定义喂错类型。
+    f = call("POST", "/calcs", payload(condition(switch(s.a))))["id"]
+    first, second = trend(s, [n, f], t, t + 4)["series"]
+    assert first["avg"] == [None, -5, None, -5] and second["avg"] == [1, 1, 1, None]
+    assert call("GET", "/live")["values"][str(n)][:2] == [None, 0]
+    s.values[str(s.flag)][0] = 0
+    assert call("GET", "/live")["values"][str(n)] == [-5, 192, s.now]
 
 
 def trend(site, points, start, end, limit=1500, status=200, **other):
@@ -348,6 +368,24 @@ def test_rev_groups_audit_and_ids(site, client, admin_h):
         assert logs[-1].field == "enabled"
 
 
+def test_concurrent_limit(site, client, admin_h):
+    with SessionLocal.begin() as db:
+        uid = db.scalar(select(User.id).filter_by(username="admin"))
+        db.add_all(WinccCalc(plant_id=site.pid, uid=f"demo{i:08}", source="A", name_en="Demo", kind="number",
+                             definition=site.body["def"], updated_by=uid) for i in range(99))
+    gate = Barrier(2)
+
+    def create(i):
+        gate.wait(timeout=10)
+        return client.post(API + "/calcs", headers=admin_h, json=site.body | dict(name_en=f"Last {i}"))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = sorted(pool.map(create, (1, 2)), key=lambda r: r.status_code)
+    assert results[0].status_code == 200 and results[1].status_code == 409
+    assert results[1].json()["detail"] == "too many wincc calcs"
+    assert len(site.api("GET", "/calcs")["items"]) == 100
+
+
 def test_screen_import_wait_signature_and_in_use(site):
     s, call = site, site.api
     row = call("POST", "/calcs", s.body)
@@ -449,11 +487,15 @@ def test_real_only_consumers_and_no_export(site, client, admin_h):
     call("PUT", "/reports", dict(rev=0, items=[dict(name="Demo", kind="daily", point_ids=[n])]), 422)
     call("POST", "/out/clients", dict(name="Demo", scopes=["history"], point_ids=[n]), 422)
     call("POST", "/library", dict(kind="trend", names=dict(en="Demo"), data=dict(point_ids=[n], span=3600)), 422)
+    call("PUT", "/process", dict(name="Demo", vars=dict(power=dict(points=[n]))), 422)
+    call("POST", "/screens/import", dict(dry_run=False, items=[dict(name_en="Demo", data=panel, tags={})]), 422)
     call("PUT", "/points", [dict(id=n, alarm=True, hi=99)], 404)
     eid = eq(client, admin_h, "DEMO-7", "示例")
     url = f"/api/equipment/{eid}/wincc-points"
     rev = client.get(url, headers=admin_h).json()["rev"]
     assert client.put(url, headers=admin_h, json=dict(rev=rev, items=[dict(point_id=n)])).status_code == 400
+    bulk = dict(items=[dict(equipment_id=eid, points=[dict(point_id=n)])])
+    assert client.post("/api/equipment-points/bulk", headers=admin_h, json=bulk).status_code == 400
 
 
 def test_no_calc_preserves_output_and_queries(site):
