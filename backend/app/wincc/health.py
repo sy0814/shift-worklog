@@ -1,4 +1,4 @@
-"""球磨机健康监测（试点，用户 2027-01-01）：测点模板、同工况基线、异常判断。
+"""设备健康监测：测点模板、同工况基线、异常判断。
 
 只读：不写 WinCC / PLC，不调用 AI，不发任何通知，数据不出服务器。
 判断只用小时数据里整小时稳定运行的部分；缺数据、超出物理量程的值不参与，不当成 0，也不当成停机。
@@ -97,16 +97,65 @@ RULES = [
 ]
 
 
+GENERIC_PARAMS = {k: PARAMS[k] for k in ("min_samples", "coverage", "hold_hours", "gap_hours", "window_days", "lag_days")}
+
+
+def template_ref(config):
+    return (config.get("template") or {}).get("ref", "")
+
+
+def ballmill_setup():
+    # 旧设备没有模板字段。只允许这条专用路径进入摘要和问答。
+    return HealthSetup.config["template"].as_string().is_(None)
+
+
+def generic_devices():
+    return select(HealthSetup.equipment_id).where(~ballmill_setup())
+
+
+def specs(config):
+    return GENERIC_PARAMS if config.get("template") else PARAMS
+
+
 def params(config):
     saved = config.get("params") or {}
-    return {k: saved.get(k, v[0]) for k, v in PARAMS.items()}
+    return {k: saved.get(k, v[0]) for k, v in specs(config).items()}
 
 
-def suggest(points):
-    """按中文备注把设备已关联的点填进模板。points = [(id, 备注)]；一个点只进一项。"""
+def measurements(config):
+    if not config.get("template"):
+        return SLOT
+    return {x["key"]: x for x in config["template"]["data"]["items"]}
+
+
+def derived(config):
+    if not config.get("template"):
+        return DERIVED
+    return {x["key"]: tuple(x["of"]) for x in config["template"]["data"]["diffs"]}
+
+
+def judged_metrics(config):
+    if not config.get("template"):
+        return {}
+    data = config["template"]["data"]
+    return {x["key"]: x for x in data["items"] + data["diffs"] if x["judge"]}
+
+
+def pick(spec):
+    return min if spec.get("pick") == "min" else max
+
+
+def _matches(words, text):
+    return any(all((s[1:] not in text if s.startswith("-") else s in text) for s in line.casefold().split())
+               for line in words)
+
+
+def suggest(points, config=None):
+    """球磨机保留原有的中文正则，通用模板只在三种备注中查字面关键词。"""
     out, used = {}, set()
-    for slot in SLOTS:
-        found = [pid for pid, name in points if pid not in used and name and re.search(slot["match"], name)]
+    for slot in measurements(config or {}).values():
+        found = [pid for pid, name in points if pid not in used and name and
+                 (re.search(slot["match"], name) if "match" in slot else _matches(slot["words"], name.casefold()))]
         if found:
             found = found if slot["multi"] else found[:1]
             out[slot["key"]] = found
@@ -116,18 +165,28 @@ def suggest(points):
 
 def bound(config):
     """模板里绑了点的项：{项: (点号列表, 倍率)}。"""
+    items = measurements(config)
     return {k: (v["points"], v.get("scale", 1)) for k, v in (config.get("slots") or {}).items()
-            if k in SLOT and v.get("points")}
+            if k in items and v.get("points")}
 
 
 class Data:
-    """一段时间内各项每小时的值。多个点的项取最大（定子另算各点之差）。"""
+    """计算只读设备上冻结的模板，库里改名、撤回或删除不改变已启用的判断。"""
 
     def __init__(self, config, points, start, end):
         store = history()
         changes = store.period_history()
         p = params(config)
         self.slots = bound(config)
+        self.items, self.derived = measurements(config), derived(config)
+        self.conditions = {k: x["tol"] for k, x in self.items.items() if x.get("tol")}
+        self.rules, self.metrics = RULES, {}
+        self.generic = bool(config.get("template"))
+        if self.generic:
+            self.rules = []
+            for key, x in judged_metrics(config).items():
+                self.metrics[key] = x | dict(limit=config.get("limits", {}).get(key, x["limit"]))
+                self.rules.append(("i:" + key, x["group"], [(key, x["judge"], None)], self.same_keys(key)))
         by_id = {x.id: x for x in points}
         ids = sorted({i for ids, _ in self.slots.values() for i in ids if i in by_id and by_id[i].kind != "bool"})
         need, raw = {}, {i: {} for i in ids}
@@ -139,7 +198,7 @@ class Data:
                 raw[r.pid][t] = (r.avg, (r.max - r.min) if r.min is not None else None)
         self.raw, self.series, self.bad = raw, {}, set()
         for key, (slot_ids, scale) in self.slots.items():
-            spec, values, spread = SLOT[key], {}, {}
+            spec, values = self.items[key], {}
             if spec["kind"] == "bool":
                 continue
             if scale is None:  # 倍率说不准：当没有数据。是工况量的话，要比工况的规则也不判断
@@ -152,14 +211,22 @@ class Data:
                         self.bad.add(i)
                         continue
                     values.setdefault(t, []).append(v)
-            self.series[key] = {t: max(v) for t, v in values.items()}
-            if key == "stator" and len(slot_ids) > 1:
-                self.series["stator_spread"] = {t: max(v) - min(v) for t, v in values.items() if len(v) > 1}
-        for key, (a, b) in ((k, v) for k, v in DERIVED.items() if len(v) == 2):
+            choose = pick(spec)
+            self.series[key] = {t: choose(v) for t, v in values.items()}
+            for name, parts in self.derived.items():
+                if parts == (key,) and len(slot_ids) > 1:
+                    self.series[name] = {t: max(v) - min(v) for t, v in values.items() if len(v) > 1}
+        for key, (a, b) in ((k, v) for k, v in self.derived.items() if len(v) == 2):
             if a not in self.series or b not in self.series:
                 continue  # 两头没配齐就没有这个派生量
             x, y = self.series[a], self.series[b]
             self.series[key] = {t: x[t] - y[t] for t in x.keys() & y.keys()}
+
+    def same_keys(self, key):
+        if not self.generic:
+            return SAME_KEYS
+        # 被判断的量及其来源若也要相近，会把要找的偏差本身排除。
+        return tuple(k for k in self.conditions if k not in self.derived.get(key, (key,)))
 
 
 def similar(data, keys, t, h, p):
@@ -168,7 +235,7 @@ def similar(data, keys, t, h, p):
         if key not in data.slots:
             continue
         now, then = data.series[key].get(t), data.series[key].get(h)
-        tol = p["power_tol" if key != "speed" else "speed_tol"] / 100
+        tol = (data.conditions[key] if data.generic else p["speed_tol" if key == "speed" else "power_tol"]) / 100
         if now is None or then is None or abs(then - now) > abs(now) * tol:
             return False
     return True
@@ -180,16 +247,19 @@ def statistics_of(values):
                 p95=cuts[-1], std=statistics.pstdev(values))
 
 
-def judge(kind, limit, value, base):
+def judge(kind, limit, value, base, min_delta=0):
     """偏离程度：限值的几倍（≥1 才算异常），0 = 正常。同时要超出历史 5%～95% 范围。"""
     median, low, high = base["median"], base["p5"], base["p95"]
     diff = value - median
-    if kind in ("rise", "shift"):
-        size, unit = (diff if kind == "rise" else abs(diff)), limit
+    if kind in ("rise", "fall", "shift"):
+        size, unit = {"rise": diff, "fall": -diff, "shift": abs(diff)}[kind], limit
     else:
         size = {"up_pct": diff, "down_pct": -diff, "shift_pct": abs(diff)}[kind]
         unit = abs(median) * limit / 100
-    outside = value > high if kind in ("rise", "up_pct") else value < low if kind == "down_pct" else not low <= value <= high
+        if abs(diff) < min_delta:
+            return 0
+    outside = (value > high if kind in ("rise", "up_pct") else
+               value < low if kind in ("fall", "down_pct") else not low <= value <= high)
     return size / unit if unit > 0 and outside and size >= unit - 1e-9 else 0
 
 
@@ -212,6 +282,13 @@ class Baseline:
         sample = [values[h] for h in cache[keys, t] if h in values]
         return statistics_of(sample) if len(sample) >= self.p["min_samples"] else None
 
+    def comparable(self, series, keys, t, cache):
+        stats = self.of(series, keys, t, cache)
+        metric = self.data.metrics.get(series)
+        if stats and metric and metric["judge"].endswith("_pct") and stats["median"] == 0:
+            return None
+        return stats
+
 
 def stable_hours(state, start, end):
     """这一小时和上一小时都整小时在运行：启动、停机过渡的小时不算。"""
@@ -222,7 +299,7 @@ def stable_hours(state, start, end):
 def detect(data, base, stable, first, last):
     """first～last（含）里每条规则持续超限的时段。缺数据的小时不算正常，也不打断（超过 3 小时才打断）。"""
     p, found, cache = base.p, [], {}
-    for rule, group, signals, keys in RULES:
+    for rule, group, signals, keys in data.rules:
         if rule == "load" and "feed_rate" not in data.slots:
             continue
         flags = []  # (t, [超限信号] 或 [] = 正常)
@@ -232,11 +309,13 @@ def detect(data, base, stable, first, last):
             hits, judged = [], False
             for series, kind, name in signals:
                 value = data.series.get(series, {}).get(t)
-                stats = base.of(series, keys, t, cache) if value is not None else None
+                stats = base.comparable(series, keys, t, cache) if value is not None else None
                 if stats is None:
                     continue
                 judged = True
-                score = judge(kind, p[name], value, stats)
+                metric = data.metrics.get(series)
+                score = (judge(kind, metric["limit"], value, stats, metric["min_delta"] or 0)
+                         if metric else judge(kind, p[name], value, stats))
                 if score:
                     hits.append(dict(series=series, score=score, value=value, dev=value - stats["median"],
                                      **{k: stats[k] for k in ("median", "p5", "p95", "n")}))
@@ -260,7 +339,7 @@ def _episode(rule, group, episode, data):
             if hit["series"] not in peak or hit["score"] > peak[hit["series"]]["score"]:
                 peak[hit["series"]] = hit
     # 标题和趋势用实测量；温差这类算出来的量只有它自己超限时才排在前面
-    signals = sorted(peak.values(), key=lambda x: (x["series"] in DERIVED, -x["score"]))
+    signals = sorted(peak.values(), key=lambda x: (x["series"] in data.derived, -x["score"]))
     top, score = signals[0], max(x["score"] for x in signals)
     start, last = episode[0][0], episode[-1][0]
     days = {}
@@ -268,13 +347,18 @@ def _episode(rule, group, episode, data):
         if (v := data.series[top["series"]].get(t)) is not None:
             days.setdefault((last - t) // DAY, []).append(v)
     daily = [round(statistics.median(days[k]), 3) for k in (2, 1, 0) if k in days]
-    condition = {k: round(v, 2) for k in ("power", "speed", "feed_rate")
+    keys = data.same_keys(top["series"]) if data.generic else ("power", "speed", "feed_rate")
+    condition = {k: round(v, 2) for k in keys
                  if (v := data.series.get(k, {}).get(last)) is not None}
+    for signal in signals:
+        for key, value in signal.items():
+            if isinstance(value, float):
+                signal[key] = round(value, 3)
+        if metric := data.metrics.get(signal["series"]):
+            signal.update({k: metric[k] for k in ("names", "unit", "judge", "limit")})
     return dict(rule=rule, grp=group, start=start, end=last + HOUR, level=2 if score >= 2 else 1,
                 score=round(score, 3),
-                evidence=dict(signals=[{k: (round(v, 3) if isinstance(v, float) else v) for k, v in s.items()}
-                                       for s in signals],
-                              daily=daily, hours=len(episode), condition=condition,
+                evidence=dict(signals=signals, daily=daily, hours=len(episode), condition=condition,
                               rising=len(daily) == 3 and daily[0] < daily[1] < daily[2]))
 
 
@@ -299,11 +383,12 @@ def excluded_hours(db, equipment_id, plant_id, start, end, verdicts=EXCLUDE):
 def merge(db, setup, found):
     """同一规则相隔不久的时段并成一张卡。复核过的卡只记「最后出现」；明显加重才另开一张。"""
     gap = params(setup.config)["gap_hours"] * HOUR
+    ref = template_ref(setup.config)
     new = []
     for f in found:
         row = db.scalar(select(HealthCase).where(
             HealthCase.equipment_id == setup.equipment_id, HealthCase.plant_id == setup.plant_id,
-            HealthCase.rule == f["rule"],
+            HealthCase.rule == f["rule"], HealthCase.template == ref,
             HealthCase.start <= f["end"] + gap, HealthCase.last_seen >= f["start"] - gap)
             .order_by(HealthCase.id.desc()).limit(1))
         if row and (not row.verdict or f["end"] <= row.end or f["score"] < row.score + 1):
@@ -314,7 +399,7 @@ def merge(db, setup, found):
             row.last_seen = max(row.last_seen, f["end"])
             continue
         new.append(HealthCase(equipment_id=setup.equipment_id, plant_id=setup.plant_id, last_seen=f["end"],
-                              rule_version=RULE_VERSION, **f))
+                              template=ref, rule_version=RULE_VERSION, **f))
         db.add(new[-1])
         db.flush()
     return new
@@ -331,7 +416,7 @@ def load(db, setup, start, end):
     usable = {p.id for p in points}
     slots = {k: v | dict(points=[i for i in v.get("points") or [] if i in usable])
              for k, v in (setup.config.get("slots") or {}).items()}
-    slots, _ = screen_scale.resolve(db, setup, slots, SLOT)
+    slots, _ = screen_scale.resolve(db, setup, slots, measurements(setup.config))
     data = Data(setup.config | dict(slots=slots), points, start, end)
     run_data = anomalies.Hours(runs, start - HOUR, end) if runs else None
 
@@ -343,19 +428,25 @@ def load(db, setup, start, end):
 def follow_screen(db, setup):
     """画面上的倍率改了：用到它的未复核卡作废，返回 True = 要往回重算。复核过的不动。"""
     saved = setup.config.get("slots") or {}
-    slots, _ = screen_scale.resolve(db, setup, saved, SLOT)
+    slots, _ = screen_scale.resolve(db, setup, saved, measurements(setup.config))
     now = {k: v["scale"] for k, v in slots.items()
            if v.get("points") and screen_scale.follows(saved[k]) and v.get("scale", 1) != 1}
     old = setup.config.get("screen_scale") or {}
     if now == old:
         return False
     changed = {k for k in now.keys() | old.keys() if now.get(k, 1) != old.get(k, 1)}
-    changed |= {k for k, parts in DERIVED.items() if changed & set(parts)}
-    everything = bool(changed & {*LOAD_KEYS, *SAME_KEYS})  # 工况量变了，哪条规则都受影响
-    watched = {rule: {series for series, _, _ in signals} for rule, _, signals, _ in RULES}  # 并过的卡证据不全，按规则算
+    changed |= {k for k, parts in derived(setup.config).items() if changed & set(parts)}
+    # 每条规则用到的量：被判断的和比工况的。按规则算，不看卡里的证据（并过的卡证据不全）
+    if template_ref(setup.config):
+        items, parts = measurements(setup.config), derived(setup.config)
+        uses = {"i:" + k: {k} | {c for c, x in items.items() if x.get("tol") and c not in parts.get(k, (k,))}
+                for k in judged_metrics(setup.config)}
+    else:
+        uses = {rule: {series for series, _, _ in signals} | set(keys) for rule, _, signals, keys in RULES}
     for case in db.scalars(select(HealthCase).where(HealthCase.equipment_id == setup.equipment_id,
-                                                    HealthCase.plant_id == setup.plant_id, HealthCase.verdict == "")):
-        if everything or changed & watched.get(case.rule, changed):
+                                                    HealthCase.plant_id == setup.plant_id, HealthCase.verdict == "",
+                                                    HealthCase.template == template_ref(setup.config))):
+        if changed & uses.get(case.rule, set()):
             # 带着条件删：刚刚被人复核的不能删
             db.execute(delete(HealthCase).where(HealthCase.id == case.id, HealthCase.verdict == ""))
     setup.config = setup.config | {"screen_scale": now}
@@ -374,6 +465,14 @@ def evaluate(db, setup, hour, count):
     return merge(db, setup, detect(data, base, stable, first, hour))
 
 
+def baseline_filter(setup):
+    # 0106 已保存的基线没有模板字段，均属于球磨机。
+    ref = HealthBaseline.data["template"].as_string()
+    wanted = template_ref(setup.config)
+    return (HealthBaseline.equipment_id == setup.equipment_id,
+            ref == wanted if wanted else (ref.is_(None) | (ref == "")))
+
+
 def snapshot(db, setup, until):
     """当天的基线存一版（只给人看和固定用，判断时按工况现取样本）。"""
     p = params(setup.config)
@@ -390,7 +489,8 @@ def snapshot(db, setup, until):
     if row is None:
         row = HealthBaseline(equipment_id=setup.equipment_id, until=until)
         db.add(row)
-    row.version, row.data, row.created_at = RULE_VERSION, dict(hours=len(sample), series=stats), int(time.time())
+    row.version, row.created_at = RULE_VERSION, int(time.time())
+    row.data = dict(hours=len(sample), series=stats, template=template_ref(setup.config))
 
 
 def backtest(db, setup, candidates, days, hour):
@@ -406,7 +506,7 @@ def backtest(db, setup, candidates, days, hour):
     excluded = excluded_hours(db, setup.equipment_id, setup.plant_id, begin, hour + HOUR, ("real", "unsure", "sensor"))
     cases = db.execute(select(HealthCase.rule, HealthCase.start, HealthCase.last_seen, HealthCase.verdict).where(
         HealthCase.equipment_id == setup.equipment_id, HealthCase.plant_id == setup.plant_id, HealthCase.verdict != "",
-        HealthCase.last_seen > first,
+        HealthCase.template == template_ref(setup.config), HealthCase.last_seen > first,
         HealthCase.start <= hour)).all()
     out = []
     for config in candidates:
@@ -458,8 +558,7 @@ def run_due(now=None):
                     again = follow_screen(db, setup)
                     evaluate(db, setup, hour, BACKFILL if again or setup.mark is None else RECHECK)
                     day = (hour + HOUR) // DAY * DAY
-                    if not db.scalar(select(HealthBaseline.id).where(HealthBaseline.equipment_id == eid,
-                                                                     HealthBaseline.until == day)):
+                    if not db.scalar(select(HealthBaseline.id).where(*baseline_filter(setup), HealthBaseline.until == day)):
                         snapshot(db, setup, day)
                     setup.mark = hour
                     db.commit()

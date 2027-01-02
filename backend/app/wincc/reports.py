@@ -52,6 +52,7 @@ LABELS = {
     "last_short": ("最后", "poslednja", "last"),
     "word": ("状态字", "Statusna reč", "Status word"),
     "fault_bit": ("故障", "kvar", "fault"),
+    "back_bit": ("反转", "obrnut smer", "reverse"),
     "now_on": ("当前动作：", "Trenutno aktivno: ", "Active now: "),
     "none_on": ("当前没有动作的信号", "Nema aktivnih signala", "No signal active now"),
     "run_min": ("运行 {n} 分钟", "rad {n} min", "ran {n} min"),
@@ -175,12 +176,12 @@ def screen_names(db, pid, lang, screens=None):
                     label = " ".join(filter(None, (head, column))) if head else ""
                 if label:
                     by_value.setdefault(point, label)
-            for key, bit_key, invert in (("run", "runBit", "inv"), ("fault", "faultBit", "invF")):
+            for key, invert in (("run", "inv"), ("fault", "invF"), ("back", "invB")):
                 point = bind.get(key)
                 if not isinstance(point, int):
                     continue
-                suffix = LABELS["fault_bit"][i] if key == "fault" else ""
-                bit = bind.get(bit_key)
+                suffix = LABELS[key + "_bit"][i] if key != "run" else ""
+                bit = bind.get(key + "Bit")
                 if isinstance(bit, int):
                     name = " ".join(filter(None, (own or f"bit {bit}", suffix)))
                     entry = (bit, bool(bind.get(invert)), name)

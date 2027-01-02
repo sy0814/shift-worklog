@@ -91,6 +91,8 @@ def resolve(db, setup, slots, specs):
                 issues[key] = issue
         elif mul is not None and abs(mul - slot.get("scale", 1)) > 1e-9 * mul:
             issues[key] = "screen"  # 人填的优先，但和画面不一样要提示
+        elif issue == "scale" and slot.get("scale", 1) not in {m for i in points for m, _ in displays.get(i, ())}:
+            issues[key] = "screen"  # 几张画面不一样，填的和哪张都对不上
         elif issue == "unit" and slot.get("scale", 1) == 1:
             issues[key] = issue
     return out, issues

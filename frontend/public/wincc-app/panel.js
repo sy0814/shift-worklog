@@ -27,9 +27,10 @@
 
   /** 表格里的读数没有自己的名称：用这一行、这一列的表头 */
   const nearName = (items, it) => [items.find(i => i.type === 'text' && i.g === it.g && i.row === it.row && i.col === 0), items.find(i => i.type === 'text' && i.g === it.g && i.row === 0 && i.col === it.col)].filter(Boolean).map(label).filter(Boolean).join(' · ') || t('pnNoName');
-  /** 把面板画进 box，之后随实时数据自己刷新。find() 返回要画的画面（重新取过画面后还能找到新的）；focus = 要定位的那一项；onDraw = 重画时一起换标题 */
-  P.mount = (box, find, focus, onDraw) => {
-    each(() => {}); let edits = false; const m = { box, tab: null, fresh: [], draw }; live.add(m); draw(focus);
+  P.nameOf = (items, it) => label(it) || nearName(items, it);
+  /** 把面板画进 box，之后随实时数据自己刷新。find() 返回要画的画面（重新取过画面后还能找到新的）；focus = 要定位的那一项；onDraw = 重画时一起换标题；marks = 闪黄框提醒的那几项（不用 class：读数每 2 秒刷新会改写 class） */
+  P.mount = (box, find, focus, onDraw, marks) => {
+    each(() => {}); let edits = false; const m = { box, tab: null, fresh: [], draw }; live.add(m); draw(focus); if (marks) setTimeout(() => { marks = null; for (const e of box.querySelectorAll('[data-mark]')) delete e.dataset.mark; }, A.MARK_MS);
     // 双击读数（键盘：回车）弹出曲线
     const go = id => { const it = find()?.data?.items.find(i => i.id === id); if (it) A.twin.open(it, label(it) || nearName(find().data.items, it)); };
     if (!A.offline) A.kb.rove(box, '[data-go]');
@@ -44,7 +45,9 @@
       const top = kids(null).filter(i => !i.tab), mine = m.tab == null ? [] : kids(m.tab), groups = [...top, ...mine], loose = [top, mine].map(a => a.filter(i => i.type !== 'frame')); // 没分组的：公共的和标签页里的各排一张
       const empty = !loose.some(a => a.length) && !groups.some(i => i.type === 'frame');
       box.replaceChildren(...[bar, h('div', { class: 'pnGroups' }, loose.map(a => a.length > 0 && group(null, a)), groups.filter(i => i.type === 'frame').map(f => group(f, kids(f.id)))), empty && edits && editBtn(m.tab)].filter(Boolean));
-      tick(); if (focus) { const e = box.querySelector(`[data-id="${focus}"]`); e?.classList.add('pnFound'); e?.scrollIntoView({ block: 'center' }); }
+      tick(); if (focus) { const e = box.querySelector(`[data-id="${focus}"]`); if (!marks) e?.classList.add('pnFound'); e?.scrollIntoView({ block: 'center' }); }
+      for (const id of marks || []) { const e = box.querySelector(`[data-id="${id}"]`); if (e) e.dataset.mark = '1'; }
+      if (marks && focus && A.kb.on) box.querySelector(`[data-id="${focus}"]`)?.focus({ preventScroll: true }); // 键盘跳过来的：焦点停在这里，不然关弹窗后会滚回第一个
     }
     function put(it) { const [e, fn] = cell(it); m.fresh.push(fn); e.dataset.id = it.id; if (!A.offline && ['value', 'run', 'fault'].some(k => A.byId.has(it.bind?.[k]))) { e.dataset.go = '1'; e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', `${label(it) || t('pnNoName')} · ${t('openTrend')}`); } return e; }
     /** 改一组的变量表，确定后直接存到画面 */

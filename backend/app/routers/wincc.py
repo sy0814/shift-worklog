@@ -46,7 +46,7 @@ from ..models import (
     WinccTrendGroup,
 )
 from ..security import get_session_user, require_ops
-from ..wincc import ai, anomalies, parts, protocol, reports, screens as drawings, scope, store, texts, views
+from ..wincc import ai, anomalies, library, parts, protocol, reports, screens as drawings, scope, store, texts, views
 from ..wincc.views import revision as _revision
 from ..wincc.receiver import SKEW_MS, millis, service_fresh, source_version, state, worker_missing
 from . import transfers, translation
@@ -159,7 +159,7 @@ def meta(db: DB, w: Who, pid: Target):
         can_edit=w.plant_ok("wincc.edit", pid),
         # 「智能分析」页：能设置的人，或本厂已经有试点设备
         health=w.plant_ok("wincc.edit", pid) or db.scalar(select(HealthSetup.equipment_id).where(
-            HealthSetup.plant_id == pid).limit(1)) is not None,
+            HealthSetup.plant_id == pid).limit(1)) is not None or library.has_push(db, w, pid),
         can_export=transfers.can_export(w, "wincc", pid),
         can_import=transfers.can_import(w, "wincc", pid),
         is_admin=w.is_ops,  # 旧网页用这个字段显示接收、输出设置
@@ -789,7 +789,7 @@ class Shape(BaseModel):
     angle: Num | None = Field(None, ge=10, le=60)
     pts: list[tuple[Num, Num]] = []
     bind: dict[str, StrictBool | Num] = {}
-    wait: dict[Literal["run", "fault", "value", "level"], Tag] = {}
+    wait: dict[Literal["run", "fault", "back", "value", "level"], Tag] = {}
     vars: list[Variable] = Field([], max_length=60)
     card: Card | None = None
 
@@ -802,11 +802,11 @@ class Shape(BaseModel):
                     raise HTTPException(422)
                 if key in drawings.PARAMS and type(v) is not int:
                     raise ValueError(key)
-                if key in ("runBit", "faultBit") and (type(v) is not int or not 0 <= v <= 31):
+                if key in ("runBit", "faultBit", "backBit") and (type(v) is not int or not 0 <= v <= 31):
                     raise ValueError(key)
-                if key in ("on", "min", "max", "mul") and type(v) not in (int, float):
+                if key in ("on", "backOn", "min", "max", "mul") and type(v) not in (int, float):
                     raise ValueError(key)
-                if key in ("inv", "invF") and type(v) is not bool:
+                if key in ("inv", "invF", "invB", "backRun") and type(v) is not bool:
                     raise ValueError(key)
         return value
 

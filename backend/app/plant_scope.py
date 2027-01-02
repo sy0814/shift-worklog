@@ -1,7 +1,7 @@
 """跨厂协作需先确认。比较业务两端的厂，不以操作人的权限或当前代管身份代替。"""
 
 from fastapi import HTTPException
-from sqlalchemy import func, inspect, select, union_all
+from sqlalchemy import func, inspect, or_, select, union_all
 from sqlalchemy.orm import Session
 
 from .models import (
@@ -59,6 +59,26 @@ def company_people(w: Who) -> bool:
         "worker.manage", "worker.account", "worker.assign_role", "worker.schedule", "worker.avatar",
         "worker.pin", "team.manage", "attendance.edit", "overtime.edit", "schedule.team_shift", "schedule.why",
     ))
+
+
+def visible_workers(db, who, scope, q):
+    from . import areas
+
+    if not company_people(who):
+        places = [Worker.id == who.worker_id, Worker.department_id.in_(who.plant_depts)]
+        if who.home_plant is not None:
+            # 单厂仍保留原来可选的公司直属人员（只给姓名等原有字段）。
+            places.append(Worker.department_id.is_(None) & Worker.workshop_id.is_(None) &
+                          Worker.plant_id.is_(None) & ~multiple_plants())
+            places += [Worker.plant_id == who.home_plant,
+                       Worker.workshop_id.in_(select(Workshop.id).join(Plant, Workshop.plant == Plant.code)
+                                              .where(Plant.id == who.home_plant))]
+        if scope.plants or scope.workshops:
+            places += [Worker.department_id.in_(areas.departments_of(db, who.user)),
+                       Worker.plant_id.in_(select(Plant.id).where(Plant.code.in_(scope.plants))),
+                       Worker.workshop_id.in_(scope.workshops)]
+        q = q.where(or_(*places))
+    return q
 
 
 def enabled_departments():

@@ -113,10 +113,11 @@ def _state_of(db, setup, end):
 def _health_lines(db, plant_id, end, lang):
     out = []
     for setup in db.scalars(select(HealthSetup).where(HealthSetup.plant_id == plant_id, HealthSetup.enabled,
+                                                      health.ballmill_setup(),
                                                       HealthSetup.paused.is_(False))):
         device = db.get(Equipment, setup.equipment_id)
         cases = db.scalars(select(HealthCase).where(
-            HealthCase.equipment_id == setup.equipment_id, HealthCase.plant_id == plant_id,
+            HealthCase.equipment_id == setup.equipment_id, HealthCase.plant_id == plant_id, HealthCase.template == "",
             HealthCase.last_seen > end - DAY, HealthCase.start < end,  # 时段结束后才出现的留给下一份
             HealthCase.verdict.in_(("", "real"))).order_by(HealthCase.level.desc(), HealthCase.last_seen.desc())).all()
         ids = sorted({i for ids, _ in health.bound(setup.config).values() for i in ids})
@@ -138,7 +139,10 @@ def _health_lines(db, plant_id, end, lang):
 
 def _process_lines(db, plant_id, start, end, lang, now):
     out = []
-    for c in db.scalars(select(ProcessCircuit).where(ProcessCircuit.plant_id == plant_id)):
+    generic = health.generic_devices().where(HealthSetup.plant_id == plant_id)
+    for c in db.scalars(select(ProcessCircuit).where(
+            ProcessCircuit.plant_id == plant_id,
+            ProcessCircuit.equipment_id.is_(None) | ProcessCircuit.equipment_id.not_in(generic))):
         got = process.analyse(db, c, 30, now)
         mill = db.get(Equipment, c.equipment_id) if c.equipment_id else None
         # 回路名称是手填的文字，不外发
@@ -231,6 +235,7 @@ def _record(bot, plant_id, topic, period, error):
 
 def _behind(db, plant_id, end):
     marks = db.scalars(select(HealthSetup.mark).where(HealthSetup.plant_id == plant_id, HealthSetup.enabled,
+                                                      health.ballmill_setup(),
                                                       HealthSetup.paused.is_(False)))
     return any((m or 0) < end - HOUR for m in marks)
 
@@ -258,14 +263,19 @@ def _push(db, plant_id, now):
     if not bots:
         return
     # 先取全部再排除发过的：前面的一直没复核也不能挡住后面的
-    ids = db.scalars(select(HealthCase.id).join(HealthSetup, HealthSetup.equipment_id == HealthCase.equipment_id).where(
+    severe = select(HealthCase).join(HealthSetup, HealthSetup.equipment_id == HealthCase.equipment_id).where(
+        HealthCase.template == "", health.ballmill_setup(), HealthSetup.plant_id == plant_id,
         HealthCase.plant_id == plant_id, HealthSetup.enabled, HealthSetup.paused.is_(False), HealthCase.level == 2,
-        HealthCase.verdict == "", HealthCase.last_seen > now - DAY).order_by(HealthCase.id)).all()
+        HealthCase.verdict == "", HealthCase.last_seen > now - DAY).order_by(HealthCase.id)
+    ids = db.scalars(severe.with_only_columns(HealthCase.id)).all()
     db.commit()
     for bot in bots:
         if fresh := _claim(bot, plant_id, "severe", list(ids)):
-            lines = [_case_line(db, db.get(HealthCase, i), bot.lang) for i in fresh]
+            # 认领期间可能已换模板或复核，发送前仍按同一条件查。
+            lines = [_case_line(db, c, bot.lang) for c in db.scalars(severe.where(HealthCase.id.in_(fresh)))]
             db.commit()
+            if not lines:
+                continue
             _record(bot, plant_id, "analysis_severe", ",".join(map(str, fresh)),
                     _send(bot, t("title_severe", bot.lang), lines))
 

@@ -81,6 +81,10 @@ def test_disagreeing_screens_are_not_guessed(client, mill):
     screen(mill, value(mill, .1), value(mill, .01))
     got, issues, _ = current(client, mill)
     assert got is None and "scale" in issues
+    slot(mill, auto=False, scale=.1)
+    assert not current(client, mill)[1]
+    slot(mill, scale=1)
+    assert "screen" in current(client, mill)[1]
 
 
 def test_points_missing_on_the_screen_are_not_guessed(client, mill):
@@ -176,7 +180,7 @@ def test_changed_working_condition_redoes_every_card_but_not_reviewed(client, mi
     first, = run(mill, mill_demo.rising)
     with SessionLocal() as db:
         db.get(HealthCase, first.id).verdict = "real"
-        db.add(HealthCase(equipment_id=mill.eid, plant_id=first.plant_id, rule="x", grp="lub", level=1, score=1,
+        db.add(HealthCase(equipment_id=mill.eid, plant_id=first.plant_id, rule="lub", grp="lub", level=1, score=1,
                           start=mill.hour - 90 * 24 * HOUR, end=mill.hour - 90 * 24 * HOUR,
                           last_seen=mill.hour - 90 * 24 * HOUR, rule_version=1, evidence={"signals": []}))
         s = db.get(HealthSetup, mill.eid)
@@ -186,7 +190,7 @@ def test_changed_working_condition_redoes_every_card_but_not_reviewed(client, mi
     r = client.post(f"/api/wincc/health/{mill.eid}/recompute", headers=mill.admin)
     assert r.status_code == 200, r.text
     with SessionLocal() as db:
-        assert db.scalars(select(HealthCase.id).where(HealthCase.rule == "x")).all() == []
+        assert db.scalars(select(HealthCase.id).where(HealthCase.rule == "lub")).all() == []
         assert db.get(HealthCase, first.id).verdict == "real"
         assert db.get(HealthSetup, mill.eid).config["screen_scale"] == {"power": .5}
 
@@ -228,3 +232,33 @@ def test_choose():
     assert pick({(.1, "a")}, {(1., "ka")}) == (None, "scale")
     assert pick({(1., "ka")}) == (None, "unit")
     assert pick({(.001, "")}, own="W", spec="kW") == (None, "unit")
+
+
+def test_custom_template_follows_too(mill):
+    """不是球磨机模板的设备：单位、工况量、规则名都从它自己的模板里取。"""
+    def item(key, **more):
+        return dict(key=key, kind="num", unit="A", low=0, high=5000, multi=False, group="g", judge=None, tol=None,
+                    limit=None, min_delta=None, words=[], names={}) | more
+    with SessionLocal() as db:
+        s = db.get(HealthSetup, mill.eid)
+        data = dict(items=[item("amp", judge="rise", limit=5), item("load", unit="kW", tol=8, judge="rise", limit=5)], diffs=[])
+        s.config = dict(template=dict(ref="t:1", data=data), params={}, slots=dict(
+            amp=dict(points=[mill.points[CURRENT]], auto=True), load=dict(points=[mill.points["球磨机 功率"]], auto=True)))
+        for rule, ref in (("i:amp", "t:1"), ("i:load", "t:1"), ("lub", ""), ("i:gone", "t:1")):
+            db.add(HealthCase(equipment_id=mill.eid, plant_id=s.plant_id, rule=rule, grp="g", level=1, score=1, start=0,
+                              end=HOUR, last_seen=HOUR, rule_version=1, template=ref, evidence={"signals": []}))
+        db.commit()
+    mill_demo.fill(mill.h, mill.points, mill.hour, raw)
+    screen(mill, value(mill, .1))
+
+    def left():
+        return set(db.scalars(select(HealthCase.rule)))
+    with SessionLocal() as db:
+        s = db.get(HealthSetup, mill.eid)
+        assert health.follow_screen(db, s) and s.config["screen_scale"] == {"amp": .1}
+        assert left() == {"i:load", "lub", "i:gone"}
+        data = health.load(db, s, mill.hour - 5 * HOUR, mill.hour + HOUR)[0]
+        assert data.series["amp"][mill.hour] == pytest.approx(800, abs=10)
+    screen(mill, dict(bind={"value": mill.points["球磨机 功率"], "mul": .5}))  # 工况量变了，本模板的全部作废
+    with SessionLocal() as db:
+        assert health.follow_screen(db, db.get(HealthSetup, mill.eid)) and left() == {"lub", "i:gone"}

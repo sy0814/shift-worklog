@@ -8,12 +8,13 @@
   // ---- 列表 ----
   const L = { q: '', src: '', bad: false, off: false, sel: new Set(), selOff: new Set() }; // off = 看停用的点，勾选另记一份
   const picked = () => L.off ? L.selOff : L.sel;
-  A.pages.list = v => {
+  A.pages.list = (v, _, here) => {
+    const flow = A.offline || A.disp.tabs().includes('flow'); // 不给看流程图的就没有「用在哪」
     let limit = 200, rows = new Map(); const cols = A.disp.get('columns').filter(k => A.disp.COLS[k]);
     const count = h('span', { class: 'muted' }), body = h('tbody'), more = h('button', { onclick: () => { limit += 200; build(); } }, t('loadMore')), trend = h('button', { class: 'primary', onclick: () => { if (picked().size > 8) A.toast(t('max8')); else A.go('trend', [...picked()]); } }), offBtn = h('button', { onclick: () => setActive().catch(A.fail) });
     const all = h('input', { type: 'checkbox', 'aria-label': t('pickAll'), title: t('pickAll'), onchange: e => { for (const id of rows.keys()) picked()[e.target.checked ? 'add' : 'delete'](id); build(); } });
     const q = h('input', { type: 'search', placeholder: t('search'), 'aria-label': t('search'), value: L.q, oninput: e => { L.q = e.target.value; limit = 200; build(); } });
-    const head = [!A.offline && all, ...cols.map(k => t(A.disp.COLS[k])), !A.offline && t('chkCol'), A.meta.can_edit && ''].filter(x => x !== false);
+    const head = [!A.offline && all, ...cols.map(k => t(A.disp.COLS[k])), !A.offline && t('chkCol'), A.meta.can_edit && '', flow && ''].filter(x => x !== false);
     const checked = h('span', { class: 'muted' });
     v.append(h('div', { class: 'row gap' }, q, select([['', t('all')], ...A.meta.sources.map(s => [s.code, srcName(s.code)])], L.src, x => { L.src = x; build(); }, { 'aria-label': t('sources') }), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.bad, onchange: e => { L.bad = e.target.checked; build(); } }), t('onlyBad')), !A.offline && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.todo, onchange: e => { L.todo = e.target.checked; limit = 200; build(); } }), t('chkOnly')), !A.offline && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.off, onchange: e => { L.off = e.target.checked; limit = 200; build(); } }), t('showOff')), count, !A.offline && checked, h('span', { class: 'grow' }), !A.offline && A.meta.can_export && h('button', { onclick: () => A.vars.save(match()).catch(A.fail) }, t('vExport')), A.meta.can_edit && !A.offline && [A.meta.can_import && h('button', { onclick: () => A.vars.open(() => { if (body.isConnected) build(); }) }, t('vImport')), offBtn], !A.offline && trend),
       h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((x, i) => h('th', { class: x === t('value') ? 'num' : '' }, x)))), body)), h('div', { class: 'row', style: 'margin-top:10px' }, more));
@@ -35,7 +36,7 @@
       const m = match(); rows = new Map(); count.textContent = t('shown', { a: Math.min(limit, m.length), b: pool().length }); checked.textContent = t('chkCount', { a: pool().filter(p => p.name_checked).length, b: pool().length }); more.hidden = m.length <= limit;
       body.replaceChildren(...m.slice(0, limit).map(p => {
         const c = { val: h('td', { class: 'num' }), q: h('td'), at: h('td', { class: 'nw' }) };
-        c.tr = h('tr', { 'data-k': p.id }, !A.offline && h('td', {}, h('input', { type: 'checkbox', 'aria-label': A.pname(p), checked: picked().has(p.id), onchange: e => { picked()[e.target.checked ? 'add' : 'delete'](p.id); showSel(); } })), cols.map(k => ({ name: () => h('td', {}, A.name(p)), tag: () => h('td', { class: 'tagcode' }, p.item_id), value: () => c.val, unit: () => h('td', {}, p.unit), limits: () => h('td', { class: 'nw' }, p.lo == null && p.hi == null ? '' : `${p.lo == null ? '' : A.fmt(p.lo, p, false)} ～ ${p.hi == null ? '' : A.fmt(p.hi, p, false)}`), quality: () => c.q, time: () => c.at, source: () => h('td', { class: 'nw' }, srcName(p.source)) })[k]()), !A.offline && h('td', { class: 'nw' }, checkCell(p, build)), A.meta.can_edit && h('td', {}, h('button', { onclick: () => editPoint(p, build) }, t('editR'))));
+        c.tr = h('tr', { 'data-k': p.id }, !A.offline && h('td', {}, h('input', { type: 'checkbox', 'aria-label': A.pname(p), checked: picked().has(p.id), onchange: e => { picked()[e.target.checked ? 'add' : 'delete'](p.id); showSel(); } })), cols.map(k => ({ name: () => h('td', {}, A.name(p)), tag: () => h('td', { class: 'tagcode' }, p.item_id), value: () => c.val, unit: () => h('td', {}, p.unit), limits: () => h('td', { class: 'nw' }, p.lo == null && p.hi == null ? '' : `${p.lo == null ? '' : A.fmt(p.lo, p, false)} ～ ${p.hi == null ? '' : A.fmt(p.hi, p, false)}`), quality: () => c.q, time: () => c.at, source: () => h('td', { class: 'nw' }, srcName(p.source)) })[k]()), !A.offline && h('td', { class: 'nw' }, checkCell(p, build)), A.meta.can_edit && h('td', {}, h('button', { onclick: () => editPoint(p, build) }, t('editR'))), flow && h('td', {}, h('button', { class: 'nw', title: t('wuTip'), onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await A.manage.where(p, here); } catch (x) { if (here()) A.fail(x); } finally { b.disabled = false; } } }, t('wuBtn'))));
         rows.set(p.id, c); return c.tr;
       })); fill(); showSel();
     }
@@ -75,7 +76,7 @@
   // ---- 曲线 ----
   const T = { ids: [], span: null, start: null, end: null, follow: true, group: null };
   // 曲线组和上次看的点跟账号走，换电脑也一样
-  let groups = [], lastSaved = '', lastTimer = 0;
+  let groups = [], shared = [], sharedTurn = 0, lastSaved = '', lastTimer = 0;
   const lastBody = () => ({ point_ids: T.ids, span: (T.span ?? 3600e3) / 1000 });
   let lastBusy = false;
   /** 一次只发一个，发完再看有没有更新的；失败 10 秒后再试 */
@@ -86,6 +87,9 @@
   }
   const saveSoon = () => { clearTimeout(lastTimer); lastTimer = setTimeout(saveLast, 1000); };
   addEventListener('pagehide', () => { if (lastTimer) saveLast(); });
+  /** 自己的组 key = p:编号，推送的 key = l:编号；两边的编号会重复 */
+  const allGroups = () => [...groups.map(g => ({ key: 'p:' + g.id, name: g.name, point_ids: g.point_ids, span: g.span, own: g })), ...shared.map(x => ({ key: x.ref, name: A.lib.say(x.names), point_ids: x.data.point_ids, span: x.data.span, item: x }))];
+  const loadShared = async () => { const mine = ++sharedTurn, r = await A.lib.list('trend'); if (mine === sharedTurn) shared = r.items; };
   /** 打开页面时读一次；读不到不挡着看数据 */
   A.loadGroups = async () => {
     try { const r = await A.call('/trend-groups'); groups = r.groups; if (r.last) { T.ids = r.last.point_ids.filter(i => A.byId.has(i)); T.span = r.last.span * 1000; L.sel = new Set(T.ids.filter(i => A.usable(A.byId.get(i)))); } lastSaved = JSON.stringify(lastBody()); } catch { /* 下次打开再读 */ }
@@ -105,23 +109,35 @@
     const add = A.picker(null, id => { if (id == null || T.ids.includes(id)) return; if (T.ids.length >= 8) { A.toast(t('max8')); return; } setIds([...T.ids, id]); }, { many, clear: true, all: true, placeholder: t('addPoint'), label: t('addPoint') }); // 已删来源的历史也能查
     const setIds = x => { T.ids = x; L.sel = new Set(x.filter(i => A.usable(A.byId.get(i)))); saveSoon(); csvBtn.disabled = true; heads(); plot.setIds(x); };
     // ---- 曲线组 ----
-    let boxKey = ''; const box = h('div', { class: 'row gap' }), group = () => groups.find(g => g.id === T.group);
+    let boxKey = ''; const box = h('div', { class: 'row gap' }), group = () => allGroups().find(g => g.key === T.group), newMark = g => g.item && A.lib.fresh(g.item) ? ` · ${t('lbNew')}` : '';
     function drawGroups() {
       if (!group()) T.group = null; const g = group(), same = g && g.span * 1000 === T.span && g.point_ids.join() === T.ids.join();
-      const key = JSON.stringify([groups, T.group, T.ids, T.span]); if (key === boxKey) return; boxKey = key; // 自动刷新时不重画，免得正在点的下拉框被关掉
-      box.replaceChildren(h('b', {}, t('groups')), select([['', t(groups.length ? 'pickGroup' : 'noGroups')], ...groups.map(x => [String(x.id), x.name])], String(T.group ?? ''), x => {
-        const n = groups.find(y => String(y.id) === x); T.group = n?.id ?? null; if (!n) { drawGroups(); return; }
+      const key = JSON.stringify([groups, shared, T.group, T.ids, T.span]); if (key === boxKey) return; boxKey = key; // 自动刷新时不重画，免得正在点的下拉框被关掉
+      box.replaceChildren(h('b', {}, t('groups')), groupPick(x => {
+        const n = allGroups().find(y => y.key === x); T.group = n?.key ?? null; if (!n) { drawGroups(); return; } if (n.item) A.lib.look(n.item);
         T.span = n.span * 1000; plot.span = T.span; plot.follow = true; setIds(n.point_ids.filter(i => A.byId.has(i)));
-      }, { 'aria-label': t('groups'), class: 'groupPick', disabled: !groups.length }),
-      h('button', { disabled: !T.ids.length, onclick: () => groupForm() }, t('groupNew')), h('button', { disabled: !g || same || !T.ids.length, onclick: () => putGroup(g, g.name).then(() => A.toast(t('saved'))).catch(A.fail) }, t('groupUpdate')),
-      h('button', { disabled: !g, onclick: () => groupForm(g) }, t('rename')), h('button', { class: 'danger', disabled: !g, onclick: () => delGroup(g).catch(A.fail) }, t('del')));
+      }),
+      h('button', { disabled: !T.ids.length, onclick: () => groupForm() }, t('groupNew')), h('button', { disabled: !g || same || !T.ids.length || !!g.item && !g.item.can_edit, onclick: () => (g.item ? putShared(g.item) : putGroup(g.own, g.name)).then(() => A.toast(t('saved'))).catch(A.fail) }, t('groupUpdate')),
+      h('button', { disabled: !g || !!g.item && !g.item.can_edit, onclick: () => g.item ? share(g) : groupForm(g.own) }, t('rename')), ...[h('button', { class: 'danger', disabled: !g || !!g.item && !g.item.can_delete, onclick: () => (g.item ? delShared(g.item) : delGroup(g.own)).catch(A.fail) }, t('del')),
+      A.meta.can_edit && h('button', { disabled: g?.item?.can_edit ? false : !T.ids.length, onclick: () => share(g) }, t('lbPush'))].filter(Boolean));
     }
+    /** 下拉框：自己的和推送的分两段；没有推送的就不分 */
+    function groupPick(onpick) {
+      const all = allGroups(), one = x => h('option', { value: x.key, selected: x.key === T.group }, x.name + newMark(x)), mine = all.filter(x => x.own).map(one), sent = all.filter(x => x.item).map(one);
+      return h('select', { 'aria-label': t('groups'), class: 'groupPick', disabled: !all.length, onchange: e => onpick(e.target.value) }, h('option', { value: '', selected: !T.group }, t(all.length ? 'pickGroup' : 'noGroups')), sent.length ? [mine.length > 0 && h('optgroup', { label: t('lbMine') }, mine), h('optgroup', { label: t('lbGot') }, sent)] : mine);
+    }
+    /** 存好以后：期间又选了别的组就不动它，免得图上是这一组、选着的却是那一组 */
+    const reShared = async (r, was) => { shared = [...shared.filter(x => x.ref !== r.ref), r]; if (T.group === was) T.group = r.ref; if (here()) drawGroups(); await loadShared(); if (here()) drawGroups(); };
+    /** 选着自己能改的推送组 = 改名称和给谁看；其他 = 把现在这几条曲线推送成新的一组 */
+    const share = (g, was = T.group) => A.lib.share('trend', g?.item?.can_edit ? g.item : null, { names: g ? g.item?.names || { [A.code()]: g.name } : {}, data: lastBody() }, r => reShared(r, was)).catch(A.fail);
+    const putShared = async x => { const was = T.group; await reShared(await A.call('/library/' + x.id, { method: 'PUT', body: { rev: x.rev, data: lastBody() } }), was); };
+    const delShared = async x => { if (!await A.ask(t('lbDel', { x: A.lib.say(x.names) }), t('del'), true)) return; await A.call(`/library/${x.id}?rev=${x.rev}`, { method: 'DELETE' }); sharedTurn++; /* 路上的旧名单作废 */ shared = shared.filter(y => y.id !== x.id); if (here()) drawGroups(); };
     const sortGroups = () => { groups.sort((a, b) => a.name.localeCompare(b.name, A.locale())); if (here()) drawGroups(); };
-    async function putGroup(g, name, body = lastBody()) { const was = T.group, r = await A.call('/trend-groups' + (g ? '/' + g.id : ''), { method: g ? 'PUT' : 'POST', body: { ...body, name } }); groups = [...groups.filter(x => x.id !== r.id), r]; if (T.group === was) T.group = r.id; sortGroups(); }
+    async function putGroup(g, name, body = lastBody()) { const was = T.group, r = await A.call('/trend-groups' + (g ? '/' + g.id : ''), { method: g ? 'PUT' : 'POST', body: { ...body, name } }); groups = [...groups.filter(x => x.id !== r.id), r]; if (T.group === was) T.group = 'p:' + r.id; sortGroups(); }
     async function delGroup(g) { if (!await A.ask(t('delGroup', { x: g.name }), t('del'), true)) return; await A.call('/trend-groups/' + g.id, { method: 'DELETE' }); groups = groups.filter(x => x.id !== g.id); sortGroups(); }
     /** 存成新组，或只改名（不动组里的点） */
     function groupForm(g) {
-      const err = h('div', { class: 'err' }), name = h('input', { value: g?.name || '', maxLength: 60, 'aria-label': t('name'), style: 'width:100%', placeholder: t('groupHint') }); let d;
+      const err = h('div', { class: 'err' }), name = h('input', { value: g?.name || group()?.item && group().name || '', maxLength: 60, 'aria-label': t('name'), style: 'width:100%', placeholder: t('groupHint') }); let d;
       const save = async () => { err.textContent = ''; const n = name.value.trim(); if (!n) { err.textContent = t('needName'); return false; } try { await putGroup(g, n, g ? {} : undefined); A.toast(t('saved')); } catch (e) { err.textContent = e.message; return false; } };
       d = A.dialog(t(g ? 'rename' : 'groupNew'), h('div', {}, name, err), [[t('cancel'), '', null], [t('save'), 'primary kb-save', save]]);
       if (!A.kb.desk) name.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); d.querySelector('.foot .primary').click(); } }; /* 电脑上由 keys.js 管 */ name.focus();
@@ -131,6 +147,7 @@
     async function csv() { const { got } = plot; if (!got) return; const [a, b] = plot.range(), r = await A.call(`/export.csv?points=${got.ids}&start=${Math.round(a)}&end=${Math.round(b)}&step=${got.step}`, { raw: true, slow: true }); await A.download(`WinCC_${A.stamp()}.csv`, await r.blob()); } // 导出看得见的这一段
     function heads() { drawGroups(); chips.replaceChildren(...T.ids.map(id => h('span', { class: 'chip' }, A.pshow(A.byId.get(id)), h('button', { 'aria-label': t('del') + ' ' + A.name(A.byId.get(id)), onclick: () => A.kb.after(chips, () => setIds(T.ids.filter(x => x !== id)), add) }, '×')))); }
     A.cleanup = () => { plot.destroy(); if (lastTimer) saveLast(); }; A.onPoints = () => { T.ids = T.ids.filter(i => A.byId.has(i)); heads(); plot.ids = T.ids; plot.rebuild(); plot.load(); }; A.onLive = plot.live;
+    loadShared().then(() => { if (here()) drawGroups(); }).catch(() => { /* 取不到推送的，不挡着看曲线 */ });
     if (ids) saveSoon();
     heads(); await (T.follow || T.start == null ? plot.load() : plot.show({ start: T.start, end: T.end }));
   };
@@ -205,7 +222,7 @@
       A.dialog(d.title, box, [[t('close'), '', null]]).style.width = 'min(900px,96vw)';
     }
     /** 一张数据面板或流程画面上连着的全部点 */
-    const screenPoints = s => [...new Set((s.data?.items || []).flatMap(i => [...['value', 'run', 'fault', 'level'].map(k => i.bind?.[k]), ...(i.vars || []).map(x => x.point)]).filter(id => A.byId.has(id)))];
+    const screenPoints = s => [...new Set((s.data?.items || []).flatMap(i => [...['value', 'run', 'fault', 'level', 'back'].map(k => i.bind?.[k]), ...(i.vars || []).map(x => x.point)]).filter(id => A.byId.has(id)))];
     const MAX_REPORT_NAME = 80;
     async function form(r, copy) {
       const [belts, screens, hints] = await Promise.all([A.call('/reports/belts'), A.call('/screens'), A.call('/reports/names?lang=' + A.code())]), beltName = b => b.names[A.code()] || b.names.zh || '#' + b.id;

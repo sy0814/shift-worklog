@@ -1663,6 +1663,27 @@ class WinccTrendGroup(Base):
     span: Mapped[int] = mapped_column(server_default="3600")
 
 
+class WinccLibrary(Base):
+    __tablename__ = "wincc_library"
+    # 已删除模板的编号仍在设备快照和复核卡里，不能再指向别的模板。
+    __table_args__ = (UniqueConstraint("plant_id", "code"), Index("ix_wincc_library_plant_kind", "plant_id", "kind"),
+                      {"sqlite_autoincrement": True})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
+    kind: Mapped[str] = mapped_column(String(10))
+    code: Mapped[str | None] = mapped_column(String(16))
+    names: Mapped[dict] = mapped_column(JSON)
+    data: Mapped[dict] = mapped_column(JSON)
+    audience: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    updated_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    rev: Mapped[int] = mapped_column(server_default="1")
+    content_rev: Mapped[int] = mapped_column(server_default="1")
+
+
 class WinccReport(Base):
     __tablename__ = "wincc_reports"
     plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
@@ -1735,6 +1756,7 @@ class HealthCase(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     equipment_id: Mapped[int] = mapped_column(ForeignKey("equipment.id", ondelete="CASCADE"))
     plant_id: Mapped[int] = mapped_column(ForeignKey("plants.id"))
+    template: Mapped[str] = mapped_column(String(20), server_default="")
     rule: Mapped[str] = mapped_column(String(20))
     grp: Mapped[str] = mapped_column(String(10))
     level: Mapped[int]  # 1 关注，2 偏离达到限值两倍
