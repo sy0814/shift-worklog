@@ -6,6 +6,7 @@ import { deepLatin } from './translit'
 import workPlanningMessages from './workPlanningMessages'
 import spareMessages from './spareMessages'
 import partPhotoMessages from './partPhotoMessages'
+import spareRecodeMessages from './spareRecodeMessages'
 import roleMessages from './roleMessages'
 import examMessages from './examMessages'
 import feedbackMessages from './feedbackMessages'
@@ -22,6 +23,7 @@ const messages = {
     workPlan: workPlanningMessages.zh,
     spare: spareMessages.zh,
     pai: partPhotoMessages.zh,
+    recode: spareRecodeMessages.zh,
     exam: examMessages.zh,
     fb: feedbackMessages.zh,
     fsb: feishuMessages.zh,
@@ -456,6 +458,7 @@ const messages = {
     workPlan: workPlanningMessages.sr,
     spare: spareMessages.sr,
     pai: partPhotoMessages.sr,
+    recode: spareRecodeMessages.sr,
     exam: examMessages.sr,
     fb: feedbackMessages.sr,
     fsb: feishuMessages.sr,
@@ -890,6 +893,7 @@ const messages = {
     workPlan: workPlanningMessages.en,
     spare: spareMessages.en,
     pai: partPhotoMessages.en,
+    recode: spareRecodeMessages.en,
     exam: examMessages.en,
     fb: feedbackMessages.en,
     fsb: feishuMessages.en,

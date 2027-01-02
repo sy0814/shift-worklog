@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import String, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import audit_read, change_undo, spare_issue_service
+from .. import audit_read, change_undo, spare_issue_service, spare_service
 from ..audit import DeviceNames
 from ..config import get_settings
 from ..db import get_db
@@ -96,7 +96,8 @@ def detail(ids: str = Query(max_length=2199), lang: str = Query(default="zh", pa
 def _deleted_label(text):
     old = json.loads(text or "{}")
     name = old.get("name")
-    return " · ".join(v for v in (old.get("code"), *(name.values() if isinstance(name, dict) else [name])) if v)
+    return " · ".join(v for v in (old.get("code"), *old.get("previous_codes", []),
+                                  *(name.values() if isinstance(name, dict) else [name])) if v)
 
 
 def _spare_search(db, q):
@@ -111,7 +112,8 @@ def _spare_search(db, q):
         # entity_id 是文字列：先取出编号再比较，SQLite 和 PostgreSQL 都行
         return and_(AuditLog.entity == entity, AuditLog.entity_id.in_(ids))
 
-    spares = select(cast(SparePart.id, String)).where(like(SparePart.code, *names(SparePart)))
+    spares = select(cast(SparePart.id, String)).where(or_(
+        like(SparePart.code, *names(SparePart)), spare_service.alias_matches(q, literal=True)))
     items = (select(cast(EquipmentPart.id, String)).join(Equipment, Equipment.id == EquipmentPart.equipment_id)
              .where(like(*names(EquipmentPart), Equipment.code)))
     conditions = [logged(change_undo.SPARE, spares), logged(change_undo.PART, items)]

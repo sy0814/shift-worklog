@@ -1,0 +1,36 @@
+// 批量换编码（SpareRecodeDialog.vue）
+export default {
+  zh: {
+    button: '批量换编码', title: '批量更换备件编码',
+    hint: '上传有「旧编码」「新编码」两列的 Excel，一次更换本车间多条备件的编码。只改编码，库存、领用记录、图片和设备关联都不变；旧编码以后还能搜到。表里有「确认」列时，只处理填「是」的行。',
+    template: '下载模板', fix: '有 {n} 行有问题，改好 Excel 后重新选择。现在还不能更换。',
+    ready: '检查通过，将更换 {n} 条编码。', nothing: '没有需要更换的编码。有「确认」列时，请检查是否填了「是」。',
+    counts: '更换 {change} · 相同 {same} · 跳过 {skip} · 有问题 {error}', all: '全部', onlyErrors: '只看有问题的',
+    oldCode: '旧编码', newCode: '新编码', part: '备件', result: '结果',
+    change: '更换', same: '编码相同，不变', skip: '未确认，跳过', error: '有问题',
+    commit: '更换 {n} 条编码', confirm: '确定更换 {n} 条备件的编码吗？更换前请先备份数据库。没有整批撤销，要改回来得再上传一份表：表头不动，把两列的编码对调。',
+    done: '已更换 {n} 条备件编码', previous: '以前的编码',
+  },
+  sr: {
+    button: 'Masovna zamena šifara', title: 'Masovna zamena šifara rezervnih delova',
+    hint: 'Otpremite Excel sa kolonama „Stara šifra“ i „Nova šifra“ da odjednom zamenite šifre više delova u ovom pogonu. Menja se samo šifra; zalihe, utrošak, slike i veze sa opremom ostaju isti, a deo se i dalje može naći po staroj šifri. Ako postoji kolona „Potvrda“, obrađuju se samo redovi sa „da“.',
+    template: 'Preuzmi šablon', fix: 'Redova sa greškom: {n}. Ispravite Excel i izaberite ga ponovo. Zamena još nije moguća.',
+    ready: 'Provera je uspešna. Broj šifara za zamenu: {n}.', nothing: 'Nema šifara za zamenu. Ako postoji kolona „Potvrda“, proverite da li je upisano „da“.',
+    counts: 'Zamena {change} · iste {same} · preskočeno {skip} · greške {error}', all: 'Sve', onlyErrors: 'Samo greške',
+    oldCode: 'Stara šifra', newCode: 'Nova šifra', part: 'Rezervni deo', result: 'Rezultat',
+    change: 'Zamena', same: 'Ista šifra, bez promene', skip: 'Nije potvrđeno, preskače se', error: 'Greška',
+    commit: 'Zameni šifre ({n})', confirm: 'Zameniti šifre rezervnih delova ({n})? Prethodno napravite rezervnu kopiju baze. Ne postoji poništavanje cele grupe; za povratak otpremite tabelu u kojoj su šifre u dve kolone zamenjene, a zaglavlja ista.',
+    done: 'Zamenjeno šifara: {n}', previous: 'Ranije šifre',
+  },
+  en: {
+    button: 'Change codes in bulk', title: 'Change spare part codes in bulk',
+    hint: 'Upload an Excel file with "Old code" and "New code" columns to change many codes in this workshop at once. Only the code changes; stock, usage records, photos and equipment links stay the same, and the old code can still be searched. If there is a "Confirm" column, only rows with "yes" are processed.',
+    template: 'Download template', fix: 'Rows with problems: {n}. Fix the Excel file and choose it again. Codes cannot be changed yet.',
+    ready: 'Check passed. Codes to change: {n}.', nothing: 'No codes to change. If there is a "Confirm" column, check that it says "yes".',
+    counts: 'Change {change} · same {same} · skipped {skip} · problems {error}', all: 'All', onlyErrors: 'Problems only',
+    oldCode: 'Old code', newCode: 'New code', part: 'Spare part', result: 'Result',
+    change: 'Change', same: 'Same code, no change', skip: 'Not confirmed, skipped', error: 'Problem',
+    commit: 'Change codes ({n})', confirm: 'Change spare part codes ({n})? Back up the database first. The batch cannot be undone as a whole; to go back, upload a table with the codes in the two columns swapped and the headers unchanged.',
+    done: 'Spare part codes changed: {n}', previous: 'Former codes',
+  },
+}

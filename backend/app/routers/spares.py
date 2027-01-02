@@ -108,7 +108,9 @@ def catalog(q: str = "", equipment_id: int | None = None, stock_status: Literal[
         rows, total = _same_model_page(db, query, same_model, page, page_size)
     where = svc.used_in(db, rows, who)
     visible = svc.visible_machines(db, rows, who)
-    return {"items": [svc.part_out(db, row, who, where.get(row.id, []), visible) for row in rows], "total": total}
+    previous = svc.previous_codes(db, rows)
+    return {"items": [svc.part_out(db, row, who, where.get(row.id, []), visible, previous[row.id])
+                      for row in rows], "total": total}
 
 
 @router.post("", status_code=201)
@@ -116,6 +118,7 @@ def create_part(body: SpareIn, db: Session = Depends(get_db), user: User = Depen
                 dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.manage", dept)
+    svc.lock_catalog(db, dept)
     part = svc.save_part(db, user, dept, body.model_dump(), who=who)
     commit(db)
     translation_service.enqueue_spare(part.id)
@@ -239,6 +242,8 @@ def edit(spare_id: int, body: SpareUpdate, response: Response, db: Session = Dep
          user: User = Depends(get_current_user), dept: int | None = Depends(get_dept)):
     who = permissions.who(db, user)
     svc.require(who, "spare.manage", dept)
+    if body.code is not None:
+        svc.lock_catalog(db, dept)
     part = svc.get_part(db, spare_id, dept, lock=True)
     data = body.model_dump(exclude_unset=True)
     expected, change = data.pop("expected", None), uuid4().hex
@@ -272,12 +277,15 @@ def unlink(spare_id: int, body: UnlinkIn, db: Session = Depends(get_db), user: U
 def delete(spare_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
            dept: int | None = Depends(get_dept)):
     svc.require(permissions.who(db, user), "spare.manage", dept)
+    svc.lock_catalog(db, dept)
     part = svc.get_part(db, spare_id, dept, lock=True)
     if part.merged_codes or db.scalar(select(SpareUsage.id).where(SpareUsage.spare_id == part.id).limit(1)) or db.scalar(
         select(SpareMovement.id).where(SpareMovement.spare_id == part.id).limit(1)) or db.scalar(
         select(SpareIssue.id).where(SpareIssue.spare_id == part.id).limit(1)) or any(b.quantity or b.reserved_qty for b in part.balances):
         raise HTTPException(409, "spare already used")
-    audit.log(db, user_id=user.id, action="delete", entity="spare_part", entity_id=part.id, old={"code": part.code})
+    # 未用过的备件仍允许删除，旧码随外键级联清理，操作记录保留可查的编码。
+    audit.log(db, user_id=user.id, action="delete", entity="spare_part", entity_id=part.id,
+              old={"code": part.code, "previous_codes": svc.previous_codes(db, [part])[part.id]})
     part.equipment = []
     for balance in part.balances:
         db.delete(balance)

@@ -28,7 +28,7 @@ from .config import get_settings
 from . import ai_changes, ai_terms, app_settings, departments, dispatch, knowledge, llm_config, outbound, permissions, planning_service
 from .routers import transfers
 from .wincc import monitor
-from . import roster, task_equipment, topology, topology_edit, translation_service, work_periods
+from . import roster, spare_service, task_equipment, topology, topology_edit, translation_service, work_periods
 from .models import (ExperienceCard, HealthCase, Department, Equipment, EquipmentDoc, EquipmentPart, SpareBalance, SparePart, Task, Team, TopologyLedger,
                      Plant, User, Worker, Workshop, utcnow, WinccPoint)
 from .schedule_service import load_schedule, local_now
@@ -498,7 +498,8 @@ def tool_search_spares(ctx: Ctx, keyword: str) -> dict:
         return {"note": "this user has no permission to see spare parts"}
     like = f"%{keyword.strip()}%"
     q = select(SparePart).where(SparePart.is_active.is_(True), or_(
-        SparePart.code.ilike(like), SparePart.model.ilike(like), SparePart.manufacturer.ilike(like),
+        SparePart.code.ilike(like), spare_service.alias_matches(like),
+        SparePart.model.ilike(like), SparePart.manufacturer.ilike(like),
         *[getattr(SparePart, f"name_{l}").ilike(like) for l in ("zh", "sr", "en")]))
     q = _in_unit(ctx, q, SparePart.department_id, "spare.view")
     spares = list(ctx.db.scalars(q.limit(15)))

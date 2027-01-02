@@ -184,7 +184,10 @@ def test_undo_respects_code_and_unit_rules(client, spare_workshop):  # noqa: F81
     w = spare_workshop
     part = api_part(client, w, unit="piece")
     change, _ = edit(client, w, part, code="NEW-" + uuid4().hex[:8])
-    api_part(client, w, code=part["code"])
+    # 新版不允许手工占用别人的旧码。模拟旧客户端留下的冲突，撤销时仍要检查唯一性。
+    other = api_part(client, w)
+    with SessionLocal.begin() as db:
+        db.get(SparePart, other["id"]).code = part["code"]
     refused(undo(client, w["h"], "spare", part["id"], change), 409, "spare code already exists")
     change, _ = edit(client, w, part, unit="m")
     api_receive(client, w, part)

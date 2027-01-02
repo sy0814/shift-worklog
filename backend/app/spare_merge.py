@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import or_, select, update
 
 from . import audit, equipment_access, spare_duplicates, spare_issue_service, spare_service
-from .models import (Department, SpareBalance, SpareIssue, SpareMerge, SpareMovement,
+from .models import (Department, SpareBalance, SpareCodeHistory, SpareIssue, SpareMerge, SpareMovement,
                      SparePart, SpareUsage, utcnow)
 
 
@@ -189,6 +189,9 @@ def _apply(db, user, dept, keep, source, usages, movements):
     source.is_active = False
     for alias in source.merged_codes:
         alias.target_id = keep.id
+    db.execute(update(SpareCodeHistory).where(
+        SpareCodeHistory.department_id == dept, SpareCodeHistory.spare_id == source.id
+    ).values(spare_id=keep.id))
     db.add(SpareMerge(source_id=source.id, target_id=keep.id, source_code=source.code,
                       merged_by=user.id, merged_at=now))
     # Checks tied to the archived row no longer describe a live spare.

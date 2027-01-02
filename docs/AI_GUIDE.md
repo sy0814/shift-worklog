@@ -69,6 +69,7 @@ backend/
     spare_issue_service.py 备件异常提醒和手动自检
     spare_issue_explain.py 异常的「问题出在哪里」：现在的资料、相近型号、逐字差别（只读）
     spare_duplicates.py / spare_merge.py  找重复备件；人工核对后合并（事务内，旧编码进 spare_merges）
+    spare_recode.py       批量换编码（只改编码；旧编码进 spare_code_history，查旧编码走 spare_service.alias_matches / previous_owners）
     topology.py           网络拓扑台账的查询（纯函数）：两版差别、找设备、端口追线；规则和 topology-app 的 core.js / viz.js 一致，改一边要改另一边
     topology_naming.py    线缆重新编号预览、按区域和类型取号。与网页共用 backend/tests/data/cable_naming_cases.json 用例
     topology_edit.py      AI 提出的拓扑改动：检查、算出改好的台账和给人看的清单（纯函数）
