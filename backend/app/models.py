@@ -896,6 +896,19 @@ class SpareMerge(Base):
     merged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class SpareCodeHistory(Base):
+    """一次换码一行。互换后同一编码可先后属于多条备件，不能以旧编码作唯一键。"""
+    __tablename__ = "spare_code_history"
+    __table_args__ = (Index("ix_spare_code_history_department_code", "department_id", "old_code"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    spare_id: Mapped[int] = mapped_column(ForeignKey("spare_parts.id", ondelete="CASCADE"), index=True)
+    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
+    old_code: Mapped[str] = mapped_column(String(80))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    batch_id: Mapped[str] = mapped_column(String(36))  # Excel 令牌或单条修改的 change
+
+
 class SpareEquipment(Base):
     __tablename__ = "spare_equipment"
     spare_id: Mapped[int] = mapped_column(ForeignKey("spare_parts.id"), primary_key=True)

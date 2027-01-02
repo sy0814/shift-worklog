@@ -67,6 +67,26 @@ def test_migrations_match_models(engine):
         assert migrate.schema_diff(c) == []
 
 
+def test_0108_spare_code_history(engine):
+    cfg = migrate.alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "0107")
+        _seed(c)
+        c.execute(text("INSERT INTO spare_parts (id, code, department_id, created_by, updated_by, created_at, updated_at) "
+                       "VALUES (1, '0007', 1, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"))
+        command.upgrade(cfg, "0108")
+        assert c.scalar(text("SELECT count(*) FROM spare_code_history")) == 0
+        c.execute(text("INSERT INTO spare_code_history (spare_id, department_id, old_code, user_id, batch_id) "
+                       "VALUES (1, 1, '0003', 1, 'demo')"))
+        assert c.scalar(text("SELECT old_code FROM spare_code_history WHERE changed_at IS NOT NULL")) == "0003"
+        command.downgrade(cfg, "0107")
+        assert not inspect(c).has_table("spare_code_history")
+        assert c.scalar(text("SELECT code FROM spare_parts WHERE id=1")) == "0007"
+        command.upgrade(cfg, "0108")
+        assert not [d for d in migrate.schema_diff(c) if "spare_code_history" in str(d)]  # 只看这一步，以后的迁移不影响
+
+
 def test_0104_equipment_part_parameters(engine):
     cfg = migrate.alembic_config()
     with engine.begin() as c:

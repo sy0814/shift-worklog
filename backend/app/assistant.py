@@ -28,7 +28,7 @@ from .config import get_settings
 from . import ai_changes, ai_terms, app_settings, departments, dispatch, knowledge, llm_config, outbound, permissions, planning_service
 from .routers import transfers
 from .wincc import monitor
-from . import roster, task_equipment, topology, topology_edit, translation_service, work_periods
+from . import roster, spare_service, task_equipment, topology, topology_edit, translation_service, work_periods
 from .models import (ExperienceCard, HealthCase, Department, Equipment, EquipmentDoc, EquipmentPart, SpareBalance, SparePart, Task, Team, TopologyLedger,
                      Plant, User, Worker, Workshop, utcnow, WinccPoint)
 from .schedule_service import load_schedule, local_now
@@ -511,8 +511,12 @@ def tool_recommend_workers(ctx: Ctx, equipment: str = "", kind: str = "", descri
 def tool_search_spares(ctx: Ctx, keyword: str) -> dict:
     if not ctx.who.has("spare.view"):
         return {"note": "this user has no permission to see spare parts"}
-    q = select(SparePart).where(SparePart.is_active.is_(True), ctx.matches(
-        keyword, SparePart.code, SparePart.model, SparePart.manufacturer, SparePart.name_zh, SparePart.name_sr, SparePart.name_en))
+    literal = ctx.mask is not None
+    word = keyword.strip() if literal else f"%{keyword.strip()}%"
+    q = select(SparePart).where(SparePart.is_active.is_(True), or_(
+        spare_service.alias_matches(word, literal=literal),
+        ctx.matches(keyword, SparePart.code, SparePart.model, SparePart.manufacturer,
+                    SparePart.name_zh, SparePart.name_sr, SparePart.name_en)))
     q = _in_unit(ctx, q, SparePart.department_id, "spare.view")
     spares = list(ctx.db.scalars(q.limit(15)))
     bal = {}

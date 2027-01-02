@@ -85,18 +85,18 @@ def test_0109_upgrade_downgrade(engine):
     cfg = migrate.alembic_config()
     with engine.begin() as c:
         cfg.attributes["connection"] = c
-        command.upgrade(cfg, "0107")
+        command.upgrade(cfg, "0108")
         old = c.execute(text("SELECT id, permissions FROM roles ORDER BY id")).all()
         command.upgrade(cfg, "0109")
-        assert migrate.schema_diff(c) == []
+        assert not [d for d in migrate.schema_diff(c) if "api_keys" in str(d)]  # 只看这一步，以后的迁移不影响
         assert inspect(c).get_foreign_keys("api_keys")[0]["referred_table"] == "users"
         assert inspect(c).get_unique_constraints("api_keys")[0]["column_names"] == ["digest"]
         assert c.execute(text("SELECT id, permissions FROM roles ORDER BY id")).all() == old
         c.execute(text("INSERT INTO app_settings (key, value) VALUES ('api_access', 'true')"))
-        command.downgrade(cfg, "0107")
+        command.downgrade(cfg, "0108")
         assert "api_keys" not in inspect(c).get_table_names()
         assert not c.scalar(text("SELECT count(*) FROM app_settings WHERE key='api_access'"))
-        assert migrate.current_revision(c) == "0107"
+        assert migrate.current_revision(c) == "0108"
         command.upgrade(cfg, "head")
         assert migrate.schema_diff(c) == []
 

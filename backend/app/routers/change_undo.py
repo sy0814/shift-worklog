@@ -16,9 +16,11 @@ router = APIRouter(prefix="/api/undo", tags=["undo"], route_class=StockRoute)
 Kind = Literal["spare", "part"]
 
 
-def _target(db, user, dept, kind, ident):
+def _target(db, user, dept, kind, ident, *, applying=False):
     if kind == "spare":
         spare_service.require(permissions.who(db, user), "spare.manage", dept)
+        if applying:
+            spare_service.lock_catalog(db, dept)
         return spare_service.get_part(db, ident, dept, lock=True)
     item = db.get(EquipmentPart, ident)
     return _part_for_write(db, user, item.equipment_id if item else 0, ident)[0]
@@ -35,7 +37,7 @@ def preview(kind: Kind, ident: int, change: str, db: Session = Depends(get_db), 
 @router.post("/{kind}/{ident}/{change}")
 def undo(kind: Kind, ident: int, change: str, db: Session = Depends(get_db), user: User = Depends(get_current_user),
          dept: int | None = Depends(get_dept)):
-    row = _target(db, user, dept, kind, ident)
+    row = _target(db, user, dept, kind, ident, applying=True)
     service.lock(db, row)
     plan = (service.undo_spare if kind == "spare" else service.undo_part)(db, user, row, change)
     commit(db)
