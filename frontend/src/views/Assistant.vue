@@ -60,7 +60,17 @@ function render(text) {
   const html = DOMPurify.sanitize(marked.parse(text || ''))
   return html.replace(/\[#(\d+)\]/g, '<a href="#" class="asst-task" data-id="$1">#$1</a>')
 }
-function onClick(e) {
+// docs：这条回答用到的资料。回答里的图纸名是链接 #doc-编号-页码，点了直接打开那一页
+function onClick(e, docs) {
+  const doc = e.target.closest('a[href^="#doc-"]')
+  if (doc) {
+    e.preventDefault()
+    const [, id, page] = doc.getAttribute('href').match(/^#doc-(\d+)(?:-(\d+))?$/) || []
+    const source = docs?.find((s) => s.type === 'doc' && s.id === Number(id))
+    if (source) viewSource({ ...source, page: page ? Number(page) : null })
+    else ElMessage.warning(t('asst.docGone'))
+    return
+  }
   const a = e.target.closest('a.asst-task')
   if (!a) return
   e.preventDefault()
@@ -124,8 +134,7 @@ onMounted(loadPast)
     <DocumentPreview ref="preview" />
     <FeishuLink />
     <div class="asst-hint">{{ t(props.company ? 'asst.companyHint' : 'asst.hint') }}{{ !props.company && auth.can('topology.edit') ? ' ' + t('prop.hint') : '' }}</div>
-    <!-- kb-ok: 点的是回答里的链接，链接自己能用键盘 -->
-    <div ref="box" class="asst-chat" @click="onClick">
+    <div ref="box" class="asst-chat">
       <div v-if="!msgs.length" v-rove class="asst-empty">
         <div class="asst-try">{{ t('asst.try') }}</div>
         <button v-for="ex in examples" :key="ex" type="button" class="asst-chip" @click="send(ex)">{{ ex }}</button>
@@ -133,7 +142,8 @@ onMounted(loadPast)
       <div v-for="(m, i) in msgs" :key="i" class="asst-msg" :class="[m.role, { err: m.error }]">
         <div v-if="m.role === 'user'" class="asst-bubble">{{ m.content }}</div>
         <div v-else class="asst-bubble">
-          <div class="asst-md" v-html="render(m.content)" />
+          <!-- kb-ok: 点的是回答里的链接，链接自己能用键盘 -->
+          <div class="asst-md" @click="onClick($event, m.sources)" v-html="render(m.content)" />
           <AiProposal v-if="m.proposal" v-model="m.proposal" :question-id="m.id" @open="openDevice" />
           <details v-if="m.sources?.length" :open="m.sources.length <= 5" class="asst-sources">
             <summary>{{ t('review.sources') }} ({{ m.sources.length }})</summary>
@@ -178,7 +188,7 @@ onMounted(loadPast)
         {{ p.question }}
       </summary>
       <!-- kb-ok: 同上，点的是链接 -->
-      <div class="asst-md" @click="onClick" v-html="render(p.status === 'ok' ? p.answer : p.error)" />
+      <div class="asst-md" @click="onClick($event, p.docs)" v-html="render(p.status === 'ok' ? p.answer : p.error)" />
       <AiProposal v-if="p.proposal" v-model="p.proposal" :question-id="p.id" @open="openDevice" />
     </details>
     </div>
@@ -210,7 +220,7 @@ onMounted(loadPast)
 .asst-md :deep(p) { margin: 4px 0; }
 .asst-md :deep(table) { border-collapse: collapse; display: block; overflow-x: auto; }
 .asst-md :deep(td), .asst-md :deep(th) { border: 1px solid var(--el-border-color); padding: 2px 6px; }
-.asst-md :deep(a.asst-task) { color: var(--el-color-primary); }
+.asst-md :deep(a.asst-task), .asst-md :deep(a[href^="#doc-"]) { color: var(--el-color-primary); }
 .asst-rate { margin-top: 4px; display: flex; gap: 4px; }
 .asst-rate button { border: 1px solid transparent; background: none; cursor: pointer; border-radius: 4px; opacity: .5; padding: 0 4px; }
 .asst-rate button.on { opacity: 1; border-color: var(--el-border-color); }
