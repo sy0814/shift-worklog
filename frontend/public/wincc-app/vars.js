@@ -23,7 +23,7 @@
     try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(b), guess: '' }; } catch { const g = A.code() === 'zh' ? 'gb18030' : 'windows-1250'; return { text: new TextDecoder(g).decode(b), guess: g }; }
   };
   /** 拆成行。变量名（第一列）原样保留，空格也算名字的一部分；其他列把连续空白并成一个。引号没配对就返回 null */
-  function split(text, sep) {
+  function split(text, sep, raw) { // raw：每一列都原样保留
     const rows = []; let row = [], cell = '', quoted = false; const end = () => { row.push(cell); cell = ''; };
     for (let i = 0; i < text.length; i++) {
       const c = text[i];
@@ -34,7 +34,7 @@
       else cell += c;
     }
     if (quoted) return null; if (cell || row.length) { end(); rows.push(row); }
-    return rows.map(r => r.map((x, i) => { x = x.replace(/^'(?=[=+\-@\t\r'])/, ''); return i ? x.replace(/\s+/g, ' ').trim() : x; })).filter(r => r.some(x => x.trim()));
+    return rows.map(r => r.map((x, i) => { x = x.replace(/^'(?=[=+\-@\t\r'])/, ''); return i && !raw ? x.replace(/\s+/g, ' ').trim() : x; })).filter(r => r.some(x => x.trim()));
   }
   const HEAD = { source: ['source'], text: ['comment', 'comments', '注释', '备注', '注解', 'kommentar', 'komentar', 'napomena'], name_zh: ['commentzh'], name_sr: ['commentsr'], name_en: ['commenten'], unit: ['unit', '单位', 'jedinica'], decimals: ['decimals'], lo: ['low'], hi: ['high'], lo_delay: ['lowdelay'], hi_delay: ['highdelay'], alarm: ['alarm'], active: ['active'] };
   const NAMES = ['itemid', 'name', 'tag', 'tagname', 'variable', 'variablename', 'varname', '名称', '变量', '变量名', '变量名称', '位号', 'naziv'];
@@ -61,7 +61,7 @@
   const num = s => /^[+-]?\d+([.,]\d+)?$/.test(s) ? Number(s.replace(',', '.')) : NaN;
   const YES = ['1', 'true', 'yes', 'da', '是'], NO = ['0', 'false', 'no', 'ne', '否'], NM = CS.map(c => 'name_' + c);
   const has = p => NM.some(k => p[k]);
-  V.split = split; // plc.js 也用
+  V.split = split; V.isName = s => NAMES.includes(fold(s.replace(/\[.*?\]/g, ''))); // plc.js 也用
   /** 先全表按原名对，剩下的再去掉前缀对；两边写了不同的服务器、去掉后有重名的都不猜。几行对上同一个点，这几行都不导入 */
   function pair(rows, at, col, src) {
     const exact = new Map(), loose = new Map(), used = new Map();

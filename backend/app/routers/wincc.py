@@ -221,7 +221,7 @@ def point_table(file: UploadFile, db: DB, w: Who, response: Response, plant_id: 
         raise HTTPException(422, "wincc excel too many rows") from None
     except ValueError:
         raise HTTPException(400, "invalid wincc excel file") from None
-    audit.log(db, user_id=uid, action="import", entity="wincc", entity_id="wincc_import",
+    audit.log(db, user_id=uid, action="import", entity="wincc", entity_id="wincc_plc_table",
               extra={"plant_id": pid, "count": sum(len(s["rows"]) for s in sheets)})
     db.commit()
     response.headers["Cache-Control"] = "no-store"

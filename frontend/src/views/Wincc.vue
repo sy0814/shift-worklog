@@ -41,41 +41,45 @@ const watcher = new ResizeObserver(fit)
 // 里面点了全屏：铺满整个窗口（安卓 App、iPhone 没有真全屏也能用），手机竖着拿时把画面转 90° 当横屏看
 const full = ref(false)
 const turn = ref(false)
+const MARK = `${Date.now()}-${Math.random()}` // 历史里只认这一次打开时压的，以前留下的不动
 let back = false // 从列表的「用在哪」跳到了画面，可以返回列表
-let popping = false // 正在退一条多余的历史，等 popstate（连着调两次 history.back() 可能只退一条）
+let popping = null // 正在退一条多余的历史，等 popstate（连着调两次 history.back() 可能只退一条）
+const push = (key) => history.pushState({ ...history.state, [key]: MARK }, '')
+const at = (key) => history.state?.[key] === MARK
 function setFull(on, wide) {
   // 压一条历史：手机按返回先退出全屏，不离开监控页
-  if (on && !full.value) history.pushState({ ...history.state, winccFull: true }, '')
+  if (on && !full.value) push('winccFull')
   full.value = on
   turn.value = on && !!wide
   trim()
 }
 function setBack(on) {
   // 也压一条：按返回先回到列表原来的位置
-  if (on && !back) history.pushState({ ...history.state, winccBack: true }, '')
+  if (on && !back) push('winccBack')
   back = on
   trim()
 }
 /** 全屏、返回列表已经用不上了，把压的历史一条条退掉 */
 function trim() {
-  const s = history.state || {}
-  if (popping || !((s.winccFull && !full.value) || (s.winccBack && !back))) return
-  popping = true
+  if (popping || !((at('winccFull') && !full.value) || (at('winccBack') && !back))) return
+  popping = {}
+  popping.done = new Promise((ok) => { popping.ok = ok })
   history.back()
 }
-async function onPop() {
-  popping = false
-  const s = history.state || {}
+function onPop() {
+  const own = popping
+  popping = null
   // 退掉的是上面弹窗那条历史时，当前这条还带着标记：不动
-  if (full.value && !s.winccFull) {
+  if (full.value && !at('winccFull')) {
     full.value = turn.value = false
     app()?.leaveFull()
-  } else if (back && !s.winccBack) {
-    back = false
-    // 里面开着弹窗（先关弹窗）或有没保存的改动：还留在画面上，把历史补回去
-    if (await app()?.goBack() === false && frame.value) setBack(true)
+  } else if (back && !at('winccBack')) {
+    // 先补回去再问里面：可能只关一层弹窗，或者还要确认没保存的改动。真的回到列表了，里面会发 wincc-back，再退掉
+    push('winccBack')
+    app()?.goBack(true)
   }
   trim()
+  own?.ok()
 }
 
 watch(locale, (l) => app()?.setLang(l))
@@ -99,7 +103,12 @@ async function switchPlant(id) {
   return true
 }
 onBeforeRouteUpdate((to) => switchPlant(Number(to.query.plant_id) || selected.value))
-function selectPlant(id) {
+async function selectPlant(id) {
+  // 换厂会改当前这条历史的网址：先把「返回列表」压的那条退掉，不然按返回会回到原来的厂
+  if (back) {
+    setBack(false)
+    await popping?.done
+  }
   if (route.name === 'wincc') router.replace({ query: { plant_id: id } })
   else switchPlant(id)
 }

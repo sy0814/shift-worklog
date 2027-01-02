@@ -10,7 +10,7 @@ import { workPlanText } from './workPlanning'
 // 只给程序用、对人没有意义的
 const SKIP = new Set(['source_lang', 'leftover_source_lang', 'discard_reason_lang', 'reply_lang', 'client_id'])
 // 只说改没改，不显示内容（密码、内部标记、服务器上的文件名）
-const OPAQUE = new Set(['default_password', 'ack_signature', 'avatar', 'photo', 'photo_path', 'api_key', 'secret'])
+const OPAQUE = new Set(['default_password', 'ack_signature', 'avatar', 'photo', 'photo_path', 'api_key', 'secret', 'plc_conn', 'plc_group', 'plc_address'])
 // 字段 → 名称表（后端 /audit/detail 的 names）
 const REF = {
   worker: ['worker_id', 'worker_ids', 'lead_worker_id', 'lead_worker', 'workers', 'lead'],

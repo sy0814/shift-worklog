@@ -204,11 +204,12 @@ const APP = (() => {
   // A.spot = 离开时列表的样子（pages.js 记、pages.js 恢复）；只在流程图里有效，去了别的页就作废。外层页面给它压一条浏览器历史，返回键也能用
   A.spot = null;
   A.leaveList = spot => { if (!!A.spot !== !!spot && parent !== window) parent.postMessage({ type: 'wincc-back', on: !!spot }, location.origin); A.spot = spot; };
-  /** 返回列表。开着弹窗时先关弹窗；没离开（弹窗、没保存的改动）返回 false */
-  A.goBack = async () => {
-    const top = [...document.querySelectorAll('dialog[open]')].pop(); if (top) { top.close(); return false; }
-    const spot = A.spot, tabs = A.offline ? ['list'] : A.disp.tabs(); if (!spot) return true;
-    await go(tabs.includes('list') ? 'list' : tabs[0], spot); return A.spot !== spot;
+  /** 返回列表。key = 按的返回键：上面开着弹窗、曲线窗、设备信息时先只关一层 */
+  A.goBack = async key => {
+    if (key) { const top = [...document.querySelectorAll('dialog[open]')].pop(); if (top) { top.close(); return; } if (A.twin?.isOpen()) { A.twin.close(); return; } if (A.closeInfo?.()) return; }
+    const spot = A.spot, tabs = A.offline ? ['list'] : A.disp.tabs(); if (!spot) return;
+    if (tabs.includes('list')) await go('list', spot); else { A.leaveList(null); await go(tabs[0]); } // 管理员刚把列表那一页关了
+    if (!A.spot) A.twin?.close();
   };
   A.backBtn = () => A.spot && h('button', { class: 'backBtn', title: t('wuBackTip'), onclick: () => A.goBack() }, '← ' + t('wuBack'));
   A.nav = 0;
@@ -218,7 +219,7 @@ const APP = (() => {
     if (tab !== 'flow') A.leaveList(null);
     if (tab !== 'flow') A.leaveFull?.(); // 全屏只给工艺流程图
     if (tab === 'trend') A.twin?.close(); const refocus = A.kb.keep();
-    A.cleanup?.(); A.cleanup = A.leave = A.onLive = A.onPoints = A.onTexts = null; A.tab = tab; drawTabs(); refocus(); const nav = ++A.nav, here = () => nav === A.nav && !A.denied, v = $('#view'); v.className = ''; v.replaceChildren();
+    A.cleanup?.(); A.cleanup = A.leave = A.onLive = A.onPoints = A.onTexts = A.closeInfo = null; A.tab = tab; drawTabs(); refocus(); const nav = ++A.nav, here = () => nav === A.nav && !A.denied, v = $('#view'); v.className = ''; v.replaceChildren();
     // here()：等服务器回答时用户已经切走了，旧页面就不能再画
     try { await A.pages[tab](v, arg, here); if (here()) refocus(); } catch (e) { if (!here()) return; v.replaceChildren(h('div', { class: 'empty' }, t('failed', { x: e.message }), h('div', { class: 'row' }, h('button', { onclick: () => go(tab, arg) }, t('retry'))))); }
   }

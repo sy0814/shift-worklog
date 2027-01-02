@@ -10,15 +10,15 @@
   const picked = () => L.off ? L.selOff : L.sel;
   A.pages.list = async (v, spot, here) => {
     const flow = A.offline || A.disp.tabs().includes('flow'); // 不给看流程图的就没有「用在哪」
-    if (!A.offline && !A.plc.ready) { await A.plc.load().catch(() => {}); if (!here()) return; } // 取不到不挡着看数据
-    let limit = spot?.limit || 200, rows = new Map(); const cols = A.disp.columns();
+    const again = !A.offline && A.plc.ready; if (!A.offline && !again) { await A.plc.load().catch(() => {}); if (!here()) return; } // 取不到不挡着看数据
+    let limit = spot?.limit || 200, rows = new Map(); let cols = A.disp.columns();
     const count = h('span', { class: 'muted' }), body = h('tbody'), more = h('button', { onclick: () => { limit += 200; build(); } }, t('loadMore')), trend = h('button', { class: 'primary', onclick: () => { if (picked().size > 8) A.toast(t('max8')); else A.go('trend', [...picked()]); } }), offBtn = h('button', { onclick: () => setActive().catch(A.fail) });
     const all = h('input', { type: 'checkbox', 'aria-label': t('pickAll'), title: t('pickAll'), onchange: e => { for (const id of rows.keys()) picked()[e.target.checked ? 'add' : 'delete'](id); build(); } });
     const q = h('input', { type: 'search', placeholder: t('search'), 'aria-label': t('search'), value: L.q, oninput: e => { L.q = e.target.value; limit = 200; build(); } });
-    const head = [!A.offline && all, ...cols.map(k => t(A.disp.COLS[k])), !A.offline && t('chkCol'), A.meta.can_edit && '', flow && ''].filter(x => x !== false);
+    const heads = () => [!A.offline && all, ...cols.map(k => t(A.disp.COLS[k])), !A.offline && t('chkCol'), A.meta.can_edit && '', flow && ''].filter(x => x !== false).map(x => h('th', { class: x === t('value') ? 'num' : '' }, x)), top = h('tr', {}, heads());
     const checked = h('span', { class: 'muted' });
     v.append(h('div', { class: 'row gap' }, q, select([['', t('all')], ...A.meta.sources.map(s => [s.code, srcName(s.code)])], L.src, x => { L.src = x; build(); }, { 'aria-label': t('sources') }), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.bad, onchange: e => { L.bad = e.target.checked; build(); } }), t('onlyBad')), !A.offline && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.todo, onchange: e => { L.todo = e.target.checked; limit = 200; build(); } }), t('chkOnly')), !A.offline && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: L.off, onchange: e => { L.off = e.target.checked; limit = 200; build(); } }), t('showOff')), count, !A.offline && checked, h('span', { class: 'grow' }), !A.offline && A.meta.can_export && h('button', { onclick: () => A.vars.save(match()).catch(A.fail) }, t('vExport')), A.meta.can_edit && !A.offline && [A.meta.can_import && h('button', { onclick: () => A.vars.open(() => { if (body.isConnected) build(); }) }, t('vImport')), A.meta.can_import && h('button', { onclick: () => A.plc.open(() => { if (body.isConnected) A.go('list'); }).catch(A.fail) }, t('plcTImport')), offBtn], !A.offline && trend),
-      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map((x, i) => h('th', { class: x === t('value') ? 'num' : '' }, x)))), body)), h('div', { class: 'row', style: 'margin-top:10px' }, more));
+      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, top), body)), h('div', { class: 'row', style: 'margin-top:10px' }, more));
     const wide = v.querySelector('.scroll');
     const problem = n => !n.fresh || n.over || n.out;
     const match = () => { const k = L.q.trim().toLowerCase(); return pool().filter(p => (!L.src || p.source === L.src) && (!k || [p.item_id, p.alias, p.name_zh, p.name_sr, p.name_en, ...(A.offline ? [] : A.plc.of(p.id))].some(s => s && s.toLowerCase().includes(k))) && (L.off || !L.bad || problem(A.now(p.id))) && (!L.todo || A.offline || !p.name_checked)); };
@@ -58,7 +58,9 @@
     }
     function fill() { for (const [id, c] of rows) { const n = A.now(id), k = n.q == null ? 'none' : !n.fresh && n.good ? 'none' : n.good ? 'good' : (n.q & 192) === 64 ? 'unc' : 'bad', lim = n.over || n.out, key = [n.v, n.q, n.at, k, n.over, n.out].join(); if (c.key === key) continue; c.key = key; c.val.textContent = n.fresh || n.v == null ? A.fmt(n.v, n.p) : `(${A.fmt(n.v, n.p)})`; c.tr.className = n.fresh ? '' : 'bad'; c.val.classList.toggle('over', !!n.over); c.val.classList.toggle('out', !n.over && !!n.out); /* 质量那一列可以不显示，报警要在数值上也看得出 */ c.q.replaceChildren(h('span', { class: 'pill ' + (n.over ? 'bad' : lim ? 'warn' : { good: 'good', bad: 'bad', unc: 'warn', none: '' }[k]) }, lim ? t('e_' + lim) : k === 'none' && n.q != null ? t('st_stale') : t('q_' + k))); c.at.textContent = A.time(n.at); } }
     A.kb.rove(body, 'input,button'); build(); if (spot) comeBack(spot);
-    if (!A.offline && A.plc.ready) A.plc.load().then(x => { if (x && here()) build(); }).catch(() => {}); // 别人可能刚导入过 A.onPoints = build; A.onLive = () => { if (L.bad && !L.off) { const now = match().slice(0, limit).map(p => p.id).join(); if (now !== [...rows.keys()].join()) { build(); return; } } fill(); };
+    // 别人可能刚导入过：列可能变多，刚回来的那一行还要亮着
+    const since = Date.now(); if (again) A.plc.load().then(x => { if (!x || !here()) return; cols = A.disp.columns(); top.replaceChildren(...heads()); build(); if (spot && Date.now() - since < 3000) comeBack(spot); }).catch(() => {});
+    A.onPoints = build; A.onLive = () => { if (L.bad && !L.off) { const now = match().slice(0, limit).map(p => p.id).join(); if (now !== [...rows.keys()].join()) { build(); return; } } fill(); };
   };
   function editPoint(p, done) {
     const plc = A.plc.of(p.id), was = Object.fromEntries(A.plc.KEYS.map((k, i) => [k, plc[i]])), o = { ...p, ...was }, id = k => 'pt_' + k, lab = k => h('label', { htmlFor: id(k) }, t({ name_zh: 'cZh', name_sr: 'cSr', name_en: 'cEn' }[k] || k)), inp = (k, more = {}) => [lab(k), h('input', { id: id(k), value: o[k] ?? '', maxLength: 120, ...more, oninput: e => { o[k] = e.target.value.trim(); } })], nmb = (k, more = {}) => [lab(k), A.number(o[k], x => { o[k] = x; }, { id: id(k), ...more })];
