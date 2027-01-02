@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session, selectinload
 from .config import get_settings
 from . import ai_changes, ai_terms, app_settings, departments, dispatch, knowledge, llm_config, outbound, permissions, planning_service
 from .routers import transfers
-from .wincc import monitor
+from .wincc import health, monitor
 from . import roster, spare_service, task_equipment, topology, topology_edit, translation_service, work_periods
 from .models import (ExperienceCard, HealthCase, Department, Equipment, EquipmentDoc, EquipmentPart, SpareBalance, SparePart, Task, Team, TopologyLedger,
                      Plant, User, Worker, Workshop, utcnow, WinccPoint)
@@ -372,8 +372,10 @@ def tool_past_cases(ctx: Ctx, equipment: str = "", keyword: str = "", days: int 
     from .routers.experience import _visible as readable  # 和经验卡页面同一个可见规则
     tz = get_settings().tz
     start = int(datetime.combine(since, datetime.min.time(), tz).timestamp())
-    for c in ctx.db.scalars(select(HealthCase).where(HealthCase.equipment_id.in_(devices), HealthCase.last_seen >= start)
-                            .order_by(HealthCase.last_seen.desc())):
+    # 通用模板的名称、键和复核内容只供站内查看。换回球磨机后也不能带出以前的卡。
+    for c in ctx.db.scalars(select(HealthCase).where(
+            HealthCase.equipment_id.in_(devices), HealthCase.last_seen >= start, HealthCase.template == "",
+            HealthCase.equipment_id.not_in(health.generic_devices())).order_by(HealthCase.last_seen.desc())):
         if not transfers.can_view(ctx.who, "wincc", c.plant_id):
             continue
         rule = HEALTH_RULES.get(c.rule, c.rule)
