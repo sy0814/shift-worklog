@@ -1,0 +1,221 @@
+"""补审 PR 208 / 210（Codex，2027-01-02）找出的问题：备件异常、撤销、搜索的范围和核对。a、b 同厂，c 是别的厂。"""
+import json
+from uuid import uuid4
+
+import pytest
+
+from app import alerts
+from app.db import SessionLocal
+from app.models import AuditLog, Equipment, SpareIssue, utcnow
+from .test_account_limits import custom, ok
+from .test_company_2b import equipment
+from .test_plant_scope import factory, person  # noqa: F401
+
+BASE = "/api/spares"
+
+
+@pytest.fixture(autouse=True)
+def quiet_health(monkeypatch):
+    monkeypatch.setattr(alerts, "current", lambda _now: [])
+
+
+def spare(client, site, **kw):
+    return ok(client.post(BASE, headers=site.h, json=dict(name={"zh": "轴承"}, **kw)))
+
+
+def add_part(client, h, eid, **kw):
+    return ok(client.post(f"/api/equipment/{eid}/parts", headers=h, json=dict(name={"zh": "部件"}) | kw))[-1]
+
+
+def rows(client, h, **params):
+    return ok(client.get(BASE + "/issues", headers=h, params=dict(status="all", page_size=200) | params))["items"]
+
+
+def find(client, h, **raw):
+    return next(r for r in rows(client, h) if all(r["raw"].get(k) == v for k, v in raw.items()))
+
+
+def self_check(client, h):
+    ok(client.post(BASE + "/self-check", headers=h))
+
+
+def edit(client, h, s, **body):
+    r = client.patch(f"{BASE}/{s['id']}", headers=h, json=body)
+    ok(r)
+    return r.headers["X-Change-Id"]
+
+
+def refused(r, status, detail):
+    assert (r.status_code, r.json()["detail"]) == (status, detail), r.text
+
+
+def plant_machine(plant):
+    """没有车间、也没标全公司共用的设备（本厂共用）。"""
+    with SessionLocal.begin() as db:
+        e = Equipment(code=uuid4().hex[:8], name_zh="泵", source_lang="zh", plant_id=plant, created_by=1, updated_by=1)
+        db.add(e)
+        db.flush()
+        return e.id
+
+
+def test_search_cannot_probe_other_parts(client, admin_h, factory):  # noqa: F811
+    a, _, c, *_ = factory
+    p = add_part(client, c.h, equipment(client, c)["id"], name={"zh": "机密件"})
+    h = person(a.team, custom(client, admin_h, **{"equipment.view": "plant", "spare.view": "dept", "spare.manage": "dept"})).h
+    for raw in (dict(object_type="equipment_part", object_id=p["id"]), dict(object_type="equipment_part", equipment_id="abc")):
+        ok(client.post(BASE + "/issues", headers=h, json=dict(problem="人工记的", raw=raw)))
+    assert not rows(client, h, q="机密件")
+    assert len(rows(client, h, q="人工记的")) == 2
+    mine = add_part(client, a.h, equipment(client, a)["id"], name={"zh": "本厂件"}, model="S-1")
+    self_check(client, a.h)
+    assert [r["raw"]["object_id"] for r in rows(client, h, q="本厂件")] == [mine["id"]]
+
+
+def test_self_check_links_are_fixed_and_scope_follows_the_real_machine(client, admin_h, factory):  # noqa: F811
+    a, *_ = factory
+    machine, other = equipment(client, a)["id"], equipment(client, a)["id"]
+    add_part(client, a.h, machine, model="SECRET1")
+    self_check(client, a.h)
+    row = find(client, a.h, model="SECRET1")
+    url = f"{BASE}/issues/{row['id']}"
+    for value in (None, other):
+        refused(client.patch(url, headers=a.h, json=dict(equipment_id=value)), 409, "self-check issue links are fixed")
+    # 旧页面每次都带上原来的关联：照常能存备注
+    assert ok(client.patch(url, headers=a.h, json=dict(note="看过", spare_id=None, equipment_id=machine)))["note"] == "看过"
+    # 以前已经被改掉关联的：看不到原设备的人照样看不到
+    with SessionLocal.begin() as db:
+        db.get(SpareIssue, row["id"]).equipment_id = None
+    h = person(a.team, custom(client, admin_h, **{"equipment.view": "none", "spare.view": "dept", "spare.manage": "dept"})).h
+    assert all(r["id"] != row["id"] for r in rows(client, h))
+    assert client.post(url + "/recheck", headers=h).status_code == client.get(url + "/explain", headers=h).status_code == 404
+    assert ok(client.post(url + "/recheck", headers=a.h))["issue"]["equipment_id"] == machine
+
+
+def test_undo_leaves_other_plants_alone(client, admin_h, factory):  # noqa: F811
+    a, b, c, *_ = factory
+    eid = plant_machine(a.plant)
+    p = add_part(client, admin_h, eid, model="XP-1")
+    spares = {u.dept: spare(client, u, model="XP-1") for u in (b, c)}
+    for u in (b, c):
+        self_check(client, u.h)
+    far = find(client, c.h, object_id=spares[c.dept]["id"], check_code="no_part")
+    ok(client.patch(f"{BASE}/issues/{far['id']}", headers=c.h, json=dict(status="resolved")))
+    with SessionLocal.begin() as db:
+        db.get(SpareIssue, far["id"]).ack_signature = None
+    x = client.patch(f"/api/equipment/{eid}/parts/{p['id']}", headers=admin_h, json=dict(quantity=1, model="XP-2"))
+    self_check(client, b.h)
+    near = find(client, b.h, object_id=spares[b.dept]["id"], check_code="no_part")
+    assert near["status"] == "open"
+    ok(client.post(f"/api/undo/part/{p['id']}/{x.headers['X-Change-Id']}", headers=admin_h))
+    status = lambda u, r: next(y["status"] for y in rows(client, u.h) if y["id"] == r["id"])  # noqa: E731
+    assert (status(b, near), status(c, far)) == ("resolved", "resolved")
+
+
+def test_candidates_use_the_same_range_and_rights_as_the_check(client, admin_h, factory):  # noqa: F811
+    a, _, c, manager, _ = factory
+    near = plant_machine(a.plant)
+    for eid in (near, plant_machine(c.plant)):
+        add_part(client, admin_h, eid, model="QQ-100")
+    spare(client, a, model="QQ-101")
+    self_check(client, a.h)
+    row = find(client, a.h, check_code="no_part")
+    for h in (admin_h | a.h, manager.h):
+        found = ok(client.get(f"{BASE}/issues/{row['id']}/explain", headers=h))["candidates"]
+        assert [(x["part"]["equipment"]["id"], x["part"]["can_manage"]) for x in found] == [(near, True)]
+
+
+def test_unit_and_minimum_must_fit(client, factory):  # noqa: F811
+    a = factory[0]
+    s = spare(client, a, model="m", unit="piece", minimum_qty=1)
+    change = edit(client, a.h, s, unit="m")
+    low = edit(client, a.h, s, minimum_qty=1.5)
+    detail = "spare minimum does not fit unit"
+    refused(client.post(f"/api/undo/spare/{s['id']}/{change}", headers=a.h), 409, detail)
+    refused(client.patch(f"{BASE}/{s['id']}", headers=a.h, json=dict(unit="piece")), 409, detail)
+    now = ok(client.get(f"{BASE}/{s['id']}", headers=a.h))
+    assert (now["unit"], float(now["minimum_qty"])) == ("m", 1.5)
+    ok(client.post(f"/api/undo/spare/{s['id']}/{low}", headers=a.h))
+    ok(client.post(f"/api/undo/spare/{s['id']}/{change}", headers=a.h))
+    # 反方向：先改掉小数，再改单位，撤销最低库存也要核对
+    t = spare(client, a, model="n", unit="m", minimum_qty=1.5)
+    low = edit(client, a.h, t, minimum_qty=2)
+    edit(client, a.h, t, unit="piece")
+    refused(client.post(f"/api/undo/spare/{t['id']}/{low}", headers=a.h), 409, detail)
+
+
+def test_old_machine_translation_does_not_hide_a_manual_edit(client, factory):  # noqa: F811
+    a = factory[0]
+    s = spare(client, a, model="tr")
+    def translated():  # noqa: E306
+        with SessionLocal.begin() as db:
+            db.add(AuditLog(entity="spare_part", entity_id=str(s["id"]), action="translate", new_value=json.dumps({"name_en": "Pump"})))
+    body = dict(name={"zh": "新"}, expected=dict(name={"zh": "轴承"}))
+    translated()
+    edit(client, a.h, s, name={"zh": "轴承", "en": "Pump"})
+    refused(client.patch(f"{BASE}/{s['id']}", headers=a.h, json=body), 409, "record changed by others")
+    translated()  # 最后一次是系统补的：照常能存
+    edit(client, a.h, s, **body)
+
+
+def test_list_and_explain_show_the_same_spare(client, factory):  # noqa: F811
+    a = factory[0]
+    machines = [equipment(client, a)["id"] for _ in range(2)]
+    one, two = [spare(client, a, model=f"m{i}", equipment_ids=[e]) for i, e in enumerate(machines)]
+    for e in machines:
+        ok(client.patch(f"/api/equipment/{e}", headers=a.h, json=dict(is_active=False)))
+    self_check(client, a.h)
+    row = find(client, a.h, check_code="equipment_mapping", object_id=one["id"])
+    refused(client.patch(f"{BASE}/issues/{row['id']}", headers=a.h, json=dict(spare_id=two["id"])), 409, "self-check issue links are fixed")
+    with SessionLocal.begin() as db:  # 合并重复备件后 spare_id 会换成保留的那个
+        db.get(SpareIssue, row["id"]).spare_id = two["id"]
+    now = find(client, a.h, check_code="equipment_mapping", object_id=one["id"])
+    shown = ok(client.get(f"{BASE}/issues/{row['id']}/explain", headers=a.h))
+    assert [e["id"] for e in now["invalid_equipment"]] == [e["id"] for e in shown["equipment"]] == [machines[0]]
+    r = ok(client.post(BASE + "/issues/batch", headers=a.h, json=dict(ids=[row["id"]], action="unlink", note="核对")))
+    assert (r["changed"], r["skipped"]) == (0, 1)
+
+
+def test_deleted_records_are_found_and_cannot_be_undone(client, admin_h, factory):  # noqa: F811
+    a = factory[0]
+    s = spare(client, a, model="d")
+    edit(client, a.h, s, name={"zh": "独名备件"})
+    machine = equipment(client, a)
+    p = add_part(client, a.h, machine["id"])
+    assert client.delete(f"{BASE}/{s['id']}", headers=a.h).status_code == 204
+    assert client.delete(f"/api/equipment/{machine['id']}/parts/{p['id']}", headers=a.h).status_code == 204
+    search = lambda q: [(i["entity"], i["action"]) for i in ok(client.get("/api/audit", headers=admin_h, params=dict(q=q)))["items"]]  # noqa: E731
+    assert ("spare_part", "delete") in search("独名备件")
+    assert ("equipment_part", "delete") in search(machine["code"])
+
+
+def test_reused_ids_are_not_the_same_record(client, admin_h, factory):  # noqa: F811
+    """SQLite 会把删掉的最大编号给新建的用；用补一条删除记录来模拟，两种数据库都能测。"""
+    a = factory[0]
+    machine = equipment(client, a)["id"]
+    s = spare(client, a, model="r", equipment_ids=[machine])
+    change = edit(client, a.h, s, equipment_ids=[], model="r2")
+    def deleted(entity, ident):  # noqa: E306
+        with SessionLocal.begin() as db:
+            db.add(AuditLog(entity=entity, entity_id=str(ident), action="delete", user_id=1, old_value="{}"))
+    url = f"/api/undo/spare/{s['id']}/{change}"
+    deleted("equipment", machine)
+    plan = ok(client.get(url, headers=a.h))
+    assert plan["missing"] == 1 and [x["field"] for x in plan["changes"]] == ["model"]
+    deleted("spare_part", s["id"])
+    refused(client.post(url, headers=a.h), 404, "change not found")
+
+
+def test_people_who_moved_to_another_plant_are_not_named(client, admin_h, factory):  # noqa: F811
+    a, _, c, *_ = factory
+    h = person(a.team, custom(client, admin_h, **{"spare.view": "dept"})).h
+    for unit, shown in ((c, False), (a, True)):
+        who = person(unit.team)
+        with SessionLocal.begin() as db:
+            row = SpareIssue(department_id=a.dept, source_key=f"check:workers:worker:{who.id}:role_missing", origin="self_check",
+                             visibility="department", category="system", problem="角色不存在", note="", status="open",
+                             created_by=1, updated_by=1, created_at=utcnow(), updated_at=utcnow(),
+                             raw=dict(module="workers", object_type="worker", object_id=who.id, check_code="role_missing"))
+            db.add(row)
+            db.flush()
+            ident = row.id
+        assert bool(ok(client.get(f"{BASE}/issues/{ident}/explain", headers=h))["object"]) is shown

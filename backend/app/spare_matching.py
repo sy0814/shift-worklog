@@ -192,7 +192,9 @@ def plan(rows, public, parts, equipment, previous, choices, replace, err, stamp)
     for code, (row, view) in targets.items():
         data, part = row["data"], parts.get(code)
         unit = data.get("unit", part.unit if part else "piece")
-        minimum = Decimal(data.get("minimum_qty", "0"))
+        # 只改单位时，按现有的最低库存核对（和确认时一样）
+        kept = part.minimum_qty if part and unit != part.unit else "0"
+        minimum = Decimal(str(data.get("minimum_qty", kept)))
         if unit in INTEGER_UNITS and minimum != minimum.to_integral_value():
             row["errors"].append(err("integer"))
         added, removed = _changes(data, part, not row["generated"], replace)

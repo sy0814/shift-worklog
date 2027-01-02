@@ -80,17 +80,36 @@ def lock(db, row):
     db.expire(row)
 
 
-def _translations(db, entity, ident, after=0):
-    """系统自动补的译名：[{列: 译文}]，按时间顺序。"""
-    rows = db.scalars(select(AuditLog.new_value).where(
-        AuditLog.entity == entity, AuditLog.entity_id == str(ident), AuditLog.action == "translate",
-        AuditLog.user_id.is_(None), AuditLog.id > after).order_by(AuditLog.id))
-    return [json.loads(value) for value in rows if value]
+def _filled_by_system(db, entity, ident):
+    """返回 check(栏目, 语言, 现在的值)：这个译名是不是系统补的，中间没有人再动过。
+    从最近的操作记录往回找第一条动过这一列的；以前翻译过一样的文字不算。"""
+    rows = None
+
+    def check(field, lang, now):
+        nonlocal rows
+        if rows is None:
+            rows = list(db.scalars(select(AuditLog).where(AuditLog.entity == entity, AuditLog.entity_id == str(ident))
+                                   .order_by(AuditLog.id.desc())))
+        column = f"{field}_{lang}"
+        for r in rows:
+            if r.field == column:
+                return False
+            if r.action == "translate" and r.user_id is None:
+                filled = json.loads(r.new_value or "{}")
+                if column in filled:
+                    return (filled[column] or "") == now
+            elif r.field is None:
+                old, new = ((json.loads(v or "{}").get(field) or {}).get(lang) or "" for v in (r.old_value, r.new_value))
+                if old != new:
+                    return False
+        return False
+
+    return check
 
 
 def check_expected(db, entity, row, expected, current):
     """expected：编辑窗口打开时的原值，只有要改的栏目。期间被人改过就拒绝；系统补上空着的译名不算。"""
-    filled = None
+    filled = _filled_by_system(db, entity, row.id)
     for field, value in expected.items():
         if field not in TRI:
             if not same(field, value, current[field]):
@@ -100,9 +119,7 @@ def check_expected(db, entity, row, expected, current):
             before, now = (value or {}).get(l) or "", current[field].get(l) or ""
             if before == now:
                 continue
-            if filled is None:
-                filled = _translations(db, entity, row.id)
-            if before or not any(t.get(f"{field}_{l}") == now for t in filled):
+            if before or not filled(field, l, now):
                 raise conflict()
 
 
@@ -118,20 +135,31 @@ def _rows(db, user, entity, ident, change):
         raise HTTPException(403, "only the person who made the change can undo it")
     if db.scalar(select(AuditLog.id).where(*scope, AuditLog.extra["undo_of"].as_string() == change).limit(1)):
         raise HTTPException(409, "change already undone")
+    if _deleted(db, entity, {ident}, rows[-1].id):
+        raise HTTPException(404, "change not found")
     return rows
 
 
-def _target(db, entity, ident, rows, old, saved, current):
-    """核对现在的值还是那次保存的值（加上之后系统补的译名），返回要恢复成的样子。"""
+def _deleted(db, entity, ids, after):
+    """这次修改以后删过的编号。SQLite 会把删掉的编号给新建的用，同一个编号不一定还是原来那个。"""
+    return {int(i) for i in db.scalars(select(AuditLog.entity_id).where(
+        AuditLog.entity == entity, AuditLog.action == "delete", AuditLog.id > after,
+        AuditLog.entity_id.in_([str(i) for i in ids])))} if ids else set()
+
+
+def _target(db, entity, ident, old, saved, current):
+    """核对现在的值还是那次保存的值（之后系统补的译名不算改过），返回要恢复成的样子。"""
     fields = changed_fields(old, saved)
-    expected = {f: dict(saved[f] or {}) if f in TRI else saved[f] for f in fields}
-    for filled in _translations(db, entity, ident, after=rows[-1].id):
-        for column, value in filled.items():
-            field, _, lang = column.rpartition("_")
-            if field in TRI and field in expected:
-                expected[field][lang] = value
-    if any(not same(f, expected[f], current[f]) for f in fields):
-        raise conflict()
+    filled = _filled_by_system(db, entity, ident)
+    for f in fields:
+        if f not in TRI:
+            if not same(f, saved[f], current[f]):
+                raise conflict()
+            continue
+        for l in LANGS:
+            now = current[f].get(l) or ""
+            if now != ((saved[f] or {}).get(l) or "") and not filled(f, l, now):
+                raise conflict()
     return {**current, **{f: old[f] for f in fields}}
 
 
@@ -139,7 +167,7 @@ def spare_plan(db, user, part, change):
     rows = _rows(db, user, SPARE, part.id, change)
     old, saved = json.loads(rows[0].old_value), json.loads(rows[0].new_value)
     current = spare_service.snapshot(part)
-    target = _target(db, SPARE, part.id, rows, old, saved, current)
+    target = _target(db, SPARE, part.id, old, saved, current)
     # 只核对本次增删。预览和执行都按当前权限重新查，不在冲突信息里带出设备。
     changed = set(old["equipment_ids"]) ^ set(saved["equipment_ids"])
     if changed and equipment_access.hidden_ids(db, permissions.who(db, user), changed):
@@ -147,6 +175,8 @@ def spare_plan(db, user, part, change):
     # 适用设备：只放回这次修改确实去掉的（当时就关联着，停用、别的车间的也放回）；已经不存在的放不回
     removed = set(old["equipment_ids"]) - set(saved["equipment_ids"])
     found = machines(db, [old, saved, current])
+    for i in _deleted(db, "equipment", removed, rows[0].id):
+        found.pop(i, None)
     missing = len(removed - found.keys()) + len((rows[0].extra or {}).get("dropped_missing") or [])
     target["equipment_ids"] = [i for i in target["equipment_ids"] if i in found]
     return {"current": current, "target": target, "changes": describe(current, target, found), "missing": missing,
@@ -172,7 +202,7 @@ def part_plan(db, user, part, change):
     if names:
         old["name"], saved["name"] = names["old"], names["new"]
     current = part_snapshot(part)
-    target = _target(db, PART, part.id, rows, old, saved, current)
+    target = _target(db, PART, part.id, old, saved, current)
     return {"current": current, "target": target, "changes": describe(current, target, {}), "missing": 0}
 
 
@@ -209,6 +239,8 @@ def undo_spare(db, user, part, change):
             part.minimum_qty = Decimal(target[field])
         else:
             setattr(part, field, target[field])
+    if {"unit", "minimum_qty"} & set(fields):
+        spare_service.check_minimum(part)
     part.updated_by, part.updated_at = user.id, utcnow()
     db.flush()
     audit.log(db, user_id=user.id, action="undo", entity=SPARE, entity_id=part.id, old=plan["current"],
@@ -220,11 +252,7 @@ def undo_spare(db, user, part, change):
 
 
 def _matching_spares(db, part, machine):
-    query = select(SparePart).where(SparePart.is_active.is_(True), spare_service.current_catalog())
-    if machine.department_id is not None:
-        query = query.where(SparePart.department_id == machine.department_id)
-    found = part_match.parts_by_spare(db.scalars(query), [(part, machine)])
-    return {sid for sid, links in found.items() if links}
+    return {s.id for s in part_match.spares_by_part(db, [part], machine).get(part.id, [])}
 
 
 def undo_part(db, user, part, change):
@@ -243,7 +271,7 @@ def undo_part(db, user, part, change):
                       extra={"undo_of": change})
     db.flush()
     spares |= _matching_spares(db, part, machine)
-    # 全厂共用设备的部件会影响各车间的备件
+    # 全厂共用设备的部件会影响本厂各车间的备件
     owners = {}
     for sid, dept in db.execute(select(SparePart.id, SparePart.department_id).where(SparePart.id.in_(spares))):
         owners.setdefault(dept, []).append(sid)

@@ -11,7 +11,7 @@ import json
 import math
 import re
 
-from sqlalchemy import or_, select
+from sqlalchemy import String, and_, case, cast, or_, select
 
 from . import alerts, audit, equipment_access, migrate, part_match, permissions, spare_service, spare_duplicates
 from .models import (Department, Equipment, Project, Role, SpareBalance, SpareEquipment, SpareIssue,
@@ -56,10 +56,17 @@ def visible_query(who, dept):
     elif not who.is_ops:
         query = query.where(business_issue())
     if equipment_access.view_plants(who) is not None:
+        def seen(column, ids, existing):
+            return or_(column.is_(None), column.in_(ids), ~column.in_(existing))  # 设备已删掉的照旧能看
+
+        # 部件异常另按原始数据里的设备核对：关联设备以前可以人工改掉（2027-01-02 起自检的不能改）。
+        # raw 可以是任意内容，按文字比较，不转成数字。
+        origin = case((and_(SpareIssue.origin == "self_check", SpareIssue.raw["object_type"].as_string() == "equipment_part"),
+                       cast(SpareIssue.raw["equipment_id"].as_string(), String)))
+        text = cast(Equipment.id, String)
         # 自检原始数据里也有部件名称和型号。列表、搜索、计数、详情和批量处理共用此范围。
-        query = query.where(or_(SpareIssue.equipment_id.is_(None),
-                                SpareIssue.equipment_id.in_(equipment_access.ids(who)),
-                                ~SpareIssue.equipment_id.in_(select(Equipment.id))))  # 设备已删掉的照旧能看
+        query = query.where(seen(SpareIssue.equipment_id, equipment_access.ids(who), select(Equipment.id)),
+                            seen(origin, equipment_access.ids(who).with_only_columns(text), select(text)))
     return query
 
 
@@ -135,15 +142,18 @@ def upsert_issue(db, user, dept, *, source_key, category, problem, note="", orig
 
 
 def outputs(db, rows, who):
+    # 「适用设备包含停用……」说的是 raw 里的备件；合并重复备件后 spare_id 会改成保留的那个，不能按它查
+    mapping = {r.id: r.raw.get("object_id") for r in rows if single_check(r) and r.raw.get("check_code") == "equipment_mapping"}
     parts = {part.id: part for part in db.scalars(select(SparePart).where(
-        SparePart.id.in_({r.spare_id for r in rows if r.spare_id is not None})))}
+        SparePart.id.in_({r.spare_id for r in rows if r.spare_id is not None} | set(mapping.values()))))}
+    mapping = {r.id: mapping[r.id] for r in rows if r.id in mapping and mapping[r.id] in parts
+               and parts[mapping[r.id]].department_id == r.department_id}
     equipment = {item.id: item for item in db.scalars(select(Equipment).where(
         equipment_access.visible(who), Equipment.id.in_({r.equipment_id for r in rows if r.equipment_id is not None})))}
     people = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(
         {ident for r in rows for ident in (r.created_by, r.updated_by, r.resolved_by) if ident is not None}))).all())
-    # 「适用设备包含停用……」：列表里直接写明现在是哪几台、什么情况（用户 2026-12-31）
-    mapping = {r.id for r in rows if single_check(r) and r.raw.get("check_code") == "equipment_mapping" and r.spare_id in parts}
-    links = spare_service.equipment_links(db, [parts[i] for i in {r.spare_id for r in rows if r.id in mapping}], who) if mapping else {}
+    # 列表里直接写明现在是哪几台、什么情况（用户 2026-12-31）
+    links = spare_service.equipment_links(db, [parts[i] for i in set(mapping.values())], who) if mapping else {}
     fields = ("equipment_ids", "inactive_equipment_ids")
     hidden = equipment_access.hidden_ids(db, who, (
         eid for row in rows if row.origin == "self_check" for key in fields for eid in row.raw.get(key, [])))
@@ -159,7 +169,7 @@ def outputs(db, rows, who):
                       "technical_parameters": part.technical_parameters, "manufacturer": part.manufacturer} if part else None,
             "equipment": {"id": machine.id, "code": machine.code, "name": spare_service.tri(machine, "name"),
                           "source_lang": machine.source_lang} if machine else None,
-            "invalid_equipment": [e for e in links[row.spare_id] if not e["usable"]] if row.id in mapping else [],
+            "invalid_equipment": [e for e in links[mapping[row.id]] if not e["usable"]] if row.id in mapping else [],
             "created_at": spare_service.as_utc(row.created_at), "updated_at": spare_service.as_utc(row.updated_at),
             "resolved_at": spare_service.as_utc(row.resolved_at),
             "created_by_name": people.get(row.created_by, ""), "updated_by_name": people.get(row.updated_by, ""),

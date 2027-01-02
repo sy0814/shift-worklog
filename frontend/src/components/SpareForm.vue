@@ -8,6 +8,7 @@ import FixHint from './FixHint.vue'
 import PartPhotoRead from './PartPhotoRead.vue'
 import { localText } from '../i18n'
 import { offerUndo, photoSaved, raiseUndo } from '../undo'
+import { useAuth } from '../stores/auth'
 import { confirmLeave } from '../unsaved'
 import { isBlank, norm, partMatches } from '../spareMatch'
 import { linkedEquipmentName, linkedEquipmentState, noteWithMetadata, requireStockOnline, spareEquipmentLabel, spareName, visibleSpareNote } from '../spareUi'
@@ -17,6 +18,7 @@ const props = defineProps({ part: { type: Object, default: null }, fixes: { type
 // conflict：期间被别人改过、没有保存，列表要刷新，重新打开才是最新内容
 const emit = defineEmits(['saved', 'done', 'conflict'])
 const { t, locale } = useI18n()
+const auth = useAuth()
 const form = reactive({})
 const editor = ref()
 const equipment = ref([]), saving = ref(false), photo = ref(null), fileInput = ref(), savedPart = ref(null)
@@ -41,11 +43,13 @@ async function scrollToField(field) {
   editor.value?.$el.querySelector(`[data-field="${field}"]`)?.scrollIntoView({ block: 'center' })
 }
 // 适用设备里已经停用、别的车间、全厂共用或不存在的：写明是哪台、什么情况；后端不接受，要人工点「去掉」，不悄悄删（用户 2026-12-31）
-const links = ref([]), linksLoaded = ref(false), dropped = ref(false)
+const links = ref([]), linksLoaded = ref(false), linksFailed = ref(false), dropped = ref(false)
 const invalidLinks = computed(() => links.value.filter(e => !e.usable && (e.states.includes('missing') ? !dropped.value : form.equipment_ids?.includes(e.id))))
 const linkText = e => linkedEquipmentName(e, t) + (linkedEquipmentState(e, t) ? `（${linkedEquipmentState(e, t)}）` : '')
 // 已选的不一定在下拉列表里（列表只有在用的设备）：名称先用备件自带的，查到关联情况后带上状态
 const known = computed(() => new Map([...((savedPart.value || props.part)?.equipment || []), ...equipment.value, ...links.value].map(e => [e.id, e])))
+// 下拉里只列保存时后端接受的：本车间的，和全公司共用的
+const selectable = computed(() => equipment.value.filter(e => e.department_id === auth.dept || e.company_shared))
 const removeEquipment = id => { form.equipment_ids = form.equipment_ids.filter(x => x !== id) }
 function dropInvalid() {
   const ids = new Set(invalidLinks.value.map(e => e.id))
@@ -59,7 +63,7 @@ watch(visible, async open => {
   Object.assign(form, { code: p?.code || '', name: localText(p?.name || {}, p?.source_lang).text, model: p?.model || '', technical_parameters: p?.technical_parameters || '', manufacturer: p?.manufacturer || '', order_number: p?.order_number || '', unit: p?.unit || 'piece', minimum_qty: Number(p?.minimum_qty || 0), equipment_ids: [...(p?.equipment_ids || [])], note: visibleSpareNote(p?.note || {}, p?.source_lang), is_active: p?.is_active ?? true, deletePhoto: false, no_part_note: p?.no_part_note || '' })
   if (!p && props.preset) { form.name = localText(props.preset.name || {}).text; form.model = props.preset.model || ''; form.manufacturer = props.preset.manufacturer || '' }
   links.value = []
-  linksLoaded.value = false
+  linksLoaded.value = linksFailed.value = false
   dropped.value = false
   initial = { lang: locale.value, name: form.name, note: form.note }
   photo.value = null
@@ -70,13 +74,23 @@ watch(visible, async open => {
   await nextTick()
   editor.value?.$el.scrollTo(0, 0)
   if (props.fixes.length) scrollToField(props.fixes[0].field)
-  const [machines, linked] = await Promise.all([api.get('/equipment'), p ? api.get(`/spares/${p.id}/equipment-links`) : null])
-  if (session_ !== opened) return
-  equipment.value = machines.data
-  links.value = linked?.data || []
-  linksLoaded.value = true
-  if (props.fixes.length) scrollToField(props.fixes[0].field)
+  if (await loadLinks() && props.fixes.length) scrollToField(props.fixes[0].field)
 })
+// 没查到关联情况前不知道有没有无效设备，所以不能保存；没查到可以重试
+async function loadLinks() {
+  const session_ = opened, p = props.part
+  linksFailed.value = false
+  try {
+    const [machines, linked] = await Promise.all([api.get('/equipment'), p ? api.get(`/spares/${p.id}/equipment-links`) : null])
+    if (session_ !== opened) return false
+    equipment.value = machines.data
+    links.value = linked?.data || []
+    return linksLoaded.value = true
+  } catch { // 接口错误已经提示
+    if (session_ === opened) linksFailed.value = true
+    return false
+  }
+}
 const valid = computed(() => form.name?.trim() && form.model?.trim() && Number.isFinite(form.minimum_qty) && form.minimum_qty >= 0)
 const text = v => (v ?? '').trim()
 // 和打开时比，改了哪几栏（结构同后端 change_undo.describe）
@@ -140,7 +154,8 @@ const createBody = () => ({
 let asking = false
 async function save() {
   if (!valid.value || saving.value || asking || reading.value || !requireStockOnline(t)) return
-  if (invalidLinks.value.some(e => e.code)) {
+  if (props.part && !linksLoaded.value) return
+  if (invalidLinks.value.length) {
     ElMessage.warning({ message: t('spare.alert.explain.dropFirst'), duration: 6000 })
     scrollToField('equipment')
     return
@@ -213,9 +228,10 @@ async function save() {
           <template #tag="{ data }">
             <el-tag v-for="item in data" :key="item.value" type="info" size="small" closable disable-transitions class="spf-machine" :class="{ 'is-off': known.get(item.value)?.usable === false }" @close="removeEquipment(item.value)">{{ known.get(item.value) ? linkText(known.get(item.value)) : item.currentLabel }}</el-tag>
           </template>
-          <el-option v-for="e in equipment" :key="e.id" :value="e.id" :label="spareEquipmentLabel(e)" />
+          <el-option v-for="e in selectable" :key="e.id" :value="e.id" :label="spareEquipmentLabel(e)" />
         </el-select>
         <FixHint :fix="fixOf('equipment')" :ok="fixDone('equipment')" />
+        <div v-if="linksFailed" class="spf-invalid">{{ t('spare.alert.explain.failed') }} <el-button size="small" @click="loadLinks">{{ t('spare.alert.explain.retry') }}</el-button></div>
         <div v-if="invalidLinks.length" class="spf-invalid">
           <p>{{ t('spare.alert.explain.invalidTitle') }}</p>
           <ul><li v-for="e in invalidLinks" :key="e.id">{{ linkText(e) }}</li></ul>
@@ -236,7 +252,7 @@ async function save() {
       <el-checkbox v-model="form.is_active">{{ t('spare.enabled') }}</el-checkbox>
       <p class="spf-hint">{{ t('spare.newPartHint') }}</p>
     </el-form>
-    <template #footer><el-button @click="close">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="saving" :disabled="!valid || reading" @click="save">{{ t('common.save') }}</el-button></template>
+    <template #footer><el-button @click="close">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="saving" :disabled="!valid || reading || (!!part && !linksLoaded)" @click="save">{{ t('common.save') }}</el-button></template>
   </el-dialog>
   <ChangesDialog ref="changesDialog" />
 </template>
