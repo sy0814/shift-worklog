@@ -759,6 +759,7 @@ class Variable(BaseModel):
     dec: StrictInt | None = Field(None, ge=0, le=6)
     mul: Num | None = None
     pos: Num | None = Field(None, ge=0, le=100)  # 物料计位置，占仓宽的百分比
+    bit: StrictInt | None = Field(None, ge=0, le=31)  # 状态环：点是状态字，只看这一位
     show: StrictBool = False
 
 

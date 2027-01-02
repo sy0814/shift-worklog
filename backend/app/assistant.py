@@ -315,12 +315,26 @@ def tool_search_tasks(ctx: Ctx, keyword: str = "", equipment: str = "", worker: 
     return {"total": total, "items": _rows(ctx, tasks), **({"note": "; ".join(notes)} if notes else {})}
 
 
+def _plain_titles(ctx: Ctx):
+    """给模型看的资料标题：下划线连着的姓名、编号拆开，出口才认得出来脱敏。有下划线时才读名单，一次查询只读一遍。"""
+    clean = None
+
+    def plain(title: str) -> str:
+        nonlocal clean
+        if ctx.mask or "_" not in title:  # 外部接口有自己的遮盖
+            return title
+        clean = clean or outbound.file_names()
+        return clean(title)
+
+    return plain
+
+
 def tool_equipment_history(ctx: Ctx, equipment: str, days: int = 180) -> dict:
     es = ctx.history_equipment(equipment)
     if not es:
         return {"note": f"no equipment matches '{equipment}'"}
     since = ctx.now.date() - timedelta(days=max(7, min(int(days or 180), 1095)))
-    out = []
+    out, plain = [], _plain_titles(ctx)
     for e in es:
         base = _visible(ctx, select(Task).options(selectinload(Task.workers))).where(
             task_equipment.matches([e.id]), Task.shift_date >= since, Task.status != "handed_over")
@@ -343,7 +357,7 @@ def tool_equipment_history(ctx: Ctx, equipment: str, days: int = 180) -> dict:
         for doc in ctx.db.scalars(select(EquipmentDoc).where(
                 EquipmentDoc.equipment_id == e.id, EquipmentDoc.is_active.is_(True))):
             source = doc_source(doc, e.code, ctx.lang)
-            docs.append({"title": source["title"], "link": f"#doc-{doc.id}"})
+            docs.append({"title": plain(source["title"]), "link": f"#doc-{doc.id}"})
             ctx.sources[("doc", doc.id, None)] = source
         out.append({
             "code": e.code, "plant_id": e.plant_id, "name": _l(e, "name", ctx.lang), "area": _l(e, "area", ctx.lang), "model": e.model,
@@ -535,6 +549,17 @@ def plain_doc_links(answer: str) -> str:
     return _REFERENCE.sub(lambda m: re.sub(r"\\([\\\[\]])", r"\1", m["label"]) if m["doc"] else m[0], answer)
 
 
+def _plain_links(answer: str, plain) -> str:
+    """历史回答里资料链接的标题是原文，再发出去前和工具结果一样处理。"""
+    def replace(m):
+        if not m["doc"]:
+            return m[0]
+        a, b = m.start("label") - m.start(), m.end("label") - m.start()
+        return m[0][:a] + plain(m["label"]) + m[0][b:]
+
+    return _REFERENCE.sub(replace, answer)
+
+
 def _hide_points(ctx: Ctx, text: str) -> str:
     """历史回答里换回过的点名，再发出去前去掉。"""
     known = set()
@@ -646,10 +671,9 @@ def tool_search_documents(ctx: Ctx, query: str = "", equipment: str = "") -> dic
         ctx.sources[("doc", h["doc_id"], h["page"])] = {
             "type": "doc", "id": h["doc_id"], "title": h["doc"], "filename": h["filename"],
             "equipment": h["equipment"], "page": h["page"]}
-    if not ctx.mask and any("_" in h["doc"] + h["filename"] for h in hits):  # 外部接口有自己的遮盖
-        clean = outbound.file_names()
-        for h in hits:
-            h["doc"], h["filename"] = clean(h["doc"]), clean(h["filename"])
+    plain = _plain_titles(ctx)
+    for h in hits:
+        h["doc"], h["filename"] = plain(h["doc"]), plain(h["filename"])
     more = len(used) > DOC_EQUIPMENT
     notes = []
     if total:
@@ -1114,9 +1138,13 @@ def ask(ctx: Ctx, question: str, history: list[dict]) -> tuple[str, int]:
         raise AssistantError("closed for external AI services")
     model, extra = cfg.use("assistant")
     messages = [{"role": "system", "content": _system(ctx)}]
+    plain = _plain_titles(ctx)
     for m in history[-HISTORY_TURNS * 2:]:
         if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str):
-            content = m["content"][:2000]
+            content = m["content"]
+            if m["role"] == "assistant":  # 先处理再截断，链接截成半条就认不出了
+                content = _plain_links(content, plain)
+            content = content[:2000]
             messages.append({"role": m["role"], "content": _hide_points(ctx, content) if m["role"] == "assistant" else content})
     messages.append({"role": "user", "content": question})
     tokens = 0

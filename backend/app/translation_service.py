@@ -13,7 +13,7 @@ import httpx
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from . import audit, equipment_parts, llm_config, task_equipment, translations, translator
+from . import audit, equipment_parts, llm_config, outbound, task_equipment, translations, translator
 from .config import get_settings
 from .db import SessionLocal, begin_sqlite_write
 from .drawing_pdf import CJK
@@ -489,7 +489,8 @@ def translate_doc(doc_id: int) -> None:
                 EquipmentDoc.id != doc_id, *(func.trim(col) != "" for col in cols)).limit(1)).first()
         values = dict(zip(missing, cached)) if cached else {}
         if not values:
-            tr = translate_text(title, shared=True)
+            # 标题常是文件名：下划线连着的姓名先拆开，发出去时才认得出来脱敏
+            tr = translate_text(outbound.file_names()(title) if "_" in title else title, shared=True)
             values = {lang: getattr(tr, lang) for lang in missing}
         with SessionLocal() as db:
             begin_sqlite_write(db)

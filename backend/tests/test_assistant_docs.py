@@ -2,10 +2,11 @@
 
 import json
 
+import httpx
 import pytest
 from sqlalchemy import event, select
 
-from app import assistant, feishu_chat
+from app import assistant, feishu_chat, outbound, translation_service
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import AiQuestion, AppSetting, EquipmentDoc, EquipmentDocChunk, User
@@ -174,3 +175,39 @@ def test_bare_reference_keeps_single_page():
 
     assert assistant._document_links(ctx(None, 12), "See doc 4, page 12.") == "See [Demo](#doc-4-12), page 12."
     assert assistant._document_links(ctx(3, 12), "See doc 4.") == "See [Demo](#doc-4)."
+
+
+def test_titles_with_names_are_masked_every_round(client, leader_h, equip, monkeypatch):
+    """下划线连着的姓名（虚构）：设备历史、追问带上的历史回答、翻译标题，发出去的都不能有真名。"""
+    title, sent = "manual_Demo_Probni.pdf", []
+    monkeypatch.setattr(outbound, "_people", lambda: (["Demo Probni"], []))
+    monkeypatch.setattr(get_settings(), "deepseek_api_key", "test-key")
+    did = drawing(equip)
+    with SessionLocal.begin() as db:
+        doc = db.get(EquipmentDoc, did)
+        doc.title = doc.title_en = doc.filename = title
+        doc.title_zh = doc.title_sr = None
+    replies = [{"tool_calls": [{"id": "1", "type": "function", "function": {
+        "name": "equipment_history", "arguments": json.dumps({"equipment": equip["code"]})}}]},
+        {"content": f"See doc {did}"}, {"content": "ok"}]
+
+    def answer(request):
+        sent.append(request.content.decode())
+        return httpx.Response(200, json={"choices": [{"message": replies.pop(0)}]})
+
+    monkeypatch.setattr(translation_service, "client_factory", lambda: httpx.Client(transport=httpx.MockTransport(answer)))
+    url = "/api/assistant/ask"
+    got = ok(client.post(url, headers=leader_h, json={"question": "Which manuals?", "lang": "en"}))
+    assert got["answer"] == f"See [{title}](#doc-{did})"  # 用户看到的仍是原标题
+    long = "x" * 1970 + got["answer"]  # 截断处正好落在链接里
+    for text in (got["answer"], long):
+        replies[:] = [{"content": "ok"}]
+        ok(client.post(url, headers=leader_h, json={"question": "And then?", "lang": "en", "history": [
+            {"role": "user", "content": "Which manuals?"}, {"role": "assistant", "content": text}]}))
+    assert len(sent) == 4 and f"#doc-{did}" in sent[1] and f"#doc-{did}" in sent[2]
+    assert not [s for s in sent if "probni" in s.lower()]
+
+    sent.clear()
+    replies[:] = [{"content": json.dumps({"zh": "手册", "sr": "Uputstvo", "en": "Manual"})}] * 3
+    translation_service.translate_doc(did)
+    assert sent and not [s for s in sent if "probni" in s.lower()]
