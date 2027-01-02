@@ -130,12 +130,14 @@
 
   // ---- 找设备 ----
   const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  /** 结果列表：上下键一条条走，第一条再往上回到搜索框 */
+  const arrows = (out, box) => { out.onkeydown = e => { const k = { ArrowDown: 'nextElementSibling', ArrowUp: 'previousElementSibling' }[e.key]; if (!k) return; e.preventDefault(); const n = document.activeElement.closest('li')?.[k]; (n ? n.querySelector('button') : k[0] === 'p' ? box : null)?.focus(); }; };
   M.find = () => {
     const all = A.flow.all().flatMap(s => A.flow.parts(s).filter(it => A.flow.label(it) || A.flow.sigs(it).length).map(it => ({ s, it, name: A.flow.label(it), key: fold([it.label_zh, it.label_sr, it.label_en, ...A.texts.words(it, 'label_'), A.flow.kindOf(it), ...A.flow.sigs(it).flatMap(([, id, , w]) => w || [A.byId.get(id).item_id, A.name(A.byId.get(id))])].filter(Boolean).join(' ')) })));
     const out = h('ul', { class: 'found-list' }), more = h('p', { class: 'muted imSum' }), box = h('input', { type: 'search', placeholder: t('findHint'), 'aria-label': t('find'), oninput: draw, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) out.querySelector('button')?.click(); else if (e.key === 'ArrowDown') { e.preventDefault(); out.querySelector('button')?.focus(); } } });
     const only = h('select', { 'aria-label': t('state'), onchange: draw }, [['', 'all'], ['fault', 's_fault'], ['na', 's_na'], ['run', 's_run'], ['stop', 's_stop'], ['wait', 'waiting']].map(([k, l]) => h('option', { value: k }, t(l))));
     const d = A.dialog(t('find'), h('div', {}, h('div', { class: 'row findBar' }, box, only), out, more), [[t('close'), '', null]]);
-    out.onkeydown = e => { const k = { ArrowDown: 'nextElementSibling', ArrowUp: 'previousElementSibling' }[e.key]; if (!k) return; e.preventDefault(); const n = document.activeElement.closest('li')?.[k]; (n ? n.querySelector('button') : k[0] === 'p' ? box : null)?.focus(); };
+    arrows(out, box);
     function draw() {
       const words = fold(box.value).split(/\s+/).filter(Boolean), f = only.value, hit = all.filter(x => words.every(w => x.key.includes(w)) && (!f || (f === 'wait' ? x.it.wait : A.flow.shown(x.it) === f)));
       const q = words.join(' '), rank = x => { const n = fold(x.name); return !q || n === q ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : 3; }; hit.sort((a, b) => rank(a) - rank(b));
@@ -143,5 +145,26 @@
       more.textContent = hit.length ? t('findN', { x: hit.length }) : t('findNone');
     }
     draw(); box.focus();
+  };
+
+  // ---- 变量用在哪 ----
+  /** 哪些画面的哪些设备用到这个点：[{ s 画面, it 设备, name, how 怎么用的 }] */
+  const usesOf = id => A.flow.all().flatMap(s => A.flow.parts(s).map(it => {
+    const how = [...A.flow.sigs(it).filter(r => r[1] === id).map(r => t(r[0]) + (r[2] != null ? ' #' + r[2] : '')), ...(it.vars || []).filter(v => v.point === id).map(v => `${t('vars')}${A.texts.pick(v, 'label_') ? ' ' + A.texts.pick(v, 'label_') : ''}`)];
+    return how.length && { s, it, name: s.data.panel && !it.pts ? A.panel.nameOf(s.data.items, it) : A.flow.title(s, it), how: [...new Set(how)].join(', ') };
+  }).filter(Boolean));
+  /** 列表里点「用在哪」：只有一处直接跳过去，几处先列出来。跳过去不放大、不开小窗，这张画面里用到它的地方都闪黄框。here() = 还停在列表上；连着点几个，只认最后一个 */
+  let asked = 0;
+  M.where = async (p, still) => {
+    const my = ++asked, here = () => my === asked && still(), was = JSON.stringify(A.disp.mine);
+    await A.flow.load(here); const fresh = JSON.stringify(A.disp.mine) !== was;
+    if (fresh && !A.offline) A.drawTabs(); if (!here()) return; const tabs = A.disp.tabs();
+    if (fresh || (!A.offline && !tabs.includes('flow'))) { A.toast(t('wuView')); await A.go(tabs.includes('list') ? 'list' : tabs[0]); return; } // 管理员刚改过显示设置：流程图可能不给看了，先按新设置重画
+    const uses = usesOf(p.id), jump = x => !A.offline && !A.disp.tabs().includes('flow') ? A.go(A.tab) /* 弹窗开着时流程图被关了 */ : A.go('flow', { screen: x.s.id, item: x.it.id, marks: { point: p.id, ids: uses.filter(u => u.s === x.s).map(u => u.it.id) }, keep: true });
+    if (!uses.length) { A.toast(t('wuNone'), 5000); return; }
+    if (uses.length === 1) { await jump(uses[0]); return; }
+    const out = h('ul', { class: 'found-list' }, uses.map(x => h('li', {}, h('button', { onclick: () => { d.close(); jump(x); } }, h('i', { class: 'st ' + A.flow.shown(x.it) }), h('b', {}, x.name), h('span', { class: 'muted' }, `${A.disp.title(x.s)} · ${x.how}`)))));
+    const d = A.dialog(t('wuBtn'), h('div', {}, h('p', {}, h('b', {}, A.pshow(p))), out, h('p', { class: 'muted imSum' }, t('findN', { x: uses.length }))), [[t('close'), '', null]]);
+    arrows(out); out.querySelector('button').focus();
   };
 })();
