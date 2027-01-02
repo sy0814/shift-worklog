@@ -437,6 +437,115 @@ def test_personal_data_and_codes(client, leader_h, issue):
     assert not query(client, key, "documents", query="王_试")["results"]
 
 
+def test_latin_name_parts_and_search(client, issue):
+    with SessionLocal.begin() as db:
+        user = db.scalar(select(User).filter_by(username="t1_leader1"))
+        w = db.get(Worker, user.worker_id)
+        w.name = user.full_name = "Probni Petrović"  # 同一人在名册和账号里各出现一次
+        eid = device(db, w.department_id, "PU-101", filename="Petrovic_Probni.pdf",
+                     content="motor: PETROVIĆ PROBNI / probni petrovic / Petrović")
+        task = _task(db, w.team_id, [w], equipment_id=eid,
+                     content="由Petrović检修，Probni / PETROVIC / petrovic / probni / Probnica")
+        task.leftover_zh = "x " * 98 + "Petrović"  # 摘录上限 200 字，不能只截出姓名的一部分。
+    h = bearer(issue())
+    for path, field, term in (("tasks", "keyword", "Petrović"), ("tasks", "keyword", "查pEtROvic的任务"),
+                              ("tasks", "keyword", "popravio PROBNI"), ("tasks", "team", "petrović probni"),
+                              ("documents", "query", "petrovic"), ("equipment-history", "equipment", "PROBNI"),
+                              ("spares", "keyword", "Petrovic Probni")):
+        r = client.get(EXT + "/" + path, headers=h, params={field: term})
+        assert r.status_code == 422 and r.json() == {"detail": "names are hidden in this api"}, term
+    item = query(client, h, "tasks")["items"][0]
+    code, = item["workers"]
+    assert item["content"] == f"由{code}检修，{code} / {code} / petrovic / probni / Probnica"
+    assert item["leftover"] == "x " * 98 + code
+    doc = query(client, h, "documents", query="motor")["results"][0]
+    assert doc["filename"] == f"{code}.pdf"
+    assert doc["text"] == f"motor: {code} / {code} / {code}"
+
+
+def test_shared_parts_and_serbian_spellings(rollback_case):
+    with SessionLocal.begin() as db:
+        a, b, c = Worker(name="Đorđe Šarić"), Worker(name="Čeda Šarić"), Worker(name="Ana De Žutić")
+        db.add_all([a, b, c])
+        db.flush()
+        mask = api_privacy.Mask(db, 1)
+        first, second = mask.worker(a.id), mask.worker(b.id)
+        for word in ("Đorđe", "Djordje", "Dorde", "DJORDJE SARIC", "saric dorde", "Šarić Đorđe"):
+            assert mask.forbidden(word.lower())
+            assert mask.text(word) == first
+        for sep in ("", " \n", ".", "_", "-"):
+            assert mask.text(f"saric{sep}djordje") == first
+        assert mask.text("Čeda / Ceda / Saric Ceda") == f"{second} / {second} / {second}"
+        assert mask.text("Šarić / SARIC / šarić / saric") == "［人名］ / ［人名］ / šarić / saric"
+        for word in ("stanica", "kanal", "analiza"):  # 里面有 Ana，不是人名
+            assert not mask.forbidden(word) and mask.text(word) == word
+        for word in ("ŠARIĆ", "saric", "ceda", "Ana", "Žutić", "zutic"):
+            assert mask.forbidden(word)
+        assert mask.text("Ana / Zutic Ana De") == f"{mask.worker(c.id)} / {mask.worker(c.id)}"
+        assert not mask.forbidden("De") and mask.text("De") == "De"
+
+
+def test_latin_parts_with_initials_and_alias_collisions(rollback_case):
+    with SessionLocal.begin() as db:
+        w = Worker(name="Iva-Mira T. Đukić")
+        db.add(w)
+        u = db.scalar(select(User).filter_by(username="t1_leader1"))
+        u.full_name, u.username = "Vera Djukic", "vera"
+        other = db.scalar(select(User).filter_by(username="t2_leader1"))
+        other.username = "veradjukic-"  # 比另一个人连写的姓名多一个字符，长的优先。
+        db.flush()
+        mask = api_privacy.Mask(db, 1)
+        a, b = mask.worker(w.id), mask.worker(u.worker_id)
+        assert mask.text("Iva / Mira / Đukić / Dukic") == f"{a} / {a} / {a} / {a}"
+        assert mask.text("Djukic / Djukic Vera / vera") == f"［人名］ / {b} / {b}"
+        assert mask.text("veradjukic / veradjukic-") == f"{b} / {mask.worker(other.worker_id)}"
+        assert mask.text("dukic iva-mira t.") == a
+        for word in ("iva", "MIRA", "đukić", "dukic", "Djukic"):
+            assert mask.forbidden(word)
+        assert not mask.forbidden("T")
+
+
+def test_generic_short_names_and_numeric_logins(rollback_case):
+    with SessionLocal.begin() as db:
+        short = Worker(name="李", employee_no="9")
+        db.add_all([short, Worker(name="X"), Worker(name="ß"), Worker(name=" ADMINISTRATOR "), Worker(name="系统管理员")])
+        for i, login in enumerate(("7", "12", "34567"), start=1):
+            u = db.scalar(select(User).filter_by(username=f"t{i}_leader1"))
+            u.username = login
+            if login == "12":
+                u.full_name = login
+            db.get(Worker, u.worker_id).employee_no = f"NEW-{i}"  # 已改工号，登录名还是旧的
+        db.flush()
+        mask = api_privacy.Mask(db, 1)
+        assert mask.worker(short.id).startswith("NAME_")
+        for word in ("Admin", "administrator", "管理员", "系统管理员", "李", "X", "ß"):
+            assert not mask.forbidden(word) and mask.text(word) == word
+        assert mask.text("7 台、9 台、12 台，PU-34567") == "7 台、9 台、12 台，PU-34567"
+        assert mask.text("工号7、工号：9、工号: 12、34567") == "工号［工号］、工号：［工号］、工号: ［工号］、［工号］"
+        assert mask.forbidden("34567") and mask.forbidden("工号12")
+
+
+def test_latin_parts_keep_chinese_names_device_codes_and_enums(client, issue):
+    with SessionLocal.begin() as db:
+        w, zh = Worker(name="Pump Fault Done"), Worker(name="王测试")
+        db.add_all([w, zh])
+        eid = device(db, 1, "PUMP-101")
+        e = db.get(Equipment, eid)
+        e.name_zh, e.model = "Pump 泵", "PUMP M1"
+        task = _task(db, 1, [w, zh], equipment_id=eid, content="王测试 / Wang Ceshi / 测试 / Wang / Ceshi / pump")
+        task.lead_worker_id = zh.id
+    h = bearer(issue())
+    eq = query(client, h, "equipment-history", equipment="101")["equipment"][0]
+    item, = eq["recent"]
+    cn = item["lead"]
+    assert cn in item["workers"] and item["content"] == f"{cn} / {cn} / 测试 / Wang / Ceshi / pump"
+    other, = set(item["workers"]) - {cn}
+    assert eq["code"] == "PUMP-101" and item["equipment"] == f"PUMP-101 {other} 泵"
+    assert eq["name"] == f"{other} 泵" and eq["model"] == f"{other} M1"
+    assert item["kind"] == "fault" and item["status"] == "done" and eq["by_kind"] == {"fault": 1}
+    assert query(client, h, "tasks", keyword="测试")["total"] == 1
+
+
 def test_full_json(client, issue, monkeypatch):
     monkeypatch.setattr(assistant, "run_tool", lambda *_: pytest.fail("外部接口不能走模型的字符串出口"))
     with SessionLocal.begin() as db:

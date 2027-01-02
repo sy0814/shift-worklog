@@ -2,6 +2,7 @@
 
 import hmac
 import re
+import unicodedata
 from collections import Counter
 
 from pypinyin import lazy_pinyin
@@ -13,6 +14,9 @@ from .models import User, Worker
 
 _CONTACT = re.compile("|".join(f"(?P<{k}>{p})" for k, p in outbound._PATTERNS))
 _HAN = re.compile(pseudonym._CJK.pattern + "+")
+_PLAIN = str.maketrans("čćšž", "ccsz")
+_JOINERS = "_.-"
+_SEPARATOR = rf"(?:\s+|[{re.escape(_JOINERS)}])"
 _WORD = "A-Za-z0-9À-ž"
 # equipment 字符串由 _equipment_label 在拼接前单独脱敏名称，避免误伤位号。
 _FIXED = {"status", "kind", "shift", "unit", "result", "fault_category", "date", "shift_date", "since", "equipment"}
@@ -24,25 +28,50 @@ def _normal(s):
     return compact if " " in word and _HAN.fullmatch(compact) else word
 
 
-def _aliases(db):
-    names, numbers, people = {}, set(), set()
+def _spellings(name):
+    plain = name.translate(_PLAIN)
+    return {name, plain.replace("đ", "dj"), plain.replace("đ", "d")}
 
-    def add(value, person):
-        word = _normal(value)
-        if person:
-            people.add(person)
-        # 同名的人在人员字段按各自身份区分，正文无法判断时不归给其中任何一个。
-        if word and names.setdefault(word, person) != person:
-            names[word] = None
+
+def _latin_words(name):
+    # 复姓和中间名缩写里也会有连字符、撇号或点。
+    words = re.split(r"[- .’']+", name.strip("."))
+    if all(word.isalpha() for word in words) and all(
+            unicodedata.name(c, "").startswith("LATIN ") for word in words for c in word):
+        return words
+    return ()
+
+
+def _add(aliases, value, person):
+    word = _normal(value)
+    if len(value.strip()) < 2 or word in outbound._GENERIC:
+        return
+    # 同名的人在人员字段按各自身份区分，正文无法判断时不归给其中任何一个。
+    if aliases.setdefault(word, person) != person:
+        aliases[word] = None
+
+
+def _aliases(db):
+    names, singles, numbers, people = {}, {}, set(), set()
 
     for wid, name, number in db.execute(select(Worker.id, Worker.name, Worker.employee_no)):
-        add(name, f"w{wid}")
+        person = f"w{wid}"
+        people.add(person)  # 即使名字不适合在正文中匹配，人员字段也要有代号。
+        _add(names, name, person)
         if number and number.strip():
             numbers.add(_normal(number))
     for uid, wid, name, login in db.execute(select(User.id, User.worker_id, User.full_name, User.username)):
         person = f"w{wid}" if wid else f"u{uid}"
-        add(name, person)
-        add(login, person)
+        people.add(person)
+        _add(names, name, person)
+        login = login.strip()
+        if login.isdecimal():  # 改工号后登录名可能还是旧工号
+            numbers.add(login)
+        else:
+            _add(names, login, person)
+    for number in numbers:
+        if number.isdecimal():  # 显示名也可能与数字登录名相同
+            names.pop(number, None)
     for name, person in list(names.items()):
         variants = {name}
         if pseudonym._CJK.search(name):
@@ -54,20 +83,46 @@ def _aliases(db):
                     parts.add(" ".join(lazy_pinyin(name[start:])))
                 for part in parts:
                     variants.update((f"{family} {part}", f"{part} {family}"))
+        elif words := _latin_words(name):
+            variants = _spellings(name)
+            if " " in name:
+                given, family = name.rsplit(" ", 1)
+                variants.update(_spellings(f"{family} {given}"))
+                # 只拆原有的拉丁字母姓名，不拆中文名生成的拼音。
+                for part in words:
+                    if len(part) >= 3:
+                        for spelling in _spellings(part):
+                            _add(singles, spelling, person)
         for variant in variants:
             if " " in variant:
-                for sep in (" ", "", "_", "-", "."):
-                    add(variant.replace(" ", sep), person)
-    return names, numbers, people
+                for sep in (" ", "", *_JOINERS):
+                    _add(names, variant.replace(" ", sep), person)
+            elif variant != name:
+                _add(names, variant, person)
+    # 恰好也是完整姓名、登录名或工号的词，正文仍须不分大小写地脱敏。
+    parts_only = singles.keys() - names.keys() - numbers
+    for part, person in singles.items():
+        if part not in numbers:
+            _add(names, part, person)
+    return names, numbers, people, parts_only
 
 
 def _pattern(words):
+    # 两段姓名共用一个分隔符分支，按实际写法查代号。连写的短一位，仍按原长度排序。
+    joined, covered = set(), set()
+    for word in words:
+        if word.count(" ") == 1:
+            forms = {word.replace(" ", sep) for sep in _JOINERS}
+            if forms <= words:
+                joined.add(word)
+                covered.update(forms)
     # 按首字分组，避免扫描长段落时每个位置都遍历整份名册。同一位置先匹配长名字。
     groups = {}
-    for word in sorted(words, key=lambda x: (-len(x), x)):
+    for word in sorted(words - covered, key=lambda x: (-len(x), x)):
         # PDF 提取的文字里，连续汉字之间常夹着空格或换行。
+        sep = _SEPARATOR if word in joined else r"\s+"
         tail = ("".join(r"\s*" + c for c in word[1:]) if _HAN.fullmatch(word)
-                else re.escape(word[1:]).replace(r"\ ", r"\s+"))
+                else re.escape(word[1:]).replace(r"\ ", sep))
         groups.setdefault(word[0], []).append(tail)
     if not groups:
         return "(?!)"
@@ -77,7 +132,7 @@ def _pattern(words):
 
 class Mask:
     def __init__(self, db, user_id):
-        self.names, numbers, people = _aliases(db)
+        self.names, numbers, people, self.parts_only = _aliases(db)
         words = set(self.names) | numbers
         chinese = {s for s in words if pseudonym._CJK.search(s)}
         digits = {s for s in words if s.isdecimal()}
@@ -86,7 +141,6 @@ class Mask:
         self.people = re.compile(
             rf"{_pattern(chinese)}|(?<![{_WORD}]){_pattern(latin)}(?![{_WORD}])"
             rf"|(?<![{_WORD}.-]){_pattern(digits)}(?![{_WORD}-]|\.\d)", re.I)
-        self.latin = latin
         self.short = {n for n in numbers if n.isdecimal() and len(n) < 3 and n not in self.names}
         key = hmac.digest(get_settings().secret_key.encode(), f"api:{user_id}".encode(), "sha256")
         # 在整份名册里决定短码长度。相同前缀双方都用长码，与查询顺序无关。
@@ -99,8 +153,8 @@ class Mask:
         return self.codes[f"w{worker_id}"]
 
     def forbidden(self, term):
-        word = _normal(term)
-        return self.people.search(word) is not None or any(s in word for s in self.latin if len(s) >= 3)
+        # 按整词判断：名册里有 Ana 时，stanica、kanal 这些词照样能搜。
+        return self.people.search(_normal(term)) is not None
 
     def _matches(self, s):
         matches = list(_CONTACT.finditer(s))
@@ -118,6 +172,8 @@ class Mask:
                 yield m, outbound._PLACEHOLDER[kind]
                 continue
             word = _normal(m[0])
+            if word in self.parts_only and not m[0][0].isupper():
+                continue
             if word in self.short and not s[:m.start()].endswith(outbound._LABELS):
                 continue
             code = self.codes.get(self.names.get(word))

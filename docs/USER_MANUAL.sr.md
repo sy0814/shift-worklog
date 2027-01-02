@@ -850,6 +850,7 @@ Vidite samo podešavanja koja možete da menjate. Poslovna administracija preduz
   2. Poslovni administrator u „Uloge i prava → AI” daje ulogama pravo „Ključevi za spoljni pristup”.
   3. Ko ima pravo, klikne na svoje ime gore desno → „Moji ključevi za pristup”, unese namenu, izabere šta sme da se pretražuje i koliko ključ važi, pa klikne „Napravi”. Ključ se prikazuje samo jednom, zato ga odmah kopirajte i sačuvajte. Poslovni administrator ključ može da napravi i na ovoj strani.
   - Vidi se najviše ono što vaš nalog sme da vidi. Umesto imena i matičnih brojeva stoje šifre, a pretraga po imenu nije moguća.
+  - Nadimci, pogrešno napisana imena i matični brojevi od jedne ili dve cifre bez oznake ne mogu da se prepoznaju, pa ostaju vidljivi.
   - **Rezultati se predaju AI alatu koji povežete.** Povezujte samo lokalni model ili servis koji je firma odobrila.
   - Ključ koji više ne koristite opozovite dugmetom „Opozovi”; odmah prestaje da radi. Isključivanjem spoljnog pristupa odmah prestaju da rade svi ključevi.
   - Instalacija i upotreba programa: `client/README.md` (na kineskom).
