@@ -106,7 +106,7 @@
     const point = i => i.bind?.[bindKey(i)] ?? null, waiting = i => i.wait?.[bindKey(i)];
     const used = () => lines.flatMap(l => l.cells.filter(Boolean).map(point)).filter(x => x != null);
     const drop = (o, k) => { if (o.wait) { delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; } };
-    function setPoint(i, id) { const k = bindKey(i); i.bind ||= {}; drop(i, k); delete i.bind[k + 'Bit']; if (k === 'value') delete i.bind.mul; if (id == null) delete i.bind[k]; else i.bind[k] = id; }
+    function setPoint(i, id) { const k = bindKey(i); i.bind ||= {}; drop(i, k); if (i.bind[k + 'Bit'] != null && i.bind[k] !== id) delete i.bind[k === 'fault' ? 'invF' : 'inv']; /* 反转是跟着那一位的，换了点就不留 */ delete i.bind[k + 'Bit']; if (k === 'value') delete i.bind.mul; if (id == null) delete i.bind[k]; else i.bind[k] = id; }
     const size = type => DRAW.size(type);
     function newCell(l, n) {
       const [w, hh] = size('value'), y = Math.max(20, ...lines.flatMap(x => x.items).map(i => i.y + i.h + 6)), i = { id: A.flow.newId(), type: 'value', x: 40 + (m0.grid ? 200 + n * (w + 12) : 0), y: l.items[0]?.y ?? y, w, h: hh, bind: {}, ...(gid != null ? { g: gid } : {}), ...(m0.grid ? { col: m0.cols[n], row: l.row ?? 0 /* 已有的行照它的行号；新行确定时再编号 */ } : {}) };

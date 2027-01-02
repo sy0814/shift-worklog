@@ -54,7 +54,7 @@ LABELS = {
     "fault_bit": ("故障", "kvar", "fault"),
     "back_bit": ("反转", "obrnut smer", "reverse"),
     "now_on": ("当前动作：", "Trenutno aktivno: ", "Active now: "),
-    "both_ends": ("（开、关同时到位，信号不对）", " (oba kraja odjednom, pogrešan signal)", " (open and closed at once, wrong signal)"),
+    "both_ends": ("开、关同时到位，信号不对：", "Oba kraja odjednom, pogrešan signal: ", "Open and closed at once, wrong signal: "),
     "none_on": ("当前没有动作的信号", "Nema aktivnih signala", "No signal active now"),
     "run_min": ("运行 {n} 分钟", "rad {n} min", "ran {n} min"),
     "start_n": ("启动 {n} 次", "pokretanja: {n}", "starts: {n}"),
@@ -212,10 +212,13 @@ def _word_text(row, lang):
     def active(bit, invert):
         return bool(word >> bit & 1) != invert
 
-    on = list(dict.fromkeys(
-        name + (LABELS["both_ends"][i] if shut and active(*shut) else "")
-        for bit, invert, name, *shut in row["bits"] if active(bit, invert)))
-    return LABELS["now_on"][i] + "、".join(on) if on and lang == "zh" else LABELS["now_on"][i] + ", ".join(on) if on else LABELS["none_on"][i]
+    on, wrong = {}, {}  # 开、关同时到位的单列，不算在动作
+    for bit, invert, name, *shut in row["bits"]:
+        if active(bit, invert):
+            (wrong if shut and active(*shut) else on)[name] = None
+    comma, stop = ("、", "；") if lang == "zh" else (", ", "; ")
+    parts = [LABELS[k][i] + comma.join(names) for k, names in (("now_on", on), ("both_ends", wrong)) if names]
+    return stop.join(parts) or LABELS["none_on"][i]
 
 
 def preview(db, report, window=None, screens=None):
