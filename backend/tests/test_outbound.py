@@ -138,3 +138,24 @@ def test_multimodal_text_is_masked_without_touching_images():
     assert "王测试" not in str(masked) and masked[1]["content"][0] == image
     assert len(body["messages"][0]["content"]) == 1
     assert body["messages"][1]["content"][1]["text"].startswith("王测试")
+
+
+def test_document_file_names(monkeypatch):
+    """资料文件名里用下划线连着的姓名、工号、编号也要脱敏（虚构数据）。"""
+    people = ["Demo Probni", "Dupli  Razmak", "pump", "王测试", "tuser_one"], ["1234", "A321", "A_321"]
+    things = ["BM-901", "PUMP_01", "BM 77", "BM__902"]
+    monkeypatch.setattr(outbound, "_people", lambda: people)
+    monkeypatch.setattr(outbound, "_things", lambda translating: things)
+    clean = outbound.file_names()
+    for name, hidden in {"manual_Demo Probni.pdf": "probni", "manual_demo_probni_v2.pdf": "probni", "Wang_Ceshi_1.pdf": "ceshi",
+                         "x_Dupli_Razmak_y.pdf": "razmak", "cert_1234.pdf": "1234", "tuser_one.pdf": "tuser", "x_TUSER_one_y.pdf": "tuser", "no_A_321_b.pdf": "321",
+                         "Demo__Probni.pdf": "probni", "BM__902___Demo__Probni.pdf": "probni", "x_BM__902.pdf": "902", "cert_A321_b.pdf": "a321",
+                         "BM-901_wiring.dwg": "bm-901", "plan_PUMP_01_a.pdf": "pump", "plan_BM_77.pdf": "77",
+                         "tel_13800000000.txt": "1380", "sw_aabb.ccdd.eeff.pdf": "aabb", "log_fe80::1.txt": "fe80"}.items():
+        r = outbound.Redactor(*people, things)
+        masked = r.mask(clean(name))
+        assert hidden not in masked.lower(), (name, masked)
+    assert r.restore(r.mask(clean("BM-901_wiring.dwg"))) == "BM-901 wiring.dwg"
+    assert clean("plan_PUMP_01_a.pdf") == "plan PUMP_01 a.pdf"  # 编号本身不改
+    for same in ("hydraulic_plan_v2.pdf", "BM-9010_a.pdf", "plain.pdf"):  # 没有敏感内容的不动
+        assert clean(same) == same

@@ -38,6 +38,8 @@ log = logging.getLogger("assistant")
 MAX_ROUNDS = 8
 CALL_TIMEOUT = 60.0
 ASK_TIMEOUT = 280
+DOC_LIST = 20  # 列一台设备的资料最多几条
+DOC_EQUIPMENT = 10  # 按名称找资料最多几台设备
 RESULT_CHARS = 14000  # 一个工具结果最多给 AI 这么多字
 HISTORY_TURNS = 6
 KIND_NAMES = {"fault": "故障维修 / fault repair", "maintenance": "计划检修 / planned maintenance",
@@ -582,23 +584,91 @@ def tool_on_duty(ctx: Ctx, which: str = "current") -> dict:
             "busy": sum(r["status"] == "busy" for r in people), "people": people}
 
 
-def tool_search_documents(ctx: Ctx, query: str, equipment: str = "") -> dict:
+def _doc_targets(ctx: Ctx, name: str, query: str) -> tuple[list[list[Equipment]], bool]:
+    """查资料的设备（几组，关键词是不是只是其中一台的编号），越准的越前：编号完全对上的只认那一台；其次名称完全一致的；再是部分匹配的。
+
+    每组最多 DOC_EQUIPMENT + 1 台（多的那台只表示没列全）。逐级在库里判断，不会被编号、名称相近的挤掉。
+    """
+    from . import equipment_access
+    scope = _equipment_scope(ctx)
+    if not ctx.company:
+        scope.append(equipment_access.code_scope(ctx.dept or ctx.who.dept_id))
+
+    def find(*where) -> list[Equipment]:
+        return list(ctx.db.scalars(select(Equipment).where(*scope, *where).order_by(
+            Equipment.is_active.desc(), Equipment.code, Equipment.id).limit(DOC_EQUIPMENT + 1)))
+
+    def by_code(code: str, *where) -> list[Equipment]:
+        return find(Equipment.code == code, *where) or find(func.lower(Equipment.code) == code.lower(), *where)
+
+    same = by_code(name)
+    if same:
+        return [same], query.lower() == name.lower()
+    names = (Equipment.name_zh, Equipment.name_sr, Equipment.name_en)
+    similar = or_(*(c.icontains(name, autoescape=True) for c in (Equipment.code, *names)))
+    coded = by_code(query, similar) if query else []
+    if coded:
+        return [coded], True
+    return [x for x in (find(or_(*(func.lower(n) == name.lower() for n in names))), find(similar)) if x], False
+
+
+def tool_search_documents(ctx: Ctx, query: str = "", equipment: str = "") -> dict:
+    query, equipment = (query or "").strip(), (equipment or "").strip()
+    groups, coded = [], False
     if equipment:
-        ids = [e.id for e in _equipment_ids(ctx, equipment, 10)]
-        if not ids:
+        groups, coded = _doc_targets(ctx, equipment, query)
+        if not groups:
             return {"note": f"no equipment matches '{equipment}'"}
+        scopes = [[e.id for e in g[:DOC_EQUIPMENT]] for g in groups]
     else:
-        ids = list(ctx.db.scalars(select(Equipment.id).where(*_equipment_scope(ctx))))
-    hits = knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang, mask=ctx.mask)
+        scopes = [list(ctx.db.scalars(select(Equipment.id).where(*_equipment_scope(ctx))))]
+    # 看过的设备：没命中时两组都搜过，任何一组没查全都要说明
+    hits, total, used = [], 0, max(groups[:1] if coded or not query else groups, key=len, default=[])
+    for n, ids in enumerate([] if coded else scopes):
+        hits = knowledge.search(ctx.db, query, ids, limit=5, lang=ctx.lang, mask=ctx.mask)
+        if hits:
+            used = groups[n] if groups else []
+            break
+    if groups and not hits:  # 资料标题里常常没有设备编号：改为列出这台设备的全部资料
+        hits, total = knowledge.list_docs(ctx.db, scopes[0], DOC_LIST, ctx.lang)
     names = {e.id: _equipment_label(ctx, e) for e in ctx.db.scalars(
         select(Equipment).where(Equipment.id.in_({h["equipment_id"] for h in hits} or {-1})))}
+    if total:  # 名称很长时少列几条，不让结果在半条中间被截断（见 run_tool）
+        size = 0
+        for n, h in enumerate(hits):
+            size += len(json.dumps([h, names.get(h["equipment_id"])], ensure_ascii=False)) + 60
+            if n and size > RESULT_CHARS - 2000:
+                hits = hits[:n]
+                break
     for h in hits:
         h["equipment"] = names.get(h.pop("equipment_id"))
         h["link"] = f"#doc-{h['doc_id']}" + (f"-{h['page']}" if h["page"] is not None else "")
         ctx.sources[("doc", h["doc_id"], h["page"])] = {
             "type": "doc", "id": h["doc_id"], "title": h["doc"], "filename": h["filename"],
             "equipment": h["equipment"], "page": h["page"]}
-    return {"results": hits} if hits else {"results": [], "note": "nothing found in the uploaded documents"}
+    if not ctx.mask and any("_" in h["doc"] + h["filename"] for h in hits):  # 外部接口有自己的遮盖
+        clean = outbound.file_names()
+        for h in hits:
+            h["doc"], h["filename"] = clean(h["doc"]), clean(h["filename"])
+    more = len(used) > DOC_EQUIPMENT
+    notes = []
+    if total:
+        notes.append(("" if not query or coded else "No document matches the keywords. ")
+                     + "This is a list of the equipment's uploaded documents, newest first, not keyword matches. "
+                       f"Showing {len(hits)} of {total}.")
+    elif not hits:
+        notes.append("nothing found in the uploaded documents")
+    if more or (len(used) > 1 and (total or not hits)):
+        # 只列了名称完全一致的几台，相近的只是搜过
+        notes.append(f"{f'More than {DOC_EQUIPMENT}' if more else len(used)} pieces of equipment match '{equipment}'"
+                     f"{f'; only {DOC_EQUIPMENT} of them were checked' if more else ''}. Tell the user and ask for the exact code"
+                     f"{' and plant' if ctx.company else ''} if one was meant.")
+    out = {"note": " ".join(notes)} if notes else {}
+    if total:
+        out |= {"listing": True, "total": total}
+    if total or more:
+        out["truncated"] = more or total > len(hits)
+    return out | {"results": hits}
 
 
 def tool_recommend_workers(ctx: Ctx, equipment: str = "", kind: str = "", description: str = "") -> dict:
@@ -863,9 +933,13 @@ TOOL_SPECS = [
     _fn("on_duty", "Who is on duty now (or in the next shift) in the user's workshop and whether each is busy, "
         "assigned or idle.", {"which": {"type": "string", "enum": ["current", "next"]}}),
     _fn("search_documents", "Find drawings and manuals by title, filename or content. Use for file requests even for scans. "
-        "Use for technical questions: parameters, fault codes, wiring, maintenance procedures.",
-        {"query": S | {"description": "a few keywords, e.g. 'overcurrent fault code' or '过流 故障代码'"},
-         "equipment": S | {"description": "optional equipment code or name"}}, ["query"]),
+        "Use for technical questions: parameters, fault codes, wiring, maintenance procedures. "
+        "To list all documents or drawings of one equipment, give equipment and leave query empty. "
+        "With equipment given and no keyword match, its documents are listed instead (listing = true): "
+        "present them as a list, not as matches, and say so if truncated.",
+        {"query": S | {"description": "a few keywords, e.g. 'overcurrent fault code' or '过流 故障代码'; "
+                                      "no equipment code here; empty to list all documents of the equipment"},
+         "equipment": S | {"description": "equipment code or name; required when query is empty"}}),
     _fn("recommend_workers", "Rank the people on duty now by how suitable they are for a job, from history "
         "(who fixed this equipment / similar problems, average time) and whether they are busy.",
         {"equipment": S, "kind": {"type": "string", "enum": ["", "fault", "maintenance", "inspection", "other"]},

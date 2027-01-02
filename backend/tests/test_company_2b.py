@@ -110,6 +110,10 @@ def test_visibility(client, admin_h, factory):
         ctx = assistant.Ctx(db, u, permissions.who(db, u), a.dept, "zh")
         assert not assistant._equipment_ids(ctx, foreign["code"])
         assert not assistant.tool_search_documents(ctx, "Unique95")["results"]
+        for q in ("", foreign["code"], "Unique95"):  # 看不到的设备也列不出资料
+            assert assistant.tool_search_documents(ctx, q, foreign["code"]) == {
+                "note": f"no equipment matches '{foreign['code']}'"}
+        assert not ctx.sources
 
     ok(client.patch(root, headers=editor.h, json={"company_shared": True}))
     before = ok(client.post(url + "/preview", headers=h))

@@ -220,6 +220,49 @@ class Redactor:
         return reply
 
 
+def file_names():
+    """返回一个函数，处理给模型看的资料标题和文件名：manual_姓名.pdf、BM-901_wiring.dwg 里的下划线
+    挡住了上面的规则，把紧挨着姓名、工号、电话、地址、编号的下划线换成空格，出口和飞书就都认得出。
+    只用在标题和文件名上；正文、提示词和字段名里的下划线不动。"""
+    def plain(t: str) -> str:
+        return " ".join(t.replace("_", " ").split())
+
+    names, numbers = _people()
+    things = _things(False)
+    def forms(known) -> list[str]:
+        return sorted({plain(t) for t in known} | {t.replace("_", " ") for t in known})
+
+    people = Redactor(forms(names), forms(numbers), [])
+    tags = Redactor([], [], forms(things))
+    # 库里登记的写法：本来就带下划线的账号、编号照登记的写，出口才认得出
+    steps = [(r, {plain(t).casefold(): t for t in known}, {t.casefold() for t in known})
+             for r, known in ((tags, things), (people, [*names, *numbers]))]  # 完整的编号优先，PUMP_01 不当成账号 pump
+    # 连着几个下划线的并成一个；登记的写法本来就这样的保留
+    runs = re.compile("|".join([*(f"(?i:{re.escape(t)})" for t in sorted(
+        {t for t in (*names, *numbers, *things) if "__" in t}, key=len, reverse=True)), "_{2,}"]))
+
+    def clean(text: str) -> str:
+        if "_" not in text:
+            return text
+        text = runs.sub(lambda m: m.group() if m.group().strip("_") else "_", text)
+        spaced, out = text.replace("_", " "), list(text)  # 一个字换一个字，位置不变
+        used = [False] * len(text)
+        for r, written, known in steps:
+            for m in r._re.finditer(spaced):
+                a, b = m.span()
+                if a == b or any(used[a:b]) or (m.lastgroup == "IPSIX" and not _ip(m.group())):
+                    continue
+                used[a:b] = [True] * (b - a)
+                if text[a:b].casefold() not in known:
+                    out[a] = written.get(plain(m.group()).casefold(), spaced[a:b])
+                    out[a + 1:b] = [""] * (b - a - 1)
+                for i in (a - 1, b):
+                    if 0 <= i < len(text) and text[i] == "_" and not used[i]:
+                        out[i] = " "
+        return "".join(out)
+    return clean
+
+
 _PLACEHOLDER = {"NAME": "［人名］", "NO": "［工号］", "MAIL": "［邮箱］", "TEL": "［电话］", "ID": "［证件号］",
                 "IP": "［IP］", "MAC": "［MAC］"}
 

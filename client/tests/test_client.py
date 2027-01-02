@@ -134,3 +134,11 @@ def test_other_server_drops_unit(server, monkeypatch):
 def test_zero_is_sent(server, monkeypatch):
     run(monkeypatch, "tasks", "--limit", "0")
     assert server[-1][1]["limit"] == ["0"]
+
+
+def test_show_docs_list_and_missing_page():
+    from mica.cli import show_docs
+    row = {"doc": "液压图", "equipment": "BM-901 虚构磨机", "filename": "a.png", "page": None, "text": "x"}
+    assert "页" not in show_docs({"results": [row]}) and "第 3 页" in show_docs({"results": [row | {"page": 3}]})
+    text = show_docs({"results": [row], "listing": True, "total": 2, "truncated": True})
+    assert "1 / 2 份，没有列全" in text and "a.png" in text and "None" not in text

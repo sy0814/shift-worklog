@@ -1,9 +1,10 @@
 """设备资料抽屉的关键词搜索。"""
 import pytest
+from sqlalchemy import select
 
 from app import knowledge
 from app.db import SessionLocal
-from app.models import EquipmentDoc
+from app.models import EquipmentDoc, EquipmentDocChunk
 
 from .test_assistant import equip, _member_h
 from .test_migrations import engine
@@ -225,3 +226,143 @@ def test_cad_migration(engine):
         assert c.execute(text("SELECT text_status, text_chars FROM equipment_docs ORDER BY id")).all() == [
             ("none", 0), ("none", 0), ("ok", 3)]
         assert c.execute(text("SELECT doc_id FROM equipment_doc_chunks")).scalars().all() == [3, 3]
+
+
+@pytest.mark.parametrize("lang, query, title", [
+    ("zh", "图纸", "液压原理图"), ("sr", "crteži", "Hidraulična šema"), ("en", "drawings", "Hydraulic diagram")])
+def test_assistant_lists_docs_of_equipment(client, admin_h, equip, lang, query, title, monkeypatch):
+    from app import assistant, permissions
+    from app.models import User
+    code = equip["code"]
+    root = f"/api/equipment/{equip['id']}/docs"
+    keep, gone = (client.post(root, headers=admin_h, files={"file": (n, n.encode())}).json()["id"] for n in ("a.png", "b.png"))
+    client.delete(f"/api/equipment/docs/{gone}", headers=admin_h)
+    # 编号只是多一位的另一台设备，不能混进来
+    near = client.post("/api/equipment", headers=admin_h, json={"code": code + "0", "name": {"en": "Near"}, "lang": "en"}).json()
+    client.post(f"/api/equipment/{near['id']}/docs", headers=admin_h, files={"file": ("near.png", b"near")})
+    with SessionLocal() as db:
+        d = db.get(EquipmentDoc, keep)
+        d.title_zh, d.title_sr, d.title_en = "液压原理图", "Hidraulična šema", "Hydraulic diagram"
+        db.commit()
+        admin = db.get(User, 1)
+
+        def ask(*args):
+            ctx = assistant.Ctx(db, admin, permissions.who(db, admin), equip["department_id"], lang)
+            return assistant.tool_search_documents(ctx, *args), ctx.sources
+
+        hit, hit_sources = ask(title, code)  # 关键词命中的照旧，不是列表
+        assert "listing" not in hit and "note" not in hit
+        for args in (("", code), (code.lower(), code), (query, code), (code, "Slurry pump " + code)):
+            r, sources = ask(*args)
+            row, = r["results"]
+            assert row["doc_id"] == keep and row["doc"] == title and row["equipment"].startswith(code + " ")
+            assert r["listing"] and r["total"] == 1 and not r["truncated"] and "not keyword matches" in r["note"]
+            assert ("No document matches" in r["note"]) == (args[0] == query)
+            assert row.keys() == hit["results"][0].keys() and sources == hit_sources
+        # 没给设备时不列
+        assert ask("")[0]["results"] == [] and ask("nothing-like-this")[0]["results"] == []
+
+        # 关键词只在编号相近的设备里有：不拿别的设备的资料顶替
+        for q in ("near", near["code"]):
+            r, sources = ask(q, code)
+            assert r["listing"] and [x["doc_id"] for x in r["results"]] == [keep] and len(sources) == 1
+
+        # 超过上限：新的在前，标明截断
+        new = client.post(root, headers=admin_h, files={"file": ("c.png", b"c")}).json()["id"]
+        db.rollback()
+        monkeypatch.setattr(assistant, "DOC_LIST", 1)
+        r, sources = ask("", code)
+        assert [x["doc_id"] for x in r["results"]] == [new] and list(sources) == [("doc", new, None)]
+        assert r["truncated"] and r["total"] == 2 and "Showing 1 of 2" in r["note"]
+
+
+def test_search_underscore_is_literal(client, admin_h, equip):
+    root = f"/api/equipment/{equip['id']}/docs"
+    did = client.post(root, headers=admin_h, files={"file": ("a.png", b"u")}).json()["id"]
+    with SessionLocal() as db:
+        for n in range(401):
+            db.add(EquipmentDocChunk(doc_id=did, seq=n, page=n + 1, text="uq_1 found" if n == 400 else "uq-1"))
+        db.flush()
+        hit, = knowledge.search(db, "uq_1", [equip["id"]])
+        assert hit["page"] == 401
+        db.rollback()
+
+
+def test_assistant_docs_picks_the_right_equipment(client, admin_h):
+    import json
+    import uuid
+    from app import assistant, permissions
+    from app.models import Equipment, User
+    p = "MX" + uuid.uuid4().hex[:6]
+    with SessionLocal() as db:
+        admin = db.get(User, 1)
+        dept = db.scalar(select(Equipment.department_id).where(Equipment.department_id.is_not(None)).limit(1)) or 1
+
+        def add(code, name, *titles, **kw):
+            e = Equipment(code=code, name_zh=name, department_id=dept, source_lang="zh", created_by=1, updated_by=1, **kw)
+            db.add(e)
+            db.flush()
+            for t in titles:
+                db.add(EquipmentDoc(equipment_id=e.id, title=t[:200], filename=t[-250:] + ".png", path="x", size=1, kind="drawing", content_type="image/png", created_by=1))
+            db.flush()
+            return e
+
+        def ask(*args):
+            ctx = assistant.Ctx(db, admin, permissions.who(db, admin), dept, "zh")
+            r = assistant.tool_search_documents(ctx, *args)
+            return r, [x["doc"] for x in r.get("results", [])], ctx
+
+        # 停用的设备排在后面，也不能被编号相近的 10 台挤掉
+        add(p + "-100", p + "压滤机", "目标图", is_active=False)
+        for n in range(11, 22):
+            add(f"{p}-100{n}", p + "压滤机进料泵", f"别的图{n}")
+        assert ask("", p + "-100")[1] == ["目标图"]
+        assert ask("", p + "压滤机")[1] == ["目标图"]  # 名称完全一致的优先
+        r, docs, _ = ask("", p + "压滤机进料")
+        assert len(docs) == 10 and r["truncated"] and "More than 10" in r["note"]
+        # 只有大小写不同的两个编号
+        add(p + "-Pump", "甲", "甲图")
+        add(p + "-PUMP", "乙", "乙图")
+        assert ask("", p + "-Pump")[1] == ["甲图"]
+        assert set(ask("", p + "-pump")[1]) == {"甲图", "乙图"}
+        add(p + "-x1", "同号", "同号小写")
+        add(p + "-X1", "同号", "同号大写")
+        assert ask(p + "-x1", "同号")[1] == ["同号小写"]
+        # 名称完全一致的先搜，11 台相近的也挤不掉它；它没有才看相近的
+        assert ask("目标图", p + "压滤机")[1] == ["目标图"]
+        assert ask("别的图11", p + "压滤机")[1] == ["别的图11"]
+        # 关键词是编号：排在第 12 台也找得到；下划线不是通配符
+        for n in range(12):
+            add(f"{p}-J{n:02d}", p + "计量泵", f"计量{n}")
+        assert ask(p + "-J11", p + "计量泵")[1] == ["计量11"]
+        assert ask("", p + "_J11")[0]["note"].startswith("no equipment matches")
+        # 名称一致的那台没有，相近的又没搜全：要说明
+        assert ask("计量11", p + "计量")[0]["truncated"]
+        add(p + "-K", p + "选矿泵", "总图")
+        for n in range(11):
+            add(f"{p}-K{n:02d}", p + "选矿泵附件", f"附件{n}")
+        r, docs, _ = ask("附件10", p + "选矿泵")
+        assert docs == ["总图"] and r["truncated"] and "More than 10" in r["note"]
+        # 匹配的设备太多、都没查到时，也说明没查全
+        for n in range(11):
+            add(f"{p}-E{n:02d}", p + "空设备")
+        r, docs, _ = ask("", p + "空设备")
+        assert not docs and r["truncated"] and "More than 10" in r["note"] and "nothing found" in r["note"]
+        # 关键词里的下划线不是通配符
+        e = add(p + "-9", p + "Pump_1", "说明")
+        db.add(EquipmentDocChunk(doc_id=db.scalar(select(EquipmentDoc.id).where(EquipmentDoc.equipment_id == e.id)),
+                                 seq=0, page=1, text=p + "Pump 1"))
+        db.flush()
+        assert ask(p + "Pump_1", p + "Pump_1")[1] == ["说明"]
+        # 关键词和设备名相同时照旧搜索，不变成列表
+        add(p + "-7", p + "电机", p + "电机安装", "无关")
+        r, docs, _ = ask(p + "电机", p + "电机")
+        assert docs == [p + "电机安装"] and "listing" not in r
+
+        # 名称很长：整条整条地少列，标记和来源跟实际一致
+        add(p + "-8", "\\" * 200, *(f"{n:02d}" + "图" * 198 + "x" * 200 for n in range(20)))
+        r, docs, ctx = ask("", p + "-8")
+        assert 0 < len(docs) < 20 and r["truncated"] and r["total"] == 20 and len(ctx.sources) == len(docs)
+        text = assistant.run_tool(ctx, "search_documents", json.dumps({"equipment": p + "-8"}))
+        assert len(json.loads(text)["results"]) == len(docs) and f"Showing {len(docs)} of 20" in text
+        db.rollback()
