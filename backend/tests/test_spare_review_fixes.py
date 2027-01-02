@@ -1,15 +1,18 @@
 """补审 PR 208 / 210（Codex，2027-01-02）找出的问题：备件异常、撤销、搜索的范围和核对。a、b 同厂，c 是别的厂。"""
 import json
+from concurrent.futures import ThreadPoolExecutor, wait
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 
-from app import alerts
-from app.db import SessionLocal
-from app.models import AuditLog, Equipment, EquipmentPart, SpareIssue, utcnow
+from app import alerts, spare_service
+from app.db import SessionLocal, engine
+from app.models import AuditLog, Equipment, EquipmentPart, SpareIssue, SparePart, utcnow
 from .test_account_limits import custom, ok
 from .test_company_2b import equipment
 from .test_plant_scope import factory, person  # noqa: F401
+from .test_spares import api_part, spare_workshop  # noqa: F401
 
 BASE = "/api/spares"
 
@@ -171,9 +174,16 @@ def test_list_and_explain_show_the_same_spare(client, factory):  # noqa: F811
     now = find(client, a.h, check_code="equipment_mapping", object_id=one["id"])
     shown = ok(client.get(f"{BASE}/issues/{row['id']}/explain", headers=a.h))
     assert [e["id"] for e in now["invalid_equipment"]] == [e["id"] for e in shown["equipment"]] == [machines[0]]
-    assert now["spare_id"] == now["spare"]["id"] == shown["spare"]["id"] == one["id"]  # 「修改备件」打开的也是它
+    # 关联对不上：列表不给「修改备件」「取消关联」，展开里改的是对的那个；旧页面带着原来的关联照样能存备注
+    assert now["spare_id"] is now["spare"] is None and shown["spare"]["id"] == one["id"]
+    for old in (None, two["id"]):
+        ok(client.patch(f"{BASE}/issues/{row['id']}", headers=a.h, json=dict(note="看过", spare_id=old)))
     r = ok(client.post(BASE + "/issues/batch", headers=a.h, json=dict(ids=[row["id"]], action="unlink", note="核对")))
     assert (r["changed"], r["skipped"]) == (0, 1)
+    # 重查后改回来，就能正常取消关联并关掉
+    assert ok(client.post(f"{BASE}/issues/{row['id']}/recheck", headers=a.h))["issue"]["spare_id"] == one["id"]
+    ok(client.post(f"{BASE}/{one['id']}/unlink", headers=a.h, json=dict(note="核对")))
+    assert find(client, a.h, check_code="equipment_mapping", object_id=one["id"])["status"] == "resolved"
 
 
 def test_deleted_records_are_found_and_cannot_be_undone(client, admin_h, factory):  # noqa: F811
@@ -240,6 +250,7 @@ def test_recheck_ignores_a_reused_part_number(client, factory):  # noqa: F811
     row = find(client, a.h, object_id=p["id"], check_code="no_spare")
     with SessionLocal.begin() as db:  # 相当于原来的删掉了，同一个编号给了另一台设备的新部件
         db.get(EquipmentPart, p["id"]).equipment_id = second
+    assert ok(client.get(f"{BASE}/issues/{row['id']}/explain", headers=a.h))["part"] is None
     r = ok(client.post(f"{BASE}/issues/{row['id']}/recheck", headers=a.h))
     assert not r["present"] and r["issue"]["equipment_id"] == r["issue"]["raw"]["equipment_id"] == first
 
@@ -249,3 +260,35 @@ def test_nul_in_manual_data_does_not_break_the_list(client, factory):  # noqa: F
     ok(client.post(BASE + "/issues", headers=a.h, json=dict(problem="人工记的", raw={"object_type": "x\u0000y"})))
     assert ok(client.get(BASE + "/issues/kinds", headers=a.h))
     assert rows(client, a.h)[0]["raw"]["object_type"] == "xy"
+
+
+def test_duplicate_issue_never_links_an_unrelated_spare(client, factory):  # noqa: F811
+    a = factory[0]
+    pair = [spare(client, a, model="DUP-1", manufacturer="Acme", order_number="77") for _ in range(2)]
+    other = spare(client, a, model="other")
+    self_check(client, a.h)
+    row = find(client, a.h, check_code="duplicate")
+    assert row["spare_id"] in [p["id"] for p in pair]
+    with SessionLocal.begin() as db:
+        db.get(SpareIssue, row["id"]).spare_id = other["id"]
+    assert find(client, a.h, check_code="duplicate")["spare"] is None
+
+
+def test_postgres_undo_and_link_edit_wait_instead_of_deadlocking(client, spare_workshop):  # noqa: F811
+    """撤销部件修改先锁车间：别人占着车间时不能已经占住设备，否则会和改适用设备互相等。"""
+    if engine.dialect.name != "postgresql":
+        pytest.skip("SQLite 整库一把写锁")
+    h, machine = spare_workshop["h"], spare_workshop["equipment"]["id"]
+    p = add_part(client, h, machine, model="L-1")
+    x = client.patch(f"/api/equipment/{machine}/parts/{p['id']}", headers=h, json=dict(quantity=1, model="L-2"))
+    s = api_part(client, spare_workshop, model="L-9")
+    with ThreadPoolExecutor(2) as pool, SessionLocal() as db:
+        spare_service.lock_catalog(db, s["department_id"])
+        jobs = [pool.submit(client.post, f"/api/undo/part/{p['id']}/{x.headers['X-Change-Id']}", headers=h),
+                pool.submit(client.patch, f"{BASE}/{s['id']}", headers=h, json=dict(equipment_ids=[machine]))]
+        assert not wait(jobs, timeout=1).done
+        # 两个都在等车间，设备和备件都还没被占住
+        db.scalar(select(Equipment.id).where(Equipment.id == machine).with_for_update(nowait=True))
+        db.scalar(select(SparePart.id).where(SparePart.id == s["id"]).with_for_update(nowait=True))
+        db.rollback()
+        assert [j.result().status_code for j in jobs] == [200, 200]

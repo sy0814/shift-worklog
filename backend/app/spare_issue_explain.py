@@ -184,7 +184,8 @@ def _equipment_part_issue(db, row, who, code):
     item = db.get(EquipmentPart, row.raw.get("object_id"))
     machine = item and db.scalar(select(Equipment).where(
         Equipment.id == item.equipment_id, equipment_access.visible(who)))
-    if machine is None or machine.department_id != row.department_id:
+    # 设备对不上 = 原来的部件删了，编号给了别的设备的新部件（SQLite）
+    if machine is None or machine.department_id != row.department_id or row.raw.get("equipment_id") not in (None, machine.id):
         return {"part": None}
     data = {"part": _item(item, machine, who)}
     if code == "no_spare":

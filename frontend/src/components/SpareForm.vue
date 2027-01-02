@@ -51,7 +51,7 @@ const known = computed(() => new Map([...((savedPart.value || props.part)?.equip
 // 下拉里只列保存时后端接受的：本车间的，和全公司共用的
 const selectable = computed(() => {
   const dept = props.part?.department_id ?? auth.dept
-  return dept == null ? equipment.value : equipment.value.filter(e => e.department_id === dept || e.company_shared)
+  return equipment.value.filter(e => e.company_shared || (dept == null ? e.department_id != null : e.department_id === dept))
 })
 const removeEquipment = id => { form.equipment_ids = form.equipment_ids.filter(x => x !== id) }
 function dropInvalid() {

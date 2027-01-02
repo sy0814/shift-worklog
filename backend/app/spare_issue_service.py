@@ -14,6 +14,7 @@ import re
 from sqlalchemy import String, and_, case, cast, or_, select
 
 from . import alerts, audit, equipment_access, migrate, part_match, permissions, spare_service, spare_duplicates
+from .db import begin_sqlite_write
 from .models import (Department, Equipment, Project, Role, SpareBalance, SpareEquipment, SpareIssue, SpareMerge,
                      SpareMovement, SparePart, SpareUsage, Task, Team, User, Worker, utcnow)
 from .schedule_service import local_now
@@ -144,16 +145,19 @@ def upsert_issue(db, user, dept, *, source_key, category, problem, note="", orig
 
 
 def outputs(db, rows, who):
-    # 自检说的是 raw 里的备件，列表、展开和「修改备件」都用它（spare_id 以前可以人工改错）。
-    # 已经合并掉的例外：合并时把 spare_id 换成了保留的那个，照旧显示保留的
-    said = {r.id: r.raw.get("object_id") for r in rows
-            if single_check(r) and r.raw.get("object_type") == "part" and r.raw.get("check_code") != "duplicate"}
-    merged = set(db.scalars(select(SpareMerge.source_id).where(SpareMerge.source_id.in_(set(said.values()))))) if said else set()
+    # 自检说的是 raw 里的备件。关联以前可以人工改成别的：对不上就不显示，免得去改不相干的备件，重查或自检后会改回来。
+    # 已经合并掉的例外：合并时把关联换成了保留的那个
+    said = {r.id: (r.raw.get("ids") or []) if r.raw.get("check_code") == "duplicate" else [r.raw.get("object_id")]
+            for r in rows if single_check(r) and r.raw.get("object_type") == "part"}
+    numbers = {i for ids in said.values() for i in ids}
+    kept = dict(db.execute(select(SpareMerge.source_id, SpareMerge.target_id).where(SpareMerge.source_id.in_(numbers))).all()) if numbers else {}
+    linked = {r.id: r.spare_id if r.id not in said or r.spare_id in said[r.id] or r.spare_id in {kept.get(i) for i in said[r.id]} else None
+              for r in rows}
+    mapping = {r.id: said[r.id][0] for r in rows if r.id in said and r.raw.get("check_code") == "equipment_mapping"}
     parts = {part.id: part for part in db.scalars(select(SparePart).where(
-        SparePart.id.in_({r.spare_id for r in rows if r.spare_id is not None} | set(said.values()))))}
-    said = {r.id: said[r.id] for r in rows if r.id in said and said[r.id] not in merged and said[r.id] in parts
-            and parts[said[r.id]].department_id == r.department_id}
-    mapping = {r.id: said[r.id] for r in rows if r.id in said and r.raw.get("check_code") == "equipment_mapping"}
+        SparePart.id.in_({i for i in linked.values() if i is not None} | set(mapping.values()))))}
+    mapping = {r.id: mapping[r.id] for r in rows if r.id in mapping and mapping[r.id] not in kept and mapping[r.id] in parts
+               and parts[mapping[r.id]].department_id == r.department_id}
     equipment = {item.id: item for item in db.scalars(select(Equipment).where(
         equipment_access.visible(who), Equipment.id.in_({r.equipment_id for r in rows if r.equipment_id is not None})))}
     people = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(
@@ -165,11 +169,11 @@ def outputs(db, rows, who):
         eid for row in rows if row.origin == "self_check" for key in fields for eid in row.raw.get(key, [])))
     result = []
     for row in rows:
-        part, machine = parts.get(said.get(row.id, row.spare_id)), equipment.get(row.equipment_id)
+        part, machine = parts.get(linked[row.id]), equipment.get(row.equipment_id)
         raw = row.raw
         if hidden and row.origin == "self_check":
             raw = {**raw, **{key: [i for i in raw[key] if i not in hidden] for key in fields if key in raw}}
-        result.append({**snapshot(row), "raw": raw, "id": row.id, "spare_id": said.get(row.id, row.spare_id), "equipment_id": machine.id if machine else None,
+        result.append({**snapshot(row), "raw": raw, "id": row.id, "spare_id": linked[row.id], "equipment_id": machine.id if machine else None,
             "spare": {"id": part.id, "code": part.code, "name": spare_service.tri(part, "name"),
                       "source_lang": part.source_lang, "model": part.model,
                       "technical_parameters": part.technical_parameters, "manufacturer": part.manufacturer} if part else None,
@@ -340,7 +344,9 @@ def recheck_related(db, user, dept, *, spare_ids=(), item_ids=()):
 
 def self_check(db, user, dept):
     """Inspect current-workshop data and, for system admins, basic global health."""
-    spare_service.lock_catalog(db, dept)
+    # 要核对库存和流水的合计：用 FOR UPDATE，查的时候不让出入库提交（lock_catalog 的锁挡不住）
+    begin_sqlite_write(db)
+    db.scalar(select(Department.id).where(Department.id == dept).with_for_update())
     modules = list(BASE_MODULES)
     if user.is_company_admin:
         modules += ADMIN_MODULES

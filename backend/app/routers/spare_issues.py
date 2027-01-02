@@ -210,7 +210,7 @@ def update_issue(issue_id: int, body: IssueUpdate, db: Session = Depends(get_db)
         # 自检说的是哪个对象由系统维护：改掉后谁能看见、重查的是谁都会对不上。和页面上显示的一样就不算改。
         shown = service.outputs(db, [row], who)[0]
         for key in ("spare_id", "equipment_id"):
-            if changes.pop(key, shown[key]) != shown[key]:
+            if changes.pop(key, shown[key]) not in (shown[key], getattr(row, key)):
                 raise HTTPException(409, "self-check issue links are fixed")
     else:
         service.validate_links(db, who, dept, changes.get("spare_id", row.spare_id),

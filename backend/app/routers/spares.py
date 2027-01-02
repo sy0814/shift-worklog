@@ -243,7 +243,7 @@ def edit(spare_id: int, body: SpareUpdate, response: Response, db: Session = Dep
     who = permissions.who(db, user)
     svc.require(who, "spare.manage", dept)
     begin_sqlite_write(db)  # 先拿写锁再看有没有被合并
-    if body.code is not None:
+    if body.code is not None or body.equipment_ids is not None:  # 改设备关联要等设备：先锁车间，和撤销部件修改同序
         svc.lock_catalog(db, dept)
     part = svc.get_part(db, spare_id, dept, lock=True)
     data = body.model_dump(exclude_unset=True)
