@@ -10,7 +10,7 @@
     lbName: ['名称', 'Naziv', 'Name'], lbNameNote: ['填一种语言就行，没填的语言显示已填的。', 'Dovoljan je jedan jezik; za ostale se prikazuje popunjeni.', 'One language is enough; the others show what is filled in.'],
     auTitle: ['给谁看', 'Ko vidi', 'Who can see it'], auNone: ['只有我自己（不推送）', 'Samo ja (bez slanja)', 'Only me (not shared)'], auAll: ['所有人（能看监控的）', 'Svi (koji vide nadzor)', 'Everyone (who can view monitoring)'], auSome: ['指定的人', 'Izabrani', 'Selected people'],
     auOrg: ['按车间 / 单位', 'Po pogonu / jedinici', 'By workshop / unit'], auRole: ['按身份', 'Po ulozi', 'By role'], auUser: ['点名', 'Po imenu', 'By name'], auRule: ['车间和身份都选了：两样都符合的人才收到。点名的人另外加上。以后新来的人符合条件也会收到。', 'Ako su izabrani i pogon i uloga, dobijaju samo oni koji ispunjavaju oba. Imenovani se dodaju. Novi ljudi koji ispunjavaju uslov takođe dobijaju.', 'If both workshop and role are chosen, only people matching both receive it. Named people are added. New people who match will receive it too.'],
-    auCount: ['名单里现在有 {x} 人会收到', 'Sada prima: {x}', '{x} people will receive it now'], auGone: ['{x} 个已失效', 'nevažećih: {x}', '{x} no longer valid'], auClean: ['清掉失效的', 'Ukloni nevažeće', 'Remove invalid'], auEmpty: ['请至少选一个车间、身份或人', 'Izaberite bar jedan pogon, ulogu ili osobu', 'Choose at least one workshop, role or person'], auAnyOrg: ['全部车间', 'Svi pogoni', 'All workshops'], auAnyRole: ['全部身份', 'Sve uloge', 'All roles'], auPicked: ['已选 {x}', 'Izabrano: {x}', 'Selected: {x}'],
+    auCount: ['你能看到的名单里，现在有 {x} 人会收到', 'Od ljudi koje vidite, sada prima: {x}', 'Of the people you can see, {x} will receive it now'], auGone: ['另有 {x} 个已失效，或不在你能看到的名单里', 'Još {x}: nevažeći ili ih ne vidite', '{x} more are no longer valid or not visible to you'], auClean: ['去掉它们', 'Ukloni ih', 'Remove them'], auEmpty: ['请至少选一个车间、身份或人', 'Izaberite bar jedan pogon, ulogu ili osobu', 'Choose at least one workshop, role or person'], auAnyOrg: ['全部车间', 'Svi pogoni', 'All workshops'], auAnyRole: ['全部身份', 'Sve uloge', 'All roles'], auPicked: ['已选 {x}', 'Izabrano: {x}', 'Selected: {x}'],
     hlTemplates: ['分析模板', 'Šabloni', 'Templates'], tpNote: ['模板写明一类设备看哪些量、怎么判断。在「设备健康」里给设备选模板。改了模板，已在用的设备不会自动变，要在设备页点「更新」。', 'Šablon određuje koje se veličine prate i kako se procenjuju. Šablon se bira u „Stanje opreme”. Izmena šablona ne menja opremu koja ga već koristi dok se tamo ne klikne „Ažuriraj”.', 'A template defines what is watched for a type of equipment and how it is judged. Choose it under “Equipment health”. Changing a template does not affect equipment already using it until “Update” is pressed there.'],
     tpNew: ['新建模板', 'Novi šablon', 'New template'], tpBuiltin: ['内置', 'ugrađen', 'built-in'], tpChanged: ['本厂改过', 'izmenjen', 'customized'], tpPushed: ['已推送', 'poslato', 'shared'], tpPrivate: ['只有我看得见', 'samo ja vidim', 'only I can see it'], tpGot: ['推送给我的', 'poslato meni', 'shared with me'], tpItems: ['{x} 项，判断 {y} 项', 'Stavki: {x}, procenjuje se: {y}', '{x} items, {y} judged'],
     tpEdit: ['编辑', 'Izmeni', 'Edit'], tpCopy: ['复制', 'Kopiraj', 'Copy'], tpReset: ['恢复默认', 'Vrati podrazumevano', 'Restore default'], tpResetAsk: ['把「{x}」恢复成系统自带的内容？本厂的改动会丢掉；已在用的设备不受影响。', 'Vratiti „{x}” na podrazumevano? Izmene se gube; oprema koja ga koristi ostaje ista.', 'Restore “{x}” to the built-in version? Your changes are lost; equipment already using it is not affected.'], tpDelAsk: ['删除模板「{x}」？已在用的设备照旧运行，只是以后不能再选它。', 'Obrisati šablon „{x}”? Oprema koja ga koristi radi dalje, ali se više ne može birati.', 'Delete the template “{x}”? Equipment already using it keeps working, but it can no longer be chosen.'],
@@ -55,7 +55,7 @@
       && (!a.roles.length || a.roles.includes(u.role_id)));
     function mark() {
       box.disabled = mode !== 'some';
-      count.textContent = mode === 'none' ? '' : t('auCount', { x: mode === 'all' ? people.users.length : people.users.filter(gets).length });
+      count.textContent = mode === 'some' ? t('auCount', { x: people.users.filter(gets).length }) : '';
       const n = KEYS.reduce((s, k) => s + a[k].filter(i => !known[k].has(i)).length, 0);
       gone.replaceChildren(...n && mode === 'some' ? [h('span', { class: 'pill warnP' }, t('auGone', { x: n })), h('button', { type: 'button', onclick: () => { for (const k of KEYS) a[k] = a[k].filter(i => known[k].has(i)); mark(); } }, t('auClean'))] : []);
       picked.textContent = t('auPicked', { x: a.users.length });
@@ -95,7 +95,7 @@
       try {
         if (!LANGS.some(([k]) => names[k])) throw Error(t('tpNeedName')); const to = who.get();
         const r = item ? await A.call('/library/' + item.id, { method: 'PUT', body: { rev: item.rev, names: clean(names), audience: to } }) : await A.call('/library', { method: 'POST', body: { kind, names: clean(names), data: draft.data, audience: to } });
-        A.toast(t('saved')); await done(r);
+        A.toast(t('saved')); Promise.resolve(done(r)).catch(A.fail); // 已经存好了：刷新失败也不留在这里，免得再按一次又建一个
       } catch (e) { err.textContent = e.message; return false; }
     }]]).classList.add('wide');
   };
@@ -114,7 +114,9 @@
   L.edit = (item, draft, done) => {
     const off = !!item && !item.can_edit, data = copy((item || draft).data), names = { ...(item || draft).names }, err = h('div', { class: 'err' }), itemBox = h('div'), diffBox = h('div'), made = new Map();
     const title = x => say(x.names) || t('tpNoName');
-    const fresh = () => { const used = new Set([...data.items, ...data.diffs].map(x => x.key)); let n = 1; while (used.has('x' + n)) n++; return 'x' + n; };
+    /** 随机编号：删掉的编号不能再给别的量用，设备上还绑着它的点 */
+    const fresh = () => 'x' + Array.from(crypto.getRandomValues(new Uint8Array(9)), b => (b % 36).toString(36)).join('');
+    const sources = () => data.diffs.forEach(x => made.get(x)?.draw()); // 测量项变了，差值能选的也跟着变
     const field = (text, ...kids) => h('div', { class: 'tpField' }, h('span', {}, t(text)), h('div', { class: 'row' }, kids.flat(2)));
     const num = (o, k, more) => A.number(o[k], v => { o[k] = v; o.touch?.(); }, { class: 'hlNum', disabled: off, ...more });
     const judge = (o, redraw) => [field('tpJudge', h('select', { 'aria-label': t('tpJudge'), onchange: e => { o.judge = e.target.value || null; if (!o.judge) o.limit = o.min_delta = null; else if (!pct(o.judge)) o.min_delta = null; redraw(true); } }, opts(JUDGES.map(j => [j, t('j_' + j)]), o.judge))),
@@ -123,15 +125,15 @@
       const head = h('span', { class: 'grow' }), sum = h('span', { class: 'muted' }), body = h('div', { class: 'tpForm' }), el = h('details', { class: 'tpItem' }, h('summary', {}, h('span', { class: 'tpSum' }, head, sum)), body);
       const mark = () => { head.textContent = title(o) + (o.unit ? ` (${o.unit})` : ''); sum.textContent = [L.group(o.group), o.kind === 'bool' ? t('k_bool') : o.tol ? `±${o.tol}%` : '', o.judge || (o.kind !== 'bool' && !o.tol) ? L.judgeText(o) : ''].filter(Boolean).join(' · '); };
       Object.defineProperty(o, 'touch', { value: mark, configurable: true }); // 不进 JSON
-      const draw = keep => { const at = keep && [...body.querySelectorAll('select')].indexOf(document.activeElement); body.replaceChildren(...[field('lbName', nameBox(o.names, mark)), ...fill(draw), !off && h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'danger', onclick: () => { const why = drop?.(); if (why) { A.toast(why, 4000); return; } list.splice(list.indexOf(o), 1); A.kb.after(el.parentNode, () => el.remove(), add); } }, t('del')))].flat().filter(Boolean)); if (at >= 0 && keep) body.querySelectorAll('select')[at]?.focus(); mark(); };
-      made.set(o, { el, mark }); draw(); return el;
+      const draw = keep => { const at = keep && [...body.querySelectorAll('select')].indexOf(document.activeElement); body.replaceChildren(...[field('lbName', nameBox(o.names, () => { mark(); if (o.kind) sources(); })), ...fill(draw), !off && h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'danger', onclick: () => { const why = drop?.(); if (why) { A.toast(why, 4000); return; } list.splice(list.indexOf(o), 1); made.delete(o); if (o.kind) sources(); A.kb.after(el.parentNode, () => el.remove(), add); } }, t('del')))].flat().filter(Boolean)); if (at >= 0 && keep) body.querySelectorAll('select')[at]?.focus(); mark(); };
+      made.set(o, { el, mark, draw }); draw(); return el;
     }
     const itemCard = o => card(o, data.items, redraw => [
-      field('tpKind', h('select', { 'aria-label': t('tpKind'), onchange: e => { const was = o.kind; o.kind = e.target.value; if (o.kind === 'bool') Object.assign(o, { group: 'state', unit: '', low: 0, high: 1, judge: null, limit: null, min_delta: null, tol: null, pick: 'max' }); else { if (was === 'bool') Object.assign(o, { group: 'process', high: 1000 }); if (o.kind === 'temp') Object.assign(o, { unit: '℃', low: -40, high: 200 }); if (o.kind === 'vib') Object.assign(o, { unit: 'mm/s', low: 0, high: 100 }); } redraw(true); } }, opts(['num', 'temp', 'vib', 'bool'].map(k => [k, t('k_' + k)]), o.kind)),
+      field('tpKind', h('select', { 'aria-label': t('tpKind'), onchange: e => { const was = o.kind; o.kind = e.target.value; if (o.kind === 'bool') Object.assign(o, { group: 'state', unit: '', low: 0, high: 1, judge: null, limit: null, min_delta: null, tol: null, pick: 'max' }); else { if (was === 'bool') Object.assign(o, { group: 'process', high: 1000 }); if (o.kind === 'temp') Object.assign(o, { unit: '℃', low: -40, high: 200 }); if (o.kind === 'vib') Object.assign(o, { unit: 'mm/s', low: 0, high: 100 }); } redraw(true); sources(); } }, opts(['num', 'temp', 'vib', 'bool'].map(k => [k, t('k_' + k)]), o.kind)),
         o.kind !== 'bool' && [h('span', {}, t('tpGroup')), h('select', { 'aria-label': t('tpGroup'), onchange: e => { o.group = e.target.value; o.touch(); } }, opts(GROUPS.map(g => [g, L.group(g)]), o.group))]),
       o.kind !== 'bool' && field('tpUnit', h('input', { value: o.unit, maxLength: 12, class: 'hlNum', 'aria-label': t('tpUnit'), onchange: e => { o.unit = e.target.value.trim(); redraw(); } })),
       o.kind !== 'bool' && field('tpRange', num(o, 'low', { required: true, 'aria-label': t('tpRange') }), '–', num(o, 'high', { required: true, 'aria-label': t('tpRange') }), h('small', { class: 'muted' }, t('tpRangeNote'))),
-      field('tpMulti', h('input', { type: 'checkbox', checked: o.multi, 'aria-label': t('tpMulti'), onchange: e => { o.multi = e.target.checked; } }), o.kind !== 'bool' && h('select', { 'aria-label': t('tpMulti'), onchange: e => { o.pick = e.target.value; } }, opts([['max', t('pk_max')], ['min', t('pk_min')]], o.pick))),
+      field('tpMulti', h('input', { type: 'checkbox', checked: o.multi, 'aria-label': t('tpMulti'), onchange: e => { o.multi = e.target.checked; sources(); } }), o.kind !== 'bool' && h('select', { 'aria-label': t('tpMulti'), onchange: e => { o.pick = e.target.value; } }, opts([['max', t('pk_max')], ['min', t('pk_min')]], o.pick))),
       ...(o.kind === 'bool' ? [] : [...judge(o, redraw), field('tpTol', num(o, 'tol', { min: 1, max: 50, 'aria-label': t('tpTol') }), '%', h('small', { class: 'muted' }, t('tpTolNote')))]),
       field('tpWords', h('textarea', { rows: 2, 'aria-label': t('tpWords'), value: o.words.join('\n'), onchange: e => { o.words = e.target.value.split('\n').map(x => x.trim().slice(0, 40)).filter(Boolean).slice(0, 8); e.target.value = o.words.join('\n'); } }), h('small', { class: 'muted' }, t('tpWordsNote'))),
     ], () => { const d = data.diffs.find(x => x.of.includes(o.key)); return d && t('tpUsed', { x: title(d) }); });
@@ -141,7 +143,7 @@
         field('tpOf', pick(0), o.op === 'diff' && ['−', pick(1)]), ...judge(o, redraw)];
     });
     itemBox.append(...data.items.map(itemCard)); diffBox.append(...data.diffs.map(diffCard));
-    const push = (o, list, box, make) => { list.push(o); const el = make(o); box.append(el); el.open = true; el.scrollIntoView({ block: 'nearest' }); el.querySelector('input')?.focus(); };
+    const push = (o, list, box, make) => { list.push(o); const el = make(o); box.append(el); if (o.kind) sources(); el.open = true; el.scrollIntoView({ block: 'nearest' }); el.querySelector('input')?.focus(); };
     const add = h('button', { type: 'button', onclick: () => push(blank(fresh()), data.items, itemBox, itemCard) }, '＋ ' + t('tpAddItem')), addDiff = h('button', { type: 'button', onclick: () => push({ key: fresh(), names: { zh: '', sr: '', en: '' }, group: 'bearing', unit: '', op: 'diff', of: ['', ''], judge: null, limit: null, min_delta: null }, data.diffs, diffBox, diffCard) }, '＋ ' + t('tpAddDiff'));
     /** 有问题就打开那一项，说明哪里不对 */
     const problem = (o, key) => { const el = made.get(o)?.el; if (el) { el.open = true; el.scrollIntoView({ block: 'center' }); } return Error(t(key, { x: title(o) })); };
@@ -151,7 +153,7 @@
         const bad = [...made.get(o).el.querySelectorAll('input')].find(i => { if (i.inputMode === 'decimal') i.onchange(); return !i.checkValidity(); });
         if (bad) { made.get(o).el.open = true; bad.reportValidity(); throw Error(t('badNumber')); }
         if (!LANGS.some(([k]) => o.names[k])) throw problem(o, 'tpNeedName'); if (o.judge && !o.limit) throw problem(o, 'tpNeedLimit');
-        if (o.kind && o.kind !== 'bool' && !(o.low < o.high)) throw problem(o, 'tpBadRange'); if (o.of && (o.of.some(x => !x) || new Set(o.of).size < o.of.length)) throw problem(o, 'tpNeedOf');
+        if (o.kind && o.kind !== 'bool' && !(o.low < o.high)) throw problem(o, 'tpBadRange'); if (o.of && (o.of.some(x => !data.items.some(i => i.key === x && i.kind !== 'bool' && (o.op === 'diff' || i.multi))) || new Set(o.of).size < o.of.length)) throw problem(o, 'tpNeedOf');
       }
       if (data.items.filter(x => x.tol).length > 4) throw Error(t('tpManyTol'));
     }
@@ -161,7 +163,7 @@
       try {
         verify(); const out = { names: clean(names), data: { items: data.items.map(x => ({ ...x, names: clean(x.names) })), diffs: data.diffs.map(x => ({ ...x, names: clean(x.names) })) } };
         const r = !item ? await A.call('/library', { method: 'POST', body: { kind: 'template', audience: null, ...out } }) : await A.call(item.builtin ? '/library/builtin/' + item.ref.slice(2) : '/library/' + item.id, { method: 'PUT', body: { rev: item.rev, ...out } });
-        A.toast(t('saved')); await done(r);
+        A.toast(t('saved')); Promise.resolve(done(r)).catch(A.fail);
       } catch (e) { err.textContent = e.message; return false; }
     }]]);
     const start = JSON.stringify([data, names]); d.classList.add('wide'); d.oncancel = e => { if (!off && JSON.stringify([data, names]) !== start) { e.preventDefault(); d.querySelector('.foot button').click(); } };
@@ -175,11 +177,11 @@
     function draw({ items, can_create }) {
       top.replaceChildren(h('p', { class: 'muted grow' }, t('tpNote')), can_create && h('button', { class: 'primary', onclick: () => L.edit(null, { names: {}, data: { items: [], diffs: [] } }, again) }, t('tpNew')) || '');
       list.replaceChildren(...items.map(x => {
-        const all = [...x.data.items, ...x.data.diffs], name = say(x.names), act = (k, fn, cls) => h('button', { type: 'button', class: cls || '', onclick: () => Promise.resolve(fn()).catch(A.fail) }, t(k)), was = L.fresh(x);
+        const all = [...x.data.items, ...x.data.diffs], name = say(x.names), act = (k, fn, cls) => h('button', { type: 'button', 'data-k': x.ref + k, class: cls || '', onclick: () => Promise.resolve(fn()).catch(A.fail) }, t(k)), was = L.fresh(x);
         const copied = Object.fromEntries(LANGS.map(([k], i) => [k, x.names[k] ? TXT.tpCopyOf[i].replace('{x}', x.names[k].slice(0, 45)) : '']));
-        return h('div', { class: 'card tpCard', 'data-k': x.ref }, h('div', { class: 'row' }, h('b', { class: 'grow' }, name), was && h('span', { class: 'pill warnP' }, t('lbNew')), x.builtin && h('span', { class: 'pill' }, t('tpBuiltin')), x.customized && h('span', { class: 'pill warnP' }, t('tpChanged')), !x.builtin && h('span', { class: 'pill ' + (x.pushed ? 'good' : '') }, t(!x.pushed ? 'tpPrivate' : x.mine || x.can_edit ? 'tpPushed' : 'tpGot'))),
+        return h('div', { class: 'card tpCard', 'data-ref': x.ref }, h('div', { class: 'row' }, h('b', { class: 'grow' }, name), was && h('span', { class: 'pill warnP' }, t('lbNew')), x.builtin && h('span', { class: 'pill' }, t('tpBuiltin')), x.customized && h('span', { class: 'pill warnP' }, t('tpChanged')), !x.builtin && h('span', { class: 'pill ' + (x.pushed ? 'good' : '') }, t(!x.pushed ? 'tpPrivate' : x.mine || x.can_edit ? 'tpPushed' : 'tpGot'))),
           h('p', { class: 'muted' }, t('tpItems', { x: all.length, y: all.filter(i => i.judge).length }), x.owner ? ` · ${x.owner}` : ''),
-          h('div', { class: 'row' }, act(x.can_edit ? 'tpEdit' : 'hlShow', () => { L.look(x); L.edit(x, null, again); }), can_create && act('tpCopy', () => L.edit(null, { names: copied, data: x.data }, again)), x.can_edit && !x.builtin && act('lbPushSet', () => L.share('template', x, null, again)),
+          h('div', { class: 'row' }, act(x.can_edit ? 'tpEdit' : 'hlShow', () => { L.look(x); L.edit(x, null, again); }), can_create && act('tpCopy', () => L.edit(null, { names: copied, data: x.data }, again)), x.can_edit && !x.builtin && act('lbPush', () => L.share('template', x, null, again)),
             x.customized && x.can_edit && act('tpReset', async () => { if (!await A.ask(t('tpResetAsk', { x: name }), t('tpReset'), true)) return; await A.call(`/library/builtin/${x.ref.slice(2)}?rev=${x.rev}`, { method: 'DELETE' }); await load(); }),
             x.can_delete && act('del', async () => { if (!await A.ask(t('tpDelAsk', { x: name }), t('del'), true)) return; await A.call(`/library/${x.id}?rev=${x.rev}`, { method: 'DELETE' }); await load(); }, 'danger')));
       }), ...(items.length ? [] : [h('div', { class: 'empty' }, t('tpNone'))]));

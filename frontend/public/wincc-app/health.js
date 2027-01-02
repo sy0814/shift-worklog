@@ -17,7 +17,7 @@
     g_motor: ['主电机', 'Glavni motor', 'Main motor'], g_bearing: ['主轴承', 'Glavni ležajevi', 'Main bearings'], g_lub: ['润滑系统', 'Podmazivanje', 'Lubrication'], g_cool: ['冷却系统', 'Hlađenje', 'Cooling'], g_work: ['工况参考', 'Radni uslovi', 'Operating conditions'], g_state: ['状态信号', 'Signali stanja', 'State signals'],
     gs_normal: ['正常', 'Normalno', 'Normal'], gs_review: ['待复核', 'Za proveru', 'To review'], gs_abnormal: ['异常（已确认）', 'Odstupanje (potvrđeno)', 'Anomaly (confirmed)'], gs_nodata: ['数据不足', 'Nema dovoljno podataka', 'Not enough data'],
     hlOpen: ['待复核异常', 'Za proveru', 'To review'], hlNoOpen: ['没有待复核的异常', 'Nema odstupanja za proveru', 'Nothing to review'], hlReview: ['查看和复核', 'Pregledaj', 'Review'],
-    r_bearing_temp_high: ['主轴承温度持续偏高', 'Temperatura glavnih ležajeva trajno povišena', 'Main bearing temperature persistently high'], r_bearing_temp_diff: ['两端轴承温差扩大', 'Razlika temperatura ležajeva raste', 'Bearing temperature difference widening'],
+    r_bearing_temp: ['主轴承温度异常', 'Temperatura glavnih ležajeva odstupa', 'Main bearing temperature anomaly'], r_bearing_temp_high: ['主轴承温度持续偏高', 'Temperatura glavnih ležajeva trajno povišena', 'Main bearing temperature persistently high'], r_bearing_temp_diff: ['两端轴承温差扩大', 'Razlika temperatura ležajeva raste', 'Bearing temperature difference widening'],
     r_bearing_vib: ['磨机轴承振动增大', 'Vibracije ležajeva mlina rastu', 'Mill bearing vibration rising'], r_stator_temp: ['定子绕组温度异常', 'Temperatura namotaja statora odstupa', 'Stator winding temperature anomaly'], r_motor_temp: ['主电机轴承温度异常', 'Temperatura ležajeva motora odstupa', 'Motor bearing temperature anomaly'], r_motor_vib: ['主电机振动增大', 'Vibracije motora rastu', 'Motor vibration rising'], r_load: ['同等给矿下负载异常', 'Opterećenje odstupa pri istom dotoku', 'Load differs at the same feed'], r_lub: ['润滑系统异常', 'Odstupanje u podmazivanju', 'Lubrication anomaly'], r_cool: ['冷却系统异常', 'Odstupanje u hlađenju', 'Cooling anomaly'],
     a_bearing: ['核查温度测量、润滑、冷却及轴承实际状态，必要时安排专业检查。', 'Proverite merenje temperature, podmazivanje, hlađenje i stvarno stanje ležaja; po potrebi stručni pregled.', 'Check the temperature sensor, lubrication, cooling and the bearing itself; arrange a specialist inspection if needed.'],
     a_vib: ['核对测振仪表和安装，现场听测并检查紧固、对中和润滑；需要时做专业振动分析。', 'Proverite senzor vibracija i montažu, pritegnutost, saosnost i podmazivanje; po potrebi analiza vibracija.', 'Check the vibration sensor and mounting, tightness, alignment and lubrication; do a vibration analysis if needed.'],
@@ -40,9 +40,10 @@
     hlSetNote: ['只能选这台设备已经关联的测点。模板是推荐项，现场没有的留空。倍率 = 读数乘多少才是工程值。改了点位、倍率或参数，没复核过的异常卡会重算。', 'Biraju se samo tačke povezane sa ovom opremom. Ono čega nema ostavite prazno. Faktor = kojim se množi očitana vrednost. Posle izmena neproverene kartice se računaju ponovo.', 'Only points linked to this equipment can be chosen. Leave missing items empty. Scale multiplies the raw reading. Changing points, scale or parameters recalculates unreviewed cases.'],
     hlAddPoint: ['加测点…', 'Dodaj tačku…', 'Add point…'], hlScale: ['倍率', 'Faktor', 'Scale'], hlChecked: ['已核对', 'Provereno', 'Verified'], hlParams: ['判断参数（试点值，需现场确认；不代替厂家和 WinCC 保护限值）', 'Parametri procene (probni; ne zamenjuju zaštitne granice)', 'Check parameters (pilot values; they do not replace protection limits)'], hlBit: ['位', 'bit', 'bit'],
     p_min_samples: ['最少样本小时', 'Najmanje sati uzoraka', 'Minimum sample hours'], p_coverage: ['一小时最低覆盖率 %', 'Pokrivenost sata %', 'Hourly coverage %'], p_hold_hours: ['持续多少小时才报', 'Koliko sati mora trajati', 'Hours before a case'], p_gap_hours: ['相隔多少小时内并成一条', 'Spajanje u razmaku (h)', 'Merge within (h)'], p_window_days: ['历史天数', 'Dana istorije', 'History days'], p_lag_days: ['历史不含最近几天', 'Izostavi poslednjih dana', 'Exclude latest days'], p_temp_delta: ['温度偏高 ℃', 'Povišenje temperature ℃', 'Temperature rise ℃'], p_diff_delta: ['温差扩大 ℃', 'Razlika ℃', 'Difference ℃'], p_cool_delta: ['水温差变化 ℃', 'Razlika temperature vode ℃', 'Water ΔT change ℃'], p_vib_pct: ['振动增大 %', 'Porast vibracija %', 'Vibration increase %'], p_press_pct: ['压力 / 液位偏差 %', 'Pritisak / nivo %', 'Pressure / level %'], p_flow_pct: ['流量下降 %', 'Pad protoka %', 'Flow drop %'], p_load_pct: ['负载偏差 %', 'Odstupanje opterećenja %', 'Load deviation %'], p_power_tol: ['工况相近：功率 ±%', 'Slični uslovi: snaga ±%', 'Similar: power ±%'], p_speed_tol: ['工况相近：转速 ±%', 'Slični uslovi: brzina ±%', 'Similar: speed ±%'],
-    hlTemplate: ['模板', 'Šablon', 'Template'], hlPickTpl: ['先选一个模板', 'Prvo izaberite šablon', 'Choose a template first'], hlTplNew: ['模板有新版本', 'Postoji nova verzija šablona', 'The template has a new version'], hlTplWarn: ['换了模板或更新到新版：点位要重新核对；没复核过的异常卡按新模板重算，复核过的保留；固定的基线取消。', 'Promena ili ažuriranje šablona: tačke treba ponovo proveriti; nepregledane kartice se računaju ponovo, pregledane ostaju; zaključana osnova se otključava.', 'Changing or updating the template: points must be verified again; unreviewed cards are recalculated, reviewed ones stay; the pinned baseline is released.'],
+    hlTemplate: ['模板', 'Šablon', 'Template'], hlPickTpl: ['先选一个模板', 'Prvo izaberite šablon', 'Choose a template first'], hlTplNew: ['模板有新版本', 'Postoji nova verzija šablona', 'The template has a new version'], hlTplWarn: ['换了模板：点位要重新选（可以点「按备注自动匹配」）并核对；没复核过的异常卡按新模板重算，复核过的保留；固定的基线取消。', 'Promena šablona: tačke treba ponovo izabrati (npr. „Poveži po komentarima”) i proveriti; nepregledane kartice se računaju ponovo, pregledane ostaju; zaključana osnova se otključava.', 'Changing the template: points must be chosen again (e.g. “Match by comments”) and verified; unreviewed cards are recalculated, reviewed ones stay; the pinned baseline is released.'],
+    hlTplRenew: ['更新到新版：标着未核对的项要重新核对。判断内容有变化时，没复核过的异常卡会重算，固定的基线会取消；只改了名称的不受影响。', 'Ažuriranje šablona: proverite stavke koje nisu označene. Ako se promenila procena, nepregledane kartice se računaju ponovo i zaključana osnova se otključava; promena samo naziva nema uticaja.', 'Updating the template: verify the unticked items. If judging has changed, unreviewed cards are recalculated and a pinned baseline is released; changing only names has no effect.'],
     hlLimits: ['超过多少算异常（试点值，需现场确认）', 'Granice odstupanja (probne vrednosti)', 'Limits (pilot values, confirm on site)'], hlHigh: ['{x}持续偏高', '{x}: trajno povišeno', '{x} persistently high'], hlLow: ['{x}持续偏低', '{x}: trajno sniženo', '{x} persistently low'], hlMore: ['再显示一些（还有 {x} 条）', 'Prikaži još (preostalo {x})', 'Show more ({x} left)'],
-    a_drive: ['核查减速机油位、油温、冷却和齿轮、轴承状态，检查联轴器和对中。', 'Proverite nivo i temperaturu ulja, hlađenje, zupčanike, ležajeve i spojnicu.', 'Check gearbox oil level and temperature, cooling, gears, bearings and coupling alignment.'], a_hyd: ['核查液压站压力、油位、油温、泄漏和阀门动作，核对压力仪表。', 'Proverite pritisak, nivo i temperaturu ulja, curenja, ventile i manometre.', 'Check hydraulic pressure, oil level and temperature, leaks, valves and gauges.'], a_process: ['核对仪表和现场工艺条件（流量、浓度、阀门、堵塞、磨损），再看设备本身。', 'Proverite instrumente i procesne uslove (protok, gustina, ventili, začepljenje, habanje), zatim opremu.', 'Check the instruments and process conditions (flow, density, valves, blockage, wear), then the equipment itself.'],
+    a_drive: ['核查减速机油位、油温、冷却和齿轮、轴承状态，检查联轴器和对中。', 'Proverite nivo i temperaturu ulja, hlađenje, zupčanike, ležajeve i spojnicu.', 'Check gearbox oil level and temperature, cooling, gears, bearings and coupling alignment.'], a_hyd: ['核查液压站压力、油位、油温、泄漏和阀门动作，核对压力仪表。', 'Proverite pritisak, nivo i temperaturu ulja, curenja, ventile i manometre.', 'Check hydraulic pressure, oil level and temperature, leaks, valves and gauges.'], a_work: ['核对仪表和现场工况，再看设备本身。', 'Proverite instrumente i radne uslove, zatim opremu.', 'Check the instruments and operating conditions, then the equipment itself.'], a_process: ['核对仪表和现场工艺条件（流量、浓度、阀门、堵塞、磨损），再看设备本身。', 'Proverite instrumente i procesne uslove (protok, gustina, ventili, začepljenje, habanje), zatim opremu.', 'Check the instruments and process conditions (flow, density, valves, blockage, wear), then the equipment itself.'],
     hlAllVerdicts: ['全部结论', 'Svi zaključci', 'All conclusions'], hlNoRecords: ['还没有记录', 'Još nema zapisa', 'No records yet'], hlWhen: ['时间', 'Vreme', 'Time'], hlWhat: ['异常', 'Odstupanje', 'Anomaly'],
   });
 
@@ -112,33 +113,48 @@
   }
 
   /* ---- 设置：模板项绑测点、参数 ---- */
-  /** 判断口径：限值（通用模板）和参数的输入框。get() 取出来，只认改过的限值 */
+  /** 判断口径：限值（通用模板）和参数的输入框，空着 = 用默认。get() 取出来；有填错的就打开那一栏、抛错 */
   function rules(metrics, specs, limits, params) {
-    const lim = {}, par = {}, judged = metrics.filter(m => m.judge);
-    const limitBox = judged.length > 0 && h('div', { class: 'hlParams' }, judged.map(m => { lim[m.key] = h('input', { type: 'number', step: 'any', min: '0.000001', value: limits?.[m.key] ?? m.default_limit }); return h('label', {}, h('span', {}, `${nameOf(m)} · ${t('j_' + m.judge)}${m.judge.endsWith('_pct') || !m.unit ? '' : ' ' + m.unit}`), lim[m.key]); }));
-    const paramBox = h('div', { class: 'hlParams' }, Object.entries(specs).map(([k, v]) => { par[k] = h('input', { type: 'number', step: 'any', min: v.min, max: v.max, value: params?.[k] ?? v.default }); return h('label', {}, h('span', {}, t('p_' + k)), par[k]); }));
-    return { limitBox, paramBox, get: () => ({ params: Object.fromEntries(Object.entries(par).map(([k, x]) => [k, x.value === '' ? specs[k].default : +x.value])), limits: Object.fromEntries(judged.filter(m => +lim[m.key].value > 0 && +lim[m.key].value !== m.default_limit).map(m => [m.key, +lim[m.key].value])) }) };
+    const lim = {}, par = {}, judged = metrics.filter(m => m.judge), box = (o, k, v, more) => { o[k] = v; return A.number(v, n => { o[k] = n; }, more); };
+    const limitBox = judged.length > 0 && h('div', { class: 'hlParams' }, judged.map(m => h('label', {}, h('span', {}, `${nameOf(m)} · ${t('j_' + m.judge)}${m.judge.endsWith('_pct') || !m.unit ? '' : ' ' + m.unit}`), box(lim, m.key, limits?.[m.key] ?? m.default_limit, { min: 0.000001, max: 1e9 }))));
+    const paramBox = h('div', { class: 'hlParams' }, Object.entries(specs).map(([k, v]) => h('label', {}, h('span', {}, t('p_' + k)), box(par, k, params?.[k] ?? v.default, { min: v.min, max: v.max, int: Number.isInteger(v.default) && !['temp_delta', 'diff_delta', 'cool_delta'].includes(k) }))));
+    return { limitBox, paramBox, get: () => {
+      for (const i of [limitBox, paramBox].filter(Boolean).flatMap(x => [...x.querySelectorAll('input')])) { i.onchange(); if (!i.checkValidity()) { const d = i.closest('details'); if (d) d.open = true; i.reportValidity(); throw Error(t('badNumber')); } }
+      return { params: Object.fromEntries(Object.keys(specs).map(k => [k, par[k] ?? specs[k].default])), limits: Object.fromEntries(judged.filter(m => lim[m.key] != null && lim[m.key] !== m.default_limit).map(m => [m.key, lim[m.key]])) };
+    } };
   }
   /** renew = 直接带出模板的新版本 */
   async function openSettings(d, done, renew) {
     const setup = d.setup || { rev: 0, enabled: true, paused: false, slots: {}, params: {}, limits: {}, baseline_until: null };
     const templates = (await A.lib.list('template')).items, now = setup.template?.ref;
     let T = { metrics: d.metrics, specs: d.param_specs, suggest: d.suggest, pick: null }, form = null; // pick：换成的模板 {ref, content_rev}，空 = 不换
-    const slots = {}; for (const [k, v] of Object.entries(setup.slots)) slots[k] = { points: [...v.points], scale: v.scale ?? 1, checked: !!v.checked, bit: v.bit };
+    let slots = {}; for (const [k, v] of Object.entries(setup.slots)) slots[k] = { points: [...v.points], scale: v.scale ?? 1, checked: !!v.checked, bit: v.bit };
     const byId = new Map(d.points.map(p => [p.id, p])), pname = p => say(p.names) ? say(p.names) + paren(p.item_id) : p.item_id;
     const enabled = h('input', { type: 'checkbox', checked: setup.enabled }), paused = h('input', { type: 'checkbox', checked: setup.paused });
     const box = h('div');
-    const pickTpl = h('select', { 'aria-label': t('hlTemplate'), onchange: () => change(pickTpl.value).catch(e => { pickTpl.value = T.pick?.ref || now || ''; A.fail(e); }) }, !now && h('option', { value: '' }, t('hlPickTpl')), now && !templates.some(x => x.ref === now) && h('option', { value: now }, say(setup.template.names)), templates.map(x => h('option', { value: x.ref }, say(x.names))));
+    const pickTpl = h('select', { 'aria-label': t('hlTemplate'), onchange: () => change(pickTpl.value).catch(A.fail) }, !now && h('option', { value: '' }, t('hlPickTpl')), now && !templates.some(x => x.ref === now) && h('option', { value: now }, say(setup.template.names)), templates.map(x => h('option', { value: x.ref }, say(x.names))));
     pickTpl.value = now || '';
-    let asked = 0;
-    async function change(ref, force) {
-      const mine = ++asked; if (ref === now && !force) T = { metrics: d.metrics, specs: d.param_specs, suggest: d.suggest, pick: null };
-      else { const r = await A.call(`/health/${d.equipment_id}/template?ref=${encodeURIComponent(ref)}`); if (mine !== asked) return; T = { metrics: r.metrics, specs: r.param_specs, suggest: r.suggest, pick: { ref: r.template.ref, content_rev: r.template.content_rev } }; }
-      // 换模板：同名的项留着点，但要重新核对；新模板没有的项去掉
-      for (const k of Object.keys(slots)) { const m = T.metrics.find(x => x.key === k && !x.derived), fits = m && slots[k].points.every(i => !byId.has(i) || (m.kind === 'bool') === (byId.get(i).kind === 'bool' || slots[k].bit != null)); if (!fits) delete slots[k]; else if (T.pick) { slots[k].checked = false; if (!m.multi) slots[k].points.splice(1); } }
-      redo();
+    // 每个模板各留一份没保存的内容：换过去再换回来，原来的点位、核对和参数都还在。不同模板的同名项不一定是同一个量，不带过去
+    let asked = 0, busy = false; const drafts = new Map(), keyNow = () => T.pick?.ref || now || '';
+    const same = (a, b) => ['kind', 'unit', 'multi', 'pick', 'judge', 'default_limit', 'tol'].every(k => a[k] === b[k]);
+    async function change(ref, update) {
+      const mine = ++asked; if (form) drafts.set(keyNow(), { T, slots, form });
+      const old = !update && drafts.get(ref); if (old) { busy = false; ({ T, slots, form } = old); show(); return; }
+      busy = true;
+      try {
+        const r = await A.call(`/health/${d.equipment_id}/template?ref=${encodeURIComponent(ref)}`); if (mine !== asked) return;
+        T = { metrics: r.metrics, specs: r.param_specs, suggest: r.suggest, pick: { ref: r.template.ref, content_rev: r.template.content_rev } };
+        if (!update) { slots = {}; form = rules(T.metrics, T.specs, {}, {}); } else {
+          // 同一个模板更新：判断没变的项照旧；变了的要重新核对，限值换成新模板的
+          const before = new Map(d.metrics.map(m => [m.key, m])), kept = {};
+          for (const m of T.metrics) { const was = before.get(m.key), v = slots[m.key]; if (!v || !was || m.derived || (was.kind === 'bool') !== (m.kind === 'bool')) continue; kept[m.key] = { ...v, points: m.multi ? v.points : v.points.slice(0, 1), checked: v.checked && same(was, m) }; }
+          slots = kept; form = rules(T.metrics, T.specs, Object.fromEntries(Object.entries(setup.limits).filter(([k]) => { const m = T.metrics.find(x => x.key === k), was = before.get(k); return m && was && m.judge === was.judge && m.unit === was.unit && m.kind === was.kind; })), setup.params);
+        }
+        show();
+      } catch (e) { if (mine !== asked) return; pickTpl.value = keyNow(); throw e; } finally { if (mine === asked) busy = false; }
     }
-    const redo = () => { form = rules(T.metrics, T.specs, T.pick && T.pick.ref !== now ? {} : setup.limits, setup.params); ruleBox.replaceChildren(...[form.limitBox && h('details', {}, h('summary', {}, t('hlLimits')), form.limitBox), h('details', {}, h('summary', {}, t('hlParams')), form.paramBox)].filter(Boolean)); tplNote.textContent = T.pick && d.setup ? t('hlTplWarn') : ''; draw(true); };
+    const show = () => { ruleBox.replaceChildren(...[form.limitBox && h('details', {}, h('summary', {}, t('hlLimits')), form.limitBox), h('details', {}, h('summary', {}, t('hlParams')), form.paramBox)].filter(Boolean)); tplNote.textContent = !T.pick || !d.setup ? '' : t(T.pick.ref === now ? 'hlTplRenew' : 'hlTplWarn'); draw(true); };
+    const fitting = (m, p) => !!p && (m.kind === 'bool' ? p.kind === 'bool' : !['bool', 'string'].includes(p.kind));
     const ruleBox = h('div'), tplNote = h('p', { class: 'hlWarn tplNote' });
     /** again = 点位整批变过，有点的分组重新展开 */
     const draw = again => {
@@ -146,7 +162,7 @@
       box.replaceChildren(...[...new Set(items.map(m => m.group))].map(g => h('details', { class: 'hlGroup', 'data-g': g, open: open.get(g) ?? items.some(s => s.group === g && slots[s.key]?.points.length) }, h('summary', {}, A.lib.group(g, (T.pick?.ref || now) === 'b:ballmill')),
         items.filter(s => s.group === g).map(s => {
           const v = slots[s.key] ||= { points: [], scale: 1, checked: false };
-          const fits = d.points.filter(p => !used.has(p.id) && (s.kind === 'bool' ? p.kind === 'bool' : !['bool', 'string'].includes(p.kind)));
+          const fits = d.points.filter(p => !used.has(p.id) && fitting(s, p));
           const add = fits.length && (s.multi || !v.points.length) ? h('select', { 'aria-label': `${nameOf(s)} · ${t('hlAddPoint')}`, onchange: e => { if (e.target.value) { v.points.push(+e.target.value); v.checked = false; draw(); } } }, h('option', { value: '' }, t('hlAddPoint')), fits.map(p => h('option', { value: p.id }, pname(p)))) : null;
           return h('div', { class: 'hlSlot' }, h('div', { class: 'hlSlotName' }, nameOf(s), s.unit && h('small', {}, ` ${s.unit}`)),
             h('div', { class: 'chips' }, v.points.map(i => h('span', { class: 'chip' }, byId.has(i) ? pname(byId.get(i)) : '#' + i, h('button', { type: 'button', 'aria-label': t('unbind'), onclick: () => { v.points = v.points.filter(x => x !== i); v.checked = false; draw(); } }, '×'))), add, !v.points.length && !add && h('span', { class: 'muted' }, t('hlNotSet'))),
@@ -154,13 +170,15 @@
               h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v.checked, onchange: e => { v.checked = e.target.checked; } }), t('hlChecked'))] : null));
         }))));
     };
-    const auto = () => { const used = new Set(Object.values(slots).flatMap(v => v.points)); let n = 0; for (const [k, ids] of Object.entries(T.suggest)) { if (slots[k]?.points.length) continue; const free = ids.filter(i => !used.has(i)); if (!free.length) continue; slots[k] = { points: free, scale: 1, checked: false }; free.forEach(i => used.add(i)); n++; } draw(true); A.toast(t('hlAutoDone', { x: n }), 5000); };
-    redo(); if (renew) { await change(now, true); }
+    const auto = () => { if (busy) return; const used = new Set(Object.values(slots).flatMap(v => v.points)); let n = 0; for (const [k, ids] of Object.entries(T.suggest)) { if (slots[k]?.points.length) continue; const m = T.metrics.find(x => x.key === k), free = ids.filter(i => !used.has(i) && fitting(m, byId.get(i))).slice(0, m.multi ? 24 : 1); if (!free.length) continue; slots[k] = { points: free, scale: 1, checked: false }; free.forEach(i => used.add(i)); n++; } draw(true); A.toast(t('hlAutoDone', { x: n }), 5000); };
+    form = rules(T.metrics, T.specs, setup.limits, setup.params); show(); if (renew) await change(now, true);
     const body = h('div', {}, h('div', { class: 'row gap' }, h('label', { class: 'check' }, enabled, t('hlEnabled')), h('label', { class: 'check' }, paused, t('hlPause')), h('span', { class: 'grow' }), h('button', { type: 'button', onclick: auto }, t('hlAuto'))), h('label', { class: 'row gap' }, h('b', {}, t('hlTemplate')), pickTpl), tplNote, h('p', { class: 'muted' }, t('hlSetNote')), box, ruleBox);
     A.dialog(`${t('hlSet')} · ${d.code} ${say(d.names)}`, body, [[t('cancel'), '', null], [t('save'), 'primary', async () => {
+      if (busy) { A.toast(t('loading')); return false; }
       if (!now && !T.pick) { A.toast(t('hlPickTpl')); return false; }
       const out = {}; for (const [k, v] of Object.entries(slots)) if (v.points.length) out[k] = { points: v.points, scale: v.scale, checked: v.checked, ...(v.bit != null ? { bit: v.bit } : {}) };
-      await A.call('/health/' + d.equipment_id, { method: 'PUT', slow: true, body: { rev: setup.rev, enabled: enabled.checked, paused: paused.checked, slots: out, baseline_until: T.pick ? null : setup.baseline_until, template: T.pick, ...form.get() } });
+      await A.call('/health/' + d.equipment_id, { method: 'PUT', slow: true, body: { rev: setup.rev, enabled: enabled.checked, paused: paused.checked, slots: out, baseline_until: T.pick && T.pick.ref !== now ? null : setup.baseline_until, // 更新模板时判断有没有变由服务器看，变了会自己取消
+         template: T.pick, ...form.get() } });
       A.toast(t('saved')); done();
     }]]).classList.add('wide');
   }
@@ -258,9 +276,11 @@
   /* ---- 异常记录页 ---- */
   async function records(box, here) {
     const table = h('div'); let rows = [], total = 0, turn = 0;
-    const load = async more => { const mine = ++turn, r = await A.call(`/health/cases?limit=50&offset=${more ? rows.length : 0}${sel.value === '*' ? '' : '&verdict=' + sel.value}`); if (mine !== turn || !here()) return; rows = more ? [...rows, ...r.items.filter(x => !rows.some(y => y.id === x.id))] : r.items; total = r.total; draw(); };
+    const load = async more => { const mine = ++turn; if (!more) { total = 0; if (rows.length) draw(); } /* 换了筛选：先收起「再显示」，免得接到旧结果后面 */
+      let r; try { r = await A.call(`/health/cases?limit=50&offset=${more ? rows.length : 0}${sel.value === '*' ? '' : '&verdict=' + sel.value}`); } catch (e) { if (mine !== turn || !here()) return; if (!more) rows = []; draw(); throw e; }
+      if (mine !== turn || !here()) return; rows = more ? [...rows, ...r.items.filter(x => !rows.some(y => y.id === x.id))] : r.items; total = r.total; draw(); };
     const sel = h('select', { 'aria-label': t('hlResult'), onchange: () => load().catch(A.fail) }, h('option', { value: '*' }, t('hlAllVerdicts')), ['', 'real', 'false', 'normal', 'unsure', 'sensor'].map(v => h('option', { value: v }, t('v_' + v))));
-    const draw = () => { table.replaceChildren(rows.length ? h('div', { class: 'hlScroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['hlWhen', 'hlPick', 'hlWhat', 'hlResult', 'hlCause'].map(x => h('th', {}, t(x))), h('th'))), h('tbody', {}, rows.map(c => h('tr', {}, h('td', {}, `${when(c.start)} – ${when(c.last_seen)}`), h('td', {}, `${c.code} ${say(c.names)}`), h('td', {}, title(c)), h('td', {}, vpill(c)), h('td', {}, c.cause), h('td', {}, h('button', { type: 'button', onclick: () => openCase(c.id, () => A.go('health')).catch(A.fail) }, t('hlShow'))))))), rows.length < total && h('div', { class: 'row gap' }, h('button', { type: 'button', onclick: e => { e.currentTarget.disabled = true; load(true).catch(x => { A.fail(x); draw(); }); } }, t('hlMore', { x: total - rows.length })))) : h('div', { class: 'empty' }, t('hlNoRecords'))); };
+    const draw = () => { table.replaceChildren(rows.length ? h('div', { class: 'hlScroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['hlWhen', 'hlPick', 'hlWhat', 'hlResult', 'hlCause'].map(x => h('th', {}, t(x))), h('th'))), h('tbody', {}, rows.map(c => h('tr', {}, h('td', {}, `${when(c.start)} – ${when(c.last_seen)}`), h('td', {}, `${c.code} ${say(c.names)}`), h('td', {}, title(c)), h('td', {}, vpill(c)), h('td', {}, c.cause), h('td', {}, h('button', { type: 'button', onclick: () => openCase(c.id, () => A.go('health')).catch(A.fail) }, t('hlShow'))))))), rows.length < total && h('div', { class: 'row gap' }, h('button', { type: 'button', onclick: e => { e.currentTarget.disabled = true; load(true).catch(A.fail); } }, t('hlMore', { x: total - rows.length })))) : h('div', { class: 'empty' }, t('hlNoRecords'))); };
     box.replaceChildren(h('div', { class: 'row gap' }, sel), table); await load();
   }
 
