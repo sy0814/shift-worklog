@@ -240,3 +240,56 @@ def test_never_overwrites_at_save(tmp_path):
     with pytest.raises(SystemExit):
         match.write(path, [], set())
     assert path.read_text() == "别人的"
+
+
+def sheet(path, rows, title="Sheet"):
+    wb = Workbook()
+    wb.active.title = title
+    for r in rows:
+        wb.active.append(r)
+    wb.save(path)
+    return str(path)
+
+
+NEED = {"code", "name"}
+
+
+@pytest.mark.parametrize("rows", [
+    [["库存", "* 物料代码", "物料\n名称（中文）", "申请部门："], ["1", "0045", "轴承", "选矿"]],
+    [["导出时间"], ["库存", "物料信息", None, "申请部门"], [None, "物料代码", "物料名称", None], ["1", "0045", "轴承", "选矿"]],
+    [["库存", None, "物料名称", "申请部门"], [None, "物料代码", None, None], ["1", "0045", "轴承", "选矿"]],
+])
+def test_untidy_headers(tmp_path, rows):
+    _, out, _ = match.table(sheet(tmp_path / "a.xlsx", rows), match.COMPANY, NEED)
+    assert [(r["code"], r["name"], r["dept"]) for r in out] == [("0045", "轴承", "选矿")]
+
+
+def answers(monkeypatch, *given):
+    left = list(given)
+    monkeypatch.setattr("builtins.input", lambda *_: left.pop(0))
+    return left
+
+
+def test_pick_columns_by_hand(tmp_path, monkeypatch):
+    path = sheet(tmp_path / "a.xlsx", [["甲", "乙", "丙", "丁"], ["轴承", "x", "0045", "选矿"]])
+    # 数据行、代码（先输错一次）、名称、俄文、单位、部门、供应商、库区、型号、确认
+    left = answers(monkeypatch, "2", "", "ZZ", "C", "a", "", "", "D", "", "", "", "")
+    _, out, columns = match.table(path, match.COMPANY, NEED, True)
+    assert not left and columns == {"code", "name", "dept"}
+    assert (out[0]["code"], out[0]["name"], out[0]["dept"]) == ("0045", "轴承", "选矿")
+
+
+def test_correct_wrong_guess(tmp_path, monkeypatch):
+    path = sheet(tmp_path / "a.xlsx", [["物料代码", "物料名称", "新物料代码", "申请部门"], ["OLD", "轴承", "0045", "选矿"]])
+    left = answers(monkeypatch, "n", "", "C", "", "", "", "-", "", "", "", "")
+    _, out, columns = match.table(path, match.COMPANY, NEED, True)
+    assert not left and columns == {"code", "name"} and out[0]["code"] == "0045"
+
+
+def test_double_click_flow(tmp_path, monkeypatch):
+    files = [book(tmp_path / "a.xlsx", OURS, A), book(tmp_path / "b.xlsx", COMPANY, B)]
+    monkeypatch.setattr(match, "choose_file", lambda _: files.pop(0))
+    left = answers(monkeypatch, "", "", "1")
+    out = tmp_path / "out.xlsx"
+    match.main(["--no-ai", "--out", str(out)])
+    assert not left and load_workbook(out)["对照表"].max_row == len(A) + 1

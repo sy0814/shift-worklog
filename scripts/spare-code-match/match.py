@@ -21,6 +21,7 @@ from pathlib import Path
 
 try:
     from openpyxl import Workbook, load_workbook
+    from openpyxl.utils import column_index_from_string, get_column_letter
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.worksheet.datavalidation import DataValidation
 except ImportError:
@@ -38,7 +39,7 @@ OURS = {"code": ["备件编码", "旧编码", "šifra rezervnog dela", "spare co
         "maker": ["生产厂家", "厂家", "proizvođač", "manufacturer"],
         "order": ["厂家订货号", "订货号", "kataloški broj proizvođača", "manufacturer part number"],
         "unit": ["单位", "jedinica", "unit"]}
-COMPANY = {"code": ["物料代码", "物料编码"], "name": ["物料名称"], "ru": ["物料俄文名称"], "unit": ["单位名称"],
+COMPANY = {"code": ["物料代码", "物料编码", "物料编号", "物料号"], "name": ["物料名称", "物料描述"], "ru": ["物料俄文名称"], "unit": ["单位名称"],
            "dept": ["申请部门"], "supplier": ["供应商"], "store": ["库区名称"], "model": ["规格型号", "规格", "型号"]}
 
 
@@ -97,32 +98,127 @@ def sheets(path):
     wb.close()
 
 
-def table(path, wanted, needed):
-    """找到含所需表头的那张表，返回 [{字段: 值}]。表头可以不在第一行。"""
-    for title, rows in sheets(path):
-        rows = iter(rows)
-        columns = None
-        for _, row in zip(range(15), rows):
-            heads = [text(c).casefold() for c in row]
-            found = {}
-            for key, names in wanted.items():
-                for name in names:
-                    if name.casefold() in heads:
-                        found[key] = heads.index(name.casefold())
-                        break
-            if needed <= found.keys():
-                columns = found
+HEAD_ROWS = 30  # 表头在前多少行里找
+LABEL = {"code": "代码 / 编码", "name": "物料名称", "zh": "中文名称", "sr": "塞语名称", "en": "英文名称", "model": "规格型号", "params": "技术参数",
+         "maker": "厂家", "order": "订货号", "unit": "单位", "ru": "俄文名称", "dept": "申请部门", "supplier": "供应商", "store": "库区名称"}
+
+
+def loose(v):
+    """表头去掉空格、换行、星号、冒号和括号里的说明再比。"""
+    return re.sub(r"[\s*＊:：_]+", "", re.sub(r"[(（\[【].*?[)）\]】]", "", text(v))).casefold()
+
+
+def locate(rows, wanted, needed, level):
+    """找表头：0 = 字完全一样，1 = 忽略空格和符号，2 = 表头分成上下两行。返回 (数据从第几行开始, {字段: 列号})。"""
+    clean = loose if level else lambda v: text(v).casefold()
+    heads = [[clean(c) for c in row] for row in rows[:HEAD_ROWS]]
+    for i in range(len(heads) - (level == 2)):
+        lines = heads[i:i + 2] if level == 2 else [heads[i]]
+        found = {}
+        for key, names in wanted.items():
+            hit = next((line.index(clean(n)) for n in names for line in lines if clean(n) in line), None)
+            if hit is not None and hit not in found.values():
+                found[key] = hit
+        if needed <= found.keys():
+            if i:  # 合并过的表头：这一行没有的栏，看看是不是写在上一行
+                above = [loose(c) for c in rows[i - 1]]
+                for key, names in wanted.items():
+                    hit = next((above.index(loose(n)) for n in names if key not in found and loose(n) in above), None)
+                    if hit is not None and hit not in found.values():
+                        found[key] = hit
+            return i + len(lines), found
+    return None
+
+
+def letter(i):
+    return get_column_letter(i + 1)
+
+
+def sample(rows, start, i):
+    return next((text(r[i])[:30] for r in rows[start:start + 200] if i < len(r) and text(r[i])), "（空）")
+
+
+def ask_number(prompt, top, default):
+    while True:
+        answer = input(f"{prompt}（直接回车 = {default}）：").strip()
+        if not answer:
+            return default
+        if answer.isascii() and answer.isdigit() and 1 <= int(answer) <= top:
+            return int(answer)
+        print(f"请输入 1 到 {top} 的数字")
+
+
+def choose_columns(books, wanted, needed, spot):
+    """自己指定每一栏在哪一列。"""
+    n, start, columns = spot or (0, 1, {})
+    if len(books) > 1:
+        for i, (title, rows) in enumerate(books, 1):
+            print(f"  {i}. {title}（{len(rows)} 行）")
+        picked = ask_number("用哪张工作表？输入序号", len(books), n + 1) - 1
+        if picked != n:
+            n, start, columns = picked, 1, {}
+    rows = books[n][1]
+    if not rows:
+        sys.exit("这张工作表是空的")
+    print("前几行是这样的：")
+    for i, row in enumerate(rows[:8], 1):
+        print(f"  第 {i} 行： " + " | ".join(text(c)[:10] for c in row if text(c))[:110])
+    start = ask_number("第一条数据在第几行（不是表头）？输入行号", len(rows), min(start + 1, len(rows))) - 1
+    print("各列的内容：")
+    width = max(len(r) for r in rows[:start + 200])
+    for i in range(width):
+        head = " ".join(dict.fromkeys(text(r[i])[:20] for r in rows[max(0, start - 2):start] if i < len(r) and text(r[i])))
+        if head or sample(rows, start, i) != "（空）":
+            print(f"  {letter(i):>3} 列：{head or '（没有表头）'}　例：{sample(rows, start, i)}")
+    print("下面逐个输入列的字母，例如 L。")
+    picked = {}
+    for key in sorted(wanted, key=lambda k: k not in needed):
+        now = columns.get(key)
+        hint = f"直接回车 = {letter(now)} 列" if now is not None else "必填" if key in needed else "没有就直接回车"
+        while True:
+            answer = input(f"「{LABEL[key]}」在哪一列？（{hint}{'；输入 - = 没有' if now is not None and key not in needed else ''}）：").strip().upper()
+            if not answer and (now is not None or key not in needed):
+                if now is not None:
+                    picked[key] = now
                 break
-        if columns is None:
-            continue
-        out = []
-        for row in rows:
-            item = {k: row[i] if i < len(row) else None for k, i in columns.items()}
-            if any(text(v) for v in item.values()):
-                out.append(item)
-        return title, out, set(columns)
-    names = "、".join(wanted[k][0] for k in sorted(needed))
-    sys.exit(f"{Path(path).name}：没找到同时有「{names}」的表头，请确认选对了文件")
+            if answer == "-" and key not in needed:
+                break
+            if re.fullmatch("[A-Z]{1,3}", answer) and column_index_from_string(answer) <= width:
+                picked[key] = column_index_from_string(answer) - 1
+                break
+            print("请输入上面列出的列字母")
+    return n, start, picked
+
+
+def table(path, wanted, needed, confirm=False):
+    """找到含所需表头的那张表，返回 [{字段: 值}]。confirm = 给人看认到的列，不对可以自己指定。"""
+    books = [(title, list(rows)) for title, rows in sheets(path)]
+    spot = next(((n, *hit) for level in range(3) for n, (_, rows) in enumerate(books) if (hit := locate(rows, wanted, needed, level))), None)
+    if spot is None and not confirm:
+        names = "、".join(wanted[k][0] for k in sorted(needed))
+        sys.exit(f"{Path(path).name}：没找到有「{names}」的表头，请确认选对了文件。不带文件名运行，可以自己指定列")
+    while confirm:
+        print(f"\n{Path(path).name}")
+        if spot is None:
+            print("没认出表头，请自己指定列（如果选错了文件，关掉窗口重来）")
+        else:
+            n, start, columns = spot
+            print(f"工作表「{books[n][0]}」，第 {start + 1} 行开始是数据，认到的列：")
+            for key, i in columns.items():
+                print(f"  {LABEL[key]} = {letter(i)} 列　例：{sample(books[n][1], start, i)}")
+            for key in wanted:
+                if key not in columns:
+                    print(f"  {LABEL[key]} = 没有")
+            if input("对就直接回车，不对输入 n 自己指定列：").strip().lower() not in ("n", "no", "不", "不对"):
+                break
+        spot = choose_columns(books, wanted, needed, spot)
+    n, start, columns = spot
+    out = []
+    for row in books[n][1][start:]:
+        item = {k: row[i] if i < len(row) else None for k, i in columns.items()}
+        if any(text(v) for v in item.values()):
+            out.append(item)
+    return books[n][0], out, set(columns)
 
 
 # ---------- 型号比较 ----------
@@ -575,7 +671,8 @@ def main(argv=None):
     if out.exists():
         sys.exit(f"{out} 已经有了，不覆盖。请换一个文件名")
 
-    _, rows, columns = table(ours, OURS, {"code", "model"})
+    confirm = not (a.ours and a.company)  # 双击运行时，先给人看认到的列
+    _, rows, _ = table(ours, OURS, {"code", "model"}, confirm)
     spares = []
     for r in rows:
         s = {k: text(r.get(k)) for k in OURS} | {"code": code_text(r["code"])}
@@ -583,7 +680,7 @@ def main(argv=None):
             sys.exit(f"系统导出的表里编码 {s['code']} 出现了两次。每个车间要分开导出、分开匹配")
         if s["code"]:
             spares.append(s)
-    _, rows, _ = table(company, COMPANY, {"code", "name"})
+    _, rows, _ = table(company, COMPANY, {"code", "name"}, confirm)
     items, numeric = materials(rows)
     print(f"系统备件 {len(spares)} 条；公司表 {len(rows)} 行，合并成 {len(items)} 种物料")
     if not spares or not items:
