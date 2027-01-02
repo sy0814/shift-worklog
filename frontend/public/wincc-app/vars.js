@@ -61,6 +61,7 @@
   const num = s => /^[+-]?\d+([.,]\d+)?$/.test(s) ? Number(s.replace(',', '.')) : NaN;
   const YES = ['1', 'true', 'yes', 'da', '是'], NO = ['0', 'false', 'no', 'ne', '否'], NM = CS.map(c => 'name_' + c);
   const has = p => NM.some(k => p[k]);
+  V.split = split; // plc.js 也用
   /** 先全表按原名对，剩下的再去掉前缀对；两边写了不同的服务器、去掉后有重名的都不猜。几行对上同一个点，这几行都不导入 */
   function pair(rows, at, col, src) {
     const exact = new Map(), loose = new Map(), used = new Map();
@@ -70,6 +71,7 @@
     for (const x of list) if (x.p) used.set(x.p.id, (used.get(x.p.id) || 0) + 1);
     return list.map(x => ({ ...x, dup: !!x.p && used.get(x.p.id) > 1 }));
   }
+  V.pair = pair;
   V.match = (rows, { at, cols }, src, over) => {
     const width = (rows[at] || rows[0] || []).length, strict = ['lo', 'hi', 'decimals', 'lo_delay', 'hi_delay', 'alarm', 'active'].some(k => cols[k]);
     return pair(rows, at, cols.source, src).map(({ r, from, p, dup }) => {

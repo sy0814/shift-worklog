@@ -155,12 +155,12 @@
   }).filter(Boolean));
   /** 列表里点「用在哪」：只有一处直接跳过去，几处先列出来。跳过去不放大、不开小窗，这张画面里用到它的地方都闪黄框。here() = 还停在列表上；连着点几个，只认最后一个 */
   let asked = 0;
-  M.where = async (p, still) => {
+  M.where = async (p, still, spot) => {
     const my = ++asked, here = () => my === asked && still(), was = JSON.stringify(A.disp.mine);
     await A.flow.load(here); const fresh = JSON.stringify(A.disp.mine) !== was;
     if (fresh && !A.offline) A.drawTabs(); if (!here()) return; const tabs = A.disp.tabs();
     if (fresh || (!A.offline && !tabs.includes('flow'))) { A.toast(t('wuView')); await A.go(tabs.includes('list') ? 'list' : tabs[0]); return; } // 管理员刚改过显示设置：流程图可能不给看了，先按新设置重画
-    const uses = usesOf(p.id), jump = x => !A.offline && !A.disp.tabs().includes('flow') ? A.go(A.tab) /* 弹窗开着时流程图被关了 */ : A.go('flow', { screen: x.s.id, item: x.it.id, marks: { point: p.id, ids: uses.filter(u => u.s === x.s).map(u => u.it.id) }, keep: true });
+    const uses = usesOf(p.id), jump = x => !A.offline && !A.disp.tabs().includes('flow') ? A.go(A.tab) /* 弹窗开着时流程图被关了 */ : (A.leaveList(spot()), A.go('flow', { screen: x.s.id, item: x.it.id, marks: { point: p.id, ids: uses.filter(u => u.s === x.s).map(u => u.it.id) }, keep: true }));
     if (!uses.length) { A.toast(t('wuNone'), 5000); return; }
     if (uses.length === 1) { await jump(uses[0]); return; }
     const out = h('ul', { class: 'found-list' }, uses.map(x => h('li', {}, h('button', { onclick: () => { d.close(); jump(x); } }, h('i', { class: 'st ' + A.flow.shown(x.it) }), h('b', {}, x.name), h('span', { class: 'muted' }, `${A.disp.title(x.s)} · ${x.how}`)))));

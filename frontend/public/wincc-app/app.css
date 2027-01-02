@@ -252,3 +252,7 @@ dialog.chBox { width:min(640px,96vw); height:min(640px,92vh); } dialog.chBox[ope
 .tpItem { border:1px solid var(--line); border-radius:8px; padding:6px 10px; margin-bottom:6px; } .tpItem summary { cursor:pointer; } .tpSum { display:inline-flex; flex-wrap:wrap; gap:2px 12px; width:calc(100% - 20px); vertical-align:top; } .tpForm { display:flex; flex-direction:column; gap:8px; padding-top:8px; }
 .tpField { display:grid; grid-template-columns:190px 1fr; gap:8px; align-items:start; } .tpField > span { padding-top:5px; } .tpField textarea { width:100%; } .tpField select { max-width:100%; } .tplNote { min-height:21px; margin:0 0 8px; }
 @media (max-width:700px) { .tpField { grid-template-columns:1fr; gap:2px; } .lbList { height:180px; } }
+
+/* 从「用在哪」返回列表；导入连接和地址 */
+.backBtn { font-weight:600; white-space:nowrap; } tr[data-back] > td { animation:rowBack 3s ease-out; } @keyframes rowBack { 0%,40% { background:var(--warn-soft); } }
+.pcPaste { width:100%; display:block; margin-top:10px; white-space:pre; overflow:auto; resize:none; }

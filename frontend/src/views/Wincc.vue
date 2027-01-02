@@ -41,18 +41,41 @@ const watcher = new ResizeObserver(fit)
 // 里面点了全屏：铺满整个窗口（安卓 App、iPhone 没有真全屏也能用），手机竖着拿时把画面转 90° 当横屏看
 const full = ref(false)
 const turn = ref(false)
+let back = false // 从列表的「用在哪」跳到了画面，可以返回列表
+let popping = false // 正在退一条多余的历史，等 popstate（连着调两次 history.back() 可能只退一条）
 function setFull(on, wide) {
   // 压一条历史：手机按返回先退出全屏，不离开监控页
   if (on && !full.value) history.pushState({ ...history.state, winccFull: true }, '')
-  else if (!on && full.value && history.state?.winccFull) history.back()
   full.value = on
   turn.value = on && !!wide
+  trim()
 }
-function onPop() {
-  // 退掉的是上面弹窗那条历史时，当前这条还带着全屏标记：不退出全屏
-  if (!full.value || history.state?.winccFull) return
-  full.value = turn.value = false
-  app()?.leaveFull()
+function setBack(on) {
+  // 也压一条：按返回先回到列表原来的位置
+  if (on && !back) history.pushState({ ...history.state, winccBack: true }, '')
+  back = on
+  trim()
+}
+/** 全屏、返回列表已经用不上了，把压的历史一条条退掉 */
+function trim() {
+  const s = history.state || {}
+  if (popping || !((s.winccFull && !full.value) || (s.winccBack && !back))) return
+  popping = true
+  history.back()
+}
+async function onPop() {
+  popping = false
+  const s = history.state || {}
+  // 退掉的是上面弹窗那条历史时，当前这条还带着标记：不动
+  if (full.value && !s.winccFull) {
+    full.value = turn.value = false
+    app()?.leaveFull()
+  } else if (back && !s.winccBack) {
+    back = false
+    // 里面开着弹窗（先关弹窗）或有没保存的改动：还留在画面上，把历史补回去
+    if (await app()?.goBack() === false && frame.value) setBack(true)
+  }
+  trim()
 }
 
 watch(locale, (l) => app()?.setLang(l))
@@ -82,6 +105,7 @@ function selectPlant(id) {
 }
 // 在里面点、按键也算有人在用：共用手机的「30 分钟没操作自动退出」听的是外层窗口
 function onLoad() {
+  back = false // 换厂重新加载了
   app()?.setLang(locale.value)
   for (const ev of ['pointerdown', 'keydown']) frame.value.contentWindow.addEventListener(ev, () => window.dispatchEvent(new Event(ev)), { passive: true })
 }
@@ -89,6 +113,7 @@ function onLoad() {
 function onMessage(e) {
   if (e.origin !== location.origin) return
   if (e.data?.type === 'topology-auth') api.get('/auth/me').catch(() => {})
+  else if (e.data?.type === 'wincc-back' && e.source === frame.value?.contentWindow) setBack(!!e.data.on)
   else if (e.data?.type === 'wincc-full' && e.source === frame.value?.contentWindow) setFull(!!e.data.on, e.data.wide)
 }
 onMounted(() => {
