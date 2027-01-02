@@ -106,7 +106,8 @@
     const point = i => i.bind?.[bindKey(i)] ?? null, waiting = i => i.wait?.[bindKey(i)];
     const used = () => lines.flatMap(l => l.cells.filter(Boolean).map(point)).filter(x => x != null);
     const drop = (o, k) => { if (o.wait) { delete o.wait[k]; if (!Object.keys(o.wait).length) delete o.wait; } };
-    function setPoint(i, id) { const k = bindKey(i); i.bind ||= {}; if (i.bind[k] !== (id ?? undefined) && !(id != null && i.wait?.[k] && i.bind[k + 'Bit'] == null)) delete i.bind[k === 'fault' ? 'invF' : 'inv']; /* 换了点，反转不留，和画面编辑里一样；给等着的信号选点才留 */ drop(i, k); delete i.bind[k + 'Bit']; if (k === 'value') delete i.bind.mul; if (id == null) delete i.bind[k]; else i.bind[k] = id; }
+    /** 换点：位号、反转、系数跟着旧点走，一起清掉；给等着的信号选点时留着（文件里写好的），和画面编辑里一样。whole = 拾取，整个换成拾来的 */
+    function setPoint(i, id, whole) { const k = bindKey(i); i.bind ||= {}; const keep = !whole && id != null && i.wait?.[k]; drop(i, k); if (!keep) { if (whole || i.bind[k] !== (id ?? undefined)) delete i.bind[k === 'fault' ? 'invF' : 'inv']; delete i.bind[k + 'Bit']; if (k === 'value') delete i.bind.mul; } if (id == null) delete i.bind[k]; else i.bind[k] = id; }
     const size = type => DRAW.size(type);
     function newCell(l, n) {
       const [w, hh] = size('value'), y = Math.max(20, ...lines.flatMap(x => x.items).map(i => i.y + i.h + 6)), i = { id: A.flow.newId(), type: 'value', x: 40 + (m0.grid ? 200 + n * (w + 12) : 0), y: l.items[0]?.y ?? y, w, h: hh, bind: {}, ...(gid != null ? { g: gid } : {}), ...(m0.grid ? { col: m0.cols[n], row: l.row ?? 0 /* 已有的行照它的行号；新行确定时再编号 */ } : {}) };
@@ -125,8 +126,8 @@
       const got = await A.flow.pickSignal(); if (!got) return;
       let n = l.cells.findIndex(i => !i || (point(i) == null && !waiting(i))); if (n < 0) n = 0;
       const i = l.cells[n] || newCell(l, n), lamp = i.type === 'lamp', k = bindKey(i);
-      setPoint(i, got.point ?? null); if (got.point == null && got.wait) i.wait = { ...i.wait, [k]: got.wait };
-      if (lamp) { if (got.bit != null) i.bind[k + 'Bit'] = got.bit; const x = k === 'fault' ? 'invF' : 'inv'; if (got.inv) i.bind[x] = true; else if (got.inv === false || got.point == null) delete i.bind[x]; /* 状态环里 0 算到位的，灯也要反过来 */ }
+      setPoint(i, got.point ?? null, true); if (got.point == null && got.wait) i.wait = { ...i.wait, [k]: got.wait };
+      if (lamp) { if (got.bit != null) i.bind[k + 'Bit'] = got.bit; if (got.inv) i.bind[k === 'fault' ? 'invF' : 'inv'] = true; /* 状态环里 0 算到位的，灯也要反过来 */ }
       else { for (const [key, v] of [['unit', got.unit], ['dec', got.dec]]) if (v != null && v !== '') i[key] = v; else delete i[key]; if (got.mul != null) i.bind.mul = got.mul; }
       if (single && l.name) { for (const x of LANGS) delete l.name['label_' + x]; Object.assign(l.name, got.names); }
       redraw(l).querySelector('input').focus();
