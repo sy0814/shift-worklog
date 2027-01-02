@@ -736,7 +736,7 @@
         const had = chosen().map(o => o.id), ids = [...new Set([...had, ...expand(inside)])]; select(had.length ? ids : anchorFirst(ids)); return;
       }
       if (done.chute && e.type === 'pointercancel') { if (done.old == null) delete done.chute.drop; else done.chute.drop = done.old; c.refresh(); return; } // 系统打断的（来电、切走）不算数
-      if ((done.pt != null || done.all) && e.type === 'pointercancel') { done.o.pts = structuredClone(done.pts || done.all); if (done.pt != null) setTee(done.o, done.tee); for (const l of done.links) l.p.pts = structuredClone(l.pts); paint(); return; }
+      if ((done.pt != null || done.all) && e.type === 'pointercancel') { done.o.pts = structuredClone(done.pts || done.all); if (done.pt != null) setTee(done.o, done.tee); fresh.clear(); for (const l of done.links) l.p.pts = structuredClone(l.pts); paint(); return; }
       if (done.pt != null && done.moved) pullTo(done, ...c.at(e), e); // 按松开时的位置和 Alt 为准
       if (done.links && done.moved && done.pt == null) { if (e.type === 'pointercancel') { back(done); paint(); return; } shiftTo(done, ...c.at(e), e); } // 按松开时的位置和 Alt 为准
       if (done.chute && !done.moved) return;
@@ -768,9 +768,9 @@
     const onPort = p => allSpots().some(s => s.at.some(q => touch(q, p)));
     /** 鼠标附近能接的管线：{ p, q: [x, y, 从哪侧接] }。已经吸上的那条要离远一点才松开，挨得近的管线之间不来回跳 */
     let lastLine = null;
-    function lineAt(x, y, e, from, self) {
+    function lineAt(x, y, e, from, self, tail = []) {
       if (e?.altKey) return lastLine = null; const px = c.svg.getScreenCTM()?.a || 1; let best = null, least = Infinity;
-      for (const p of data.pipes) { if (p === self) continue; const q = PORTS.land(p.pts, x, y, Math.min(16, (p.id === lastLine ? 12 : 8) / px), from, round); if (!q) continue; const d = q[3] - (q[4] ? 0 : 2 / px) - (p.id === lastLine ? 4 / px : 0); if (d < least) { least = d; best = { p, q }; } }
+      for (const p of data.pipes) { if (p === self || tail.some(l => l.p === p)) continue; /* 跟着它走的支管不能反过来当主管 */ const q = PORTS.land(p.pts, x, y, Math.min(16, (p.id === lastLine ? 12 : 8) / px), from, round); if (!q) continue; const d = q[3] - (q[4] ? 0 : 2 / px) - (p.id === lastLine ? 4 / px : 0); if (d < least) { least = d; best = { p, q }; } }
       lastLine = best?.p.id || null; return best;
     }
     const portMarks = (x, y, hot, e, line) => line ? `<path class="port lit" style="stroke-width:${(line.p.thick || 8) + 6}" d="${DRAW.pipePath(line.p.pts)}"/><circle class="port hot" cx="${hot[0]}" cy="${hot[1]}" r="7"/>` : e?.altKey ? '' : allSpots().filter(s => { const r = s.r, m = 24; return x > r.x - m && y > r.y - m && x < r.x + r.w + m && y < r.y + r.h + m; }).flatMap(s => s.at).map(q => `<circle class="port" cx="${q[0]}" cy="${q[1]}" r="4"/>`).join('') + (hot ? `<circle class="port hot" cx="${hot[0]}" cy="${hot[1]}" r="7"/>` : '');
@@ -779,7 +779,7 @@
       const { o, pt, pts } = d, end = pt === 0 || pt === pts.length - 1; o.pts = structuredClone(pts); spots = null;
       const which = pt ? 'b' : 'a', mark = is => setTee(o, [...'ab'].filter(k => k === which ? is : d.tee?.includes(k)).join('')), done = () => { follow(d.links); /* 支管始终跟着：这里的 Alt 是自由摆放，不是断开 */ paint(); }; setTee(o, d.tee); fresh.delete(o.id + which);
       if (!end || e.altKey) { o.pts[pt] = [round(x), round(y)]; if (end) mark(false); done(); return; }
-      const port = portAt(x, y, e), rest = pt ? pts.slice(0, -1) : pts.slice(1).reverse(), line = port ? null : lineAt(x, y, e, rest.at(-1), o), hot = port || line?.q;
+      const port = portAt(x, y, e), rest = pt ? pts.slice(0, -1) : pts.slice(1).reverse(), line = port ? null : lineAt(x, y, e, rest.at(-1), o, d.links), hot = port || line?.q;
       const to = line ? PORTS.meet(rest, pts[pt], hot) : PORTS.pull(rest, pts[pt], hot || [round(x), round(y)]);
       if (to.length > 1) { o.pts = pt ? to : to.reverse(); mark(!!line); if (line) fresh.add(o.id + which); } /* 拖到另一头上了：不算 */ done(); over.insertAdjacentHTML('beforeend', portMarks(x, y, hot, e, line));
     }
