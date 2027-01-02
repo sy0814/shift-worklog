@@ -229,7 +229,7 @@ def reverse(movement_id: int, body: ReverseIn, db: Session = Depends(get_db), us
     if movement is None:
         raise HTTPException(404)
     # 移库一次两笔：整组按编号锁，两个人各冲正一头也不会互相等
-    db.scalars(select(SpareMovement.id).where(SpareMovement.group_id == movement.group_id)
+    db.scalars(select(SpareMovement.id).where(SpareMovement.group_id == movement.group_id, SpareMovement.department_id == dept)
                .order_by(SpareMovement.id).with_for_update()).all()
     result = svc.reverse_movement(db, user, movement, **body.model_dump())
     commit(db)

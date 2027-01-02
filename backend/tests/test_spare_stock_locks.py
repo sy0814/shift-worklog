@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from app import translation_service
 from app.db import SessionLocal, engine
 from app.models import Department, SpareMovement, SparePart, SpareUsage
 from .test_account_limits import ok
@@ -91,3 +92,21 @@ def test_reversing_both_ends_of_a_transfer_together(client, spare_workshop):  # 
         after = {b["location"]: float(b["quantity"]) for b in ok(client.get(f"{BASE}/{spare_id}", headers=h))["balances"]}
         moved = {b["location"]: float(b["quantity"]) for b in before}
         assert (after["A1"], after["B1"]) == (moved["A1"] + 1, moved["B1"] - 1)
+
+
+def test_translation_waits_without_holding_the_part(client, spare_workshop, monkeypatch):  # noqa: F811
+    """后台补译名称、备注分两次写同一行，也要先等车间。"""
+    if engine.dialect.name != "postgresql":
+        pytest.skip("SQLite 整库一把写锁")
+    part = api_part(client, spare_workshop, name={"zh": "轴承"}, note={"zh": "备注"})
+    monkeypatch.setattr(translation_service, "_translate_equipment_field",
+                        lambda field, text: {"zh": text, "sr": field + " sr", "en": field + " en"})
+    with ThreadPoolExecutor(1) as pool, SessionLocal() as db:
+        db.scalar(select(Department.id).where(Department.id == part["department_id"]).with_for_update())
+        job = pool.submit(translation_service._translate_spare, part["id"])
+        try:
+            assert not wait([job], timeout=.7).done
+            db.scalar(select(SparePart.id).where(SparePart.id == part["id"]).with_for_update(nowait=True))
+        finally:
+            db.rollback()
+        assert job.result(timeout=20) == "done"
